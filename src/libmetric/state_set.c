@@ -6,40 +6,6 @@
 #include "libutils/pack.h"
 #include "libmetric/state_set.h"
 
-static const char valid_label_chars[256] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0,
-    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1,
-    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-};
-
-static inline bool state_check_name (const char *str)
-{
-    unsigned const char *s = (unsigned const char *)str;
-
-    if (valid_label_chars[s[0]] != 1)
-        return false;
-
-    for (unsigned const char *c = s+1; *c != '\0' ; c++) {
-        if (valid_label_chars[*c] == 0)
-            return false;
-    }
-
-    return true;
-}
-
 static int state_compare(void const *a, void const *b)
 {
     return strcmp(((state_t const *)a)->name, ((state_t const *)b)->name);
@@ -68,9 +34,6 @@ state_t *state_set_read(state_set_t set, const char *name)
 int state_set_create(state_set_t *set, char const *name, bool enabled)
 {
     if ((set == NULL) || (name == NULL))
-        return EINVAL;
-
-    if (!state_check_name(name))
         return EINVAL;
 
     if (state_set_read(*set, name) != NULL)

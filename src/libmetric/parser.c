@@ -673,7 +673,7 @@ static int metric_parse_metric(metric_parser_t *mp, const char *line)
         if (label_value != NULL) {
             value_t *value = metric_familty_get_value(fam, &labels, time);
             if (value != NULL) {
-                char bname[4096];
+                char bname[METRIC_NAME_MAX_LEN];
                 sstrnncpy(bname, sizeof(bname), label_value, label_value_size);
                 unsigned long long enabled = strtoull(number, NULL, 10);
                 state_set_add(&(value->state_set), bname, enabled == 0 ? false : true);
