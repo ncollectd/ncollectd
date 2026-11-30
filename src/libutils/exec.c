@@ -28,6 +28,36 @@
 extern char **environ;
 static const long int MAX_GRBUF_SIZE = 65536;
 
+static void exec_child_write(const char *str)
+{
+    size_t len = strlen(str);
+    while (len > 0) {
+        ssize_t status = write(STDERR_FILENO, str, len);
+        if (status < 0) {
+            if (errno == EINTR)
+                continue;
+            return;
+        }
+        str += status;
+        len -= (size_t)status;
+    }
+}
+
+__attribute__((noreturn))
+static void exec_child_fail(const char *what, const char *file)
+{
+    char buffer[PATH_MAX];
+
+    if (file != NULL)
+        ssnprintf(buffer, sizeof(buffer), "exec_child: %s '%s' failed\n", what, file);
+    else
+        ssnprintf(buffer, sizeof(buffer), "exec_child: %s failed\n", what);
+
+    exec_child_write(buffer);
+
+    _exit(127);
+}
+
 __attribute__((noreturn))
 static void exec_child(const char *file, char *const argv[], char *envp[],
                        int uid, int gid, int egid)
@@ -50,24 +80,18 @@ static void exec_child(const char *file, char *const argv[], char *envp[],
 #endif
 
     int status = setgid(gid);
-    if (status != 0) {
-        PLUGIN_ERROR("setgid (%i) failed: %s", gid, STRERRNO);
-        exit(-1);
-    }
+    if (status != 0)
+        exec_child_fail("setgid", NULL);
 
     if (egid != -1) {
         status = setegid(egid);
-        if (status != 0) {
-            PLUGIN_ERROR("setegid (%i) failed: %s", egid, STRERRNO);
-            exit(-1);
-        }
+        if (status != 0)
+            exec_child_fail("setegid", NULL);
     }
 
     status = setuid(uid);
-    if (status != 0) {
-        PLUGIN_ERROR("setuid (%i) failed: %s", uid, STRERRNO);
-        exit(-1);
-    }
+    if (status != 0)
+        exec_child_fail("setuid", NULL);
 
 #ifdef HAVE_EXECVPE
     execvpe(file, argv, envp);
@@ -76,8 +100,7 @@ static void exec_child(const char *file, char *const argv[], char *envp[],
     execvp(file, argv);
 #endif
 
-    PLUGIN_ERROR("Failed to execute '%s': %s", file, STRERRNO);
-    exit(-1);
+    exec_child_fail("execute", file);
 }
 
 static void reset_signal_mask(void)
@@ -256,7 +279,7 @@ int exec_fork_child(cexec_t *pm, bool can_be_root, int *fd_in, int *fd_out, int 
     /* The group configured in the configfile is set as effective group, because
      * this way the forked process can (re-)gain the user's primary group. */
     int egid = getegr_id(pm->group, gid);
-    if (egid == -2)
+    if (egid < 0)
         goto failed;
 
     int pid = fork();

@@ -21,6 +21,8 @@
 #include "log.h"             /* ERROR() macro */
 #include "libutils/common.h" /* sstrncpy() et alii */
 
+#include <pthread.h>
+
 #ifdef HAVE_GETVFSSTAT
 #    ifdef HAVE_SYS_TYPES_H
 #        include <sys/types.h>
@@ -113,6 +115,8 @@ struct reiserfs_super_block {
     char s_volume_name[16];
 };
 
+static pthread_mutex_t uuidcache_lock = PTHREAD_MUTEX_INITIALIZER;
+
 /* for now, only ext2 and xfs are supported */
 static int get_label_uuid(const char *device, char **label, char *uuid)
 {
@@ -130,8 +134,8 @@ static int get_label_uuid(const char *device, char **label, char *uuid)
         return -1;
 
     if ((lseek(fd, 1024, SEEK_SET) == 1024) &&
-        (read(fd, (char *)&e2sb, sizeof(e2sb)) == sizeof(e2sb)) &&
-        (ext2magic(e2sb) == EXT2_SUPER_MAGIC)) {
+            (read(fd, (char *)&e2sb, sizeof(e2sb)) == sizeof(e2sb)) &&
+            (ext2magic(e2sb) == EXT2_SUPER_MAGIC)) {
         memcpy(uuid, e2sb.s_uuid, sizeof(e2sb.s_uuid));
         namesize = sizeof(e2sb.s_volume_name);
         *label = malloc(namesize + 1);
@@ -141,11 +145,14 @@ static int get_label_uuid(const char *device, char **label, char *uuid)
         }
         /* coverity[STRING_NULL] */
         sstrncpy(*label, e2sb.s_volume_name, namesize);
+        close(fd);
+        return 0;
+    }
 #ifdef HAVE_XFS_XQM_H
-    } else if ((lseek(fd, 0, SEEK_SET) == 0) &&
-               (read(fd, (char *)&xfsb, sizeof(xfsb)) == sizeof(xfsb)) &&
-               ((strncmp((char *)&xfsb.s_magic, XFS_SUPER_MAGIC_STR, 4) == 0) ||
-                (strncmp((char *)&xfsb.s_magic, XFS_SUPER_MAGIC2_STR, 4) == 0))) {
+    if ((lseek(fd, 0, SEEK_SET) == 0) &&
+            (read(fd, (char *)&xfsb, sizeof(xfsb)) == sizeof(xfsb)) &&
+            ((strncmp((char *)&xfsb.s_magic, XFS_SUPER_MAGIC_STR, 4) == 0) ||
+            (strncmp((char *)&xfsb.s_magic, XFS_SUPER_MAGIC2_STR, 4) == 0))) {
         memcpy(uuid, xfsb.s_uuid, sizeof(xfsb.s_uuid));
         namesize = sizeof(xfsb.s_fsname);
         *label = malloc(namesize + 1);
@@ -154,10 +161,13 @@ static int get_label_uuid(const char *device, char **label, char *uuid)
             return -1;
         }
         sstrncpy(*label, xfsb.s_fsname, namesize);
-#endif /* HAVE_XFS_XQM_H */
-    } else if ((lseek(fd, 65536, SEEK_SET) == 65536) &&
-               (read(fd, (char *)&reisersb, sizeof(reisersb)) == sizeof(reisersb)) &&
-               (strncmp((char *)&reisersb.s_magic, REISER_SUPER_MAGIC, 9) == 0)) {
+        close(fd);
+        return 0;
+    }
+#endif
+    if ((lseek(fd, 65536, SEEK_SET) == 65536) &&
+            (read(fd, (char *)&reisersb, sizeof(reisersb)) == sizeof(reisersb)) &&
+            (strncmp((char *)&reisersb.s_magic, REISER_SUPER_MAGIC, 9) == 0)) {
         memcpy(uuid, reisersb.s_uuid, sizeof(reisersb.s_uuid));
         namesize = sizeof(reisersb.s_volume_name);
         *label = malloc(namesize + 1);
@@ -166,9 +176,12 @@ static int get_label_uuid(const char *device, char **label, char *uuid)
             return -1;
         }
         sstrncpy(*label, reisersb.s_volume_name, namesize);
+        close(fd);
+        return 0;
     }
+
     close(fd);
-    return 0;
+    return -1;
 }
 
 static void uuidcache_addentry(char *device, char *label, char *uuid)
@@ -203,23 +216,29 @@ static void uuidcache_init(void)
     char line[100];
     char *s;
     int ma, mi, sz;
-    static char ptname[100];
+    char ptname[100];
     char uuid[16] = {0};
     char *label = NULL;
     char device[110];
     int handleOnFirst;
 
-    if (uuidCache)
+    pthread_mutex_lock(&uuidcache_lock);
+
+    if (uuidCache) {
+        pthread_mutex_unlock(&uuidcache_lock);
         return;
+    }
 
     FILE *procpt = fopen(PROC_PARTITIONS, "r");
-    if (procpt == NULL)
+    if (procpt == NULL) {
+        pthread_mutex_unlock(&uuidcache_lock);
         return;
+    }
 
     for (int firstPass = 1; firstPass >= 0; firstPass--) {
         fseek(procpt, 0, SEEK_SET);
         while (fgets(line, sizeof(line), procpt)) {
-            if (sscanf(line, " %d %d %d %[^\n ]", &ma, &mi, &sz, ptname) != 4)
+            if (sscanf(line, " %d %d %d %99[^\n ]", &ma, &mi, &sz, ptname) != 4)
                 continue;
 
             /* skip extended partitions (heuristic: size 1) */
@@ -238,7 +257,7 @@ static void uuidcache_init(void)
             for (s = ptname; *s; s++)
                 ;
 
-            if (isdigit((int)s[-1])) {
+            if (isdigit((unsigned char)s[-1])) {
                 /*
                  * Note: this is a heuristic only - there is no reason
                  * why these devices should live in /dev.
@@ -249,6 +268,7 @@ static void uuidcache_init(void)
                  * be accessed.)
                  */
                 snprintf(device, sizeof(device), "%s/%s", DEVLABELDIR, ptname);
+                label = NULL;
                 int status = get_label_uuid(device, &label, uuid);
                 if (status == 0)
                     uuidcache_addentry(sstrdup(device), label, uuid);
@@ -257,13 +277,14 @@ static void uuidcache_init(void)
     }
 
     fclose(procpt);
+    pthread_mutex_unlock(&uuidcache_lock);
 }
 
 static unsigned char fromhex(char c)
 {
-    if (isdigit((int)c)) {
+    if (isdigit((unsigned char)c)) {
         return (unsigned char)(c - '0');
-    } else if (islower((int)c)) {
+    } else if (islower((unsigned char)c)) {
         return (unsigned char)(c - 'a' + 10);
     } else {
         return (unsigned char)(c - 'A' + 10);
@@ -305,7 +326,7 @@ static char *get_spec_by_uuid(const char *s)
     for (int i = 0; i < 16; i++) {
         if (*s == '-')
             s++;
-        if (!isxdigit((int)s[0]) || !isxdigit((int)s[1]))
+        if (!isxdigit((unsigned char)s[0]) || !isxdigit((unsigned char)s[1]))
             goto bad_uuid;
         uuid[i] = (char)((fromhex(s[0]) << 4) | fromhex(s[1]));
         s += 2;

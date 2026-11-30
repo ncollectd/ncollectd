@@ -48,10 +48,10 @@ typedef struct {
 
 static inline void *htable_next(htable_t *ht, htable_iter_t *iter)
 {
-    while ((iter->n < ht->size) && (ht->tbl[iter->n].data != NULL)) iter->n++;
-    if (iter->n == ht->size)
+    while ((iter->n < ht->size) && (ht->tbl[iter->n].data == NULL)) iter->n++;
+    if (iter->n >= ht->size)
         return NULL;
-    return ht->tbl[iter->n].data;
+    return ht->tbl[iter->n++].data;
 }
 
 void *htable_find(htable_t *ht, htable_hash_t hash, const void *data, htable_cmp_t cmp);

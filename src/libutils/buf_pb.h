@@ -144,16 +144,35 @@ static inline int buf_pb_enc_uint64(buf_t *buf, int field, uint64_t value)
     return status | buf_pb_enc_varint(buf, value);
 }
 
+/* int32: negative values are sign extended to 64 bits (10 byte varint). */
 static inline size_t buf_pb_size_int32(int field, int32_t value)
 {
     return buf_pb_size_type(field, PB_WIRE_TYPE_VARINT) +
-           buf_pb_size_varint((value << 1) ^ (value >> 31));
+           buf_pb_size_varint((uint64_t)(int64_t)value);
 }
 
 static inline int buf_pb_enc_int32(buf_t *buf, int field, int32_t value)
 {
     int status = buf_pb_enc_type(buf, field, PB_WIRE_TYPE_VARINT);
-    return status | buf_pb_enc_varint(buf, (value << 1) ^ (value >> 31));
+    return status | buf_pb_enc_varint(buf, (uint64_t)(int64_t)value);
+}
+
+/* sint32: zigzag encoding. */
+static inline uint64_t buf_pb_zigzag32(int32_t value)
+{
+    return (uint64_t)(((uint32_t)value << 1) ^ (uint32_t)(value >> 31));
+}
+
+static inline size_t buf_pb_size_sint32(int field, int32_t value)
+{
+    return buf_pb_size_type(field, PB_WIRE_TYPE_VARINT) +
+           buf_pb_size_varint(buf_pb_zigzag32(value));
+}
+
+static inline int buf_pb_enc_sint32(buf_t *buf, int field, int32_t value)
+{
+    int status = buf_pb_enc_type(buf, field, PB_WIRE_TYPE_VARINT);
+    return status | buf_pb_enc_varint(buf, buf_pb_zigzag32(value));
 }
 
 static inline size_t buf_pb_size_uint32(int field, uint32_t value)

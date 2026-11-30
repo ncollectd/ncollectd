@@ -48,15 +48,28 @@ static inline void strbuf2buf (buf_t *dst, strbuf_t *src)
     dst->fixed = src->fixed;
 }
 
-static inline void buf2strbuf (strbuf_t *dst, buf_t *src)
+int buf_resize(buf_t *buf, size_t need);
+
+static inline int buf2strbuf (strbuf_t *dst, buf_t *src)
 {
+    if ((src->ptr == NULL) || (src->pos >= src->size)) {
+        if (buf_resize(src, 1) != 0)
+            return ENOMEM;
+    }
+
+    if (src->size > 0)
+        src->pos = src->size - 1;
+
+    if (src->ptr != NULL)
+        src->ptr[src->pos] = '\0';
+
     dst->ptr = (char *)src->ptr;
     dst->pos = src->pos;
     dst->size = src->size;
     dst->fixed = src->fixed;
-}
 
-int buf_resize(buf_t *buf, size_t need);
+    return 0;
+}
 
 static inline size_t buf_len(buf_t const *buf)
 {
@@ -243,7 +256,7 @@ int buf_putdtoa(buf_t *buf, double n);
 
 static inline int buf_putuint32at(buf_t *buf, size_t pos, uint32_t n)
 {
-    if (pos > buf->pos)
+    if ((pos > buf->pos) || ((buf->pos - pos) < sizeof(n)))
         return EINVAL;
 
     memcpy(buf->ptr + pos, &n, sizeof(n));

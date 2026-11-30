@@ -79,7 +79,9 @@ static exclist_entry_t *exclist_entry_alloc_regex(const char *value)
 
     int status = regcomp(entry->regex, value, REG_EXTENDED|REG_NOSUB);
     if (status != 0) {
-        PLUGIN_ERROR("regcom '%s' failed: %s.", value, STRERRNO);
+        char errbuf[256];
+        regerror(status, entry->regex, errbuf, sizeof(errbuf));
+        PLUGIN_ERROR("regcomp '%s' failed: %s.", value, errbuf);
         free(entry->regex);
         free(entry);
         return NULL;
@@ -103,7 +105,7 @@ static int exclist_list_add(exclist_list_t *list, exclist_entry_t *entry)
     return 0;
 }
 
-int exclist_list_remove_string(exclist_list_t *list, const char *value)
+static int exclist_list_remove_string(exclist_list_t *list, const char *value)
 {
     bool found = false;
     size_t i = 0;

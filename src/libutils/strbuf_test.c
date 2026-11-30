@@ -156,6 +156,55 @@ DEF_TEST(print_escaped)
     return 0;
 }
 
+DEF_TEST(resetto)
+{
+    char mem[4];
+    strbuf_t buf = STRBUF_CREATE_FIXED(mem, sizeof(mem));
+
+    CHECK_ZERO(strbuf_putstr(&buf, "abc"));
+    strbuf_resetto(&buf, strbuf_len(&buf));
+    EXPECT_EQ_STR("abc", buf.ptr);
+    EXPECT_EQ_UINT64(3, strbuf_len(&buf));
+
+    strbuf_resetto(&buf, 1);
+    EXPECT_EQ_STR("a", buf.ptr);
+    EXPECT_EQ_UINT64(1, strbuf_len(&buf));
+
+    strbuf_resetto(&buf, 0);
+    EXPECT_EQ_STR("", buf.ptr);
+    EXPECT_EQ_UINT64(0, strbuf_len(&buf));
+
+    return 0;
+}
+
+DEF_TEST(empty_string)
+{
+    strbuf_t buf = STRBUF_CREATE;
+
+    CHECK_ZERO(strbuf_putstr(&buf, ""));
+    EXPECT_EQ_STR("", buf.ptr);
+    CHECK_ZERO(strbuf_print(&buf, ""));
+    EXPECT_EQ_STR("", buf.ptr);
+    EXPECT_EQ_UINT64(0, strbuf_len(&buf));
+
+    strbuf_destroy(&buf);
+    return 0;
+}
+
+DEF_TEST(putint)
+{
+    strbuf_t buf = STRBUF_CREATE;
+
+    CHECK_ZERO(strbuf_putint(&buf, INT64_MIN));
+    EXPECT_EQ_STR("-9223372036854775808", buf.ptr);
+    strbuf_reset(&buf);
+    CHECK_ZERO(strbuf_putint(&buf, -42));
+    EXPECT_EQ_STR("-42", buf.ptr);
+
+    strbuf_destroy(&buf);
+    return 0;
+}
+
 int main(void)
 {
     RUN_TEST(fixed_heap);
@@ -163,6 +212,9 @@ int main(void)
     RUN_TEST(fixed_stack);
     RUN_TEST(static_stack);
     RUN_TEST(print_escaped);
+    RUN_TEST(resetto);
+    RUN_TEST(empty_string);
+    RUN_TEST(putint);
 
     END_TEST;
 }

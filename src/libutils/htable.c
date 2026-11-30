@@ -23,6 +23,9 @@ void htable_destroy(htable_t *ht, htable_free_cb free_cb, void *arg)
 
 int htable_init(htable_t *ht, size_t size)
 {
+    if ((size == 0) || (size > UINT32_MAX))
+        return EINVAL;
+
     htable_entry_t *ntbl = calloc(size, sizeof(*ntbl));
     if (!ntbl)
         return ENOMEM;
@@ -62,6 +65,9 @@ static int htable_resize (htable_t *ht, htable_cmp_t cmp)
 
 int htable_add (htable_t *ht, htable_hash_t hash, void *data, htable_cmp_t cmp)
 {
+    if ((ht->size == 0) || (ht->tbl == NULL))
+        return EINVAL;
+
     uint32_t pos = hash % ht->size;
     uint32_t dib = 0;
 
@@ -99,6 +105,9 @@ int htable_add (htable_t *ht, htable_hash_t hash, void *data, htable_cmp_t cmp)
 
 void *htable_find(htable_t *ht, htable_hash_t hash, const void *cmp_data, htable_cmp_t cmp)
 {
+    if ((ht->size == 0) || (ht->tbl == NULL))
+        return NULL;
+
     uint32_t pos = hash % ht->size;
 
     while (1) {

@@ -39,8 +39,10 @@ void tail_reset(tail_t *tail)
 
     if (tail->fh != NULL)
         fclose(tail->fh);
+    tail->fh = NULL;
 
     free(tail->file);
+    tail->file = NULL;
     return;
 }
 
@@ -67,7 +69,7 @@ tail_t *tail_alloc(char *file, bool force_rewind)
 int tail_close(tail_t *tail)
 {
     if (tail->fh == NULL)
-        return 0;
+        return -1;
 
     fclose(tail->fh);
     tail->fh = NULL;
@@ -76,6 +78,9 @@ int tail_close(tail_t *tail)
 
 int tail_reopen(tail_t *tail)
 {
+    if (tail->file == NULL)
+        return -1;
+
     struct stat stat_buf = {0};
     /* coverity[TOCTOU] */
     int status = stat(tail->file, &stat_buf);
@@ -85,7 +90,8 @@ int tail_reopen(tail_t *tail)
     }
 
     /* The file is already open.. */
-    if ((tail->fh != NULL) && (stat_buf.st_ino == tail->stat.st_ino)) {
+    if ((tail->fh != NULL) && (stat_buf.st_ino == tail->stat.st_ino) &&
+                              (stat_buf.st_dev == tail->stat.st_dev)) {
         /* Seek to the beginning if file was truncated */
         if (stat_buf.st_size < tail->stat.st_size) {
             PLUGIN_INFO("File '%s' was truncated.", tail->file);
@@ -105,7 +111,8 @@ int tail_reopen(tail_t *tail)
      * if we re-open the same file again or the file opened is the first at all
      * or the first after an error */
     int seek_end = 0;
-    if ((tail->stat.st_ino == 0) || (tail->stat.st_ino == stat_buf.st_ino))
+    if ((tail->stat.st_ino == 0) || ((tail->stat.st_ino == stat_buf.st_ino) &&
+                                     (tail->stat.st_dev == stat_buf.st_dev)))
         seek_end = !tail->force_rewind;
 
     FILE *fh = fopen(tail->file, "r");

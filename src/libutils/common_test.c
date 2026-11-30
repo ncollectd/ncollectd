@@ -191,6 +191,7 @@ DEF_TEST(escape_string)
             {"012345678901234", "012345678901234"},
             {"012345 78901234", "\"012345 789012\""},
             {"012345 78901\"34", "\"012345 78901\""},
+            {"\"x", "\"\\\"x\""},
     };
 
     for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
@@ -246,6 +247,38 @@ DEF_TEST(strunescape)
     return 0;
 }
 
+DEF_TEST(strtodouble)
+{
+    double d = 42.0;
+
+    OK(strtodouble("", &d) != 0);
+    EXPECT_EQ_DOUBLE(42.0, d);
+    OK(strtodouble("1.5x", &d) != 0);
+    EXPECT_EQ_DOUBLE(42.0, d);
+    CHECK_ZERO(strtodouble("1.5", &d));
+    EXPECT_EQ_DOUBLE(1.5, d);
+
+    return 0;
+}
+
+DEF_TEST(strtouint)
+{
+    uint64_t v = 42;
+
+    OK(strtouint("-1", &v) != 0);
+    OK(strtouint(" -1", &v) != 0);
+    OK(strtouint("99999999999999999999999", &v) != 0);
+    EXPECT_EQ_UINT64(42, v);
+    CHECK_ZERO(strtouint("123", &v));
+    EXPECT_EQ_UINT64(123, v);
+
+    v = 42;
+    OK(parse_uinteger("-1", &v) != 0);
+    EXPECT_EQ_UINT64(42, v);
+
+    return 0;
+}
+
 int main(void)
 {
     RUN_TEST(sstrncpy);
@@ -255,6 +288,8 @@ int main(void)
     RUN_TEST(escape_slashes);
     RUN_TEST(escape_string);
     RUN_TEST(strunescape);
+    RUN_TEST(strtodouble);
+    RUN_TEST(strtouint);
 
     END_TEST;
 }
