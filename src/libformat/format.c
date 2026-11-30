@@ -283,12 +283,10 @@ int format_stream_metric_family(format_stream_metric_ctx_t *ctx, metric_family_t
         strbuf2buf(&buf, ctx->buf);
         bool meta = ctx->format == FORMAT_STREAM_METRIC_REMOTE_WRITE_METADATA ? true : false;
         int status = remote_proto_metric_family(&buf, fam, meta);
-        /* buf_t does not reserve room for the nul terminator that strbuf_t expects. */
-        if ((buf_avail(&buf) < 1) && (buf_resize(&buf, 1) != 0))
-            status |= ENOMEM;
-        if (buf_avail(&buf) >= 1)
-            buf.ptr[buf.pos] = '\0';
-        buf2strbuf(ctx->buf, &buf);
+        if (status != 0)
+            return status;
+        if (buf2strbuf(ctx->buf, &buf) != 0)
+            return ENOMEM;
         return status;
     }   break;
     }
