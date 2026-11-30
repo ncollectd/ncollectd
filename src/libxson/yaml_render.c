@@ -167,6 +167,9 @@ int render_syaml_value(xson_render_t *r, xson_render_value_type_t type, xson_ren
     case XSON_RENDER_VALUE_TYPE_INTEGER:
         status |= strbuf_putint(r->buf, v.inumber);
         break;
+    case XSON_RENDER_VALUE_TYPE_UINTEGER:
+        status |= strbuf_putuint(r->buf, v.inumber);
+        break;
     case XSON_RENDER_VALUE_TYPE_TRUE:
         status |= strbuf_putstrn(r->buf, "true", strlen("true"));
         break;

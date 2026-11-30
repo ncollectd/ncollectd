@@ -122,7 +122,7 @@ static bool handle_number(void * ctx, const char * number_val, size_t number_len
     char num[64];
     sstrnncpy(num, sizeof(num), number_val, number_len);
     jval->type = XSON_TYPE_NUMBER;
-    jval->number = atof(num); // FIXME
+    jval->number = strtod(num, NULL);
     return true;
 }
 
