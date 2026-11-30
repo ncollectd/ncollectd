@@ -52,7 +52,8 @@ typedef enum {
     XSON_RENDER_VALUE_TYPE_INTEGER,
     XSON_RENDER_VALUE_TYPE_DOUBLE,
     XSON_RENDER_VALUE_TYPE_TRUE,
-    XSON_RENDER_VALUE_TYPE_FALSE
+    XSON_RENDER_VALUE_TYPE_FALSE,
+    XSON_RENDER_VALUE_TYPE_UINTEGER
 } xson_render_value_type_t;
 
 typedef enum {
@@ -172,6 +173,12 @@ static inline xson_render_status_t xson_render_double(xson_render_t *r, double v
 static inline xson_render_status_t xson_render_integer(xson_render_t *r, int64_t v)
 {
     return xson_render_value(r, XSON_RENDER_VALUE_TYPE_INTEGER,
+                                (xson_render_value_t){.inumber = v});
+}
+
+static inline xson_render_status_t xson_render_uinteger(xson_render_t *r, uint64_t v)
+{
+    return xson_render_value(r, XSON_RENDER_VALUE_TYPE_UINTEGER,
                                 (xson_render_value_t){.inumber = v});
 }
 

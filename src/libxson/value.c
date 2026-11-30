@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stdlib.h>
+#include <math.h>
 
 const char *xson_value_type_name(xson_value_t *val)
 {
@@ -202,8 +203,8 @@ xson_value_t *xson_value_object_append(xson_value_t *val, char *name)
     xson_value_t *v = &val->object.keyval[val->object.len].value;
     v->type = XSON_TYPE_NULL;
     val->object.len++;
-    return val;
 
+    return v;
 }
 
 static int xson_value_clone_array(xson_value_t *src, xson_value_t *dst);
@@ -524,11 +525,17 @@ int xson_value_cmp(const xson_value_t *val1, const xson_value_t *val2)
         return 0;
     case XSON_TYPE_STRING:
         return strcmp(val1->string, val2->string);
-    case XSON_TYPE_NUMBER:
-        return val1->number - val2->number;
+    case XSON_TYPE_NUMBER: {
+        double n1 = val1->number;
+        double n2 = val2->number;
+        /* NaN compares equal to NaN and lower than any other number. */
+        if (isnan(n1) || isnan(n2))
+            return (int)!isnan(n1) - (int)!isnan(n2);
+        return (n1 > n2) - (n1 < n2);
+    }
     case XSON_TYPE_OBJECT:
         if (val1->object.len != val2->object.len)
-            return (int)val1->object.len - (int)val2->object.len;
+            return val1->object.len > val2->object.len ? 1 : -1;
         for (size_t i = 0; i < val1->object.len; i++) {
             xson_keyval_t *kv1 = &val1->object.keyval[i];
             xson_keyval_t *kv2 = &val2->object.keyval[i];
@@ -542,7 +549,7 @@ int xson_value_cmp(const xson_value_t *val1, const xson_value_t *val2)
         return 0;
     case XSON_TYPE_ARRAY:
         if (val1->array.len != val2->array.len)
-            return (int)val1->array.len - (int)val2->array.len;
+            return val1->array.len > val2->array.len ? 1 : -1;
         for (size_t i = 0; i < val1->array.len; i++) {
             int cmp = xson_value_cmp(&val1->array.values[i], &val2->array.values[i]);
             if (cmp != 0)
