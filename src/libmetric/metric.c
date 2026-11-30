@@ -364,6 +364,8 @@ void metric_family_free(metric_family_t *fam)
 
 metric_family_t *metric_family_clone(metric_family_t const *fam)
 {
+    int status = ENOMEM;
+
     if (fam == NULL) {
         errno = EINVAL;
         return NULL;
@@ -374,22 +376,35 @@ metric_family_t *metric_family_clone(metric_family_t const *fam)
         return NULL;
 
     ret->name = strdup(fam->name);
-    if (fam->help != NULL)
+    if (ret->name == NULL) 
+        goto error;
+
+    if (fam->help != NULL) {
         ret->help = strdup(fam->help);
-    if (fam->unit != NULL)
+        if (ret->help == NULL)
+            goto error;
+    }
+
+    if (fam->unit != NULL) {
         ret->unit = strdup(fam->unit);
+        if (ret->unit == NULL)
+            goto error;
+    }
+
     ret->type = fam->type;
 
     if (fam->metric.num > 0) {
-        int status = metric_list_clone(&ret->metric, fam->metric, ret->type);
-        if (status != 0) {
-            metric_family_free(ret);
-            errno = status;
-            return NULL;
-        }
+        status = metric_list_clone(&ret->metric, fam->metric, ret->type);
+        if (status != 0)
+            goto error;
     }
 
     return ret;
+
+error:
+    metric_family_free(ret);
+    errno = status;
+    return NULL;
 }
 
 int metric_family_list_alloc(metric_family_list_t *faml, size_t num)
@@ -609,6 +624,9 @@ static int metric_unpack(rbuf_t *rbuf, metric_type_t type, metric_list_t *metric
                 status = 1;
             }
             break;
+        default:
+            status = 1;
+            break;
         }
 
         if (status != 0)
@@ -620,6 +638,20 @@ static int metric_unpack(rbuf_t *rbuf, metric_type_t type, metric_list_t *metric
 
     if (status != 0)
         return -1;
+
+    if (status == 0) {
+        if ((type == METRIC_TYPE_SUMMARY) && (m->value.summary == NULL)) {
+            status = -1;
+        } else if (((type == METRIC_TYPE_HISTOGRAM) || (type == METRIC_TYPE_GAUGE_HISTOGRAM)) &&
+                    (m->value.histogram == NULL)) {
+            status = -1;
+        }
+    }
+
+    if (status != 0) {
+        metric_reset(m, type);
+        return -1;
+    }
 
     metrics->num++;
 

@@ -25,8 +25,10 @@ void metric_match_pair_free(metric_match_pair_t *pair)
             break;
         case METRIC_MATCH_OP_EQL_REGEX:
         case METRIC_MATCH_OP_NEQ_REGEX:
-            regfree(pair->value.regex);
-            free(pair->value.regex);
+            if (pair->value.regex != NULL) {
+                regfree(pair->value.regex);
+                free(pair->value.regex);
+            }
             break;
         case METRIC_MATCH_OP_EXISTS:
             break;
@@ -47,6 +49,10 @@ metric_match_pair_t *metric_match_pair_alloc(const char *name, metric_match_op_t
         return NULL;
 
     pair->name = strdup(name);
+    if (pair->name == NULL) {
+        free(pair);
+        return NULL;
+    }
     pair->op = op;
 
     switch(op) {
@@ -68,20 +74,34 @@ metric_match_pair_t *metric_match_pair_alloc(const char *name, metric_match_op_t
         }
         break;
     case METRIC_MATCH_OP_EQL_REGEX:
-    case METRIC_MATCH_OP_NEQ_REGEX:
+    case METRIC_MATCH_OP_NEQ_REGEX: {
+        if (value == NULL) {
+            free(pair->name);
+            free(pair);
+            return NULL;
+        }
+        char *anchored = ssnprintf_alloc("^(%s)$", value); // FIXME ¿?
+        if (anchored == NULL) {
+            free(pair->name);
+            free(pair);
+            return NULL;
+        }
         pair->value.regex = calloc(1, sizeof(*(pair->value.regex)));
         if (pair->value.regex == NULL) {
+            free(anchored);
             metric_match_pair_free(pair);
             return NULL;
         }
-        int status = regcomp(pair->value.regex, value, REG_EXTENDED|REG_NOSUB);
+        int status = regcomp(pair->value.regex, anchored, REG_EXTENDED|REG_NOSUB);
+        free(anchored);
         if (status != 0) {
+            free(pair->value.regex);
+            pair->value.regex = NULL;
             metric_match_pair_free(pair);
             return NULL;
         }
-        break;
+    }   break;
     case METRIC_MATCH_OP_EXISTS:
-
         break;
     case METRIC_MATCH_OP_NEXISTS:
         break;
@@ -236,6 +256,8 @@ int metric_match_unmarshal(metric_match_t *match, char const *str)
     char const *ptr = str;
 
     size_t name_len = metric_valid_len(ptr);
+    if (name_len > METRIC_NAME_MAX_LEN)
+        return EINVAL;
     if (name_len != 0) {
         char name[name_len + 1];
         strncpy(name, ptr, name_len);
@@ -267,7 +289,7 @@ int metric_match_unmarshal(metric_match_t *match, char const *str)
         ptr++;
 
         size_t key_len = label_valid_name_len(ptr);
-        if (key_len == 0) {
+        if ((key_len == 0) || (key_len > METRIC_NAME_MAX_LEN)) {
             ret = EINVAL;
             break;
         }

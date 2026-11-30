@@ -6,6 +6,7 @@
 #include "libutils/strbuf.h"
 #include "libutils/common.h"
 #include "libmetric/metric.h"
+#include "libmetric/notification.h"
 #include "libformat/openmetrics_text.h"
 #include "libtest/testing.h"
 
@@ -382,6 +383,36 @@ DEF_TEST(pack_guage_histogram)
     return 0;
 }
 
+DEF_TEST(pack_notification)
+{
+    notification_t n = {
+        .severity = NOTIF_WARNING,
+        .time = 1710200311404036096,
+        .name = "notification_name",
+    };
+
+    CHECK_ZERO(label_set_add(&n.label, true, "instance", "foo"));
+    CHECK_ZERO(label_set_add(&n.annotation, true, "summary", "bar"));
+
+    buf_t buf = BUF_CREATE;
+    EXPECT_EQ_INT(0, notification_pack(&buf, &n));
+    rbuf_t rbuf = {0};
+    buf2rbuf(&buf, &rbuf);
+    notification_t *unn = NULL;
+    CHECK_NOT_NULL(unn = notification_unpack(&rbuf));
+    EXPECT_EQ_INT(NOTIF_WARNING, unn->severity);
+    EXPECT_EQ_UINT64(n.time, unn->time);
+    EXPECT_EQ_STR(n.name, unn->name);
+    EXPECT_EQ_STR("foo", notification_label_get(unn, "instance"));
+    EXPECT_EQ_STR("bar", notification_annotation_get(unn, "summary"));
+    notification_free(unn);
+    buf_destroy(&buf);
+    label_set_reset(&n.label);
+    label_set_reset(&n.annotation);
+
+    return 0;
+}
+
 int main(void)
 {
     RUN_TEST(pack_unknow);
@@ -394,6 +425,7 @@ int main(void)
     RUN_TEST(pack_summary);
     RUN_TEST(pack_histogram);
     RUN_TEST(pack_guage_histogram);
+    RUN_TEST(pack_notification);
 
     END_TEST;
 }

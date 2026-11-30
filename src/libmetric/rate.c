@@ -94,10 +94,7 @@ static uint64_t counter_uint64_diff(uint64_t old_value, uint64_t new_value)
     uint64_t diff;
 
     if (old_value > new_value) {
-        if (old_value <= 4294967295U)
-            diff = (4294967295U - old_value) + new_value + 1;
-        else
-            diff = (18446744073709551615ULL - old_value) + new_value + 1;
+        diff = new_value;
     } else {
         diff = new_value - old_value;
     }
@@ -135,7 +132,7 @@ int rate_get(rate_t *rate, char *name, metric_t *m, double *rrate)
         if (fre == NULL)
             return -1;
 
-        if (fre->time > m->time) {
+        if (fre->time >= m->time) {
             NOTICE("Value too old: name = %s; time = %.3f; last update = %.3f;",
                    name, CDTIME_T_TO_DOUBLE(m->time), CDTIME_T_TO_DOUBLE(fre->time));
             return -1;
@@ -172,7 +169,7 @@ int rate_get(rate_t *rate, char *name, metric_t *m, double *rrate)
     }
 
     re->name = strdup(name);
-    if (re->name != NULL) {
+    if (re->name == NULL) {
         rate_entry_free(re);
         return -1;
     }
@@ -183,8 +180,8 @@ int rate_get(rate_t *rate, char *name, metric_t *m, double *rrate)
         return -1;
     }
 
-    fre->counter = m->value.counter;
-    fre->time = m->time;
+    re->counter = m->value.counter;
+    re->time = m->time;
 
     if (c_avl_insert(rate->tree, re, re) != 0) {
         rate_entry_free(re);

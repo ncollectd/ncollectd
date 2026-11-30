@@ -5,9 +5,12 @@
 #include "libutils/pack.h"
 #include "libmetric/histogram.h"
 
+#define HISTOGRAM_MAX_BUCKETS \
+    (((SIZE_MAX - sizeof(histogram_t)) / sizeof(histogram_bucket_t)) - 1)
+
 histogram_t *histogram_new_linear(size_t num_buckets, double size)
 {
-    if (num_buckets == 0 || size <= 0) {
+    if ((num_buckets == 0) || (num_buckets > HISTOGRAM_MAX_BUCKETS) || (size <= 0)) {
         errno = EINVAL;
         return NULL;
     }
@@ -51,7 +54,8 @@ static double histogram_pow(double mantissa, size_t exponent)
 
 histogram_t *histogram_new_exp(size_t num_buckets, double base, double factor)
 {
-    if (num_buckets == 0 || base <= 1 || factor <= 0) {
+    if ((num_buckets == 0) || (num_buckets > HISTOGRAM_MAX_BUCKETS) ||
+        (base <= 1) || (factor <= 0)) {
         errno = EINVAL;
         return NULL;
     }
@@ -78,11 +82,12 @@ bool histogram_check_custom(size_t array_size, double *custom_buckets_boundaries
         return false;
 
     for (size_t i = 0; i < array_size; i++) {
-        double previous_boundary = 0;
-        if (i > 0)
-            previous_boundary = custom_buckets_boundaries[i - 1];
-        if (custom_buckets_boundaries[i] <= previous_boundary)
+        if (isnan(custom_buckets_boundaries[i]))
             return false;
+        if (i > 0) {
+            if (custom_buckets_boundaries[i] <= custom_buckets_boundaries[i - 1])
+                return false;
+        }
     }
 
     if (custom_buckets_boundaries[array_size - 1] == INFINITY)
@@ -93,10 +98,14 @@ bool histogram_check_custom(size_t array_size, double *custom_buckets_boundaries
 
 histogram_t *histogram_new_custom(size_t array_size, double *custom_buckets_boundaries)
 {
+    if (array_size > HISTOGRAM_MAX_BUCKETS) {
+        errno = EINVAL;
+        return NULL;
+    }
+
     if (!histogram_check_custom(array_size, custom_buckets_boundaries)) {
         errno = EINVAL;
         return NULL;
-
     }
 
     size_t num_buckets = array_size + 1;
@@ -143,7 +152,7 @@ histogram_t *histogram_clone(histogram_t *h)
 
 int histogram_update(histogram_t *h, double gauge)
 {
-    if (h == NULL || gauge < 0)
+    if (h == NULL || isnan(gauge))
         return EINVAL;
 
     h->buckets[0].counter++;

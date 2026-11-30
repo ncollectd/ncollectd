@@ -41,15 +41,19 @@ int notification_marshal(strbuf_t *buf, notification_t const *n)
 int notification_init_metric(notification_t *n, severity_t severity,
                              metric_family_t const *fam, metric_t const *m)
 {
-    if ((n == NULL) || (m == NULL))
+    if ((n == NULL) || (fam == NULL) || (fam->name == NULL) || (m == NULL))
         return EINVAL;
 
-    n->name = fam->name;
+    n->name = strdup(fam->name);
+    if (n->name == NULL)
+        return ENOMEM;
     n->severity = severity;
     n->time = m->time;
 
     int status = label_set_clone(&n->label, m->label);
     if (status != 0) {
+        free(n->name);
+        n->name = NULL;
         return status;
     }
 
@@ -162,14 +166,14 @@ notification_t *notification_clone(notification_t const *src)
     return dest;
 }
 
-int notitication_unmarshal(notification_t *n, char const *buf)
+int notification_unmarshal(notification_t *n, char const *buf)
 {
     if ((n == NULL) || (buf == NULL))
         return EINVAL;
 
     char const *ptr = buf;
     size_t name_len = metric_valid_len(ptr);
-    if (name_len == 0)
+    if ((name_len == 0) || (name_len > METRIC_NAME_MAX_LEN))
         return EINVAL;
 
     char name[name_len + 1];
@@ -184,19 +188,29 @@ int notitication_unmarshal(notification_t *n, char const *buf)
     char const *end = ptr;
     int ret = label_set_unmarshal(&n->label, &end);
     if (ret != 0)
-        return ret;
+        goto error;
     ptr = end;
 
     end = ptr;
     ret = label_set_unmarshal(&n->annotation, &end);
     if (ret != 0)
-        return ret;
+        goto error;
     ptr = end;
 
-    if ((ptr[0] != '}') || ((ptr[1] != 0) && (ptr[1] != ' ')))
-        return EINVAL;
+    /* label_set_unmarshal leaves ptr after the closing '}' */
+    if ((ptr[0] != 0) && (ptr[0] != ' ')) {
+        ret = EINVAL;
+        goto error;
+    }
 
     return 0;
+
+error:
+    label_set_reset(&n->label);
+    label_set_reset(&n->annotation);
+    free(n->name);
+    n->name = NULL;
+    return ret;
 }
 
 enum {
@@ -239,25 +253,25 @@ notification_t *notification_unpack(rbuf_t *rbuf)
     while (true) {
         uint8_t id = 0;
 
-        status = unpack_id(rbuf, &id);
+        status = unpack_id(&srbuf, &id);
 
         switch (id & 0xf0) {
         case NOTITICATION_SEVERITY_ID: {
             uint8_t severity = 0;
-            status = unpack_uint8(rbuf, &severity);
+            status = unpack_uint8(&srbuf, &severity);
             n->severity = severity;
         }   break;
         case NOTITICATION_TIME_ID:
-            status = unpack_uint64(rbuf, &n->time);
+            status = unpack_uint64(&srbuf, &n->time);
             break;
         case NOTITICATION_NAME_ID:
-            status = unpack_string(rbuf, id, &n->name);
+            status = unpack_string(&srbuf, id, &n->name);
             break;
         case NOTITICATION_LABEL_ID:
-            status = label_set_unpack(rbuf, id, &n->label);
+            status = label_set_unpack(&srbuf, id, &n->label);
             break;
         case NOTITICATION_ANNOTATION_ID:
-            status = label_set_unpack(rbuf, id, &n->annotation);
+            status = label_set_unpack(&srbuf, id, &n->annotation);
             break;
         }
 

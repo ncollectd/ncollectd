@@ -202,7 +202,9 @@ int state_set_unpack(rbuf_t *rbuf, uint8_t id, state_set_t *set)
         if (status != 0)
             return -1;
 
-        state_set_add(set, name, enable ? true : false);
+        status = state_set_add(set, name, enable ? true : false);
+        if (status != 0)
+            return -1;
 
         unpack_avance_block(rbuf, &srbuf);
     }
