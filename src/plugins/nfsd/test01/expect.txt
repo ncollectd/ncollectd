@@ -26,7 +26,7 @@ system_nfsd_connections_total{hostname="localhost.localdomain"} 9848
 # TYPE system_nfsd_reply_cache_misses counter
 system_nfsd_reply_cache_misses_total{hostname="localhost.localdomain"} 12018015
 # TYPE system_nfsd_read_ahead_cache_not_found counter
-system_nfsd_read_ahead_cache_not_found_total{hostname="localhost.localdomain"} 2.9999794e-317
+system_nfsd_read_ahead_cache_not_found_total{hostname="localhost.localdomain"} 6072026
 # TYPE system_nfsd_requests counter
 system_nfsd_requests_total{hostname="localhost.localdomain",method="null",proto="2"} 0
 system_nfsd_requests_total{hostname="localhost.localdomain",method="getattr",proto="2"} 0
