@@ -10,22 +10,33 @@
 
 static int (*g_config_cb)(config_item_t *);
 static plugin_init_cb g_init_cb;
-static int (*g_simple_read_cb)(void);
 static plugin_write_cb g_write_cb;
 static plugin_flush_cb g_flush_cb;
 static cdtime_t g_flush_interval;
 static cdtime_t g_flush_timeout;
 static user_data_t g_write_ud;
-static int (*g_complex_read_cb)(user_data_t *);
-static user_data_t g_complex_read_ud;
+
+typedef struct {
+    char *group;
+    char *name;
+    int (*simple_cb)(void);
+    int (*complex_cb)(user_data_t *);
+    user_data_t ud;
+} test_read_cb_t;
+
+static test_read_cb_t *g_read_cbs;
+static size_t g_read_cbs_num;
 static int (*g_shutdown_cb)(void);
 static plugin_notification_cb g_notification_cb;
 static user_data_t g_notification_ud;
 static plugin_log_cb g_log_cb;
 static user_data_t g_log_ud;
 
-static const char *g_procpath;
-static const char *g_syspath;
+static char *g_procpath;
+static char *g_syspath;
+
+#define TEST_DEFAULT_CTX { .interval = TIME_T_TO_CDTIME_T_STATIC(10) }
+extern plugin_ctx_t mock_context;
 
 char *hostname_g = "localhost.localdomain";
 
@@ -73,24 +84,122 @@ int plugin_unregister_init(__attribute__((unused)) char const *name)
     return 0;
 }
 
-int plugin_register_read(__attribute__((unused)) const char *name,
-                         int (*callback)(void))
+static void test_read_cb_free_ud(user_data_t const *ud)
 {
-    g_simple_read_cb = callback;
+    if ((ud != NULL) && (ud->free_func != NULL))
+        ud->free_func(ud->data);
+}
+
+static void test_read_cb_remove(size_t idx)
+{
+    test_read_cb_t *rcb = &g_read_cbs[idx];
+
+    free(rcb->group);
+    free(rcb->name);
+    test_read_cb_free_ud(&rcb->ud);
+
+    g_read_cbs_num--;
+    memmove(&g_read_cbs[idx], &g_read_cbs[idx + 1],
+            sizeof(*g_read_cbs) * (g_read_cbs_num - idx));
+
+    if (g_read_cbs_num == 0) {
+        free(g_read_cbs);
+        g_read_cbs = NULL;
+    }
+}
+
+static int test_read_cb_add(const char *group, const char *name, int (*simple_cb)(void),
+                            int (*complex_cb)(user_data_t *), user_data_t const *ud)
+{
+    char *full_name = NULL;
+    if ((group != NULL) && (name != NULL)) {
+        size_t len = strlen(group) + strlen(name) + 2;
+        full_name = malloc(len);
+        if (full_name != NULL)
+            ssnprintf(full_name, len, "%s/%s", group, name);
+    } else if ((group != NULL) || (name != NULL)) {
+        full_name = strdup(group != NULL ? group : name);
+    } else {
+        test_read_cb_free_ud(ud);
+        return EINVAL;
+    }
+
+    if (full_name == NULL) {
+        test_read_cb_free_ud(ud);
+        return ENOMEM;
+    }
+
+    for (size_t i = 0; i < g_read_cbs_num; i++) {
+        if (strcmp(g_read_cbs[i].name, full_name) == 0) {
+            fprintf(stderr, "The read function '%s' is already registered.\n", full_name);
+            free(full_name);
+            test_read_cb_free_ud(ud);
+            return EINVAL;
+        }
+    }
+
+    char *group_copy = NULL;
+    if (group != NULL) {
+        group_copy = strdup(group);
+        if (group_copy == NULL) {
+            free(full_name);
+            test_read_cb_free_ud(ud);
+            return ENOMEM;
+        }
+    }
+
+    test_read_cb_t *tmp = realloc(g_read_cbs, sizeof(*g_read_cbs) * (g_read_cbs_num + 1));
+    if (tmp == NULL) {
+        free(group_copy);
+        free(full_name);
+        test_read_cb_free_ud(ud);
+        return ENOMEM;
+    }
+    g_read_cbs = tmp;
+
+    test_read_cb_t *rcb = &g_read_cbs[g_read_cbs_num];
+    memset(rcb, 0, sizeof(*rcb));
+    rcb->group = group_copy;
+    rcb->name = full_name;
+    rcb->simple_cb = simple_cb;
+    rcb->complex_cb = complex_cb;
+    if (ud != NULL)
+        rcb->ud = *ud;
+    g_read_cbs_num++;
+
     return 0;
 }
 
-int plugin_unregister_read(__attribute__((unused)) char const *name)
+static void test_read_cb_reset(bool complex_only)
 {
-    if (g_simple_read_cb != NULL)
-        g_simple_read_cb = NULL;
-    if (g_complex_read_cb != NULL) {
-        g_complex_read_cb = NULL;
-        if (g_complex_read_ud.free_func != NULL)
-            g_complex_read_ud.free_func(g_complex_read_ud.data);
-        memset(&g_complex_read_ud, 0, sizeof(g_complex_read_ud));
+    size_t i = 0;
+    while (i < g_read_cbs_num) {
+        if (complex_only && (g_read_cbs[i].complex_cb == NULL)) {
+            i++;
+            continue;
+        }
+        test_read_cb_remove(i);
     }
-    return 0;
+}
+
+int plugin_register_read(const char *name, int (*callback)(void))
+{
+    return test_read_cb_add(NULL, name, callback, NULL, NULL);
+}
+
+int plugin_unregister_read(char const *name)
+{
+    if (name == NULL)
+        return -ENOENT;
+
+    for (size_t i = 0; i < g_read_cbs_num; i++) {
+        if (strcmp(g_read_cbs[i].name, name) == 0) {
+            test_read_cb_remove(i);
+            return 0;
+        }
+    }
+
+    return -ENOENT;
 }
 
 int plugin_register_write(__attribute__((unused)) const char *group,
@@ -122,27 +231,36 @@ int plugin_unregister_write(__attribute__((unused)) char const *name)
     return 0;
 }
 
-int plugin_register_complex_read(__attribute__((unused)) const char *group,
-                                 __attribute__((unused)) const char *name,
+int plugin_register_complex_read(const char *group, const char *name,
                                  int (*callback)(user_data_t *),
                                  __attribute__((unused)) cdtime_t interval,
                                  user_data_t const *user_data)
 {
-    g_complex_read_cb = callback;
-    if (user_data == NULL)
-        memset(&g_complex_read_ud, 0, sizeof(g_complex_read_ud));
-    else
-        memcpy(&g_complex_read_ud, user_data, sizeof(g_complex_read_ud));
-    return 0;
+    if (group == NULL) {
+        test_read_cb_free_ud(user_data);
+        return EINVAL;
+    }
+
+    return test_read_cb_add(group, name, NULL, callback, user_data);
 }
 
-int plugin_unregister_read_group(__attribute__((unused)) char const *name)
+int plugin_unregister_read_group(char const *group)
 {
-    g_complex_read_cb = NULL;
-    if (g_complex_read_ud.free_func != NULL)
-        g_complex_read_ud.free_func(g_complex_read_ud.data);
-    memset(&g_complex_read_ud, 0, sizeof(g_complex_read_ud));
-    return 0;
+    if (group == NULL)
+        return -ENOENT;
+
+    bool found = false;
+    size_t i = 0;
+    while (i < g_read_cbs_num) {
+        if ((g_read_cbs[i].group != NULL) && (strcmp(g_read_cbs[i].group, group) == 0)) {
+            test_read_cb_remove(i);
+            found = true;
+            continue;
+        }
+        i++;
+    }
+
+    return found ? 0 : -ENOENT;
 }
 
 int plugin_register_shutdown(__attribute__((unused)) const char *name, int (*callback)(void))
@@ -220,47 +338,59 @@ int plugin_dispatch_notification(__attribute__((unused)) const notification_t *n
 
 char *plugin_procpath(const char *path)
 {
-    if (g_procpath == NULL)
-        g_procpath = "/proc";
+    const char *procpath = g_procpath != NULL ? g_procpath : "/proc";
 
     if (path == NULL)
-        return strdup(g_procpath);
+        return strdup(procpath);
 
-    size_t len = strlen(g_procpath) + strlen(path) + 2;
+    size_t len = strlen(procpath) + strlen(path) + 2;
     char *rpath = malloc (len);
     if (rpath == NULL)
         return NULL;
 
-    ssnprintf(rpath, len, "%s/%s", g_procpath, path);
+    ssnprintf(rpath, len, "%s/%s", procpath, path);
     return rpath;
 }
 
 char *plugin_syspath(const char *path)
 {
-    if (g_syspath == NULL)
-        g_syspath = "/sys";
+    const char *syspath = g_syspath != NULL ? g_syspath : "/sys";
 
     if (path == NULL)
-        return strdup(g_syspath);
+        return strdup(syspath);
 
-    size_t len = strlen(g_syspath) + strlen(path) + 2;
+    size_t len = strlen(syspath) + strlen(path) + 2;
     char *rpath = malloc (len);
     if (rpath == NULL)
         return NULL;
 
-    ssnprintf(rpath, len, "%s/%s", g_syspath, path);
+    ssnprintf(rpath, len, "%s/%s", syspath, path);
     return rpath;
 }
 
 int plugin_test_set_procpath(const char *path)
 {
-    g_procpath = path;
+    char *copy = NULL;
+    if (path != NULL) {
+        copy = strdup(path);
+        if (copy == NULL)
+            return ENOMEM;
+    }
+    free(g_procpath);
+    g_procpath = copy;
     return 0;
 }
 
 int plugin_test_set_syspath(const char *path)
 {
-    g_syspath = path;
+    char *copy = NULL;
+    if (path != NULL) {
+        copy = strdup(path);
+        if (copy == NULL)
+            return ENOMEM;
+    }
+    free(g_syspath);
+    g_syspath = copy;
     return 0;
 }
 
@@ -280,11 +410,22 @@ int plugin_test_init(void)
 
 int plugin_test_read(void)
 {
-    if (g_simple_read_cb != NULL)
-        return g_simple_read_cb();
-    if (g_complex_read_cb != 0)
-        return g_complex_read_cb(&g_complex_read_ud);
-    return 0;
+    int ret = 0;
+
+    for (size_t i = 0; i < g_read_cbs_num; i++) {
+        test_read_cb_t *rcb = &g_read_cbs[i];
+        int status = 0;
+        if (rcb->simple_cb != NULL)
+            status = rcb->simple_cb();
+        else if (rcb->complex_cb != NULL)
+            status = rcb->complex_cb(&rcb->ud);
+        if (status != 0) {
+            fprintf(stderr, "read-function '%s' failed.\n", rcb->name);
+            ret = -1;
+        }
+    }
+
+    return ret;
 }
 
 int plugin_test_write(metric_family_t const *fam)
@@ -303,12 +444,7 @@ int plugin_test_notification(const notification_t *n)
 
 int plugin_test_shutdown(void)
 {
-    if (g_complex_read_cb != NULL) {
-        g_complex_read_cb = NULL;
-        if (g_complex_read_ud.free_func != NULL)
-            g_complex_read_ud.free_func(g_complex_read_ud.data);
-        memset(&g_complex_read_ud, 0, sizeof(g_complex_read_ud));
-    }
+    test_read_cb_reset(true);
 
     if (g_shutdown_cb == NULL)
         return 0;
@@ -319,7 +455,6 @@ void plugin_test_reset(void)
 {
     g_config_cb = NULL;
     g_init_cb = NULL;
-    g_simple_read_cb = NULL;
 
     g_write_cb = NULL;
     g_flush_cb = NULL;
@@ -329,10 +464,7 @@ void plugin_test_reset(void)
         g_write_ud.free_func(g_write_ud.data);
     memset(&g_write_ud, 0, sizeof(g_write_ud));
 
-    g_complex_read_cb = NULL;
-    if (g_complex_read_ud.free_func != NULL)
-        g_complex_read_ud.free_func(g_complex_read_ud.data);
-    memset(&g_complex_read_ud, 0, sizeof(g_complex_read_ud));
+    test_read_cb_reset(false);
 
     g_shutdown_cb = NULL;
 
@@ -346,8 +478,12 @@ void plugin_test_reset(void)
         g_log_ud.free_func(g_log_ud.data);
     memset(&g_log_ud, 0, sizeof(g_log_ud));
 
+    free(g_procpath);
     g_procpath = NULL;
+    free(g_syspath);
     g_syspath = NULL;
+
+    mock_context = (plugin_ctx_t)TEST_DEFAULT_CTX;
 
     plugin_test_metrics_reset();
 }
@@ -495,9 +631,7 @@ void plugin_init_ctx(void)
     /* nop */
 }
 
-plugin_ctx_t mock_context = {
-    .interval = TIME_T_TO_CDTIME_T_STATIC(10),
-};
+plugin_ctx_t mock_context = TEST_DEFAULT_CTX;
 
 plugin_ctx_t plugin_get_ctx(void)
 {
@@ -577,13 +711,13 @@ int cf_util_get_match_metric_type(__attribute__((unused)) const config_item_t *c
 int plugin_test_do_read(char *proc_path, char *sys_path, config_item_t *ci, char *expect)
 {
     int status = 0;
+    bool do_shutdown = false;
 
     if (proc_path != NULL) {
         status = plugin_test_set_procpath(proc_path);
         if (status != 0) {
             fprintf(stderr, "plugin_test_set_procpath failed.\n");
-            plugin_test_metrics_reset();
-            return -1;
+            goto error;
         }
     }
 
@@ -591,51 +725,55 @@ int plugin_test_do_read(char *proc_path, char *sys_path, config_item_t *ci, char
         status = plugin_test_set_syspath(sys_path);
         if (status != 0) {
             fprintf(stderr, "plugin_test_set_syspath failed.\n");
-            plugin_test_metrics_reset();
-            return -1;
+            goto error;
         }
     }
+
+    do_shutdown = true;
 
     if (ci != NULL) {
         status = plugin_test_config(ci);
         if (status != 0) {
             fprintf(stderr, "plugin_test_config  failed.\n");
-            plugin_test_metrics_reset();
-            return -1;
+            goto error;
         }
     }
 
     status = plugin_test_init();
     if (status != 0) {
         fprintf(stderr, "plugin_test_init failed.\n");
-        plugin_test_metrics_reset();
-        return -1;
+        goto error;
     }
 
     status = plugin_test_read();
     if (status != 0) {
         fprintf(stderr, "plugin_test_read failed.\n");
-        plugin_test_metrics_reset();
-        return -1;
+        goto error;
     }
+
+    do_shutdown = false;
 
     status = plugin_test_shutdown();
     if (status != 0) {
         fprintf(stderr, "plugin_test_shutdown failed.\n");
-        plugin_test_metrics_reset();
-        return -1;
+        goto error;
     }
 
     if (expect != NULL) {
         status = plugin_test_metrics_cmp(expect);
         if (status != 0) {
             fprintf(stderr, "plugin_test_metrics_cmp failed.\n");
-            plugin_test_metrics_reset();
-            return -1;
+            goto error;
         }
     }
 
     plugin_test_metrics_reset();
 
     return 0;
+
+error:
+    if (do_shutdown)
+        plugin_test_shutdown();
+    plugin_test_metrics_reset();
+    return -1;
 }

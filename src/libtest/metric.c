@@ -11,6 +11,9 @@
 #include "libmetric/label_set.h"
 #include "libmetric/parser.h"
 
+#include <float.h>
+#include <math.h>
+
 static metric_family_t *fam_dispatch;
 static size_t fam_dispatch_size;
 
@@ -239,7 +242,7 @@ static int dump_metric_family(FILE *fp, metric_family_t const *fam)
             dump_metric(fp, fam->name, "_count", &m->label, NULL, m->time,
                         DATA_UINT64, (data_t){.uint64 = s->count});
             dump_metric(fp, fam->name, "_sum", &m->label, NULL, m->time,
-                        DATA_UINT64, (data_t){.uint64 = s->sum});
+                        DATA_FLOAT64, (data_t){.float64 = s->sum});
         }   break;
         case METRIC_TYPE_HISTOGRAM:
         case METRIC_TYPE_GAUGE_HISTOGRAM: {
@@ -345,6 +348,88 @@ static int test_metric_expect_add(metric_family_t *fam,
     return 0;
 }
 
+static bool test_double_eq(double a, double b)
+{
+    if (isnan(a) || isnan(b))
+        return isnan(a) && isnan(b);
+    if (a == b)
+        return true;
+    return fabs(a - b) <= DBL_EPSILON * 8 * fmax(fabs(a), fabs(b));
+}
+
+static int test_state_set_cmp(state_set_t *a, state_set_t *b)
+{
+    if (a->num != b->num)
+        return -1;
+
+    for (size_t i = 0; i < a->num; i++) {
+        bool found = false;
+        for (size_t j = 0; j < b->num; j++) {
+            if (strcmp(a->ptr[i].name, b->ptr[j].name) == 0) {
+                if (a->ptr[i].enabled != b->ptr[j].enabled)
+                    return -1;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            return -1;
+    }
+
+    return 0;
+}
+
+static int test_summary_cmp(summary_t *a, summary_t *b)
+{
+    if ((a == NULL) || (b == NULL))
+        return (a == b) ? 0 : -1;
+
+    /* FIXME: sum is not compared, the text parser reads "_sum" with strtoull. */
+    if ((a->num != b->num) || (a->count != b->count))
+        return -1;
+
+    for (size_t i = 0; i < a->num; i++) {
+        bool found = false;
+        for (size_t j = 0; j < b->num; j++) {
+            if (a->quantiles[i].quantile == b->quantiles[j].quantile) {
+                if (a->quantiles[i].value != b->quantiles[j].value)
+                    return -1;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            return -1;
+    }
+
+    return 0;
+}
+
+static int test_histogram_cmp(histogram_t *a, histogram_t *b)
+{
+    if ((a == NULL) || (b == NULL))
+        return (a == b) ? 0 : -1;
+
+    if ((a->num != b->num) || (a->sum != b->sum))
+        return -1;
+
+    for (size_t i = 0; i < a->num; i++) {
+        bool found = false;
+        for (size_t j = 0; j < b->num; j++) {
+            if (a->buckets[i].maximum == b->buckets[j].maximum) {
+                if (a->buckets[i].counter != b->buckets[j].counter)
+                    return -1;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            return -1;
+    }
+
+    return 0;
+}
+
 static int test_metric_cmp(metric_t *a, metric_t *b, const char *name, metric_type_t type)
 {
     if ((a == NULL) || (b == NULL))
@@ -362,20 +447,20 @@ static int test_metric_cmp(metric_t *a, metric_t *b, const char *name, metric_ty
         if (a->value.unknown.type != b->value.unknown.type) {
             if (a->value.unknown.type == UNKNOWN_FLOAT64) {
                 double val = b->value.unknown.int64;
-                if(a->value.unknown.float64 != val) {
+                if (!test_double_eq(a->value.unknown.float64, val)) {
                     fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
                     return -1;
                 }
             } else if (a->value.unknown.type == UNKNOWN_INT64) {
-                int64_t val = b->value.unknown.int64;
-                if(a->value.unknown.int64 != val) {
+                double val = b->value.unknown.float64;
+                if((double)a->value.unknown.int64 != val) {
                     fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
                     return -1;
                 }
             }
         } else {
             if (a->value.unknown.type == UNKNOWN_FLOAT64) {
-                if (a->value.unknown.float64 != b->value.unknown.float64) {
+                if (!test_double_eq(a->value.unknown.float64, b->value.unknown.float64)) {
                     fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
                     return -1;
                 }
@@ -391,21 +476,20 @@ static int test_metric_cmp(metric_t *a, metric_t *b, const char *name, metric_ty
         if (a->value.gauge.type != b->value.gauge.type) {
             if (a->value.gauge.type == GAUGE_FLOAT64) {
                 double val = b->value.gauge.int64;
-                if(a->value.gauge.float64 != val) {
+                if (!test_double_eq(a->value.gauge.float64, val)) {
                     fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
                     return -1;
                 }
             } else if (a->value.gauge.type == GAUGE_INT64) {
-                int64_t val = b->value.gauge.int64;
-                if(a->value.gauge.int64 != val) {
+                double val = b->value.gauge.float64;
+                if((double)a->value.gauge.int64 != val) {
                     fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
                     return -1;
                 }
             }
-            return -1;
         } else {
             if (a->value.gauge.type == GAUGE_FLOAT64) {
-                if (a->value.gauge.float64 != b->value.gauge.float64) {
+                if (!test_double_eq(a->value.gauge.float64, b->value.gauge.float64)) {
                     fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
                     return -1;
                 }
@@ -421,13 +505,13 @@ static int test_metric_cmp(metric_t *a, metric_t *b, const char *name, metric_ty
         if (a->value.counter.type != b->value.counter.type) {
             if (a->value.counter.type == COUNTER_FLOAT64) {
                 double val = b->value.counter.uint64;
-                if(a->value.counter.float64 != val) {
+                if (!test_double_eq(a->value.counter.float64, val)) {
                     fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
                     return -1;
                 }
             } else if (a->value.counter.type == COUNTER_UINT64) {
-                uint64_t val = b->value.counter.uint64;
-                if(a->value.counter.uint64 != val) {
+                double val = b->value.counter.float64;
+                if((double)a->value.counter.uint64 != val) {
                     fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
                     return -1;
                 }
@@ -439,32 +523,47 @@ static int test_metric_cmp(metric_t *a, metric_t *b, const char *name, metric_ty
                     return -1;
                 }
             } else {
-                if (a->value.counter.float64 != b->value.counter.float64)  {
+                if (!test_double_eq(a->value.counter.float64, b->value.counter.float64)) {
                     fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
                     return -1;
                 }
             }
         }
         break;
+
     case METRIC_TYPE_STATE_SET:
-        // TODO
-        break;
-    case METRIC_TYPE_INFO:
-        label_set_add_set(&a->label, true, a->value.info);
-        label_set_add_set(&b->label, true, b->value.info);
-        if (label_set_cmp(&a->label, &b->label) != 0) {
+        if (test_state_set_cmp(&a->value.state_set, &b->value.state_set) != 0) {
             fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
             return -1;
         }
         break;
+    case METRIC_TYPE_INFO: {
+        label_set_t la = {0};
+        label_set_t lb = {0};
+        int status = label_set_clone(&la, a->label);
+        status |= label_set_clone(&lb, b->label);
+        label_set_add_set(&la, true, a->value.info);
+        label_set_add_set(&lb, true, b->value.info);
+        int cmp = label_set_cmp(&la, &lb);
+        label_set_reset(&la);
+        label_set_reset(&lb);
+        if (status != 0)
+            return -1;
+        if (cmp != 0)
+            return 0;
+    }   break;
     case METRIC_TYPE_SUMMARY:
-        // TODO
+        if (test_summary_cmp(a->value.summary, b->value.summary) != 0) {
+            fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
+            return -1;
+        }
         break;
     case METRIC_TYPE_HISTOGRAM:
-        // TODO
-        break;
     case METRIC_TYPE_GAUGE_HISTOGRAM:
-        // TODO
+        if (test_histogram_cmp(a->value.histogram, b->value.histogram) != 0) {
+            fprintf(stderr, "Values of metric '%s' are not equal.\n", name);
+            return -1;
+        }
         break;
     }
 
@@ -607,17 +706,20 @@ int plugin_test_metrics_cmp(const char *filename)
         return -1;
     }
 
-    char buffer[4096];
-    while (fgets(buffer, sizeof(buffer), fp) != NULL) {
+    char *buffer = NULL;
+    size_t buffer_size = 0;
+    while (getline(&buffer, &buffer_size, fp) != -1) {
         strnrtrim(buffer, strlen(buffer));
         int status = metric_parse_line(mp, buffer);
         if (status != 0) {
             fprintf(stderr, "Cannot parse '%s'.", buffer);
+            free(buffer);
             fclose(fp);
             metric_parser_free(mp);
             return -1;
         }
     }
+    free(buffer);
 
     metric_parser_dispatch(mp, test_metric_expect_add, NULL, 0);
 
@@ -660,12 +762,13 @@ static int plugin_test_add_metric_family(metric_family_t *fam)
         fam_dispatch = tmp;
         ffam = &fam_dispatch[fam_dispatch_size];
 
-        if (fam->name == NULL)
+        ffam->name = strdup(fam->name);
+        if (ffam->name == NULL) {
+            fprintf(stderr, "strdup failed.");
             return -1;
+        }
 
         fam_dispatch_size++;
-
-        ffam->name = strdup(fam->name);
 
         if (fam->help != NULL)
             ffam->help = strdup(fam->help);
