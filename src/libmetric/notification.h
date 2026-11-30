@@ -40,6 +40,8 @@ int notification_init_metric(notification_t *n, severity_t severity,
  */
 int notification_marshal(strbuf_t *buf, notification_t const *n);
 
+int notification_unmarshal(notification_t *n, char const *buf);
+
 /* notification_label_get/notification_annotation_get efficiently looks up
  * and returns the value of the "name" label/annotation. If a label/annotation
  * does not exist, NULL is returned and errno is set to * ENOENT.

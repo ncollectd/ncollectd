@@ -102,7 +102,7 @@ char *label_ndup_value_unescape(const char *value, size_t nv)
 int _label_set_add(label_set_t *labels, bool overwrite, bool unescape,
                     const char *name, size_t sn, const char *value, size_t sv)
 {
-    if ((labels == NULL) || (name == NULL))
+    if ((labels == NULL) || (name == NULL) || (sn == 0))
         return EINVAL;
 
     size_t lower = 0;
@@ -116,7 +116,7 @@ int _label_set_add(label_set_t *labels, bool overwrite, bool unescape,
         } else if (cmp > 0) {
             lower = idx + 1;
         } else {
-            if ((value == NULL) || (value[0] == '\0')) {
+            if ((value == NULL) || (sv == 0) || (value[0] == '\0')) {
                 free(labels->ptr[idx].name);
                 free(labels->ptr[idx].value);
                 if (idx != (labels->num - 1))
@@ -132,7 +132,7 @@ int _label_set_add(label_set_t *labels, bool overwrite, bool unescape,
                 label_pair_t *tmp = realloc(labels->ptr, sizeof(*labels->ptr) * labels->num);
                 if (tmp == NULL) {
                     ERROR("realloc failed.");
-                    return -1;
+                    return ENOMEM;
                 }
                 labels->ptr = tmp;
 
@@ -146,7 +146,7 @@ int _label_set_add(label_set_t *labels, bool overwrite, bool unescape,
                     new_value = sstrndup(value, sv);
                 if (new_value == NULL) {
                     ERROR("strdup failed.");
-                    return -1;
+                    return ENOMEM;
                 }
                 free(labels->ptr[idx].value);
                 labels->ptr[idx].value = new_value;
@@ -157,7 +157,7 @@ int _label_set_add(label_set_t *labels, bool overwrite, bool unescape,
 
     size_t idx = lower;
 
-    if ((value == NULL) || (value[0] == '\0'))
+    if ((value == NULL) || (sv == 0) || (value[0] == '\0'))
         return 0;
 
     if (!label_check_name(name, sn))
@@ -167,7 +167,7 @@ int _label_set_add(label_set_t *labels, bool overwrite, bool unescape,
     label_pair_t *tmp = realloc(labels->ptr, sizeof(labels->ptr[0]) * (labels->num + 1));
     if (tmp == NULL) {
         ERROR("realloc failed.");
-        return -1;
+        return ENOMEM;
     }
     labels->ptr = tmp;
 
@@ -183,7 +183,7 @@ int _label_set_add(label_set_t *labels, bool overwrite, bool unescape,
         ERROR("strdup failed.");
         free(lname);
         free(lvalue);
-        return -ENOMEM;
+        return ENOMEM;
     }
 
     labels->num++;
@@ -200,20 +200,31 @@ int _label_set_add(label_set_t *labels, bool overwrite, bool unescape,
 
 int label_set_add_set(label_set_t *labels, bool overwrite, label_set_t set)
 {
-    if ((labels == NULL) || (set.num == 0))
+    if (labels == NULL)
         return EINVAL;
 
+    int ret = 0;
     for (size_t i = 0; i < set.num; i++) {
         char const *name = set.ptr[i].name;
         char const *value = set.ptr[i].value;
 
-        label_set_add(labels, overwrite, name, value);
+        int status = label_set_add(labels, overwrite, name, value);
+        if (status != 0)
+            ret = status;
+    
     }
-    return 0;
+
+    return ret;
 }
 
 int label_set_rename(label_set_t *labels, char *from, char *to)
 {
+    if ((labels == NULL) || (from == NULL) || (to == NULL))
+        return EINVAL;
+
+    if (!label_check_name(to, strlen(to)))
+        return EINVAL;
+
     label_pair_t *pair_to = label_set_read(*labels, to);
     if (pair_to != NULL)
         return EEXIST;
@@ -425,7 +436,7 @@ int label_set_unmarshal(label_set_t *labels, char const **inout)
         ptr++;
 
         size_t key_len = label_valid_name_len(ptr);
-        if (key_len == 0) {
+        if ((key_len == 0) || (key_len > METRIC_NAME_MAX_LEN)) {
             ret = EINVAL;
             break;
         }
@@ -531,11 +542,14 @@ int label_set_unpack(rbuf_t *rbuf, uint8_t id, label_set_t *set)
     for (size_t i = 0; i < len; i++) {
         char *name = NULL;
         char *value = NULL;
-        status |= label_set_unpack_pair(rbuf, &name, &value);
+
+        status = label_set_unpack_pair(rbuf, &name, &value);
         if (status != 0)
             break;
 
-        label_set_add(set, false, name, value);
+        status = label_set_add(set, false, name, value);
+        if (status != 0)
+            break;
     }
 
     return status;

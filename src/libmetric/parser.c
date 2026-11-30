@@ -425,14 +425,13 @@ static metric_family_t *metric_parse_find_family(metric_parser_t *mp,
 
     size_t metric_len = metric_parser_guest_metric_len(metric, metric_size);
     if (metric_len != metric_size) {
-        // maybe a suffixed metric
-        //  XXX
-    }
-
-    fam = metric_parser_get_family(mp, false, metric, metric_len);
-    if (fam != NULL) {
-        mp->last_fam = fam;
-        return fam;
+        // maybe a suffixed metric, only if the family type admits that suffix
+        fam = metric_parser_get_family(mp, false, metric, metric_len);
+        if ((fam != NULL) &&
+            (metric_parser_type_metric_len(fam->type, metric, metric_size) == metric_len)) {
+            mp->last_fam = fam;
+            return fam;
+        }
     }
 
     fam = metric_parser_get_family(mp, true, metric, metric_size);
@@ -576,6 +575,7 @@ static int metric_parse_metric(metric_parser_t *mp, const char *line)
 
         ptr++;
 
+        /* Require a space after the closing brace of the label set */
         sc = scan_code[(unsigned char)*ptr];
         if (sc != SC_SPACE) {
             label_set_reset(&labels);
@@ -598,8 +598,19 @@ static int metric_parse_metric(metric_parser_t *mp, const char *line)
 
     size_t value_size = ptr - value_number;
     char number[64] = {'0','\0'};
+    if (value_size >= sizeof(number)) {
+        label_set_reset(&labels);
+        return -1;
+    }
     if (value_size > 0)
         sstrnncpy(number, sizeof(number), value_number, value_size);
+ 
+    char *number_end = NULL;
+    (void)strtod(number, &number_end); // FIXME
+    if ((number_end == number) || (*number_end != '\0')) {
+        label_set_reset(&labels);
+        return -1;
+    }
 
     cdtime_t time = 0;
     if (sc == SC_SPACE) {
@@ -609,12 +620,26 @@ static int metric_parse_metric(metric_parser_t *mp, const char *line)
         const char *timestamp = ptr;
         while (scan_code[(unsigned char)*ptr] == SC_DIGIT)
             ptr++;
+
+        /* OpenMetrics timestamps are seconds with an optional fractional part,
+           Prometheus text format timestamps are integer milliseconds. */
+        bool seconds = false;
+        if ((ptr > timestamp) && (*ptr == '.')) {
+            seconds = true;
+            ptr++;
+            while (scan_code[(unsigned char)*ptr] == SC_DIGIT)
+                ptr++;
+        }
         size_t timestamp_size = ptr - timestamp;
         if (timestamp_size > 0) {
-            char buffer[16];
+            char buffer[32];
             sstrnncpy(buffer, sizeof(buffer), timestamp, timestamp_size);
-            unsigned long long tms = strtoull(buffer, NULL, 10);
-            time = MS_TO_CDTIME_T(tms);
+            if (seconds) {
+                time = DOUBLE_TO_CDTIME_T(strtod(buffer, NULL));
+            } else {
+                unsigned long long tms = strtoull(buffer, NULL, 10);
+                time = MS_TO_CDTIME_T(tms);
+            }
         }
     }
 
@@ -663,12 +688,12 @@ static int metric_parse_metric(metric_parser_t *mp, const char *line)
     case METRIC_SUB_TYPE_SUMMARY_COUNT: {
         value_t *value = metric_familty_get_value(fam, &labels, time);
         if (value != NULL)
-            value->summary->count = strtod(number, NULL);
+            value->summary->count = strtoull(number, NULL, 10);
     }   break;
     case METRIC_SUB_TYPE_SUMMARY_SUM: {
         value_t *value = metric_familty_get_value(fam, &labels, time);
         if (value != NULL)
-            value->summary->sum = strtoull(number, NULL, 10);
+            value->summary->sum = strtod(number, NULL);
     }   break;
     case METRIC_SUB_TYPE_SUMMARY_CREATED:
         break;
@@ -907,36 +932,39 @@ int metric_parse_buffer(metric_parser_t *mp, char *buffer, size_t buffer_len)
     if (buffer == NULL) {
         if (strbuf_len(&mp->buf) > 0) {
             int status = metric_parse_line(mp, mp->buf.ptr);
+            strbuf_reset(&mp->buf);
             if (status < 0)
                 return status;
         }
         return 0;
     }
 
+    int ret = 0;
     while (buffer_len > 0) {
         char *end = memchr(buffer, '\n', buffer_len);
         if (end != NULL) {
             size_t line_size = end - buffer;
             mp->lineno += 1;
-            if (line_size > 0) { // FIXME
+            if ((strbuf_len(&mp->buf) + line_size) > 0) {
                 strbuf_putstrn(&mp->buf, buffer, line_size);
 
                 int status = metric_parse_line(mp, mp->buf.ptr);
                 if (status < 0) {
-                    return status;
+                    DEBUG("Cannot parse line %zu: '%s'.", mp->lineno, mp->buf.ptr);
+                    ret = status;
                 }
             }
 
             strbuf_reset(&mp->buf);
-            buffer_len -= line_size; // FIXME +1
-            buffer = end + 1;              // +1
+            buffer_len -= line_size + 1;
+            buffer = end + 1;
         } else {
             strbuf_putstrn(&mp->buf, buffer, buffer_len);
             buffer_len = 0;
         }
     }
 
-    return 0;
+    return ret;
 }
 
 void metric_parser_reset(metric_parser_t *mp)
@@ -1025,8 +1053,9 @@ int metric_parser_dispatch(metric_parser_t *mp, dispatch_metric_family_t dispatc
                 metric_family_free(fam);
                 continue;
             }
-            memcpy(name, fam->name, len);
-            memcpy(name+len, mp->metric_prefix, metric_prefix_size);
+
+            memcpy(name, mp->metric_prefix, metric_prefix_size);
+            memcpy(name+metric_prefix_size, fam->name, len);
             name[len + metric_prefix_size] = '\0';
             free(fam->name);
             fam->name = name;

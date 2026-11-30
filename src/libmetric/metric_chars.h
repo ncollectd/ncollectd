@@ -7,6 +7,9 @@
 extern const char valid_label_chars[256];
 extern const char valid_metric_chars[256];
 
+/* Upper bound for metric and label names parsed into stack buffers. */
+#define METRIC_NAME_MAX_LEN 1024
+
 static inline bool label_check_name (const char *str, size_t sn)
 {
   unsigned const char *s = (unsigned const char *)str;
