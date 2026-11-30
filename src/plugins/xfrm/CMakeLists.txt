@@ -20,7 +20,7 @@ if(BUILD_PLUGIN_XFRM)
     set_target_properties(xfrm PROPERTIES PREFIX "")
 
     add_executable(test_plugin_xfrm EXCLUDE_FROM_ALL xfrm_test.c ${PLUGIN_XFRM_SRC})
-    target_link_libraries(test_plugin_xfrm libtest libmetric libutils)
+    target_link_libraries(test_plugin_xfrm libtest libmetric libutils m)
     add_dependencies(build_tests test_plugin_xfrm)
     add_test(NAME test_plugin_xfrm COMMAND test_plugin_xfrm WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 

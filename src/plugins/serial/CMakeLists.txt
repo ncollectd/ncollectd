@@ -19,7 +19,7 @@ if(BUILD_PLUGIN_SERIAL)
     set_target_properties(serial PROPERTIES PREFIX "")
 
     add_executable(test_plugin_serial EXCLUDE_FROM_ALL serial_test.c ${PLUGIN_SERIAL_SRC})
-    target_link_libraries(test_plugin_serial libtest libmetric libutils)
+    target_link_libraries(test_plugin_serial libtest libmetric libutils m)
     add_dependencies(build_tests test_plugin_serial)
     add_test(NAME test_plugin_serial COMMAND test_plugin_serial WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 

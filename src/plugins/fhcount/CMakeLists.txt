@@ -19,7 +19,7 @@ if(BUILD_PLUGIN_FHCOUNT)
     set_target_properties(fhcount PROPERTIES PREFIX "")
 
     add_executable(test_plugin_fhcount EXCLUDE_FROM_ALL fhcount_test.c ${PLUGIN_FHCOUNT_SRC})
-    target_link_libraries(test_plugin_fhcount libtest libmetric libutils)
+    target_link_libraries(test_plugin_fhcount libtest libmetric libutils m)
     add_dependencies(build_tests test_plugin_fhcount)
     add_test(NAME test_plugin_fhcount COMMAND test_plugin_fhcount WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
