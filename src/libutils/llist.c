@@ -101,6 +101,10 @@ void llist_remove(llist_t *l, llentry_t *e)
     while ((prev != NULL) && (prev->next != e))
         prev = prev->next;
 
+    /* e is not part of the list */
+    if ((prev == NULL) && (l->head != e))
+        return;
+
     if (prev != NULL)
         prev->next = e->next;
     if (l->head == e)

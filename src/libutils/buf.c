@@ -29,7 +29,7 @@ static size_t buf_pagesize(void)
 
 /* buf_resize resizes an dynamic buffer to ensure that "need" bytes can be
  * stored in it. When called with an empty buffer, i.e. buf->size == 0, it will
- * allocate just enough memory to store need+1 bytes. Subsequent calls will
+ * allocate just enough memory to store need bytes. Subsequent calls will
  * only allocate memory when needed, doubling the allocated memory size each
  * time until the page size is reached, then allocating. */
 int buf_resize(buf_t *buf, size_t need)

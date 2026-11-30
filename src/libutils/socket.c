@@ -12,6 +12,9 @@
 #ifdef HAVE_NETINET_IN_H
 #include <netinet/in.h>
 #endif
+#ifdef HAVE_NETINET_TCP_H
+#include <netinet/tcp.h>
+#endif
 
 #include <poll.h>
 
@@ -37,11 +40,12 @@ int socket_listen_unix_stream(const char *file, int backlog, char const *group, 
 
     sa.sun_family = AF_UNIX;
     sstrncpy(sa.sun_path, file, sizeof(sa.sun_path));
-    socklen_t sa_len = strlen(file) + 1 + sizeof(sa_family_t);
+    socklen_t sa_len = offsetof(struct sockaddr_un, sun_path) + strlen(file) + 1;
 
     bool abstract = false;
     if (sa.sun_path[0] == '@') {
         sa.sun_path[0] = '\0';
+        sa_len--; /* Abstract names are not null terminated */
         abstract = true;
     }
 
@@ -185,11 +189,12 @@ int socket_connect_unix_dgram(const char *localpath, const char *path, cdtime_t 
 
     lsa.sun_family = AF_UNIX;
     sstrncpy(lsa.sun_path, localpath, sizeof(lsa.sun_path));
-    socklen_t lsa_len = strlen(localpath) + 1 + sizeof(sa_family_t);
+    socklen_t lsa_len = offsetof(struct sockaddr_un, sun_path) + strlen(localpath) + 1;
 
     bool labstract = false;
     if (lsa.sun_path[0] == '@') {
         lsa.sun_path[0] = '\0';
+        lsa_len--; /* Abstract names are not null terminated */
         labstract = true;
     }
 
@@ -223,9 +228,11 @@ int socket_connect_unix_dgram(const char *localpath, const char *path, cdtime_t 
     struct sockaddr_un sa = {0};
     sa.sun_family = AF_UNIX;
     sstrncpy(sa.sun_path, path, sizeof(sa.sun_path));
-    if (sa.sun_path[0] == '@')
+    socklen_t sa_len = offsetof(struct sockaddr_un, sun_path) + strlen(path) + 1;
+    if (sa.sun_path[0] == '@') {
         sa.sun_path[0] = '\0';
-    socklen_t sa_len = strlen(path) + 1 + sizeof(sa_family_t);
+        sa_len--; /* Abstract names are not null terminated */
+    }
 
     status = connect(fd, (struct sockaddr *)&sa, sa_len);
     if (status != 0) {
@@ -259,7 +266,11 @@ int socket_connect_udp(const char *host, int port, int ttl)
     int fd = -1;
 
     for (struct addrinfo *ai_ptr = ai_list; ai_ptr != NULL; ai_ptr = ai_ptr->ai_next) {
-        fd = socket(ai_ptr->ai_family, ai_ptr->ai_socktype, ai_ptr->ai_protocol);
+        int type = ai_ptr->ai_socktype;
+#ifdef SOCK_CLOEXEC
+        type |= SOCK_CLOEXEC;
+#endif
+        fd = socket(ai_ptr->ai_family, type, ai_ptr->ai_protocol);
         if (fd < 0) {
             ERROR("failed to open socket: %s", STRERRNO);
             continue;
@@ -319,7 +330,6 @@ int socket_listen_tcp(const char *host, int port, int addrfamily, int backlog, b
 #ifdef SOCK_CLOEXEC
         flags |= SOCK_CLOEXEC;
 #endif
-
         fd = socket(ai->ai_family, flags, 0);
         if (fd == -1)
             continue;
@@ -348,10 +358,10 @@ int socket_listen_tcp(const char *host, int port, int addrfamily, int backlog, b
         char str_node[NI_MAXHOST];
         char str_service[NI_MAXSERV];
 
-        getnameinfo(ai->ai_addr, ai->ai_addrlen, str_node, sizeof(str_node),
-                    str_service, sizeof(str_service), NI_NUMERICHOST | NI_NUMERICSERV);
-
-        INFO("Listening on [%s]:%s.", str_node, str_service);
+        if (getnameinfo(ai->ai_addr, ai->ai_addrlen, str_node, sizeof(str_node),
+                        str_service, sizeof(str_service),
+                        NI_NUMERICHOST | NI_NUMERICSERV) == 0)
+            INFO("Listening on [%s]:%s.", str_node, str_service);
         break;
     }
 
@@ -383,7 +393,11 @@ int socket_connect_tcp(const char *host, int port, int keep_idle, int keep_int)
     int fd = -1;
 
     for (struct addrinfo *ai_ptr = ai_list; ai_ptr != NULL; ai_ptr = ai_ptr->ai_next) {
-        fd = socket(ai_ptr->ai_family, ai_ptr->ai_socktype, ai_ptr->ai_protocol);
+        int type = ai_ptr->ai_socktype;
+#ifdef SOCK_CLOEXEC
+        type |= SOCK_CLOEXEC;
+#endif
+        fd = socket(ai_ptr->ai_family, type, ai_ptr->ai_protocol);
         if (fd < 0) {
             ERROR("failed to open socket: %s", STRERRNO);
             continue;
@@ -403,7 +417,7 @@ int socket_connect_tcp(const char *host, int port, int keep_idle, int keep_int)
 #endif
 
 #ifdef TCP_KEEPINTVL
-            if (keep_intvl > 0) {
+            if (keep_int > 0) {
                 status = setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &keep_int, sizeof(keep_int));
                 if (status != 0)
                     WARNING("failed to set socket tcp keepalive interval");
@@ -479,7 +493,7 @@ static void socket_set_keepalive(int fd, int keep_idle, int keep_int)
 #endif
 
 #ifdef TCP_KEEPINTVL
-        if (keep_intvl > 0) {
+        if (keep_int > 0) {
             status = setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &keep_int, sizeof(keep_int));
             if (status != 0)
                 WARNING("failed to set socket tcp keepalive interval");

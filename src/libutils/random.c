@@ -12,6 +12,32 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static bool have_seed;
 static unsigned short seed[3];
 
+ 
+static bool cdrand_seed_urandom(void)
+{
+    int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+
+    uint8_t *ptr = (uint8_t *)seed;
+    size_t left = sizeof(seed);
+    while (left > 0) {
+        ssize_t status = read(fd, ptr, left);
+        if (status < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (status == 0)
+            break;
+        ptr += status;
+        left -= (size_t)status;
+    }
+
+    close(fd);
+    return left == 0;
+}
+
 static void cdrand_seed(void)
 {
     cdtime_t t;
@@ -19,11 +45,12 @@ static void cdrand_seed(void)
     if (have_seed)
         return;
 
-    t = cdtime();
-
-    seed[0] = (unsigned short)t;
-    seed[1] = (unsigned short)(t >> 16);
-    seed[2] = (unsigned short)(t >> 32);
+    if (!cdrand_seed_urandom()) {
+        t = cdtime();
+        seed[0] = (unsigned short)t;
+        seed[1] = (unsigned short)(t >> 16);
+        seed[2] = (unsigned short)(t >> 32);
+    }
 
     have_seed = true;
 }
@@ -61,7 +88,8 @@ long cdrand_range(long min, long max)
 
     range = 1 + max - min;
 
-    r = (long)(0.5 + (cdrand_d() * range));
+    /* cdrand_d() is in [0, 1): r is uniform in [0, range - 1]. */
+    r = (long)(cdrand_d() * range);
     r += min;
 
     return r;

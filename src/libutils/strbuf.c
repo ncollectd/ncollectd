@@ -98,13 +98,10 @@ int strbuf_print(strbuf_t *buf, char const *s)
         return EINVAL;
 
     size_t len = strlen(s);
-    if (unlikely(strbuf_avail(buf) < len)) {
+    if (unlikely(strbuf_need_resize(buf, len))) {
         if (strbuf_resize(buf, len) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     memcpy(buf->ptr + buf->pos, s, len);
     buf->pos += len;
@@ -124,13 +121,10 @@ int strbuf_printf(strbuf_t *buf, char const *format, ...)
         return status;
 
     size_t s_len = (size_t)status;
-    if (unlikely(strbuf_avail(buf) < s_len)) {
+    if (unlikely(strbuf_need_resize(buf, s_len))) {
         if (strbuf_resize(buf, s_len) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     size_t bytes = strbuf_avail(buf);
     if (bytes == 0)
@@ -169,13 +163,10 @@ int strbuf_printn(strbuf_t *buf, char const *s, size_t n)
     if (n == 0)
         return 0;
 
-    if (unlikely(strbuf_avail(buf) < n)) {
+    if (unlikely(strbuf_need_resize(buf, n))) {
         if (strbuf_resize(buf, n) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     memcpy(buf->ptr + buf->pos, s, n);
     buf->pos += n;
@@ -192,9 +183,8 @@ int strbuf_print_escaped(strbuf_t *buf, char const *s, char const *need_escape, 
     size_t s_len = strlen(s);
     while (s_len > 0) {
         size_t valid_len = strcspn(s, need_escape);
-        if (valid_len == s_len) {
+        if (valid_len == s_len)
             return strbuf_print(buf, s);
-        }
         if (valid_len != 0) {
             int status = strbuf_printn(buf, s, valid_len);
             if (status != 0) {
@@ -232,21 +222,12 @@ int strbuf_print_escaped(strbuf_t *buf, char const *s, char const *need_escape, 
 
 int strbuf_putint(strbuf_t *buf, int64_t value)
 {
-    if (strbuf_avail(buf) < ITOA_MAX+1) {
+    if (unlikely(strbuf_need_resize(buf, ITOA_MAX+1))) {
         if (strbuf_resize(buf, ITOA_MAX+1) != 0)
             return ENOMEM;
     }
 
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
-
-    uint64_t uvalue = value;
-    if (value < 0) {
-        uvalue = -value;
-        buf->ptr[buf->pos++] = '-';
-    }
-
-    size_t len = itoa(uvalue, (char *)(buf->ptr + buf->pos));
+    size_t len = itoa(value, (char *)(buf->ptr + buf->pos));
     buf->pos += len;
     buf->ptr[buf->pos] = '\0';
     return 0;
@@ -254,13 +235,10 @@ int strbuf_putint(strbuf_t *buf, int64_t value)
 
 int strbuf_putuint(strbuf_t *buf, uint64_t value)
 {
-    if (strbuf_avail(buf) < ITOA_MAX) {
+    if (unlikely(strbuf_need_resize(buf, ITOA_MAX))) {
         if (strbuf_resize(buf, ITOA_MAX) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     size_t len = uitoa(value, (char *)(buf->ptr + buf->pos));
     buf->pos += len;
@@ -272,13 +250,10 @@ int strbuf_puthex(strbuf_t *buf, uint8_t c)
 {
     static const char *hex = "0123456789abcdef";
 
-    if (strbuf_avail(buf) < 2) {
+    if (unlikely(strbuf_need_resize(buf, 2))) {
         if (strbuf_resize(buf, 2) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     buf->ptr[buf->pos++] = hex[c >> 4];
     buf->ptr[buf->pos++] = hex[c & 0xf];
@@ -288,13 +263,10 @@ int strbuf_puthex(strbuf_t *buf, uint8_t c)
 
 int strbuf_putdouble(strbuf_t *buf, double value)
 {
-    if (strbuf_avail(buf) < DTOA_MAX) {
+    if (unlikely(strbuf_need_resize(buf, DTOA_MAX))) {
         if (strbuf_resize(buf, DTOA_MAX) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     size_t len = dtoa(value, (char *)(buf->ptr + buf->pos), strbuf_avail(buf));
     buf->pos += len;
@@ -304,16 +276,13 @@ int strbuf_putdouble(strbuf_t *buf, double value)
 
 int strbuf_putstrntoupper(strbuf_t *buf, char const *s, size_t len)
 {
-    if (unlikely(strbuf_avail(buf) < len)) {
+    if (unlikely(strbuf_need_resize(buf, len))) {
         if (strbuf_resize(buf, len) != 0)
             return ENOMEM;
     }
 
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
-
     for (size_t i = 0; i < len; i++) {
-        buf->ptr[buf->pos+i] = toupper((int)s[i]);
+        buf->ptr[buf->pos+i] = toupper((unsigned char)s[i]);
     }
 
     buf->pos += len;
@@ -325,13 +294,10 @@ int strbuf_putnescape_json(strbuf_t *buf, char const *str, size_t len)
 {
     static const char *hex = "0123456789abcdef";
 
-    if (unlikely(strbuf_avail(buf) < len)) {
+    if (unlikely(strbuf_need_resize(buf, len))) {
         if (strbuf_resize(buf, len) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     size_t n = 0;
     while (n < len) {
@@ -407,13 +373,10 @@ int strbuf_putnurlencode(strbuf_t *buf, char const *str, size_t len)
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
     };
 
-    if (unlikely(strbuf_avail(buf) < len)) {
+    if (unlikely(strbuf_need_resize(buf, len))) {
         if (strbuf_resize(buf, len) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     size_t n = 0;
     while (n < len) {
@@ -440,13 +403,10 @@ int strbuf_putnurlencode(strbuf_t *buf, char const *str, size_t len)
 
 int strbuf_putnescape_label(strbuf_t *buf, char const *str, size_t len)
 {
-    if (unlikely(strbuf_avail(buf) < len)) {
+    if (unlikely(strbuf_need_resize(buf, len))) {
         if (strbuf_resize(buf, len) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     size_t n = 0;
     while (n < len) {
@@ -490,13 +450,10 @@ int strbuf_putnescape_label(strbuf_t *buf, char const *str, size_t len)
 
 int strbuf_putnescape_squote(strbuf_t *buf, char const *str, size_t len)
 {
-    if (unlikely(strbuf_avail(buf) < len)) {
+    if (unlikely(strbuf_need_resize(buf, len))) {
         if (strbuf_resize(buf, len) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     size_t n = 0;
     while (n < len) {
@@ -541,13 +498,10 @@ int strbuf_putnescape_squote(strbuf_t *buf, char const *str, size_t len)
 
 int strbuf_putnreplace_set(strbuf_t *buf, char const *str, size_t len, char rset[256], char rchar)
 {
-    if (unlikely(strbuf_avail(buf) < len)) {
+    if (unlikely(strbuf_need_resize(buf, len))) {
         if (strbuf_resize(buf, len) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     size_t n = 0;
     while (n < len) {
@@ -572,13 +526,10 @@ int strbuf_putnreplace_set(strbuf_t *buf, char const *str, size_t len, char rset
 
 int strbuf_putnescape_set(strbuf_t *buf, char const *str, size_t len, char eset[256], char echar)
 {
-    if (unlikely(strbuf_avail(buf) < len)) {
+    if (unlikely(strbuf_need_resize(buf, len))) {
         if (strbuf_resize(buf, len) != 0)
             return ENOMEM;
     }
-
-    if (unlikely(buf->ptr == NULL))
-        return ENOMEM;
 
     size_t n = 0;
     while (n < len) {

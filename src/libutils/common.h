@@ -12,6 +12,8 @@
 #include <string.h>
 #include "libutils/time.h"
 
+#include <poll.h>
+
 #ifdef HAVE_PWD_H
 #    include <pwd.h>
 #endif
@@ -168,8 +170,8 @@ char *sstrerror(int errnum, char *buf, size_t buflen);
  *   `count'       Number of bytes in the buffer.
  *
  * RETURN VALUE
- *   Zero upon success or non-zero if an error occurred. `errno' is set in this
- *   case.
+ *   Zero upon success or -1 if an error occurred. `errno' is set in this
+ *   case (ECONNRESET if end of file is reached before `count' bytes are read).
  */
 static inline ssize_t sread(int fd, void *buf, size_t count)
 {
@@ -179,14 +181,25 @@ static inline ssize_t sread(int fd, void *buf, size_t count)
     while (nleft > 0) {
         ssize_t status = read(fd, (void *)ptr, nleft);
 
-        if ((status < 0) && ((errno == EAGAIN) || (errno == EINTR)))
+        if ((status < 0) && (errno == EINTR))
             continue;
 
-        if (status < 0)
-            return status;
+        if ((status < 0) && (errno == EAGAIN)) {
+            /* Wait until the descriptor is readable instead of spinning. */
+            struct pollfd rfd = { .fd = fd, .events = POLLIN };
+            if ((poll(&rfd, 1, -1) < 0) && (errno != EINTR))
+                return -1;
+            continue;
+        }
 
-        if (status == 0)
+        if (status < 0)
             return -1;
+
+        if (status == 0) {
+            /* End of file before all bytes were read. */
+            errno = ECONNRESET;
+            return -1;
+        }
 
         assert((0 > status) || (nleft >= (size_t)status));
 
@@ -211,8 +224,7 @@ static inline ssize_t sread(int fd, void *buf, size_t count)
  *   `count'       Number of bytes in the buffer.
  *
  * RETURN VALUE
- *   Zero upon success or non-zero if an error occurred. `errno' is set in this
- *   case.
+ *   Zero upon success or -1 if an error occurred. `errno' is set in this case.
  */
 ssize_t swrite(int fd, const void *buf, size_t count);
 /*
@@ -564,6 +576,12 @@ static inline ssize_t strtouint(const char *string, uint64_t *ret_value)
     if ((string == NULL) || (ret_value == NULL))
         return EINVAL;
 
+    const char *ptr = string;
+    while (isspace((unsigned char)*ptr))
+        ptr++;
+    if (*ptr == '-')
+        return -1;
+
     errno = 0;
     char *endptr = NULL;
     uint64_t tmp = (uint64_t)strtoull(string, &endptr, /* base = */ 0);
@@ -577,6 +595,12 @@ static inline ssize_t strtouint(const char *string, uint64_t *ret_value)
 static inline uint64_t atoull(const char *string)
 {
     if (string == NULL)
+        return 0;
+
+    const char *ptr = string;
+    while (isspace((unsigned char)*ptr))
+        ptr++;
+    if (*ptr == '-')
         return 0;
 
     errno = 0;
@@ -600,6 +624,8 @@ static inline ssize_t strtodouble(const char *string, double *ret_value)
     double tmp = (double )strtod(string, &endptr);
     if (errno != 0) {
         return errno;
+    } else if (endptr == string) {
+        return EINVAL;
     } else if ((endptr != NULL) && (*endptr != '\0')) {
         return EINVAL;
     }

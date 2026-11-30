@@ -61,8 +61,18 @@ typedef uint64_t cdtime_t;
 #define CDTIME_T_TO_DOUBLE(t)                                                  \
   (double) { ((double)(t)) / 1073741824.0 }
 #define DOUBLE_TO_CDTIME_T_STATIC(d) ((cdtime_t)((d)*1073741824.0))
+
+static inline cdtime_t double_to_cdtime_t(double d)
+{
+    if (!(d > 0.0))
+        return 0;
+    if (d >= 17179869184.0) /* 2^34 */
+        return CDTIME_DOOMSDAY;
+    return DOUBLE_TO_CDTIME_T_STATIC(d);
+}
+
 #define DOUBLE_TO_CDTIME_T(d)                                                  \
-  (cdtime_t) { DOUBLE_TO_CDTIME_T_STATIC(d) }
+  (cdtime_t) { double_to_cdtime_t(d) }
 
 #define CDTIME_T_TO_TIMEVAL(t)                                                 \
   (struct timeval) {                                                           \
@@ -70,7 +80,7 @@ typedef uint64_t cdtime_t;
     .tv_usec = (suseconds_t)((((t)&0x3fffffff) * 1000000 + (1 << 29)) >> 30),  \
   }
 #define TIMEVAL_TO_CDTIME_T(tv)                                                \
-  US_TO_CDTIME_T(1000000 * (tv)->tv_sec + (tv)->tv_usec)
+  US_TO_CDTIME_T(1000000ULL * (uint64_t)(tv)->tv_sec + (uint64_t)(tv)->tv_usec)
 
 #define CDTIME_T_TO_TIMESPEC(t)                                                \
   (struct timespec) {                                                          \

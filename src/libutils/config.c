@@ -146,7 +146,14 @@ int cf_util_get_int(const config_item_t *ci, int *ret_value)
         return -1;
     }
 
-    *ret_value = (int)ci->values[0].value.number;
+    double number = ci->values[0].value.number;
+    if (!isfinite(number) || (number < (double)INT_MIN) || (number > (double)INT_MAX)) {
+        PLUGIN_ERROR("The numeric argument of the '%s' option in %s:%d is out of range.",
+                     ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    *ret_value = (int)number;
 
     return 0;
 }
@@ -162,7 +169,14 @@ int cf_util_get_unsigned_int(const config_item_t *ci, unsigned int *ret_value)
         return -1;
     }
 
-    *ret_value = (unsigned int)ci->values[0].value.number;
+    double number = ci->values[0].value.number;
+    if (!isfinite(number) || (number < 0.0) || (number > (double)UINT_MAX)) {
+        PLUGIN_ERROR("The numeric argument of the '%s' option in %s:%d is out of range.",
+                     ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    *ret_value = (unsigned int)number;
 
     return 0;
 }
@@ -211,6 +225,9 @@ int cf_util_get_double_array(const config_item_t *ci, size_t *ret_size, double *
     for (int i=0 ; i < ci->values_num; i++) {
         values[i] = ci->values[i].value.number;
     }
+
+    if (*ret_values != NULL)
+        free(*ret_values);
 
     *ret_values = values;
     *ret_size = ci->values_num;
@@ -346,6 +363,14 @@ int cf_util_get_cdtime(const config_item_t *ci, cdtime_t *ret_value)
         return -1;
     }
 
+    /* cdtime_t has 34 bits for the seconds. */
+    if (!isfinite(ci->values[0].value.number) ||
+        (ci->values[0].value.number >= (double)(1ULL << 34))) {
+        PLUGIN_ERROR("The numeric argument of the '%s' option in %s:%d is out of range.",
+                      ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
     *ret_value = DOUBLE_TO_CDTIME_T(ci->values[0].value.number);
 
     return 0;
@@ -398,7 +423,7 @@ int cf_util_get_metric_type(const config_item_t *ci, int allow, metric_type_t *r
             nallows++;
     }
 
-    char buffer[256];
+    char buffer[256] = {0};
     strbuf_t buf = STRBUF_CREATE_FIXED(buffer, sizeof(buffer));
 
     strbuf_printf(&buf, "The '%s' option in %s:%d must be: ",
@@ -529,14 +554,22 @@ int cf_util_get_flags(const config_item_t *ci, cf_flags_t *flags_set, size_t fla
             continue;
         }
 
+        bool found = false;
         for (size_t j = 0; j < flags_set_size; j++)  {
             if (!strcasecmp(flags_set[j].option, option)) {
+                found = true;
                 if (negate) {
                     *flags &= ~flags_set[j].flag;
                 } else {
                     *flags |= flags_set[j].flag;
                 }
             }
+        }
+
+        if (!found) {
+            PLUGIN_ERROR("Unknown flag '%s' in option '%s' in %s:%d.",
+                         option, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+            return -1;
         }
     }
 

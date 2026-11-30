@@ -237,13 +237,13 @@ int escape_string(char *buffer, size_t buffer_size)
         if (buffer[i] == 0) {
             break;
         } else if ((buffer[i] == '"') || (buffer[i] == '\\')) {
-            if (j > (buffer_size - 4))
+            if ((j + 4) > buffer_size)
                 break;
             temp[j] = '\\';
             temp[j + 1] = buffer[i];
             j += 2;
         } else {
-            if (j > (buffer_size - 3))
+            if ((j + 3) > buffer_size)
                 break;
             temp[j] = buffer[i];
             j++;
@@ -343,7 +343,7 @@ void replace_special(char *buffer, size_t buffer_size)
     for (size_t i = 0; i < buffer_size; i++) {
         if (buffer[i] == 0)
             return;
-        if ((!isalnum((int)buffer[i])) && (buffer[i] != '-'))
+        if ((!isalnum((unsigned char)buffer[i])) && (buffer[i] != '-'))
             buffer[i] = '_';
     }
 }
@@ -400,7 +400,7 @@ ssize_t swrite(int fd, const void *buf, size_t count)
 
     if (fd < 0) {
         errno = EINVAL;
-        return errno;
+        return -1;
     }
 
     /* checking for closed peer connection */
@@ -421,11 +421,19 @@ ssize_t swrite(int fd, const void *buf, size_t count)
     while (nleft > 0) {
         ssize_t status = write(fd, (const void *)ptr, nleft);
 
-        if ((status < 0) && ((errno == EAGAIN) || (errno == EINTR)))
+        if ((status < 0) && (errno == EINTR))
             continue;
 
+        if ((status < 0) && (errno == EAGAIN)) {
+            /* Wait until the descriptor is writable instead of spinning. */
+            struct pollfd wfd = { .fd = fd, .events = POLLOUT };
+            if ((poll(&wfd, 1, -1) < 0) && (errno != EINTR))
+                return -1;
+            continue;
+        }
+
         if (status < 0)
-            return errno ? errno : status;
+            return -1;
 
         nleft = nleft - ((size_t)status);
         ptr = ptr + ((size_t)status);
@@ -448,22 +456,37 @@ int parse_uinteger(const char *value_orig, uint64_t *ret_value)
         return ENOMEM;
     value_len = strlen(value);
 
-    while ((value_len > 0) && isspace((int)value[value_len - 1])) {
+    while ((value_len > 0) && isspace((unsigned char)value[value_len - 1])) {
         value[value_len - 1] = '\0';
         value_len--;
     }
 
-    *ret_value= (uint64_t)strtoull(value, &endptr, 0);
+    char *ptr = value;
+    while (isspace((unsigned char)*ptr))
+        ptr++;
+    if (*ptr == '-') {
+        ERROR("Negative value for unsigned integer: \"%s\".", value);
+        free(value);
+        return -1;
+    }
+
+    errno = 0;
+    uint64_t tmp = (uint64_t)strtoull(value, &endptr, 0);
 
     if (value == endptr) {
-        ERROR("parse_integer: Failed to parse string as integer: \"%s\".", value);
+        ERROR("Failed to parse string as integer: \"%s\".", value);
+        free(value);
+        return -1;
+    } else if (errno != 0) {
+        ERROR("Failed to parse string as integer: \"%s\": %s.", value, STRERRNO);
         free(value);
         return -1;
     } else if ((NULL != endptr) && ('\0' != *endptr)) {
-        INFO("parse_value: Ignoring trailing garbage \"%s\" after integer value. "
+        INFO("Ignoring trailing garbage \"%s\" after integer value. "
              "Input string was \"%s\".", endptr, value_orig);
     }
 
+    *ret_value = tmp;
     free(value);
     return 0;
 }
@@ -503,22 +526,28 @@ int parse_double(const char *value_orig, double *ret_value)
         return ENOMEM;
     value_len = strlen(value);
 
-    while ((value_len > 0) && isspace((int)value[value_len - 1])) {
+    while ((value_len > 0) && isspace((unsigned char)value[value_len - 1])) {
         value[value_len - 1] = '\0';
         value_len--;
     }
 
-    *ret_value = (double)strtod(value, &endptr);
+    errno = 0;
+    double tmp = (double)strtod(value, &endptr);
 
     if (value == endptr) {
-        ERROR("parse_double: Failed to parse string as double: \"%s\".", value);
+        ERROR("Failed to parse string as double: \"%s\".", value);
+        free(value);
+        return -1;
+    } else if (errno != 0) {
+        ERROR("Failed to parse string as double: \"%s\": %s.", value, STRERRNO);
         free(value);
         return -1;
     } else if ((NULL != endptr) && ('\0' != *endptr)) {
-        INFO("parse_double: Ignoring trailing garbage \"%s\" after double value. "
+        INFO("Ignoring trailing garbage \"%s\" after double value. "
              "Input string was \"%s\".", endptr, value_orig);
     }
 
+     *ret_value = tmp;
     free(value);
     return 0;
 }
@@ -550,11 +579,16 @@ ssize_t read_file_at(int dir_fd, char const *pathname, char *buf, size_t count)
         return -1;
     }
 
-    ssize_t size = read(fd, buf, count-1);
-    if (size <= 0) {
+    ssize_t size;
+    do {
+        size = read(fd, buf, count-1);
+    } while ((size < 0) && (errno == EINTR));
+
+    if (size < 0) {
+        int status = errno;
         buf[0] = '\0';
         close(fd);
-        return -errno;
+        return -status;
     }
 
     buf[size] = '\0';
