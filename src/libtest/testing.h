@@ -4,6 +4,7 @@
 #pragma once
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,16 +51,17 @@ static int check_count__;
 
 #define EXPECT_EQ_STR(expect, actual)                                                    \
     do {                                                                                 \
-        /* Evaluate 'actual' only once. */                                               \
-        const char *got__ = actual;                                                      \
-        if ((expect == NULL) != (got__ == NULL)) {                                       \
+        /* Evaluate 'expect' and 'actual' only once. */                                  \
+        const char *want__ = (expect);                                                   \
+        const char *got__ = (actual);                                                    \
+        if ((want__ == NULL) != (got__ == NULL)) {                                       \
             printf("not ok %i - %s = \"%s\", want \"%s\"\n", ++check_count__,            \
-                         #actual, got__ ? got__ : "(null)", expect ? expect : "(null)"); \
+                         #actual, got__ ? got__ : "(null)", want__ ? want__ : "(null)"); \
             return -1;                                                                   \
         }                                                                                \
-        if ((expect != NULL) && (strcmp(expect, got__) != 0)) {                          \
+        if ((want__ != NULL) && (strcmp(want__, got__) != 0)) {                          \
             printf("not ok %i - %s = \"%s\", want \"%s\"\n", ++check_count__,            \
-                         #actual, got__, expect);                                        \
+                         #actual, got__, want__);                                        \
             return -1;                                                                   \
         }                                                                                \
         printf("ok %i - %s = \"%s\"\n", ++check_count__, #actual,                        \
@@ -68,8 +70,8 @@ static int check_count__;
 
 #define EXPECT_EQ_INT_STR(expect, actual, str)                                           \
     do {                                                                                 \
-        int want__ = (int)expect;                                                        \
-        int got__ = (int)actual;                                                         \
+        int want__ = (int)(expect);                                                      \
+        int got__ = (int)(actual);                                                       \
         if (got__ != want__) {                                                           \
             printf("not ok %i - %s = %d, want %d\n", ++check_count__, str,               \
                          got__, want__);                                                 \
@@ -83,8 +85,8 @@ static int check_count__;
 
 #define EXPECT_EQ_UINT64(expect, actual)                                                 \
     do {                                                                                 \
-        uint64_t want__ = (uint64_t)expect;                                              \
-        uint64_t got__ = (uint64_t)actual;                                               \
+        uint64_t want__ = (uint64_t)(expect);                                            \
+        uint64_t got__ = (uint64_t)(actual);                                             \
         if (got__ != want__) {                                                           \
             printf("not ok %i - %s = %" PRIu64 ", want %" PRIu64 "\n",                   \
                          ++check_count__, #actual, got__, want__);                       \
@@ -93,10 +95,22 @@ static int check_count__;
         printf("ok %i - %s = %" PRIu64 "\n", ++check_count__, #actual, got__);           \
     } while (0)
 
+#define EXPECT_EQ_INT64(expect, actual)                                                  \
+    do {                                                                                 \
+        int64_t want__ = (int64_t)(expect);                                              \
+        int64_t got__ = (int64_t)(actual);                                               \
+        if (got__ != want__) {                                                           \
+            printf("not ok %i - %s = %" PRId64 ", want %" PRId64 "\n",                   \
+                         ++check_count__, #actual, got__, want__);                       \
+            return -1;                                                                   \
+        }                                                                                \
+        printf("ok %i - %s = %" PRId64 "\n", ++check_count__, #actual, got__);           \
+    } while (0)
+
 #define EXPECT_EQ_PTR(expect, actual)                                                    \
     do {                                                                                 \
-        void *want__ = expect;                                                           \
-        void *got__ = actual;                                                            \
+        void const *want__ = (expect);                                                   \
+        void const *got__ = (actual);                                                    \
         if (got__ != want__) {                                                           \
             printf("not ok %i - %s = %p, want %p\n", ++check_count__, #actual,           \
                          got__, want__);                                                 \
@@ -107,8 +121,8 @@ static int check_count__;
 
 #define EXPECT_EQ_DOUBLE_STR(expect, actual, str)                                        \
     do {                                                                                 \
-        double want__ = (double)expect;                                                  \
-        double got__ = (double)actual;                                                   \
+        double want__ = (double)(expect);                                                \
+        double got__ = (double)(actual);                                                 \
         if ((isnan(want__) && !isnan(got__)) ||                                          \
                 (!isnan(want__) && isnan(got__))) {                                      \
             printf("not ok %i - %s = %.15g, want %.15g\n", ++check_count__, str,         \
