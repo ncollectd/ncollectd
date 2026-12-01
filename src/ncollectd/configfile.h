@@ -69,9 +69,8 @@ void cf_unregister(const char *type);
  *              pointer.
  *
  * NOTES
- *  `cf_unregister' will be called for `type' to make sure only one record
- *  exists for each `type' at any time. This means that `cf_register' may be
- *  called multiple times, but only the last call will have an effect.
+ *  Registering the same `type' more than once does not replace the previous
+ *  record: only the first registered callback for `type' will be called.
  */
 
 int cf_register(const char *type, int (*callback)(config_item_t *));

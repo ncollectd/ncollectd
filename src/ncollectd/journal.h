@@ -6,6 +6,8 @@
 #include "libutils/avltree.h"
 #include "libutils/complain.h"
 
+#include <stdatomic.h>
+
 typedef enum {
     JOURNAL_NEW = 0,
     JOURNAL_INIT,
@@ -160,11 +162,24 @@ typedef struct {
 
 struct journal_thread_s {
     char *name;
-    bool loop;
+    atomic_bool loop;
     pthread_t thread;
     journal_ctx_t *ctx;
     journal_thread_t *next;
 };
+
+/*
+ * On-disk format notes:
+ *  - All the structures (message headers, the uint64_t offsets of the .idx
+ *    files, checkpoints and the metastore) are written as native structs, so
+ *    a journal is only readable on hosts with the same endianness and ABI.
+ *  - tv_sec is stored in 32 bits (truncated after 2106).
+ *  - Messages have no checksum: only the header magic and lengths are
+ *    validated when reading.
+ *  - With the default safety (JOURNAL_ALMOST_SAFE) messages and checkpoints
+ *    are not fdatasync()ed, so after a power loss the most recent messages may
+ *    be lost or replayed.
+ */
 
 typedef struct {
     uint32_t reserved;

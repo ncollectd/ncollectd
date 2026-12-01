@@ -56,7 +56,7 @@ typedef struct read_func_s read_func_t;
 #endif
 static c_heap_t *read_heap;
 static llist_t *read_list;
-static int read_loop = 1;
+static atomic_int read_loop = 1;
 static pthread_mutex_t read_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t read_cond = PTHREAD_COND_INITIALIZER;
 static pthread_t *read_threads;
@@ -196,8 +196,10 @@ static void *plugin_read_thread(void __attribute__((unused)) * args)
          * intervals in which it will be called. */
         if (status != 0) {
             rf->rf_effective_interval *= 2;
+            /* Never back off to an interval shorter than the plugin's one. */
             if (rf->rf_effective_interval > max_read_interval)
-                rf->rf_effective_interval = max_read_interval;
+                rf->rf_effective_interval = max_read_interval > rf->rf_interval ?
+                                            max_read_interval : rf->rf_interval;
 
             NOTICE("read-function of plugin '%s' failed. Will suspend it for %.3f seconds.",
                    rf->rf_name, CDTIME_T_TO_DOUBLE(rf->rf_effective_interval));
@@ -339,8 +341,9 @@ static void destroy_read_heap(void)
         rf = c_heap_get_root(read_heap);
         if (rf == NULL)
             break;
+        plugin_stats_remove(&read_stats, rf->stats);
+        rf->stats = NULL;
         free(rf->rf_name);
-        free(rf->stats);
         destroy_callback((callback_func_t *)rf);
     }
 
@@ -564,6 +567,14 @@ int plugin_read_all_once(void)
         if (rf == NULL)
             break;
 
+        if (rf->rf_type == RF_REMOVE) {
+            plugin_stats_remove(&read_stats, rf->stats);
+            rf->stats = NULL;
+            free(rf->rf_name);
+            destroy_callback((void *)rf);
+            continue;
+        }
+
         plugin_ctx_t old_ctx = plugin_set_ctx(rf->rf_ctx);
 
         int status = 0;
@@ -582,6 +593,8 @@ int plugin_read_all_once(void)
             return_status = -1;
         }
 
+        plugin_stats_remove(&read_stats, rf->stats);
+        rf->stats = NULL;
         free(rf->rf_name);
         destroy_callback((void *)rf);
     }
@@ -604,9 +617,16 @@ int plugin_init_read(void)
     /* Start read-threads */
     if (read_heap != NULL) {
         const char *rt = global_option_get("read-threads");
-        int num = atoi(rt);
+        char *endptr = NULL;
+        errno = 0;
+        long num = (rt != NULL) ? strtol(rt, &endptr, 10) : 5;
+        if ((rt != NULL) && ((errno != 0) || (endptr == rt) || (*endptr != '\0') ||
+                             ((num <= 0) && (num != -1)))) {
+            ERROR("Invalid value '%s' for 'read-threads', using 5.", rt);
+            num = 5;
+        }
         if (num != -1)
-            start_read_threads((num > 0) ? ((size_t)num) : 5);
+            start_read_threads((size_t)num);
     }
 
     return 0;

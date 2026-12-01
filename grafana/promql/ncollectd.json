@@ -178,7 +178,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(ncollectd_metrics_dispached_total{hostname=\"${hostname}\"}[$__rate_interval])",
+          "expr": "rate(ncollectd_metrics_dispatched_total{hostname=\"${hostname}\"}[$__rate_interval])",
           "instant": false,
           "legendFormat": "metrics/s",
           "range": true,
@@ -190,7 +190,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(ncollectd_notifications_dispached_total{hostname=\"${hostname}\"}[$__rate_interval])",
+          "expr": "rate(ncollectd_notifications_dispatched_total{hostname=\"${hostname}\"}[$__rate_interval])",
           "hide": false,
           "instant": false,
           "legendFormat": "notifications/s",

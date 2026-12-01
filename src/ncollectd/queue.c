@@ -138,9 +138,11 @@ int queue_enqueue(queue_t *queue, const char *plugin, queue_elem_t *ins_head)
         /* Select a random element to drop between the last position in the slowest
          * thread's queue and queue posititon "limit_low". This makes sure that
          * write plugins that do not let the queue get longer than "limit_low"
-         * will never drop values, regardless of what other plugins do. */
-        long drop_pos = cdrand_u() % (slowest_thread->queue_length - queue->limit_low)
-                        + queue->limit_low;
+         * will never drop values, regardless of what other plugins do.
+         * Position 0 is the shared queue tail, which must never be dropped,
+         * so the lower bound is at least 1. */
+        long limit_low = queue->limit_low > 0 ? queue->limit_low : 1;
+        long drop_pos = cdrand_u() % (slowest_thread->queue_length - limit_low) + limit_low;
 
         /* Walk the queue and count elements until element number drop_pos is
          * found. to_drop will point to the element in question and to_spare
@@ -197,6 +199,13 @@ queue_elem_t *queue_dequeue(queue_t *queue, queue_thread_t *writer, cdtime_t abs
 
     elem = writer->head;
     if (elem == NULL) {
+        /* Re-check 'loop' with the lock held: queue_thread_stop() clears it and
+         * broadcasts under this same lock, so the wake-up cannot be lost. */
+        if (!writer->loop) {
+            pthread_mutex_unlock(&queue->lock);
+            return NULL;
+        }
+
         if (abstime > 0) {
             /* coverity[BAD_CHECK_OF_WAIT_COND] */
             pthread_cond_timedwait(&queue->cond, &queue->lock, &CDTIME_T_TO_TIMESPEC(abstime));
@@ -395,7 +404,7 @@ int queue_thread_stop(queue_t *queue, const char *name)
             }
         }
 
-        free(to_stop->name);
+        char *thread_name = to_stop->name;
 
         /* Drop references to all remaining queue elements */
         if (to_stop->head != NULL) {
@@ -408,6 +417,8 @@ int queue_thread_stop(queue_t *queue, const char *name)
             queue->free_thread_cb(to_stop);
         else
             free(to_stop);
+
+        free(thread_name);
         to_stop = next;
     }
 

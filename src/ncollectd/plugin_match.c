@@ -416,6 +416,10 @@ int plugin_match_metric_family_set_add(match_metric_family_set_t *set,
                                        match_metric_type_t type, label_set_t *labels,
                                        char const *svalue, __attribute__((unused)) cdtime_t t)
 {
+    if (unlikely((name == NULL) || (labels == NULL))) {
+        PLUGIN_ERROR("Missing metric name or labels.");
+        return -1;
+    }
 
     match_metric_family_t *mfam = NULL;
     int status = c_avl_get(set->tree, name, (void *)&mfam);
@@ -426,13 +430,11 @@ int plugin_match_metric_family_set_add(match_metric_family_set_t *set,
             return -1;
         }
 
-        if (name != NULL) {
-            mfam->name = strdup(name);
-            if (mfam->name == NULL) {
-                PLUGIN_ERROR("strdup failed.");
-                free(mfam);
-                return -1;
-            }
+        mfam->name = strdup(name);
+        if (mfam->name == NULL) {
+            PLUGIN_ERROR("strdup failed.");
+            free(mfam);
+            return -1;
         }
 
         if (help != NULL) {
@@ -470,6 +472,12 @@ int plugin_match_metric_family_set_add(match_metric_family_set_t *set,
 
         status = c_avl_insert(set->tree, mfam->name, mfam);
         if (unlikely(status != 0)) {
+            PLUGIN_ERROR("avl insert failed.");
+            c_avl_destroy(mfam->metrics);
+            free(mfam->name);
+            free(mfam->help);
+            free(mfam->unit);
+            free(mfam);
             return -1;
         }
     }
@@ -483,13 +491,20 @@ int plugin_match_metric_family_set_add(match_metric_family_set_t *set,
             return -1;
         }
 
-        label_set_clone(&mm->label, *labels);
+        if (unlikely(label_set_clone(&mm->label, *labels) != 0)) {
+            PLUGIN_ERROR("label_set_clone failed.");
+            label_set_reset(&mm->label);
+            free(mm);
+            return -1;
+        }
 
         match_metric_value_reset(mm, type);
 
         status = c_avl_insert(mfam->metrics, &mm->label, mm);
         if (unlikely(status != 0)) {
             PLUGIN_ERROR("avl insert failed.");
+            label_set_reset(&mm->label);
+            free(mm);
             return -1;
         }
     }
