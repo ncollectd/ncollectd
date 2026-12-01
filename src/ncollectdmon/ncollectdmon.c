@@ -35,59 +35,97 @@
 #define NCOLLECTDMON_PIDFILE LOCALSTATEDIR "/run/ncollectdmon.pid"
 #endif
 
+#ifndef O_NOFOLLOW
+#define O_NOFOLLOW 0
+#endif
+
+#ifndef NCOLLECTDMON_STOP_TIMEOUT
+#define NCOLLECTDMON_STOP_TIMEOUT 60
+#endif
+
 #ifndef WCOREDUMP
 #define WCOREDUMP(s) 0
 #endif
 
-static int loop;
-static int restart;
-
-static int dev_null;
-static int fd_in;
-static int fd_out;
-static int fd_err;
+static volatile sig_atomic_t loop;
+static volatile sig_atomic_t restart;
+static volatile sig_atomic_t stop_timeout;
 
 static const char *pidfile;
-static pid_t ncollectd_pid;
+static volatile sig_atomic_t ncollectd_pid;
 
-__attribute__((noreturn)) static void exit_usage(const char *name)
+__attribute__((noreturn)) static void exit_usage(const char *name, int status)
 {
-    printf("Usage: %s <options> [-- <ncollectd options>]\n"
-                 "\nAvailable options:\n"
-                 "  -h               Display this help and exit.\n"
-                 "  -c <path>  Path to the ncollectd binary.\n"
-                 "  -P <file>  PID-file.\n"
-                 "\nFor <ncollectd options> see ncollectd.conf(5).\n"
-                 "\n" PACKAGE_NAME " " PACKAGE_VERSION "\n",
-                 name);
-    exit(0);
+    fprintf((status == EXIT_SUCCESS) ? stdout : stderr,
+            "Usage: %s <options> [-- <ncollectd options>]\n"
+            "\nAvailable options:\n"
+            "  -h         Display this help and exit.\n"
+            "  -c <path>  Path to the ncollectd binary.\n"
+            "  -P <file>  PID-file.\n"
+            "\nFor <ncollectd options> see ncollectd.conf(5).\n"
+            "\n" PACKAGE_NAME " " PACKAGE_VERSION "\n",
+            name);
+    exit(status);
 }
 
-static int pidfile_create(void)
+static int pidfile_open(void)
 {
-    FILE *file;
-
     if (pidfile == NULL)
         pidfile = NCOLLECTDMON_PIDFILE;
 
-    if ((file = fopen(pidfile, "w")) == NULL) {
+    int fd = open(pidfile, O_WRONLY | O_CREAT | O_NOFOLLOW, 0644);
+    if (fd < 0) {
         syslog(LOG_ERR, "Error: couldn't open PID-file (%s) for writing: %s",
                          pidfile, strerror(errno));
         return -1;
     }
 
-    fprintf(file, "%d\n", (int)getpid());
-    fclose(file);
+    struct flock lock = {
+        .l_type = F_WRLCK,
+        .l_whence = SEEK_SET,
+        .l_start = 0,
+        .l_len = 0,
+    };
+    if (fcntl(fd, F_SETLK, &lock) != 0) {
+        syslog(LOG_ERR, "Error: couldn't lock PID-file (%s), "
+                        "is another instance running?: %s", pidfile, strerror(errno));
+        close(fd);
+        return -1;
+    }
+
+    /* Do not leak the descriptor (and the lock) to ncollectd. */
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+
+    return fd;
+}
+
+static int pidfile_write(int fd)
+{
+    if (ftruncate(fd, 0) != 0) {
+        syslog(LOG_ERR, "Error: couldn't truncate PID-file (%s): %s", pidfile, strerror(errno));
+        close(fd);
+        return -1;
+    }
+
+    char buf[32];
+    int len = snprintf(buf, sizeof(buf), "%d\n", (int)getpid());
+
+    if (write(fd, buf, len) != len) {
+        syslog(LOG_ERR, "Error: couldn't write PID-file (%s): %s", pidfile, strerror(errno));
+        close(fd);
+        return -1;
+    }
+
     return 0;
 }
 
 static int pidfile_delete(void)
 {
-    assert(pidfile);
+    if (pidfile == NULL)
+        return 0;
 
     if (unlink(pidfile) != 0) {
-        syslog(LOG_ERR, "Error: couldn't delete PID-file (%s): %s", pidfile,
-                        strerror(errno));
+        syslog(LOG_ERR, "Error: couldn't delete PID-file (%s): %s", pidfile, strerror(errno));
         return -1;
     }
     return 0;
@@ -96,24 +134,27 @@ static int pidfile_delete(void)
 
 static void close_all(void)
 {
-#if defined(HAVE_CLOSE_RANGE) || defined(HAVE_CLOSEFROM) || defined(HAVE_FCNTL_CLOSEM)
-#ifdef HAVE_CLOSE_RANGE
+#if defined(HAVE_CLOSE_RANGE)
+    /* May fail at runtime (e.g. ENOSYS on kernels < 5.9 or under seccomp). */
 #ifdef CLOSE_RANGE_UNSHARE
-    close_range(0, ~0U, CLOSE_RANGE_UNSHARE);
-#else
-    close_range(0, ~0U, 0);
+    if (close_range(0, ~0U, CLOSE_RANGE_UNSHARE) == 0)
+        return;
 #endif
+    if (close_range(0, ~0U, 0) == 0)
+        return;
 #elif defined(HAVE_CLOSEFROM)
     closefrom(0);
+    return;
 #elif defined(HAVE_FCNTL_CLOSEM)
-    fcntl(0, F_CLOSEM, 0);
+    if (fcntl(0, F_CLOSEM, 0) != -1)
+        return;
 #endif
-#else
-    int fd_num = getdtablesize();
-    for (int fd = 0; fd < fd_num; fd++) {
+    long fd_num = sysconf(_SC_OPEN_MAX);
+    if (fd_num < 0)
+        fd_num = 1024;
+    for (long fd = 0; fd < fd_num; fd++) {
         close(fd);
     }
-#endif
 }
 
 static int daemonize(void)
@@ -123,54 +164,67 @@ static int daemonize(void)
         return -1;
     }
 
+    int pid_fd = pidfile_open();
+    if (pid_fd < 0)
+        return -1;
+
     pid_t pid = fork();
     if (pid < 0) {
         fprintf(stderr, "Error: fork() failed: %s\n", strerror(errno));
+        close(pid_fd);
+        unlink(pidfile);
         return -1;
     } else if (pid != 0) {
         exit(0);
     }
 
-    if (pidfile_create() != 0)
+    if (pidfile_write(pid_fd) != 0) {
+        pidfile_delete();
         return -1;
+    }
 
-    setsid();
+    if (setsid() == -1) {
+        syslog(LOG_ERR, "Error: setsid() failed: %s", strerror(errno));
+        pidfile_delete();
+        return -1;
+    }
 
+    closelog();
     close_all();
 
-    dev_null = open("/dev/null", O_RDWR);
+    int dev_null = open("/dev/null", O_RDWR);
     if (dev_null == -1) {
         syslog(LOG_ERR, "Error: couldn't open /dev/null: %s", strerror(errno));
+        pidfile_delete();
         return -1;
     }
 
-    fd_in = dup2(dev_null, STDIN_FILENO);
-    if (fd_in == -1) {
+    if (dup2(dev_null, STDIN_FILENO) == -1) {
         close(dev_null);
         syslog(LOG_ERR, "Error: couldn't connect STDIN to /dev/null: %s", strerror(errno));
+        pidfile_delete();
         return -1;
     }
 
-    fd_out = dup2(dev_null, STDOUT_FILENO);
-    if (fd_out == -1) {
+    if (dup2(dev_null, STDOUT_FILENO) == -1) {
         close(dev_null);
-        close(fd_in);
         syslog(LOG_ERR, "Error: couldn't connect STDOUT to /dev/null: %s", strerror(errno));
+        pidfile_delete();
         return -1;
     }
 
-    fd_err = dup2(dev_null, STDERR_FILENO);
-    if (fd_err == -1) {
+    if (dup2(dev_null, STDERR_FILENO) == -1) {
         close(dev_null);
-        close(fd_in);
-        close(fd_out);
         syslog(LOG_ERR, "Error: couldn't connect STDERR to /dev/null: %s", strerror(errno));
+        pidfile_delete();
         return -1;
     }
 
     if ((dev_null != STDIN_FILENO) && (dev_null != STDOUT_FILENO) &&
         (dev_null != STDERR_FILENO))
         close(dev_null);
+
+    openlog("ncollectdmon", LOG_CONS | LOG_PID, LOG_DAEMON);
 
     return 0;
 }
@@ -188,8 +242,10 @@ static int ncollectd_start(char **argv)
     }
 
     execvp(argv[0], argv);
-    syslog(LOG_ERR, "Error: execvp(%s) failed: %s", argv[0], strerror(errno));
-    exit(-1);
+    int err = errno;
+    syslog(LOG_ERR, "Error: execvp(%s) failed: %s", argv[0], strerror(err));
+    /* Use the shell conventions: 127 not found, 126 not executable. */
+    _exit(err == ENOENT ? 127 : 126);
 }
 
 static int ncollectd_stop(void)
@@ -206,14 +262,33 @@ static int ncollectd_stop(void)
 
 static void sig_int_term_handler(int __attribute__((unused)) signo)
 {
-    ++loop;
+    int saved_errno = errno;
+
+    loop = 1;
+    if (ncollectd_pid > 0)
+        kill(ncollectd_pid, SIGTERM);
+
+    errno = saved_errno;
+
     return;
 }
 
 static void sig_hup_handler(int __attribute__((unused)) signo)
 {
-    ++restart;
+    int saved_errno = errno;
+
+    restart = 1;
+    if (ncollectd_pid > 0)
+        kill(ncollectd_pid, SIGTERM);
+
+    errno = saved_errno;
+
     return;
+}
+
+static void sig_alrm_handler(int __attribute__((unused)) signo)
+{
+    stop_timeout = 1;
 }
 
 static void log_status(int status)
@@ -280,8 +355,9 @@ int main(int argc, char **argv)
             pidfile = optarg;
             break;
         case 'h':
+            exit_usage(argv[0], EXIT_SUCCESS);
         default:
-            exit_usage(argv[0]);
+            exit_usage(argv[0], EXIT_FAILURE);
         }
     }
 
@@ -310,60 +386,110 @@ int main(int argc, char **argv)
 
     openlog("ncollectdmon", LOG_CONS | LOG_PID, LOG_DAEMON);
 
-    if (daemonize() == -1) {
-        free(ncollectd_argv);
-        return 1;
-    }
-
     struct sigaction sa = {
         .sa_handler = sig_int_term_handler,
         .sa_flags = 0,
     };
     sigemptyset(&sa.sa_mask);
-
     if (sigaction(SIGINT, &sa, NULL) != 0) {
-        syslog(LOG_ERR, "Error: sigaction() failed: %s", strerror(errno));
+        fprintf(stderr, "Error: sigaction() failed: %s\n", strerror(errno));
         free(ncollectd_argv);
         return 1;
     }
-
     if (sigaction(SIGTERM, &sa, NULL) != 0) {
-        syslog(LOG_ERR, "Error: sigaction() failed: %s", strerror(errno));
+        fprintf(stderr, "Error: sigaction() failed: %s\n", strerror(errno));
         free(ncollectd_argv);
         return 1;
     }
 
     sa.sa_handler = sig_hup_handler;
-
     if (sigaction(SIGHUP, &sa, NULL) != 0) {
+        fprintf(stderr, "Error: sigaction() failed: %s\n", strerror(errno));
+        free(ncollectd_argv);
+        return 1;
+    }
+
+    if (daemonize() == -1) {
+        free(ncollectd_argv);
+        return 1;
+    }
+
+    sa.sa_handler = sig_alrm_handler;
+    if (sigaction(SIGALRM, &sa, NULL) != 0) {
         syslog(LOG_ERR, "Error: sigaction() failed: %s", strerror(errno));
         free(ncollectd_argv);
         return 1;
     }
 
+    int ret = 0;
+    bool first_start = true;
     while (loop == 0) {
         int status = 0;
 
         if (ncollectd_start(ncollectd_argv) != 0) {
             syslog(LOG_ERR, "Error: failed to start ncollectd.");
+            ret = 1;
             break;
         }
 
         assert(ncollectd_pid >= 0);
-        while ((ncollectd_pid != waitpid(ncollectd_pid, &status, 0)) && errno == EINTR)
-            if (loop != 0 || restart != 0)
-                ncollectd_stop();
+
+        /* A signal received before ncollectd_pid was set was not forwarded. */
+        if (loop != 0 || restart != 0)
+            ncollectd_stop();
+
+        /* Signals received while waiting are forwarded by the handlers. */
+        bool waited = true;
+        bool stopping = false;
+        while (ncollectd_pid != waitpid(ncollectd_pid, &status, 0)) {
+            if (errno != EINTR) {
+                syslog(LOG_ERR, "Error: waitpid() failed: %s", strerror(errno));
+                waited = false;
+                break;
+            }
+
+            if (stop_timeout != 0) {
+                stop_timeout = 0;
+                syslog(LOG_WARNING, "Warning: ncollectd did not terminate within %d "
+                                    "seconds, sending SIGKILL", NCOLLECTDMON_STOP_TIMEOUT);
+                kill(ncollectd_pid, SIGKILL);
+            } else if (loop != 0 || restart != 0) {
+                /* Escalate to SIGKILL if ncollectd hangs while shutting down. */
+                if (!stopping) {
+                    stopping = true;
+                    alarm(NCOLLECTDMON_STOP_TIMEOUT);
+                }
+            }
+        }
+
+        alarm(0);
+        stop_timeout = 0;
 
         ncollectd_pid = 0;
 
-        log_status(status);
-        check_respawn();
+        if (waited)
+            log_status(status);
+
+        /* If ncollectd could not even be executed the first time, retrying
+         * forever will not help: give up. */
+        if (first_start &&
+            WIFEXITED(status) && (WEXITSTATUS(status) == 126 || WEXITSTATUS(status) == 127)) {
+            syslog(LOG_ERR, "Error: could not execute %s, giving up.", ncollectd_argv[0]);
+            ret = 1;
+            break;
+        }
+        first_start = false;
+
+        /* Restarts requested with SIGHUP do not count as respawns. */
+        if (restart == 0)
+            check_respawn();
 
         if (restart != 0) {
             syslog(LOG_INFO, "Info: restarting ncollectd");
             restart = 0;
-        } else if (loop == 0)
+        } else if (loop == 0) {
             syslog(LOG_WARNING, "Warning: restarting ncollectd");
+        }
     }
 
     syslog(LOG_INFO, "Info: shutting down ncollectdmon");
@@ -372,5 +498,5 @@ int main(int argc, char **argv)
     closelog();
 
     free(ncollectd_argv);
-    return 0;
+    return ret;
 }
