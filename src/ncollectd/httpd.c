@@ -19,6 +19,11 @@
 #define UNIX_PATH_MAX sizeof(((struct sockaddr_un *)0)->sun_path)
 #endif
 
+#define HTTP_MAX_CONNECTIONS 256
+
+#define HTTP_POLL_TIMEOUT_MS 1000
+
+
 static httpd_listen_t *httpd_listen;
 static httpd_t *httpd;
 
@@ -171,10 +176,14 @@ static int httpd_request(httpd_client_t *client,
     }
 #endif
     char *xpath = sstrndup(path, path_len);
-fprintf(stderr, "httpd_request : %s\n", xpath);
+    if (xpath == NULL) {
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, NULL, 0);
+        return 0;
+    }
+    DEBUG("httpd_request: %s", xpath);
+
     char *pfields[8];
     int npfields = http_path_split(xpath, pfields, STATIC_ARRAY_SIZE(pfields));
-fprintf(stderr, "httpd_request : %d\n", npfields);
 
     strbuf_t buf = STRBUF_CREATE;
 
@@ -186,7 +195,6 @@ fprintf(stderr, "httpd_request : %d\n", npfields);
         goto error_404;
 
     size_t plen = strlen(pfields[2]);
-fprintf(stderr, "httpd_request : [%s] %d\n", pfields[2], (int)plen);
     int status = 0;
 
     switch(plen) {
@@ -210,11 +218,24 @@ fprintf(stderr, "httpd_request : [%s] %d\n", pfields[2], (int)plen);
             size_t buffer_len = content_length;
             char *buffer = content;
             cdtime_t time = cdtime();
-fprintf(stderr, "httpd_request:  write: %d\n",(int)content_length);
-//            size_t lineno = 0;
+
+            DEBUG("httpd_request: write: %zu", content_length);
 
             while (buffer_len > 0) {
                 char *end = memchr(buffer, '\n', buffer_len);
+                if (end == NULL) {
+                    /* Last line without a trailing newline: the body is not
+                     * NUL terminated, so parse a copy of it. */
+                    char *line = sstrndup(buffer, buffer_len);
+                    if (line == NULL) {
+                        status = -1;
+                        break;
+                    }
+                    status = metric_parse_line(mp, line);
+                    free(line);
+                    break;
+                }
+
                 if (end == NULL)
                     break;
 
@@ -228,8 +249,17 @@ fprintf(stderr, "httpd_request:  write: %d\n",(int)content_length);
                         break;
                 }
 
-                buffer_len -= line_size; // FIXME +1
-                buffer = end + 1;              // +1
+                buffer_len -= line_size + 1;
+                buffer = end + 1;
+            }
+
+            if (status < 0) {
+                metric_parser_free(mp);
+                plugin_set_ctx(old_ctx);
+                status = httpd_response(client, http_version, HTTP_STATUS_400, NULL, NULL, 0);
+                strbuf_destroy(&buf);
+                free(xpath);
+                return status;
             }
 
             metric_parser_dispatch(mp, plugin_dispatch_metric_family_filtered, NULL, time);
@@ -442,8 +472,6 @@ static void *httpd_server(__attribute__((unused)) void *arg)
     return (void *)0;
 }
 
-#define HTTP_MAX_CONNECTIONS 256
-
 int http_server_init(void)
 {
     const cf_control_socket_t *http_server = global_option_get_control_socket();
@@ -452,16 +480,26 @@ int http_server_init(void)
         return 0;
 
     httpd_listen = httpd_listen_init();
+    if (httpd_listen == NULL) {
+        ERROR("Failed to allocate the control socket listener.");
+        return -1;
+    }
 
     int status = httpd_open_unix_socket(httpd_listen, http_server->path, 128, http_server->group,
                                         http_server->perms, http_server->delete);
     if (status != 0) {
-
+        ERROR("Failed to open the control socket '%s'.", http_server->path);
+        httpd_listen_free(httpd_listen);
+        httpd_listen = NULL;
+        return -1;
     }
 
-    httpd = httpd_init(httpd_listen, HTTP_MAX_CONNECTIONS, -1);
+    httpd = httpd_init(httpd_listen, HTTP_MAX_CONNECTIONS, HTTP_POLL_TIMEOUT_MS);
     if (httpd == NULL) {
-
+        ERROR("Failed to initialize the control socket server.");
+        httpd_listen_free(httpd_listen);
+        httpd_listen = NULL;
+        return -1;
     }
 
     httpd_in_loop = 1;
@@ -476,7 +514,11 @@ int http_server_init(void)
     pthread_attr_destroy(&attr);
     if (status != 0) {
         ERROR("pthread_create failed: %s", STRERRNO);
-        // clean FIXME
+        httpd_in_loop = 0;
+        httpd_free(httpd);
+        httpd = NULL;
+        httpd_listen_free(httpd_listen);
+        httpd_listen = NULL;
         return -1;
     }
 

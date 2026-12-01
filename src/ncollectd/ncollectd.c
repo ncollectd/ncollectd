@@ -38,12 +38,16 @@ static int init_hostname(void)
     if (hostname_len == -1)
         hostname_len = NI_MAXHOST;
 
-    char hostname[hostname_len];
+    /* HOST_NAME_MAX does not include the terminating NUL. */
+    char hostname[hostname_len + 1];
 
     if (gethostname(hostname, hostname_len) != 0) {
         fprintf(stderr, "'gethostname' failed and no hostname was configured.\n");
         return -1;
     }
+
+    /* POSIX does not guarantee NUL termination on truncation. */
+    hostname[hostname_len] = '\0';
 
     hostname_set(hostname);
 
@@ -235,11 +239,13 @@ static void read_cmdline(int argc, char **argv, struct cmdline_config *config)
         case 't':
             config->test_config = true;
             plugin_write_test_mode(true);
+            plugin_notify_test_mode(true);
             break;
         case 'T':
             config->test_readall = true;
             global_option_set("read-threads", "-1", 1);
             plugin_write_test_mode(true);
+            plugin_notify_test_mode(true);
             config->daemonize = false;
             break;
         case 'P':
@@ -373,7 +379,8 @@ int run_loop(bool test_readall, void (*notify_func)(void))
             exit_status = 1;
         }
     } else {
-        http_server_init();
+        if (http_server_init() != 0)
+            WARNING("Failed to start the control socket server.");
 
         if (notify_func != NULL) {
             /* notify upstart or systemd that initialization has completed. */

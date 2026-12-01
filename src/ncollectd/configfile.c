@@ -416,8 +416,10 @@ static int dispatch_cpumap_bind(const config_item_t *ci)
         int status = regcomp(cf_cpumap[cf_cpumap_num].regex, ci->values[0].value.string,
                              REG_EXTENDED);
         if (status != 0) {
-            ERROR("regcom '%s' failed in %s:%d: %s.", ci->values[0].value.string,
-                  cf_get_file(ci), cf_get_lineno(ci), STRERRNO);
+            char errbuf[256];
+            regerror(status, cf_cpumap[cf_cpumap_num].regex, errbuf, sizeof(errbuf));
+            ERROR("regcomp '%s' failed in %s:%d: %s.", ci->values[0].value.string,
+                  cf_get_file(ci), cf_get_lineno(ci), errbuf);
             free(cf_cpumap[cf_cpumap_num].regex);
             return -1;
         }
@@ -488,8 +490,19 @@ static int dispatch_block_control_socket(const config_item_t *ci)
         } else if (strcasecmp("perms", child->key) == 0) {
             char tmp[64];
             status = cf_util_get_string_buffer(child, tmp, sizeof(tmp));
-            if (status == 0)
-                cf_control_socket.perms = (int)strtol(tmp, NULL, 8);
+            if (status == 0) {
+                char *endptr = NULL;
+                errno = 0;
+                long perms = strtol(tmp, &endptr, 8);
+                if ((errno != 0) || (endptr == tmp) || (*endptr != '\0') ||
+                    (perms < 0) || (perms > 07777)) {
+                    ERROR("Invalid control-socket 'perms' value '%s' in %s:%d",
+                          tmp, cf_get_file(child), cf_get_lineno(child));
+                    status = -1;
+                } else {
+                    cf_control_socket.perms = (int)perms;
+                }
+            }
         } else {
             ERROR("Unknown control-socket option '%s' in %s:%d",
                   child->key, cf_get_file(child), cf_get_lineno(child));
@@ -518,6 +531,7 @@ static int dispatch_block_queue_memory(const config_item_t *ci, queue_type_t typ
         queue->memory.limit_low = QUEUE_NOTIFICATIONS_MEMORY_LIMIT_LOW;
     }
 
+    bool limit_low_set = false;
     int status = 0;
     for (int i = 0; i < ci->children_num; ++i) {
         const config_item_t *child = ci->children + i;
@@ -530,6 +544,7 @@ static int dispatch_block_queue_memory(const config_item_t *ci, queue_type_t typ
             int value = 0;
             status = cf_util_get_int(child, &value);
             queue->memory.limit_low = value;
+            limit_low_set = true;
         } else {
             ERROR("Unknown memory option '%s' in %s:%d",
                   child->key, cf_get_file(child), cf_get_lineno(child));
@@ -553,6 +568,9 @@ static int dispatch_block_queue_memory(const config_item_t *ci, queue_type_t typ
         ERROR("queue 'limit-low' must be positive or zero.");
         return -1;
     }
+
+    if (!limit_low_set)
+        queue->memory.limit_low = queue->memory.limit_high / 2;
 
     if (queue->memory.limit_low > queue->memory.limit_high) {
         ERROR("queue 'limit-low' must not be larger than 'limit-high'.");
@@ -676,12 +694,7 @@ static int cf_ci_replace_child(config_item_t *dst, config_item_t *src, int offse
     /* Free the memory used by the replaced child. Usually that's the
      * Include "blah"' statement. */
     config_item_t *temp = dst->children + offset;
-    for (int i = 0; i < temp->values_num; i++) {
-        if (temp->values[i].type == CONFIG_TYPE_STRING) {
-            free(temp->values[i].value.string);
-        }
-    }
-    free(temp->values);
+    config_free_item(temp);
     temp = NULL;
 
     /* If (src->children_num == 0) the array size is decreased. If offset
@@ -920,7 +933,7 @@ static config_item_t *cf_read_dir(const char *dir, const char *pattern, int dept
 
     for (int i = 0; i < filenames_num; ++i) {
         char *name = filenames[i];
-        config_item_t *temp = cf_read_generic(name, pattern, depth);
+        config_item_t *temp = cf_read_generic(name, pattern, depth + 1);
         if (temp == NULL) {
             /* An error should already have been reported. */
             free(name);
@@ -966,7 +979,7 @@ static config_item_t *cf_read_generic(const char *path, const char *pattern, int
         return NULL;
     }
 
-    char path_spc[PATH_MAX];
+    char path_spc[2 * PATH_MAX];
     size_t n,m;
     for (n = 0, m = 0; n < path_len; n++) {
         if ((path[n] == ' ') && ((n == 0) || ((n > 0) && (path[n-1] != '\\')))) {
@@ -1129,10 +1142,11 @@ cdtime_t global_option_get_time(const char *name, cdtime_t def)
     errno = 0;
     char *endptr = NULL;
     double v = strtod(optstr, &endptr);
-    if ((endptr == NULL) || (*endptr != 0) || (errno != 0))
+    if ((endptr == NULL) || (endptr == optstr) || (*endptr != 0) || (errno != 0) || (v <= 0.0)) {
+        ERROR("configfile: Invalid value '%s' for global option '%s', using default %.3f.",
+              optstr, name, CDTIME_T_TO_DOUBLE(def));
         return def;
-    else if (v <= 0.0)
-        return def;
+    }
 
     return DOUBLE_TO_CDTIME_T(v);
 }
@@ -1326,4 +1340,15 @@ void global_options_free (void)
     cf_control_socket.path = NULL;
     free(cf_control_socket.group);
     cf_control_socket.group = NULL;
+
+    free(cf_queue_metric.journal.path);
+    cf_queue_metric.journal.path = NULL;
+    free(cf_queue_notification.journal.path);
+    cf_queue_notification.journal.path = NULL;
+
+    for (size_t i = 0; i < plugin_ctx_names_num; i++)
+        free(plugin_ctx_names[i]);
+    free(plugin_ctx_names);
+    plugin_ctx_names = NULL;
+    plugin_ctx_names_num = 0;
 }

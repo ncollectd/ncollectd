@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <stdatomic.h>
+
 struct queue_elem_s;
 typedef struct queue_elem_s queue_elem_t;
 struct queue_elem_s {
@@ -19,7 +21,7 @@ struct queue_thread_s;
 typedef struct queue_thread_s queue_thread_t;
 struct queue_thread_s {
     char *name;
-    bool loop;
+    atomic_bool loop;
     void *(*start_routine)(void *);
     void *arg;
     pthread_t thread;

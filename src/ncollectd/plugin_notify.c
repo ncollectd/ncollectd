@@ -58,6 +58,8 @@ typedef struct {
 static journal_t *notify_journal;
 static journal_ctx_t *notify_journal_writer;
 
+static bool test_mode;
+
 static atomic_ullong notifications_dispatched;
 
 enum {
@@ -282,7 +284,9 @@ static void *plugin_notify_journal_thread(void *args)
 
     while (notifier->super.loop) {
         pthread_mutex_lock(&notify_journal->lock);
-        pthread_cond_wait(&notify_journal->cond, &notify_journal->lock);
+        /* 'loop' is cleared under this lock by journal_thread_stop(). */
+        if (notifier->super.loop)
+            pthread_cond_wait(&notify_journal->cond, &notify_journal->lock);
         pthread_mutex_unlock(&notify_journal->lock);
 
         int no_data = 0;
@@ -362,8 +366,10 @@ int plugin_notify(const char *plugin, const notification_t *notify)
                 return status;
             }
 
-            if(journal_ctx_write(notify_journal_writer, buf.ptr, buf_len(&buf)) != 0) {
+            if (journal_ctx_write(notify_journal_writer, buf.ptr, buf_len(&buf)) == 0) {
                 atomic_fetch_add(&notifications_dispatched, 1);
+            } else {
+                ERROR("cannot write notification '%s' to the journal.", notify->name);
             }
 
             pthread_mutex_lock(&notify_journal->lock);
@@ -372,7 +378,12 @@ int plugin_notify(const char *plugin, const notification_t *notify)
 
             buf_destroy(&buf);
             notification_free(n);
+        } else {
+            notification_free(n);
         }
+    } else {
+        /* No queue nor journal (e.g. test mode): nothing to dispatch to. */
+        notification_free(n);
     }
 
     return 0;
@@ -506,7 +517,7 @@ int plugin_config_notify(void)
         notify_queue->limit_low = notification_queue->memory.limit_low;
         notify_queue->free_elem_cb = notify_queue_elem_free;
         notify_queue->free_thread_cb = notify_queue_thread_free;
-    } else {
+    } else if (!test_mode) {
         notify_journal = journal_new(notification_queue->journal.path);
         if (notify_journal  == NULL) {
 
@@ -521,7 +532,11 @@ int plugin_config_notify(void)
 
         notify_journal->free_thread_cb = notify_journal_thread_free;
 
-        journal_init(notify_journal);
+        if ((journal_init(notify_journal) != 0) &&
+            (notify_journal->last_error != JOURNAL_ERR_CREATE_EXISTS)) {
+            ERROR("cannot initialize journal '%s'.", notification_queue->journal.path);
+            return -1;
+        }
 
         notify_journal_writer = journal_get_writer(notify_journal);
         if (notify_journal_writer == NULL) {
@@ -591,7 +606,7 @@ void plugin_notify_stats(metric_family_t *fams)
     }
 
     unsigned long long dispatched = atomic_load(&notifications_dispatched);
-    metric_family_append(&fams[FAM_NCOLLECTD_NOTIFICATIONS_DISPACHED],
+    metric_family_append(&fams[FAM_NCOLLECTD_NOTIFICATIONS_DISPATCHED],
                          VALUE_COUNTER(dispatched), NULL, NULL);
 
     plugin_stats_read(&notify_stats, &fams[FAM_NCOLLECTD_PLUGIN_NOTIFY_CPU_USER],
@@ -599,4 +614,9 @@ void plugin_notify_stats(metric_family_t *fams)
                                      &fams[FAM_NCOLLECTD_PLUGIN_NOTIFY_TIME_SECONDS],
                                      &fams[FAM_NCOLLECTD_PLUGIN_NOTIFY_CALLS],
                                      &fams[FAM_NCOLLECTD_PLUGIN_NOTIFY_FAILURES]);
+}
+
+void plugin_notify_test_mode(bool mode)
+{
+    test_mode = mode;
 }

@@ -24,6 +24,7 @@
 #include "libmdb/mdb.h"
 
 #include <time.h>
+#include <syslog.h>
 
 #ifdef HAVE_PTHREAD_NP_H
 #include <pthread_np.h> /* for pthread_set_name_np(3) */
@@ -46,6 +47,8 @@ static char *plugindir;
 static pthread_key_t plugin_ctx_key;
 static bool plugin_ctx_key_initialized;
 
+static bool log_syslog_fallback;
+
 mdb_t *mdb = NULL;
 
 static metric_family_t internal_fams[FAM_NCOLLECTD_MAX] = {
@@ -53,8 +56,8 @@ static metric_family_t internal_fams[FAM_NCOLLECTD_MAX] = {
         .name = "ncollectd_uptime_seconds",
         .type = METRIC_TYPE_COUNTER,
     },
-    [FAM_NCOLLECTD_METRICS_DISPACHED] = {
-        .name = "ncollectd_metrics_dispached",
+    [FAM_NCOLLECTD_METRICS_DISPATCHED] = {
+        .name = "ncollectd_metrics_dispatched",
         .type = METRIC_TYPE_COUNTER,
     },
     [FAM_NCOLLECTD_WRITE_QUEUE_LENGTH] = {
@@ -85,8 +88,8 @@ static metric_family_t internal_fams[FAM_NCOLLECTD_MAX] = {
         .name = "ncollectd_plugin_write_cpu_system_seconds",
         .type = METRIC_TYPE_COUNTER,
     },
-    [FAM_NCOLLECTD_NOTIFICATIONS_DISPACHED] = {
-        .name = "ncollectd_notifications_dispached",
+    [FAM_NCOLLECTD_NOTIFICATIONS_DISPATCHED] = {
+        .name = "ncollectd_notifications_dispatched",
         .type = METRIC_TYPE_COUNTER,
     },
     [FAM_NCOLLECTD_NOTIFY_QUEUE_LENGTH] = {
@@ -323,13 +326,13 @@ static int plugin_load_file(char const *file, bool global, void **dlh)
     *dlh = dlopen(file, flags);
     if (*dlh == NULL) {
         char errbuf[1024] = "";
+        const char *dlerr = dlerror();
 
         snprintf(errbuf, sizeof(errbuf),
                          "dlopen(\"%s\") failed: %s. "
                          "The most common cause for this problem is missing dependencies. "
                          "Use ldd(1) to check the dependencies of the plugin / shared "
-                         "object.",
-                         file, dlerror());
+                         "object.", file, dlerr != NULL ? dlerr : "unknown error");
 
         /* This error is printed to STDERR unconditionally. If list_log is NULL,
          * plugin_log() will also print to STDERR. We avoid duplicate output by
@@ -346,7 +349,9 @@ static int plugin_load_file(char const *file, bool global, void **dlh)
     void (*reg_handle)(void) = (void (*)(void))dlsym(*dlh, "module_register");
 #pragma GCC diagnostic pop
     if (reg_handle == NULL) {
-        ERROR("Couldn't find symbol \"module_register\" in \"%s\": %s\n", file, dlerror());
+        const char *dlerr = dlerror();
+        ERROR("Couldn't find symbol \"module_register\" in \"%s\": %s\n",
+              file, dlerr != NULL ? dlerr : "unknown error");
         dlclose(*dlh);
         *dlh = NULL;
         return ENOENT;
@@ -438,7 +443,11 @@ static int plugin_mark_loaded(char const *name, void *dlh)
     if (name_copy == NULL)
         return ENOMEM;
 
-    return c_avl_insert(plugins_loaded, name_copy, dlh);
+    int status = c_avl_insert(plugins_loaded, name_copy, dlh);
+    if (status != 0)
+        free(name_copy);
+
+    return status;
 }
 
 static void plugin_free_loaded(void)
@@ -530,8 +539,10 @@ int plugin_load(char const *plugin_name, bool global)
         void *dlh = NULL;
         status = plugin_load_file(filename, global, &dlh);
         if (status == 0) {
-            /* success */
-            plugin_mark_loaded(plugin_name, dlh);
+            /* The plugin has already registered its callbacks, so 'dlh' must
+             * not be closed even if it cannot be recorded as loaded. */
+            if (plugin_mark_loaded(plugin_name, dlh) != 0)
+                ERROR("Cannot mark plugin \"%s\" as loaded.", plugin_name);
             ret = 0;
             INFO("plugin \"%s\" successfully loaded.", plugin_name);
             break;
@@ -633,6 +644,7 @@ int plugin_init_all(void)
     int status = mdb_init(mdb);
     if (status != 0) {
         mdb_free(mdb);
+        mdb = NULL;
         ERROR("Failed to init mdb structures.");
         return -1;
     }
@@ -655,6 +667,8 @@ int plugin_init_all(void)
     llentry_t *le = llist_head(list_init);
     while (le != NULL) {
         callback_func_t *cf = le->value;
+        llentry_t *next = le->next;
+        char *key = strdup(le->key);
         plugin_ctx_t old_ctx = plugin_set_ctx(cf->cf_ctx);
         plugin_init_cb callback = cf->cf_init;
         status = (*callback)();
@@ -662,16 +676,18 @@ int plugin_init_all(void)
 
         if (status != 0) {
             ERROR("Initialization of plugin '%s' failed with status %i. "
-                  "Plugin will be unloaded.", le->key, status);
+                  "Plugin will be unloaded.", key != NULL ? key : "(null)", status);
             /* Plugins that register read callbacks from the init
              * callback should take care of appropriate error
              * handling themselves. */
             /* FIXME: Unload _all_ functions */
-            plugin_unregister_read(le->key);
+            if (key != NULL)
+                plugin_unregister_read(key);
             ret = -1;
         }
 
-        le = le->next;
+        free(key);
+        le = next;
     }
 
     status = plugin_init_read();
@@ -722,15 +738,22 @@ int plugin_shutdown_all(void)
     plugin_free_loaded();
     plugin_free_register_match();
 
-    mdb_shutdown(mdb);
-    mdb_free(mdb);
-    mdb = NULL;
+    if (mdb != NULL) {
+        mdb_shutdown(mdb);
+        mdb_free(mdb);
+        mdb = NULL;
+    }
 
     free(plugindir);
 
     global_options_free();
 
     return ret;
+}
+
+void plugin_log_syslog_fallback(bool enable)
+{
+    log_syslog_fallback = enable;
 }
 
 static int plugin_dispatch_log(const log_msg_t *msg)
@@ -740,12 +763,23 @@ static int plugin_dispatch_log(const log_msg_t *msg)
         return EINVAL;
 
     if (list_log == NULL) {
-        if (msg->plugin != NULL)
+        /* stderr is redirected to /dev/null once daemonized. */
+        if (log_syslog_fallback) {
+            if (msg->plugin != NULL) {
+                syslog(msg->severity, "plugin %s %s(%s:%d): %s",
+                       msg->plugin, msg->func, msg->file, msg->line, msg->msg);
+            } else {
+                syslog(msg->severity, "%s(%s:%d): %s",
+                       msg->func, msg->file, msg->line, msg->msg);
+            }
+        } else if (msg->plugin != NULL) {
             fprintf(stderr, "plugin %s %s(%s:%d): %s\n",
                             msg->plugin, msg->func, msg->file, msg->line, msg->msg);
-        else
+        }  else {
             fprintf(stderr, "%s(%s:%d): %s\n",
                             msg->func, msg->file, msg->line, msg->msg);
+        }
+
         return 0;
     }
 

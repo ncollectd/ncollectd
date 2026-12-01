@@ -78,22 +78,29 @@ static int journal_compress(const char *source, const size_t source_bytes, char 
                             size_t *dest_bytes)
 {
     size_t required = LZ4_compressBound(source_bytes);
+    char *buf = *dest;
 
     if (*dest_bytes < required) {
         /* incoming buffer not large enough, must allocate */
-        *dest = malloc(required);
-        if (*dest == NULL)
+        buf = malloc(required);
+        if (buf == NULL) {
             ERROR("journal_compress: malloc failed");
+            return -1;
+        }
     }
 
-    int rv = LZ4_compress_default(source, *dest, source_bytes, required);
+    int rv = LZ4_compress_default(source, buf, source_bytes, required);
     if (rv > 0) {
         DEBUG("Compressed %zu bytes into %d bytes.", source_bytes, rv);
+        *dest = buf;
         *dest_bytes = rv;
         return 0;
     }
 
-    return rv;
+    if (buf != *dest)
+        free(buf);
+
+    return -1;
 }
 
 static int journal_decompress(const char *source, const size_t source_bytes, char *dest,
@@ -105,11 +112,32 @@ static int journal_decompress(const char *source, const size_t source_bytes, cha
     int rv = LZ4_decompress_safe(source, dest, source_bytes, dest_bytes);
     if (rv >= 0) {
         DEBUG("Compressed %zu bytes into %d bytes.", source_bytes, rv);
-        return 0;
+        /* return the number of decompressed bytes */
+        return rv;
     }
 
-    return rv;
+    return -1;
 }
+
+static int journal_buffer_reserve(void **buffer, size_t *buffer_size, uint32_t len)
+{
+    if (*buffer_size >= len)
+        return 0;
+
+    if (len > LZ4_MAX_INPUT_SIZE)
+        return -1;
+
+    size_t size = (size_t)len * 2;
+    void *tmp = realloc(*buffer, size);
+    if (tmp == NULL)
+        return -1;
+
+    *buffer = tmp;
+    *buffer_size = size;
+    return 0;
+}
+
+
 
 const char *journal_err_string(int err)
 {
@@ -215,8 +243,7 @@ static bool is_datafile(const char *f, uint32_t *logid)
     return true;
 }
 
-
-
+static pthread_mutex_t journal_files_lock = PTHREAD_MUTEX_INITIALIZER;
 static c_avl_tree_t *journal_files;
 
 static int journal_files_cmp(const void *a, const void *b)
@@ -264,7 +291,8 @@ static void journal_files_delete(journal_file_t *f)
     c_avl_remove(journal_files, &f->id, NULL, NULL);
 }
 
-static journal_file_t *journal_file_open(journal_t *j, const char *path, int flags, int mode)
+static journal_file_t *journal_file_open(__attribute__((unused)) journal_t *j, const char *path,
+                                         int flags, int mode)
 {
     struct stat sb;
     journal_file_id_t id;
@@ -276,7 +304,7 @@ static journal_file_t *journal_file_open(journal_t *j, const char *path, int fla
     if (flags & O_EXCL)
         realflags |= O_EXCL;
 
-    if (pthread_mutex_lock(&j->lock) != 0)
+    if (pthread_mutex_lock(&journal_files_lock) != 0)
         return NULL;
 
     while ((rv = stat(path, &sb)) == -1 && errno == EINTR);
@@ -328,13 +356,13 @@ static journal_file_t *journal_file_open(journal_t *j, const char *path, int fla
         f = NULL;
     }
 out:
-    pthread_mutex_unlock(&j->lock);
+    pthread_mutex_unlock(&journal_files_lock);
     return f;
 }
 
-static int journal_file_close(journal_t *j, journal_file_t *f)
+static int journal_file_close(__attribute__((unused)) journal_t *j, journal_file_t *f)
 {
-    if (pthread_mutex_lock(&j->lock) != 0)
+    if (pthread_mutex_lock(&journal_files_lock) != 0)
         return 0;
 
     if (--f->refcnt == 0) {
@@ -344,7 +372,7 @@ static int journal_file_close(journal_t *j, journal_file_t *f)
         free(f);
     }
 
-    pthread_mutex_unlock(&j->lock);
+    pthread_mutex_unlock(&journal_files_lock);
 
     return 1;
 }
@@ -383,6 +411,7 @@ static int journal_file_pread(journal_file_t *f, void *buf, size_t nbyte, off_t 
             return 0;
         nbyte -= rv;
         offset += rv;
+        buf = (char *)buf + rv;
     }
     return 1;
 }
@@ -397,6 +426,7 @@ static int journal_file_pwrite(journal_file_t *f, const void *buf, size_t nbyte,
             return 0;
         nbyte -= rv;
         offset += rv;
+        buf = (const char *)buf + rv;
     }
     return 1;
 }
@@ -510,10 +540,16 @@ static int journal_file_truncate(journal_file_t *f, off_t len)
     return 0;
 }
 
-/* path is assumed to be MAXPATHLEN */
+/* name is assumed to be MAXPATHLEN */
 static char *compute_checkpoint_filename(journal_t *j, const char *subscriber, char *name)
 {
     size_t len = strlen(j->path);
+    /* path + '/' + "cp." + 2 hex chars per subscriber char + '\0' */
+    if ((len + 4 + 2 * strlen(subscriber) + 1) > MAXPATHLEN) {
+        ERROR("checkpoint filename for '%s' is too long.", subscriber);
+        errno = ENAMETOOLONG;
+        return NULL;
+    }   
     memcpy(name, j->path, len);
     name[len++] = IFS_CH;
     name[len++] = 'c';
@@ -534,7 +570,8 @@ static char *compute_checkpoint_filename(journal_t *j, const char *subscriber, c
 static journal_file_t *journal_open_named_checkpoint(journal_t *j, const char *cpname, int flags)
 {
     char name[MAXPATHLEN];
-    compute_checkpoint_filename(j, cpname, name);
+    if (compute_checkpoint_filename(j, cpname, name) == NULL)
+        return NULL;
     return journal_file_open(j, name, flags, j->file_mode);
 }
 
@@ -706,7 +743,11 @@ int journal_pending_readers(journal_t *j, uint32_t log, uint32_t *earliest_out)
             if (cp != NULL) {
                 if (journal_file_lock(cp)) {
                     journal_id_t id;
-                    (void) journal_file_pread(cp, &id, sizeof(id), 0);
+                    /* An unreadable or empty checkpoint (e.g. a subscriber
+                     * just created) is treated as a reader at the very
+                     * beginning, so no segment is removed prematurely. */
+                    if (!journal_file_pread(cp, &id, sizeof(id), 0))
+                        memset(&id, 0, sizeof(id));
                     DEBUG("\t%u <= %u (pending reader).", id.log, log);
                     if (!seen) {
                         earliest = id.log;
@@ -749,7 +790,6 @@ int journal_ctx_get_checkpoint(journal_ctx_t *ctx, const char *s, journal_id_t *
         if (journal_file_lock(f)) {
             if (journal_file_pread(f, id, sizeof(*id), 0))
                 rv = 0;
-            if (journal_file_pread(f, id, sizeof(*id), 0))
             journal_file_unlock(f);
         }
     }
@@ -996,6 +1036,8 @@ restart:
         SYS_FAIL(JOURNAL_ERR_FILE_SEEK);
 
     if (data_len == 0 && log < ctx->meta->storage_log) {
+        /* unlink may close ctx->index, so release its lock first */
+        journal_file_unlock(ctx->index);
         journal_unlink_datafile(ctx, log);
         ctx->last_error = JOURNAL_ERR_FILE_OPEN;
         ctx->last_errno = ENOENT;
@@ -1151,10 +1193,10 @@ static int journal_repair_datafile(journal_ctx_t *ctx, uint32_t log)
     off_t orig_len, src, dst, len;
 
 #define TAG_INVALID(s, e) do { \
-    if (invalid_count) \
-        invalid = realloc(invalid, (invalid_count + 1) * sizeof(*invalid)); \
-    else \
-        invalid = malloc(sizeof(*invalid)); \
+    void *tmp_invalid = realloc(invalid, (invalid_count + 1) * sizeof(*invalid)); \
+    if (tmp_invalid == NULL) \
+        SYS_FAIL(JOURNAL_ERR_FILE_READ); \
+    invalid = tmp_invalid; \
     invalid[invalid_count].start = s - (char *)ctx->mmap_base; \
     invalid[invalid_count].end = e - (char *)ctx->mmap_base; \
     invalid_count++; \
@@ -1492,7 +1534,9 @@ static int repair_metastore(journal_t *j, const char *pth, unsigned int lat)
     journal_meta_info_t out;
     int b = metastore_ok_p(ag, lat, &out);
     if (b != 0) {
-        ERROR("metastore integrity check failed");
+        /* the metastore on disk is valid, nothing to repair */
+        DEBUG("metastore integrity check passed");
+        free(ag);
         return 1;
     }
     int fd = open(ag, O_RDWR|O_CREAT, DEFAULT_FILE_MODE);
@@ -1804,18 +1848,24 @@ static int journal_restore_metastore(journal_ctx_t *ctx, int ilocked, int readon
             return -1;
         }
 
-         journal_meta_info_t *meta = base;
-         if (len != sizeof(*meta) || !validate_metastore(meta, NULL)) {
-             if (!repair_metastore(ctx->journal, NULL, meta->storage_log)) {
-                 if (!ilocked)
-                     journal_file_unlock(ctx->metastore);
-                 ctx->last_error = JOURNAL_ERR_OPEN;
-                 return -1;
-             }
-         }
+        journal_meta_info_t *meta = base;
+        if (len != sizeof(*meta) || !validate_metastore(meta, NULL)) {
+            if (!repair_metastore(ctx->journal, NULL, meta->storage_log)) {
+                /* do not read storage_log from a mapping that is too short */
+                uint32_t storage_log = len >= sizeof(meta->storage_log) ? meta->storage_log : 0;
+                if (!repair_metastore(ctx->journal, NULL, storage_log)) {
+                    munmap(base, len);
+                    if (!ilocked)
+                        journal_file_unlock(ctx->metastore);
+                    ctx->last_error = JOURNAL_ERR_OPEN;
+                    return -1;
+                }
+            }
+        }
 
         if ((rv != 1) || (len != sizeof(*ctx->meta))) {
             ERROR("journal_file_map_%s failed", readonly == 1 ? "read" : "rdwr");
+            munmap(base, len);
             if (!ilocked)
                 journal_file_unlock(ctx->metastore);
             ctx->last_error = JOURNAL_ERR_OPEN;
@@ -1958,11 +2008,15 @@ int journal_ctx_write_message(journal_ctx_t *ctx, journal_message_t *mess, struc
     size_t compressed_len = sizeof(compress_space);
 
     if (IS_COMPRESS_MAGIC(ctx)) {
-        if (journal_compress(mess->mess, mess->mess_len,
-                             (char **)&v[1].iov_base, &compressed_len) != 0) {
+        char *compressed = compress_space;
+        if (journal_compress(mess->mess, mess->mess_len, &compressed, &compressed_len) != 0) {
             ERROR("journal_compress failed in journal_ctx_write_message");
-            SYS_FAIL(JOURNAL_ERR_FILE_WRITE);
+            /* nothing is locked yet, do not go through finish */
+            ctx->last_error = JOURNAL_ERR_FILE_WRITE;
+            ctx->last_errno = errno;
+            return -1;
         }
+        v[1].iov_base = compressed;
         hdr.compressed_len = compressed_len;
         v[1].iov_len = hdr.compressed_len;
     } else {
@@ -1990,6 +2044,8 @@ int journal_ctx_write_message(journal_ctx_t *ctx, journal_message_t *mess, struc
         ctx->last_error = JOURNAL_ERR_FILE_OPEN;
         ctx->last_errno = errno;
         pthread_mutex_unlock(&ctx->write_lock);
+        if (IS_COMPRESS_MAGIC(ctx) && v[1].iov_base != compress_space)
+            free(v[1].iov_base);
         return -1;
     }
 
@@ -1997,6 +2053,8 @@ int journal_ctx_write_message(journal_ctx_t *ctx, journal_message_t *mess, struc
         ctx->last_error = JOURNAL_ERR_LOCK;
         ctx->last_errno = errno;
         pthread_mutex_unlock(&ctx->write_lock);
+        if (IS_COMPRESS_MAGIC(ctx) && v[1].iov_base != compress_space)
+            free(v[1].iov_base);
         return -1;
     }
 
@@ -2009,8 +2067,10 @@ int journal_ctx_write_message(journal_ctx_t *ctx, journal_message_t *mess, struc
     }
     current_offset += total_size;;
 
-    if (IS_COMPRESS_MAGIC(ctx) && v[1].iov_base != compress_space)
+    if (IS_COMPRESS_MAGIC(ctx) && v[1].iov_base != compress_space) {
         free(v[1].iov_base);
+        v[1].iov_base = compress_space;
+    }
 
     if (ctx->meta->unit_limit <= current_offset) {
         journal_file_unlock(ctx->data);
@@ -2021,6 +2081,8 @@ int journal_ctx_write_message(journal_ctx_t *ctx, journal_message_t *mess, struc
     }
 
 finish:
+    if (IS_COMPRESS_MAGIC(ctx) && v[1].iov_base != compress_space)
+        free(v[1].iov_base);
     journal_file_unlock(ctx->data);
     pthread_mutex_unlock(&ctx->write_lock);
     if (ctx->last_error == JOURNAL_ERR_SUCCESS) return 0;
@@ -2058,7 +2120,8 @@ int journal_remove_subscriber(journal_t *j, const char *s)
 {
     char name[MAXPATHLEN];
 
-    compute_checkpoint_filename(j, s, name);
+    if (compute_checkpoint_filename(j, s, name) == NULL)
+        return -1;
     int rv = unlink(name);
 
     if (rv == 0)
@@ -2204,6 +2267,11 @@ int journal_config_retention_time(journal_t *j, cdtime_t retention_time)
 int journal_config_segment_size(journal_t *j, off_t segment_size)
 {
     j->segment_size = segment_size;
+
+    /* The segment size is stored in the metastore as unit_limit when the
+     * journal is created, existing journals keep their value. */
+    if ((segment_size > 0) && ((uint64_t)segment_size <= UINT32_MAX))
+        j->meta.unit_limit = segment_size;
 
     return 0;
 }
@@ -2527,12 +2595,15 @@ int journal_ctx_read_message(journal_ctx_t *ctx, const journal_id_t *id, journal
         }
         m->header = &m->aligned_header;
         if (IS_COMPRESS_MAGIC(ctx)) {
-            if (ctx->mess_data_size < m->aligned_header.mlen) {
-                ctx->mess_data = realloc(ctx->mess_data, m->aligned_header.mlen * 2);
-                ctx->mess_data_size = m->aligned_header.mlen * 2;
-            }
-            journal_decompress((((char *)ctx->mmap_base) + data_off + hdr_size),
-                               m->header->compressed_len, ctx->mess_data, ctx->mess_data_size);
+            void *mess_data = ctx->mess_data;
+            if (journal_buffer_reserve(&mess_data, &ctx->mess_data_size,
+                                       m->aligned_header.mlen) != 0)
+                SYS_FAIL(JOURNAL_ERR_FILE_CORRUPT);
+            ctx->mess_data = mess_data;
+            if (journal_decompress((((char *)ctx->mmap_base) + data_off + hdr_size),
+                                   m->header->compressed_len, ctx->mess_data,
+                                   m->header->mlen) != (int)m->header->mlen)
+                SYS_FAIL(JOURNAL_ERR_FILE_CORRUPT);
             m->mess_len = m->header->mlen;
             m->mess = ctx->mess_data;
         } else {
@@ -2554,23 +2625,25 @@ int journal_ctx_read_message(journal_ctx_t *ctx, const journal_id_t *id, journal
         }
 
         m->header = &m->aligned_header;
-        if (ctx->mess_data_size < m->aligned_header.mlen) {
-            ctx->mess_data_size = m->aligned_header.mlen * 2;
-            ctx->mess_data = realloc(ctx->mess_data, ctx->mess_data_size);
-        }
+
+        void *mess_data = ctx->mess_data;
+        if (journal_buffer_reserve(&mess_data, &ctx->mess_data_size,
+                                   m->aligned_header.mlen) != 0)
+            SYS_FAIL(JOURNAL_ERR_FILE_CORRUPT);
+        ctx->mess_data = mess_data;
 
         if (IS_COMPRESS_MAGIC(ctx)) {
-            if (ctx->compressed_data_buffer_len < m->aligned_header.compressed_len) {
-                ctx->compressed_data_buffer_len = m->aligned_header.compressed_len * 2;
-                ctx->compressed_data_buffer = realloc(ctx->compressed_data_buffer,
-                                                      ctx->compressed_data_buffer_len);
-            }
+            if (journal_buffer_reserve(&ctx->compressed_data_buffer,
+                                       &ctx->compressed_data_buffer_len,
+                                       m->aligned_header.compressed_len) != 0)
+                SYS_FAIL(JOURNAL_ERR_FILE_CORRUPT);
             if (!journal_file_pread(ctx->data, ctx->compressed_data_buffer,
-                                    m->aligned_header.compressed_len, data_off + hdr_size)) {
+                                    m->aligned_header.compressed_len, data_off + hdr_size))
                 SYS_FAIL(JOURNAL_ERR_IDX_READ);
-            }
-            journal_decompress((char *)ctx->compressed_data_buffer,
-                               m->header->compressed_len, ctx->mess_data, ctx->mess_data_size);
+            if (journal_decompress((char *)ctx->compressed_data_buffer,
+                                   m->header->compressed_len, ctx->mess_data,
+                                   m->header->mlen) != (int)m->header->mlen)
+                SYS_FAIL(JOURNAL_ERR_FILE_CORRUPT);
         } else {
             if (!journal_file_pread(ctx->data, ctx->mess_data, m->aligned_header.mlen,
                                                data_off + hdr_size))
@@ -2734,7 +2807,8 @@ int journal_ctx_add_subscriber(journal_ctx_t *ctx, const char *s, journal_positi
     if (whence == JOURNAL_END) {
         journal_id_t start, finish;
         memset(&chkpt, 0, sizeof(chkpt));
-        if (journal_open_metastore(ctx, false) != 0) {
+        /* the writer context already has the metastore open */
+        if ((ctx->metastore == NULL) && (journal_open_metastore(ctx, false) != 0)) {
             ERROR("journal_ctx_add_subscriber call to journal_open_metastore failed");
             SYS_FAIL(JOURNAL_ERR_META_OPEN);
         }
@@ -2808,7 +2882,7 @@ int journal_ctx_set_subscriber_checkpoint(journal_ctx_t *ctx, const char *s,
                                           const journal_id_t *checkpoint)
 {
     if (journal_ctx_add_subscriber(ctx, s, JOURNAL_BEGIN)) {
-        if (errno != EEXIST)
+        if (ctx->last_error != JOURNAL_ERR_SUBSCRIBER_EXISTS)
             return -1;
     }
 
@@ -2850,7 +2924,9 @@ int journal_ctx_list_subscribers(journal_ctx_t *ctx, char ***subs)
 
     while ((ent = readdir(dir))) {
         if (ent->d_name[0] == 'c' && ent->d_name[1] == 'p' && ent->d_name[2] == '.') {
-
+            /* the subscriber is hex encoded, two chars per byte */
+            if ((strlen(ent->d_name + 3) % 2) != 0)
+                continue;
             for (len = 0, p = ent->d_name + 3; *p;) {
                 unsigned char c;
                 int i;
@@ -2873,14 +2949,23 @@ int journal_ctx_list_subscribers(journal_ctx_t *ctx, char ***subs)
             }
             file[len] = '\0';
 
-            js.subs[js.used++] = strdup((char *)file);
+            js.subs[js.used] = strdup((char *)file);
+            if (js.subs[js.used] == NULL) {
+                for (int i = 0; i < js.used; i++)
+                    free(js.subs[i]);
+                free(js.subs);
+                closedir(dir);
+                return -1;
+            }
+            js.used++;
             if (js.used == js.allocd) {
                 js.allocd *= 2;
                 char **tmp = realloc(js.subs, js.allocd*sizeof(char *));
-                if (*tmp == NULL) {
+                if (tmp == NULL) {
                     for (int i = 0; i < js.used; i++)
                         free(js.subs[i]);
                     free(js.subs);
+                    closedir(dir);
                     return -1;
                 }
                 js.subs = tmp;
@@ -3037,6 +3122,12 @@ int journal_ctx_set_use_compression(journal_ctx_t *ctx, bool use)
 
 journal_t *journal_new(const char *path)
 {
+    /* the segment and index file names are built in MAXPATHLEN buffers */
+    if (strlen(path) > MAXLOGPATHLEN-1) {
+        ERROR("journal path '%s' is too long.", path);
+        return NULL;
+    }
+
     journal_t *j = calloc(1, sizeof(*j));
     if (j == NULL)
         return NULL;
@@ -3048,12 +3139,25 @@ journal_t *journal_new(const char *path)
     j->meta.hdr_magic = DEFAULT_HDR_MAGIC;
 
     j->path = strdup(path);
+    if (j->path == NULL) {
+        free(j);
+        return NULL;
+    }
+
+    pthread_mutex_init(&j->lock, NULL);
+    pthread_cond_init(&j->cond, NULL);
 
     return j;
 }
 
 void journal_close(journal_t *j)
 {
+    if (j == NULL)
+        return;
+
+    pthread_cond_destroy(&j->cond);
+    pthread_mutex_destroy(&j->lock);
+
     free(j->path);
     free(j);
 }
@@ -3167,12 +3271,14 @@ int journal_thread_stop(journal_t *journal, const char *name)
             status = ret;
         }
 
-        free(to_stop->name);
-
+        char *thread_name = to_stop->name;
+ 
         if (journal->free_thread_cb)
             journal->free_thread_cb(to_stop);
         else
             free(to_stop);
+
+        free(thread_name);
         to_stop = next;
     }
 

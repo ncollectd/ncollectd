@@ -38,7 +38,7 @@
 
 enum {
     FAM_NCOLLECTD_UPTIME,
-    FAM_NCOLLECTD_METRICS_DISPACHED,
+    FAM_NCOLLECTD_METRICS_DISPATCHED,
     FAM_NCOLLECTD_WRITE_QUEUE_LENGTH,
     FAM_NCOLLECTD_WRITE_QUEUE_DROPPED,
     FAM_NCOLLECTD_PLUGIN_WRITE_TIME_SECONDS,
@@ -46,7 +46,7 @@ enum {
     FAM_NCOLLECTD_PLUGIN_WRITE_FAILURES,
     FAM_NCOLLECTD_PLUGIN_WRITE_CPU_USER,
     FAM_NCOLLECTD_PLUGIN_WRITE_CPU_SYSTEM,
-    FAM_NCOLLECTD_NOTIFICATIONS_DISPACHED,
+    FAM_NCOLLECTD_NOTIFICATIONS_DISPATCHED,
     FAM_NCOLLECTD_NOTIFY_QUEUE_LENGTH,
     FAM_NCOLLECTD_NOTIFY_QUEUE_DROPPED,
     FAM_NCOLLECTD_PLUGIN_NOTIFY_TIME_SECONDS,
@@ -156,8 +156,10 @@ int plugin_init_notify(void);
 int plugin_config_notify(void);
 void plugin_shutdown_notify(void);
 void plugin_notify_stats(metric_family_t *fams);
+void plugin_notify_test_mode(bool mode);
 
 void plugin_set_dir(const char *dir);
+void plugin_log_syslog_fallback(bool enable);
 int plugin_load(const char *name, bool global);
 bool plugin_is_loaded(char const *name);
 int plugin_init_all(void);

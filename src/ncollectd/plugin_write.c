@@ -262,11 +262,14 @@ static void *plugin_write_journal_thread(void *args)
             next_flush = cdtime() + writer->flush_interval;
 
         pthread_mutex_lock(&write_journal->lock);
-        if (writer->flush_cb != NULL) {
-            pthread_cond_timedwait(&write_journal->cond, &write_journal->lock,
-                                   &CDTIME_T_TO_TIMESPEC(next_flush));
-        } else {
-            pthread_cond_wait(&write_journal->cond, &write_journal->lock);
+        /* 'loop' is cleared under this lock by journal_thread_stop(). */
+        if (writer->super.loop) {
+            if (writer->flush_cb != NULL) {
+                pthread_cond_timedwait(&write_journal->cond, &write_journal->lock,
+                                       &CDTIME_T_TO_TIMESPEC(next_flush));
+            } else {
+                pthread_cond_wait(&write_journal->cond, &write_journal->lock);
+            }
         }
         pthread_mutex_unlock(&write_journal->lock);
 
@@ -362,18 +365,21 @@ static int plugin_dispatch_metric_internal_post(metric_family_t *fam)
     if (post_cache_filter != NULL) {
         metric_family_t *fams[METRIC_FAMILY_LIST_STACK_SIZE];
         metric_family_list_t faml = METRIC_FAMILY_LIST_CREATE();
-        if (fam->metric.num > METRIC_FAMILY_LIST_STACK_SIZE) {
-            metric_family_list_alloc(&faml, fam->metric.num);
+
+        size_t faml_size = fam->metric.num + 1;
+        if (faml_size > METRIC_FAMILY_LIST_STACK_SIZE) {
+            metric_family_list_alloc(&faml, faml_size);
         } else {
             faml = METRIC_FAMILY_LIST_CREATE_STATIC(fams, METRIC_FAMILY_LIST_STACK_SIZE);
         }
 
-        if (metric_family_list_append(&faml, fam)) {
+        if (metric_family_list_append(&faml, fam) == 0) {
             int status = filter_process(post_cache_filter, &faml);
             if (status < 0)
                 WARNING("Running the post-cache chain failed with status %d.", status);
         } else {
             ERROR("Failed to add metric family to list.");
+            metric_family_free(fam);
         }
 
         metric_family_list_reset(&faml);
@@ -392,13 +398,14 @@ static int plugin_dispatch_metric_internal(metric_family_t *fam)
     if (pre_cache_filter != NULL) {
         metric_family_t *fams[METRIC_FAMILY_LIST_STACK_SIZE];
         metric_family_list_t faml = METRIC_FAMILY_LIST_CREATE();
-        if (fam->metric.num > METRIC_FAMILY_LIST_STACK_SIZE) {
-            metric_family_list_alloc(&faml, fam->metric.num);
+        size_t faml_size = fam->metric.num + 1;
+        if (faml_size > METRIC_FAMILY_LIST_STACK_SIZE) {
+            metric_family_list_alloc(&faml, faml_size);
         } else {
             faml = METRIC_FAMILY_LIST_CREATE_STATIC(fams, METRIC_FAMILY_LIST_STACK_SIZE);
         }
 
-        if (metric_family_list_append(&faml, fam)) {
+        if (metric_family_list_append(&faml, fam) == 0) {
             int status = filter_process(pre_cache_filter, &faml);
             if (status < 0) {
                 WARNING("Running the pre-cache chain failed with status %d.", status);
@@ -413,6 +420,7 @@ static int plugin_dispatch_metric_internal(metric_family_t *fam)
             }
         } else {
             ERROR("Failed to add metric family to list.");
+            metric_family_free(fam);
         }
 
         metric_family_list_reset(&faml);
@@ -431,13 +439,14 @@ static int plugin_dispatch_metric_internal_filtered(metric_family_t *fam, plugin
     if (filter != NULL) {
         metric_family_t *fams[METRIC_FAMILY_LIST_STACK_SIZE];
         metric_family_list_t faml = METRIC_FAMILY_LIST_CREATE();
-        if (fam->metric.num > METRIC_FAMILY_LIST_STACK_SIZE) {
-            metric_family_list_alloc(&faml, fam->metric.num);
+        size_t faml_size = fam->metric.num + 1;
+        if (faml_size > METRIC_FAMILY_LIST_STACK_SIZE) {
+            metric_family_list_alloc(&faml, faml_size);
         } else {
             faml = METRIC_FAMILY_LIST_CREATE_STATIC(fams, METRIC_FAMILY_LIST_STACK_SIZE);
         }
 
-        if (metric_family_list_append(&faml, fam)) {
+        if (metric_family_list_append(&faml, fam) == 0) {
             int status = filter_process(filter, &faml);
             if (status < 0) {
                 WARNING("Running the filter chain failed with status %d.", status);
@@ -452,6 +461,7 @@ static int plugin_dispatch_metric_internal_filtered(metric_family_t *fam, plugin
             }
         } else {
             ERROR("Failed to add metric family to list.");
+            metric_family_free(fam);
         }
 
         metric_family_list_reset(&faml);
@@ -714,8 +724,11 @@ int plugin_write(const char *plugin, metric_family_t *fam, bool clone)
                 return status;
             }
 
-            if(journal_ctx_write(write_journal_writer, buf.ptr, buf_len(&buf)) != 0)
+            if (journal_ctx_write(write_journal_writer, buf.ptr, buf_len(&buf)) == 0) {
                 atomic_fetch_add(&metrics_dispatched, (unsigned long long)fam->metric.num);
+            } else {
+                ERROR("cannot write metric family '%s' to the journal.", fam->name);
+            }
 
             pthread_mutex_lock(&write_journal->lock);
             pthread_cond_broadcast(&write_journal->cond);
@@ -725,7 +738,12 @@ int plugin_write(const char *plugin, metric_family_t *fam, bool clone)
 
             if (!clone)
                 metric_family_free(fam);
+        } else if (!clone) {
+            metric_family_free(fam);
         }
+    } else if (!clone) {
+        /* No queue nor journal (e.g. test mode): nothing to write to. */
+        metric_family_free(fam);
     }
 
     return 0;
@@ -767,8 +785,11 @@ int plugin_config_write(void)
 
             write_journal->free_thread_cb = write_journal_thread_free;
 
-            journal_init(write_journal);
-// FIXME
+            if ((journal_init(write_journal) != 0) &&
+                (write_journal->last_error != JOURNAL_ERR_CREATE_EXISTS)) {
+                ERROR("cannot initialize journal '%s'.", metric_queue->journal.path);
+                return -1;
+            }
 
             write_journal_writer = journal_get_writer(write_journal);
             if (write_journal_writer == NULL) {
@@ -838,7 +859,7 @@ void plugin_write_stats(metric_family_t *fams)
     }
 
     unsigned long long dispatched = atomic_load(&metrics_dispatched);
-    metric_family_append(&fams[FAM_NCOLLECTD_METRICS_DISPACHED],
+    metric_family_append(&fams[FAM_NCOLLECTD_METRICS_DISPATCHED],
                          VALUE_COUNTER(dispatched), NULL, NULL);
 
 

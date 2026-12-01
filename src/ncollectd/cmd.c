@@ -11,7 +11,7 @@
 #include <sys/file.h>
 #include <sys/un.h>
 
-static int pidfile_fd;
+static int pidfile_fd = -1;
 
 static void sig_int_handler(int __attribute__((unused)) signal)
 {
@@ -26,10 +26,10 @@ static void sig_term_handler(int __attribute__((unused)) signal)
 static int pidfile_create(void)
 {
     const char *file = global_option_get("pid-file");
-    if (file != NULL)
+    if ((file == NULL) || (file[0] == '\0'))
         return 0;
 
-    pidfile_fd = open(file, O_RDWR | O_CREAT | O_NOFOLLOW, 0600);
+    pidfile_fd = open(file, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (pidfile_fd < 0) {
         ERROR("open('%s') failed: %s", file, STRERRNO);
         return 1;
@@ -70,7 +70,12 @@ static int pidfile_create(void)
     pid[len] = '\n';
     pid[len+1] = '\0';
 
-    write(pidfile_fd, pid, len+1);
+    if (write(pidfile_fd, pid, len+1) != (ssize_t)(len+1)) {
+        ERROR("write('%s') failed: %s", file, STRERRNO);
+        close(pidfile_fd);
+        pidfile_fd = -1;
+        return 1;
+    }
 
     return 0;
 }
@@ -78,10 +83,11 @@ static int pidfile_create(void)
 static void pidfile_remove(void)
 {
     const char *file = global_option_get("pid-file");
-    if (file != NULL)
+    if ((file == NULL) || (file[0] == '\0') || (pidfile_fd < 0))
         return;
 
     close(pidfile_fd);
+    pidfile_fd = -1;
 
     unlink(file);
 }
@@ -184,6 +190,7 @@ int main(int argc, char **argv)
 
     /* fork off child */
     struct sigaction sig_chld_action = {.sa_handler = SIG_DFL};
+    sigemptyset(&sig_chld_action.sa_mask);
     sigaction(SIGCHLD, &sig_chld_action, NULL);
 
     /* Only daemonize if we're not being supervisedby upstart or systemd (when using Linux). */
@@ -233,19 +240,25 @@ int main(int argc, char **argv)
             ERROR("Error: Could not connect 'STDERR' to '/dev/null', (status %d)", status);
             return 1;
         }
+
+        /* Without a log plugin, messages would go to /dev/null: use syslog. */
+        plugin_log_syslog_fallback(true);
     }
 
     struct sigaction sig_pipe_action = {.sa_handler = SIG_IGN};
+    sigemptyset(&sig_pipe_action.sa_mask);
     sigaction(SIGPIPE, &sig_pipe_action, NULL);
 
     /* install signal handlers */
     struct sigaction sig_int_action = {.sa_handler = sig_int_handler};
+    sigemptyset(&sig_int_action.sa_mask);
     if (sigaction(SIGINT, &sig_int_action, NULL) != 0) {
         ERROR("Error: Failed to install a signal handler for signal INT: %s", STRERRNO);
         return 1;
     }
 
     struct sigaction sig_term_action = {.sa_handler = sig_term_handler};
+    sigemptyset(&sig_term_action.sa_mask);
     if (sigaction(SIGTERM, &sig_term_action, NULL) != 0) {
         ERROR("Error: Failed to install a signal handler for signal TERM: %s", STRERRNO);
         return 1;

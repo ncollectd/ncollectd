@@ -13,6 +13,8 @@
 
 #include <regex.h>
 
+#define FILTER_CALL_MAX_DEPTH 16
+
 typedef enum {
     FILTER_STMT_TYPE_IF,
     FILTER_STMT_TYPE_ELIF,
@@ -373,11 +375,12 @@ static int filter_sub_parse(filter_sub_list_t *slist, char *str)
 
         if (*c == '$') {
             if (strbuf_len(&buf) > 0) {
-                filter_sub_add_str(slist, buf.ptr, strbuf_len(&buf));
+                status |= filter_sub_add_str(slist, buf.ptr, strbuf_len(&buf));
                 strbuf_reset(&buf);
             }
 
             c++;
+            char *ref = c;
 
             if (*c == '\0') {
                 status |= strbuf_putchar(&buf, '$');
@@ -391,7 +394,7 @@ static int filter_sub_parse(filter_sub_list_t *slist, char *str)
             }
 
             if ((*c >= '0') && (*c <= '9')) {
-                filter_sub_add_ref(slist, *c - '0');
+                status |= filter_sub_add_ref(slist, *c - '0');
                 c++;
                 continue;
             }
@@ -410,13 +413,15 @@ static int filter_sub_parse(filter_sub_list_t *slist, char *str)
                 }
                 if (name_len > 0) {
                     if ((name_len == 1) && (*name >= '0') && (*name <= '9')) {
-                        filter_sub_add_ref(slist, *name - '0');
+                        status |= filter_sub_add_ref(slist, *name - '0');
                     } else {
-                        filter_sub_add_label(slist, name, name_len);
+                        status |= filter_sub_add_label(slist, name, name_len);
                     }
                     continue;
                 }
 
+                /* empty "${}": rewind and emit it literally */
+                c = ref;
             }
 
             if (valid_label_chars[(unsigned char)*c] == 1) {
@@ -429,9 +434,12 @@ static int filter_sub_parse(filter_sub_list_t *slist, char *str)
                     c++;
                     name_len++;
                 }
-                filter_sub_add_label(slist, name, name_len);
+                status |= filter_sub_add_label(slist, name, name_len);
                 continue;
             }
+            /* not a valid reference: keep the '$' literally */
+            status |= strbuf_putchar(&buf, '$');
+            continue;
         }
 
         if (*c != '\0') {
@@ -441,10 +449,10 @@ static int filter_sub_parse(filter_sub_list_t *slist, char *str)
     }
 
     if (strbuf_len(&buf) > 0)
-        filter_sub_add_str(slist, buf.ptr, strbuf_len(&buf));
+        status |= filter_sub_add_str(slist, buf.ptr, strbuf_len(&buf));
 
     strbuf_destroy(&buf);
-    return 0;
+    return status != 0 ? -1 : 0;
 }
 
 static filter_stmt_t *filter_config_stmt_if(const config_item_t *ci, filter_stmt_type_t type,
@@ -526,9 +534,9 @@ static filter_stmt_t *filter_config_stmt_call(const config_item_t *ci)
 
 static filter_stmt_t *filter_config_stmt_write(const config_item_t *ci)
 {
-    if (ci->values_num > 1) {
+    if (ci->values_num > 0) {
         for (int i = 0; i < ci->values_num; i++) {
-            if (ci->values[0].type != CONFIG_TYPE_STRING) {
+            if (ci->values[i].type != CONFIG_TYPE_STRING) {
                 ERROR("'write' statement require a list of strings as argument in %s:%d.",
                       cf_get_file(ci), cf_get_lineno(ci));
                 return NULL;
@@ -541,7 +549,7 @@ static filter_stmt_t *filter_config_stmt_write(const config_item_t *ci)
         return NULL;
     }
 
-    if (ci->values_num > 1) {
+    if (ci->values_num > 0) {
         stmt->stmt_write.ptr = malloc(sizeof(*(stmt->stmt_write.ptr)) * ci->values_num);
         if (stmt->stmt_write.ptr == NULL) {
             ERROR("malloc failed.");
@@ -551,6 +559,12 @@ static filter_stmt_t *filter_config_stmt_write(const config_item_t *ci)
 
         for (int i = 0; i < ci->values_num; i++) {
             stmt->stmt_write.ptr[i].plugin = strdup(ci->values[i].value.string);
+            if (stmt->stmt_write.ptr[i].plugin == NULL) {
+                ERROR("strdup failed.");
+                stmt->stmt_write.num = i;
+                filter_stmt_free(stmt);
+                return NULL;
+            }
             C_COMPLAIN_INIT(&stmt->stmt_write.ptr[i].complaint);
         }
 
@@ -722,8 +736,8 @@ static filter_stmt_t *filter_config_stmt_list(const config_item_t *ci, filter_st
     }
 
     for (int i = 0; i < ci->values_num; i++) {
-        if ((ci->values[0].type != CONFIG_TYPE_STRING) &&
-            (ci->values[0].type != CONFIG_TYPE_REGEX)) {
+        if ((ci->values[i].type != CONFIG_TYPE_STRING) &&
+            (ci->values[i].type != CONFIG_TYPE_REGEX)) {
             ERROR("'%s' statement require a list of strings or regex as argument in %s:%d.",
                   ci->key, cf_get_file(ci), cf_get_lineno(ci));
             return NULL;
@@ -743,10 +757,15 @@ static filter_stmt_t *filter_config_stmt_list(const config_item_t *ci, filter_st
     stmt->stmt_list.num = ci->values_num;
 
     for (int i = 0; i < ci->values_num; i++) {
-        if (ci->values[i].type != CONFIG_TYPE_STRING) {
+        if (ci->values[i].type == CONFIG_TYPE_STRING) {
             stmt->stmt_list.ptr[i].type = FILTER_LIST_TYPE_STR;
             stmt->stmt_list.ptr[i].str = strdup(ci->values[i].value.string);
-        } else if (ci->values[i].type != CONFIG_TYPE_REGEX) {
+            if (stmt->stmt_list.ptr[i].str == NULL) {
+                ERROR("strdup failed.");
+                filter_stmt_free(stmt);
+                return NULL;
+            }
+        } else if (ci->values[i].type == CONFIG_TYPE_REGEX) {
             stmt->stmt_list.ptr[i].type = FILTER_LIST_TYPE_REGEX;
             stmt->stmt_list.ptr[i].regex = calloc(1, sizeof(*stmt->stmt_list.ptr[i].regex));
             if (stmt->stmt_list.ptr[i].regex == NULL) {
@@ -760,6 +779,10 @@ static filter_stmt_t *filter_config_stmt_list(const config_item_t *ci, filter_st
             if (status != 0) {
                 ERROR("regcom '%s' failed in %s:%d: %s.", ci->values[i].value.string,
                       cf_get_file(ci), cf_get_lineno(ci), STRERRNO);
+                /* do not regfree() a regex that failed to compile */
+                free(stmt->stmt_list.ptr[i].regex);
+                stmt->stmt_list.ptr[i].type = FILTER_LIST_TYPE_STR;
+                stmt->stmt_list.ptr[i].str = NULL;
                 filter_stmt_free(stmt);
                 return NULL;
             }
@@ -1384,7 +1407,7 @@ static void filter_shift(filter_stmt_t *stmt, metric_family_t *fam, metric_t *m)
 
 static int filter_replace(filter_sub_list_t *replace, strbuf_t *buf,
                           regmatch_t *re_match, size_t re_match_num,
-                          char *str, char str_len,
+                          char *str, regoff_t str_len,
                           char *name, label_set_t *labels)
 {
     for (size_t i = 0; i < replace->num; i++) {
@@ -1436,8 +1459,9 @@ static int filter_sub(regex_t *reg, strbuf_t *buf, char *str, filter_sub_list_t 
 
         strbuf_putstrn(buf, str, so);
 
-        filter_replace(replace, buf, re_match, STATIC_ARRAY_SIZE(re_match), str, str_len,
-                                     name, labels);
+        if (filter_replace(replace, buf, re_match, STATIC_ARRAY_SIZE(re_match), str, str_len,
+                                         name, labels) != 0)
+            return -1;
 
         str += so;
         str_len -= so;
@@ -1474,7 +1498,7 @@ static int filter_list_labels(filter_stmt_list_t *list, filter_stmt_type_t type,
     for (size_t i = 0; i < labels->num; i++) {
         bool remove = type == FILTER_STMT_TYPE_LABEL_ALLOW ? true : false;
         for (size_t j = 0; j < list->num; j++) {
-            filter_list_item_t *item = &list->ptr[i];
+            filter_list_item_t *item = &list->ptr[j];
             if (item->type == FILTER_LIST_TYPE_STR) {
                 if (strcmp(labels->ptr[i].name, item->str) == 0) {
                     remove = type == FILTER_STMT_TYPE_LABEL_ALLOW ? false : true;
@@ -1532,7 +1556,7 @@ static int filter_list_labels(filter_stmt_list_t *list, filter_stmt_type_t type,
 }
 
 static int filter_stmt_metric_rename(filter_stmt_t *stmt, regmatch_t *re_match, size_t re_match_num,
-                                     char *str, char str_len,
+                                     char *str, regoff_t str_len,
                                      uint64_t *flags, metric_family_t *fam, metric_t *m)
 {
     char *metric_name = NULL;
@@ -1559,7 +1583,7 @@ static int filter_stmt_metric_rename(filter_stmt_t *stmt, regmatch_t *re_match, 
 }
 
 static int filter_stmt_label_set(filter_stmt_t *stmt, regmatch_t *re_match, size_t re_match_num,
-                                 char *str, char str_len, metric_family_t *fam, metric_t *m)
+                                 char *str, regoff_t str_len, metric_family_t *fam, metric_t *m)
 {
     if ((stmt->stmt_label_set.value.num == 1) &&
         (stmt->stmt_label_set.value.ptr[0].type == FILTER_SUB_STR)) {
@@ -1578,7 +1602,7 @@ static int filter_stmt_label_set(filter_stmt_t *stmt, regmatch_t *re_match, size
 }
 
 static int filter_stmt_label_rename(filter_stmt_t *stmt, regmatch_t *re_match, size_t re_match_num,
-                                    char *str, char str_len, metric_family_t *fam, metric_t *m)
+                                    char *str, regoff_t str_len, metric_family_t *fam, metric_t *m)
 {
     if ((stmt->stmt_label_rename.to.num == 1) &&
         (stmt->stmt_label_rename.to.ptr[0].type == FILTER_SUB_STR)) {
@@ -1656,7 +1680,7 @@ static int filter_process_stmt_match(filter_stmt_t *root, uint64_t *flags,
 }
 
 filter_result_t filter_process_stmt(filter_stmt_t *stmt, uint64_t *flags,
-                                                         metric_family_t *fam, metric_t *m)
+                                    metric_family_t *fam, metric_t *m, unsigned int depth)
 {
     if ((fam == NULL) || (m == NULL))
         return FILTER_RESULT_CONTINUE;
@@ -1671,7 +1695,7 @@ filter_result_t filter_process_stmt(filter_stmt_t *stmt, uint64_t *flags,
             if (stmt->type == FILTER_STMT_TYPE_UNLESS)
                 match = !match;
             if (match) {
-                result = filter_process_stmt(stmt->stmt_if.stmt, flags, fam, m);
+                result = filter_process_stmt(stmt->stmt_if.stmt, flags, fam, m, depth);
                 if (result != FILTER_RESULT_CONTINUE)
                     return result;
             } else {
@@ -1679,13 +1703,13 @@ filter_result_t filter_process_stmt(filter_stmt_t *stmt, uint64_t *flags,
                 while (next != NULL) {
                     if (next->type == FILTER_STMT_TYPE_ELIF) {
                         if (metric_match_cmp(&next->stmt_if.match, fam->name, &m->label)) {
-                            result = filter_process_stmt(next->stmt_if.stmt, flags, fam, m);
+                            result = filter_process_stmt(next->stmt_if.stmt, flags, fam, m, depth);
                             if (result != FILTER_RESULT_CONTINUE)
                                 return result;
                             break;
                         }
                     } else if (next->type == FILTER_STMT_TYPE_ELSE) {
-                        result = filter_process_stmt(next->stmt_if.stmt, flags, fam, m);
+                        result = filter_process_stmt(next->stmt_if.stmt, flags, fam, m, depth);
                         if (result != FILTER_RESULT_CONTINUE)
                             return result;
                         break;
@@ -1708,7 +1732,13 @@ filter_result_t filter_process_stmt(filter_stmt_t *stmt, uint64_t *flags,
             return FILTER_RESULT_RETURN;
             break;
         case FILTER_STMT_TYPE_CALL:
-            result = filter_process_stmt(stmt->stmt_call.filter->ptr, flags, fam, m);
+            if (depth >= FILTER_CALL_MAX_DEPTH) {
+                static c_complain_t complaint = C_COMPLAIN_INIT_STATIC;
+                c_complain(LOG_ERR, &complaint, "Filter 'call': maximum call depth (%d) "
+                           "exceeded, recursive filter calls?", FILTER_CALL_MAX_DEPTH);
+                break;
+            }
+            result = filter_process_stmt(stmt->stmt_call.filter->ptr, flags, fam, m, depth + 1);
             if ((result == FILTER_RESULT_DROP) || (result == FILTER_RESULT_STOP))
                 return result;
             break;
@@ -1759,27 +1789,50 @@ filter_result_t filter_process_stmt(filter_stmt_t *stmt, uint64_t *flags,
         case FILTER_STMT_TYPE_LABEL_SUB:
         case FILTER_STMT_TYPE_LABEL_GSUB: {
             bool global = stmt->type == FILTER_STMT_TYPE_LABEL_GSUB ? true : false;
+            size_t num = m->label.num;
+            if (num == 0)
+                break;
+            /* Compute all the new names first and sort the label set only once
+             * at the end, sorting inside the loop would shift the indexes. */
+            char **new_names = calloc(num, sizeof(*new_names));
+            if (new_names == NULL) {
+                ERROR("calloc failed.");
+                break;
+            }
             strbuf_t buf = STRBUF_CREATE;
-            for(size_t i = 0; i < m->label.num; i++) {
+            for(size_t i = 0; i < num; i++) {
                 char *name = m->label.ptr[i].name;
                 int status = filter_sub(stmt->stmt_sub.regex, &buf, name,
                                         &stmt->stmt_sub.replace, fam->name, &m->label, global);
-                if (status > 0) {
-                    if (buf.ptr != NULL) {
-                        label_pair_t *pair = label_set_read(m->label, buf.ptr);
-                        if (pair == NULL) {
-                            char *new_name = strdup(buf.ptr);
-                            if (new_name != NULL) {
-                                free(m->label.ptr[i].name);
-                                m->label.ptr[i].name = new_name;
-                                label_set_qsort(&m->label);
-                            }
-                        }
-                    }
-                }
+                if ((status > 0) && (buf.ptr != NULL))
+                    new_names[i] = strdup(buf.ptr);
                 strbuf_reset(&buf);
             }
             strbuf_destroy(&buf);
+
+            bool renamed = false;
+            for(size_t i = 0; i < num; i++) {
+                if (new_names[i] == NULL)
+                    continue;
+                bool exists = false;
+                for (size_t j = 0; j < num; j++) {
+                    if (strcmp(m->label.ptr[j].name, new_names[i]) == 0) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (exists) {
+                    free(new_names[i]);
+                    continue;
+                }
+                free(m->label.ptr[i].name);
+                m->label.ptr[i].name = new_names[i];
+                renamed = true;
+            }
+            free(new_names);
+
+            if (renamed)
+                label_set_qsort(&m->label);
         }   break;
         case FILTER_STMT_TYPE_LABEL_VALUE_SUB:
         case FILTER_STMT_TYPE_LABEL_VALUE_GSUB: {
@@ -1834,8 +1887,10 @@ int filter_process(plugin_filter_t *filter, metric_family_list_t *faml)
         uint64_t flags = 0;
 
         filter_result_t result = filter_process_stmt(filter->ptr, &flags, &sfam,
-                                                                  &fam->metric.ptr[i]);
+                                                                  &fam->metric.ptr[i], 0);
         if (result == FILTER_RESULT_DROP) {
+            if (flags & FILTER_FAM_METRIC_ALLOC)
+                free(sfam.name);
             metric_reset(&fam->metric.ptr[i], fam->type);
             continue;
         }
@@ -1861,6 +1916,8 @@ int filter_process(plugin_filter_t *filter, metric_family_list_t *faml)
                 new_fam = calloc(1, sizeof(*new_fam));
                 if (new_fam == NULL) {
                     ERROR("calloc failed.");
+                    if (flags & FILTER_FAM_METRIC_ALLOC)
+                        free(sfam.name);
                     continue;
                 }
 
@@ -1871,19 +1928,30 @@ int filter_process(plugin_filter_t *filter, metric_family_list_t *faml)
                     if (new_fam->name == NULL) {
                         ERROR("strdup failed.");
                         free(new_fam);
+                        remain++;
                         continue;
                     }
                 }
 
                 new_fam->type = fam->type;
 
-                metric_family_list_append(faml, new_fam);
+                if (metric_family_list_append(faml, new_fam) != 0) {
+                    ERROR("Cannot append metric family '%s', keeping metric in '%s'.",
+                          new_fam->name, fam->name);
+                    free(new_fam->name);
+                    free(new_fam);
+                    remain++;
+                    continue;
+                }
             } else {
                 if (flags & FILTER_FAM_METRIC_ALLOC)
                     free(sfam.name);
             }
 
-            metric_list_append(&new_fam->metric, fam->metric.ptr[i]);
+            if (metric_list_append(&new_fam->metric, fam->metric.ptr[i]) != 0) {
+                remain++;
+                continue;
+            }
             memset(&fam->metric.ptr[i], 0, sizeof(fam->metric.ptr[i]));
 
         } else {
@@ -1901,20 +1969,18 @@ int filter_process(plugin_filter_t *filter, metric_family_list_t *faml)
         return 0;
 
     if ((remain > 0) && (remain != fam->metric.num)) {
-        metric_t *metric = calloc(remain, sizeof(*metric));
+        /* compact the remaining metrics in place */
         size_t n = 0;
         for (size_t i = 0; i < fam->metric.num; i++) {
             if (fam->metric.ptr[i].time != 0) {
-                metric[n].value = fam->metric.ptr[i].value;
-                metric[n].time = fam->metric.ptr[i].time;
-                metric[n].interval = fam->metric.ptr[i].interval;
-                metric[n].label = fam->metric.ptr[i].label;
+                if (n != i) {
+                    fam->metric.ptr[n] = fam->metric.ptr[i];
+                    memset(&fam->metric.ptr[i], 0, sizeof(fam->metric.ptr[i]));
+                }
                 n++;
             }
         }
 
-        free(fam->metric.ptr);
-        fam->metric.ptr = metric;
         fam->metric.num = n;
     }
 
