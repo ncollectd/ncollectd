@@ -1,4 +1,6 @@
 %global _hardened_build 1
+# %license needs rpm >= 4.11
+%{!?_licensedir:%global license %%doc}
 %global __requires_exclude ^.*(libdb2|libmqic_r|libmqm_r|libclntsh)[.]so.*$
 
 %if 0%{?bundle_version:1}
@@ -247,7 +249,7 @@
 %define build_with_dcpmm 0%{?_with_dcpmm:1}
 %define build_with_gpu_intel 0%{?_with_gpu_intel:1}
 %define build_with_btrfs 0%{?_with_btrfs:1}
-%define build_with_mssql 0%{?_with_msql:1}
+%define build_with_mssql 0%{?_with_mssql:1}
 %if 0%{?rhel} == 6
 %define build_with_log_systemd 0%{?_with_log_systemd:1}
 %define build_with_kafka 0%{?_with_kafka:1}
@@ -315,7 +317,7 @@ Version: %{_pkg_version}
 Release: 1%{?dist}
 URL: https://ncollectd.org
 Source: https://ncollectd.org/files/%{name}-%{_bundle_version}.tar.xz
-License: GPLv2
+License: GPL-2.0-only
 Group: System Environment/Daemons
 BuildRoot: %{_tmppath}/%{name}-%{version}-root
 BuildRequires: kernel-headers
@@ -333,14 +335,23 @@ Source2: init.d-ncollectd
 %if 0%{?fedora} || 0%{?rhel} >= 7
 %{?systemd_requires}
 BuildRequires: systemd
+# libsystemd: certmonger, journal, logind, log_systemd, postfix, sssd, systemd
+# libudev: disk, mmc, smart
+BuildRequires: systemd-devel
 %else
 Requires(post): chkconfig
 Requires(preun): chkconfig, initscripts
 Requires(postun): initscripts
 %endif
 
-BuildRequires: libcap
-BuildRequires: xfsprogs-devel
+BuildRequires: libcap-devel
+# interface, nfacct, processes, tc, wireguard, wireless
+BuildRequires: libmnl-devel
+# routeros
+BuildRequires: openssl-devel
+%if %{build_with_btrfs}
+BuildRequires: btrfs-progs-devel
+%endif
 
 %description
 ncollectd is a small daemon which collects system information periodically and
@@ -466,7 +477,7 @@ This plugin monitor gps related data through gpsd.
 Summary: GPU_intel plugin for ncollectd
 Group: System Environment/Daemons
 Requires: %{name}%{?_isa} = %{version}-%{release}
-BuildRequires: oneapi-level-zero
+BuildRequires: oneapi-level-zero-devel
 %description gpu_intel
 The gpu_intel ncollectd plugin collects Intel GPU metrics.
 %endif
@@ -809,7 +820,7 @@ Group: System Environment/Daemons
 Requires: %{name}%{?_isa} = %{version}-%{release}
 BuildRequires: postgresql-devel
 %description pgpool
-The pgpool lugin collects metrics from a Pgpool-II instance.
+The pgpool plugin collects metrics from a Pgpool-II instance.
 %endif
 
 %if %{build_with_podman}
@@ -911,6 +922,7 @@ This plugin for ncollectd provides querying of sensors supported by lm_sensors.
 Summary: sigrok plugin for ncollectd
 Group: System Environment/Daemons
 Requires: %{name}%{?_isa} = %{version}-%{release}
+BuildRequires: libsigrok-devel, glib2-devel
 %description sigrok
 Uses libsigrok as a backend, allowing any sigrok-supported device to have its
 measurements fed to ncollectd. This includes multimeters, sound level meters,
@@ -2357,6 +2369,11 @@ The xencpu plugin collects CPU statistics from Xen.
 
 %cmake -DCMAKE_INSTALL_SYSCONFDIR:STRING=/etc \
     -DENABLE_ALL_PLUGINS:BOOL=ON \
+    -DENABLE_WERROR:BOOL=OFF \
+    -DPLUGIN_EPICS:BOOL=OFF \
+    -DPLUGIN_HBA:BOOL=OFF \
+    -DPLUGIN_WLM:BOOL=OFF \
+    -DPLUGIN_WPAR:BOOL=OFF \
     %{?_build_with_arp} \
     %{?_build_with_arpcache} \
     %{?_build_with_ats} \
@@ -2623,7 +2640,11 @@ fi
 
 
 %files
+%license COPYING
 %config(noreplace) %{_sysconfdir}/ncollectd.conf
+%dir %{_sysconfdir}/ncollectd.d
+%dir %{_libdir}/%{name}
+%dir %{_datadir}/%{name}
 %if 0%{?fedora} || 0%{?rhel} >= 7
 %{_unitdir}/ncollectd.service
 %else
@@ -2632,7 +2653,7 @@ fi
 %{_sbindir}/ncollectd
 %{_sbindir}/ncollectdmon
 %{_bindir}/ncollectdctl
-%{_sharedstatedir}/ncollectd
+%dir %{_sharedstatedir}/ncollectd
 %{_mandir}/man1/ncollectd.1*
 %{_mandir}/man1/ncollectdmon.1*
 %{_mandir}/man1/ncollectdctl.1*
