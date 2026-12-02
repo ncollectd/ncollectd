@@ -2,11 +2,11 @@
 
 umask 022
 
-NCOLLECTD=/opt/freeware/sbin/ncollectd
+NCOLLECTD=@SBINDIR@/ncollectd
 NCOLLECTD_CONFIG=/etc/ncollectd.conf
 NCOLLECTD_DEFAULT=/etc/default/ncollectd
-NCOLLECTDMON=/opt/freeware/sbin/ncollectdmon
-NCOLLECTDMON_PIDFILE=/opt/freeware/var/run/ncollectdmon.pid
+NCOLLECTDMON=@SBINDIR@/ncollectdmon
+NCOLLECTDMON_PIDFILE=@LOCALSTATEDIR@/run/ncollectdmon.pid
 
 if [ ! -x ${NCOLLECTD} ]; then
     echo "${NCOLLECTD} not installed"
@@ -30,31 +30,41 @@ if [ -r ${NCOLLECTD_DEFAULT} ]; then
     . ${NCOLLECTD_DEFAULT}
 fi
 
+# Print the PID of ncollectdmon if it is alive, a PID file left behind by a
+# crash or a reboot does not count.
+running_pid() {
+    [ -r ${NCOLLECTDMON_PIDFILE} ] || return 1
+    pid=`cat ${NCOLLECTDMON_PIDFILE}`
+    [ -n "$pid" ] && kill -0 $pid 2>/dev/null || return 1
+    echo $pid
+}
+
 case "$1" in
     start)
-        if [ -r ${NCOLLECTDMON_PIDFILE} ]; then
-            echo "ncollectdmon is already running with PID `cat ${NCOLLECTDMON_PIDFILE}`."
-            exit 1
+        if pid=`running_pid`; then
+            echo "ncollectdmon is already running with PID $pid."
+            exit 0
         fi
+        rm -f ${NCOLLECTDMON_PIDFILE}
         echo "Starting ncollectd..."
         ${NCOLLECTDMON} -P ${NCOLLECTDMON_PIDFILE} -c ${NCOLLECTD} -- -C ${NCOLLECTD_CONFIG}
         ;;
     stop)
         echo "Shutting down ncollectd daemon... "
-        if [ -r ${NCOLLECTDMON_PIDFILE} ]; then
-            pid=`cat ${NCOLLECTDMON_PIDFILE}`
+        if pid=`running_pid`; then
             kill -15 $pid
             while ps -p $pid >/dev/null; do
                 sleep 1
             done
-            rm -f ${NCOLLECTDMON_PIDFILE}
         fi
+        rm -f ${NCOLLECTDMON_PIDFILE}
         ;;
     status)
-        if [ -r ${NCOLLECTDMON_PIDFILE} ]; then
-            echo "ncollectdmon is running with PID `cat ${NCOLLECTDMON_PIDFILE}`."
+        if pid=`running_pid`; then
+            echo "ncollectdmon is running with PID $pid."
         else
             echo "ncollectd daemon is not running."
+            exit 3
         fi
         ;;
     restart)
