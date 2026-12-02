@@ -13,9 +13,10 @@ makedepends="
 	make
 	cmake
 	flex
-	bison 
+	bison
 	gperf
 	pkgconf
+	linux-headers
 	c-ares-dev
 	curl-dev
 	libatasmart-dev
@@ -45,14 +46,11 @@ makedepends="
 	btrfs-progs-dev
 	gpsd-dev
 	libmemcached-dev
-	freetds-dev 
+	freetds-dev
 	python3-dev
 	perl-dev
 	lua-dev
-	java-jdk
 "
-
-#	$pkgname-java
 
 subpackages="
 	$pkgname-doc
@@ -151,7 +149,7 @@ build() {
 	-G 'Unix Makefiles' \
 	-B build \
 	-S . \
-    -DCMAKE_INSTALL_PREFIX:PATH=/usr \
+	-DCMAKE_INSTALL_PREFIX:PATH=/usr \
 	-DCMAKE_INSTALL_SYSCONFDIR:STRING=/etc \
 	-DCMAKE_INSTALL_LOCALSTATEDIR:STRING=/var \
 	-DENABLE_WERROR:BOOL=OFF \
@@ -187,6 +185,10 @@ package() {
 
 	DESTDIR="${pkgdir}" cmake --install build
 
+	# /var/run is a symlink to /run, it must not be shipped as a directory.
+	rm -rf "$pkgdir"/var/run "$pkgdir"/usr/var
+	install -d -m755 -o ncollectd -g ncollectd "$pkgdir"/var/lib/ncollectd
+
 	chown root:ncollectd "$pkgdir"/etc/ncollectd.conf
 	mkdir -p "$pkgdir"/etc/ncollectd.d
 
@@ -195,6 +197,7 @@ package() {
 
 perl() {
 	pkgdesc="perl bindings to ncollectd"
+	depends="$pkgname=$pkgver-r$pkgrel"
 
 	amove usr/lib/ncollectd/perl.so
 }
@@ -213,7 +216,7 @@ _all() {
 _plugin() {
 	local name="${subpkgname#$pkgname-}"
 	pkgdesc="$name plugin for ncollectd"
-	depends="ncollectd"
+	depends="$pkgname=$pkgver-r$pkgrel"
 
 	amove usr/lib/ncollectd/$name.so
 }
