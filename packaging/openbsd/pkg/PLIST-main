@@ -1,5 +1,5 @@
+@rcscript ${RCDIR}/ncollectd
 @bin bin/ncollectdctl
-etc/
 lib/ncollectd/
 @so lib/ncollectd/apcups.so
 @so lib/ncollectd/beanstalkd.so
@@ -115,8 +115,8 @@ lib/ncollectd/
 @man man/man5/ncollectd.conf.5
 @bin sbin/ncollectd
 @bin sbin/ncollectdmon
+share/examples/ncollectd/
+share/examples/ncollectd/ncollectd.conf
+@sample ${SYSCONFDIR}/ncollectd.conf
 share/ncollectd/
-var/
-var/lib/
-var/lib/ncollectd/
-var/run/
+@sample ${LOCALSTATEDIR}/db/ncollectd/
