@@ -15,7 +15,7 @@ RUN sed -i 's/mirror.centos.org/vault.centos.org/g' /etc/yum.repos.d/*.repo && \
                    libpcap-devel librabbitmq-devel librdkafka-devel libvirt-devel libxml2-devel \
                    lm_sensors-devel lua-devel mariadb-connector-c-devel net-snmp-devel \
                    OpenIPMI-devel openldap-devel openssl-devel postgresql-devel unixODBC-devel \
-                   varnish-libs-devel xfsprogs-devel cups-devel systemd-devel \
+                   varnish-libs-devel xfsprogs-devel libcap-devel libmnl-devel cups-devel systemd-devel \
                    libatasmart-devel hiredis-devel perl-ExtUtils-Embed python3-devel \
                    glibc-locale-source freetds-devel && \
     localedef --no-archive -i en_US -f UTF-8 en_US.UTF-8 && \

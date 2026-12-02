@@ -6,7 +6,7 @@ RUN dnf install -y dnf-plugins-core epel-release && \
     dnf install -y rpm-build git xz gcc cpp make cmake flex bison gperf kernel-headers \
                    pkgconf-pkg-config c-ares-devel curl-devel java-devel jpackage-utils \
                    libpcap-devel libxml2-devel lm_sensors-devel mariadb-connector-c-devel \
-                   net-snmp-devel openldap-devel openssl-devel postgresql-devel xfsprogs-devel \
+                   net-snmp-devel openldap-devel openssl-devel postgresql-devel xfsprogs-devel libcap-devel libmnl-devel \
                    cups-devel systemd-devel libatasmart-devel libmicrohttpd-devel libnftnl-devel \
                    librabbitmq-devel librdkafka-devel libvirt-devel lua-devel OpenIPMI-devel \
                    unixODBC-devel varnish-libs-devel perl-ExtUtils-Embed python3-devel \

@@ -1,4 +1,4 @@
-FROM fedora:43
+FROM fedora:45
 RUN --mount=type=secret,id=coverity.data,dst=/tmp/coverity.data \
     dnf install -y gcc cpp clang-analyzer clang make cmake flex bison gperf pkgconf-pkg-config \
                    kernel-headers c-ares-devel curl-devel gpsd-devel \

@@ -6,7 +6,7 @@ RUN zypper -n install rpm-build git gcc cpp make cmake flex bison gperf pkgconf 
                       librdkafka-devel libvirt-devel libxml2-devel libsensors4-devel lua54-devel \
                       libmariadb-devel mosquitto-devel net-snmp-devel nut-devel OpenIPMI-devel \
                       openldap2-devel libopenssl-devel postgresql-devel qpid-proton-devel \
-                      slurm-devel unixODBC-devel varnish-devel xen-devel xfsprogs-devel \
+                      slurm-devel unixODBC-devel varnish-devel xen-devel xfsprogs-devel libcap-devel libmnl-devel \
                       cups-devel systemd-devel libsigrok-devel libbtrfs-devel \
                       libmemcached-devel freetds-devel && \
       zypper clean -a
