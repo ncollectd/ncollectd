@@ -42,7 +42,10 @@ typedef struct {
 } http_parse_request_t;
 
 /* returns number of bytes consumed if successful, -2 if request is partial,
- * -1 if failed */
+ * -1 if failed.
+ * num_headers is an in/out parameter: on input it must hold the capacity of
+ * the headers array and on output it holds the number of parsed headers, so
+ * it must be reset to the capacity before every call (also on retries). */
 int http_parse_request(http_parse_request_t *request,
                        const char *buf, size_t len, size_t last_len);
 
