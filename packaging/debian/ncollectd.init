@@ -32,7 +32,7 @@ DESC="statistics collection and monitoring daemon"
 NAME=ncollectd
 DAEMON=/usr/sbin/ncollectd
 
-CONFIGFILE=/etc/ncollectd/ncollectd.conf
+CONFIGFILE=/etc/ncollectd.conf
 PIDFILE=/var/run/ncollectd.pid
 
 USE_COLLECTDMON=1

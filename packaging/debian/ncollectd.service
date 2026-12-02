@@ -2,7 +2,7 @@
 Description=Statistics collection and monitoring daemon
 After=local-fs.target network.target
 Requires=local-fs.target network.target
-ConditionPathExists=/etc/ncollectd/ncollectd.conf
+ConditionPathExists=/etc/ncollectd.conf
 Documentation=man:ncollectd(1)
 Documentation=man:ncollectd.conf(5)
 Documentation=https://ncollectd.org

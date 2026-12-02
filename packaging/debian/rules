@@ -11,18 +11,11 @@ export DEB_BUILD_MAINT_OPTIONS=hardening=+all
 
 BUILDDIR = obj-$(DEB_HOST_MULTIARCH)
 
-CPPFLAGS = $(shell dpkg-buildflags --get CPPFLAGS)
-CFLAGS = $(shell dpkg-buildflags --get CFLAGS)
-CXXFLAGS = $(shell dpkg-buildflags --get CXXFLAGS)
-
-# Upstream defaults to ${sysconfdir}/ncollectd.conf. Setting ${sysconfdir} to
-# /etc/ncollectd would be wrong though.
-# CPPFLAGS += -UCONFIGFILE
-# CPPFLAGS += -DCONFIGFILE='\"/etc/ncollectd/ncollectd.conf\"'
-
-LDFLAGS = $(shell dpkg-buildflags --get LDFLAGS)
-
-CMAKE_FLAGS = -DENABLE_ALL_PLUGINS:BOOL=ON  -DCMAKE_INSTALL_LIBDIR=lib \
+# The plugins are installed in /usr/lib/ncollectd on every architecture and
+# the configuration file is /etc/ncollectd.conf (upstream default).
+# -Werror is disabled: a new compiler warning must not break the package.
+CMAKE_FLAGS = -DENABLE_ALL_PLUGINS:BOOL=ON -DCMAKE_INSTALL_LIBDIR=lib \
+	-DENABLE_WERROR:BOOL=OFF \
 	-DPLUGIN_APACHE:BOOL=ON \
 	-DPLUGIN_APCUPS:BOOL=ON \
 	-DPLUGIN_ARP:BOOL=ON \
@@ -61,6 +54,7 @@ CMAKE_FLAGS = -DENABLE_ALL_PLUGINS:BOOL=ON  -DCMAKE_INSTALL_LIBDIR=lib \
 	-DPLUGIN_DS389:BOOL=ON \
 	-DPLUGIN_EDAC:BOOL=ON \
 	-DPLUGIN_ENTROPY:BOOL=ON \
+	-DPLUGIN_EPICS:BOOL=OFF \
 	-DPLUGIN_ETHSTAT:BOOL=ON \
 	-DPLUGIN_EXEC:BOOL=ON \
 	-DPLUGIN_FCGI:BOOL=ON \
@@ -86,6 +80,7 @@ CMAKE_FLAGS = -DENABLE_ALL_PLUGINS:BOOL=ON  -DCMAKE_INSTALL_LIBDIR=lib \
 	-DPLUGIN_IPVS:BOOL=ON \
 	-DPLUGIN_IRQ:BOOL=ON \
 	-DPLUGIN_ISCSI:BOOL=ON \
+	-DPLUGIN_JAVASCRIPT:BOOL=ON \
 	-DPLUGIN_JOLOKIA:BOOL=ON \
 	-DPLUGIN_JOURNAL:BOOL=ON \
 	-DPLUGIN_KAFKA:BOOL=ON \
@@ -147,8 +142,8 @@ CMAKE_FLAGS = -DENABLE_ALL_PLUGINS:BOOL=ON  -DCMAKE_INSTALL_LIBDIR=lib \
 	-DPLUGIN_PDNS:BOOL=ON \
 	-DPLUGIN_PERL:BOOL=ON \
 	-DPLUGIN_PF:BOOL=OFF \
-	-DPLUGIN_PF:BOOL=OFF \
 	-DPLUGIN_PGBOUNCER:BOOL=ON \
+	-DPLUGIN_PGPOOL:BOOL=ON \
 	-DPLUGIN_PING:BOOL=ON \
 	-DPLUGIN_PODMAN:BOOL=ON \
 	-DPLUGIN_POSTFIX:BOOL=ON \
@@ -161,6 +156,7 @@ CMAKE_FLAGS = -DENABLE_ALL_PLUGINS:BOOL=ON  -DCMAKE_INSTALL_LIBDIR=lib \
 	-DPLUGIN_QUOTA:BOOL=ON \
 	-DPLUGIN_RAPL:BOOL=ON \
 	-DPLUGIN_RECURSOR:BOOL=ON \
+	-DPLUGIN_REDFISH:BOOL=ON \
 	-DPLUGIN_REDIS:BOOL=ON \
 	-DPLUGIN_RESCTRL:BOOL=ON \
 	-DPLUGIN_ROUTEROS:BOOL=ON \
@@ -179,6 +175,7 @@ CMAKE_FLAGS = -DENABLE_ALL_PLUGINS:BOOL=ON  -DCMAKE_INSTALL_LIBDIR=lib \
 	-DPLUGIN_SOFTIRQ:BOOL=ON \
 	-DPLUGIN_SOFTNET:BOOL=ON \
 	-DPLUGIN_SQUID:BOOL=ON \
+	-DPLUGIN_SSSD:BOOL=ON \
 	-DPLUGIN_STATSD:BOOL=ON \
 	-DPLUGIN_SWAP:BOOL=ON \
 	-DPLUGIN_SYNPROXY:BOOL=ON \
@@ -198,9 +195,9 @@ CMAKE_FLAGS = -DENABLE_ALL_PLUGINS:BOOL=ON  -DCMAKE_INSTALL_LIBDIR=lib \
 	-DPLUGIN_UPTIME:BOOL=ON \
 	-DPLUGIN_USERS:BOOL=ON \
 	-DPLUGIN_UUID:BOOL=ON \
-	-DPLUGIN_VARNISH:BOOL=ON \
+	-DPLUGIN_VIRT:BOOL=ON \
 	-DPLUGIN_VMEM:BOOL=ON \
-	-DPLUGIN_WIREGUARD:BOOL=OFF \
+	-DPLUGIN_WIREGUARD:BOOL=ON \
 	-DPLUGIN_WIRELESS:BOOL=ON \
 	-DPLUGIN_WLM:BOOL=OFF \
 	-DPLUGIN_WPAR:BOOL=OFF \
@@ -226,28 +223,24 @@ CMAKE_FLAGS = -DENABLE_ALL_PLUGINS:BOOL=ON  -DCMAKE_INSTALL_LIBDIR=lib \
 	-DPLUGIN_ZRAM:BOOL=ON \
 	-DPLUGIN_ZSWAP:BOOL=ON
 
-ifeq ($(DEB_HOST_ARCH_OS),sh4)
-	CMAKE_FLAGS += -DPLUGIN_VIRT:BOOL=OFF
-else ifeq ($(DEB_HOST_ARCH_OS),ia64)
-	CMAKE_FLAGS += -DPLUGIN_VIRT:BOOL=OFF
-else ifeq ($(DEB_HOST_ARCH_OS),alpha)
-	CMAKE_FLAGS += -DPLUGIN_VIRT:BOOL=OFF
-else
-	CMAKE_FLAGS += -DPLUGIN_VIRT:BOOL=ON
-endif
+# Plugins of the main package that only exist on some architectures: they
+# cannot be listed in debian/ncollectd.install, dh_install would fail on the
+# architectures where they are not built.
+ARCH_PLUGINS =
 
-ifeq (,$(filter amd64 arm64 armhf, $(DEB_HOST_ARCH)))
-	CMAKE_FLAGS += -DPLUGIN_XENCPU:BOOL=OFF
-else
+ifneq (,$(filter amd64 arm64 armhf, $(DEB_HOST_ARCH)))
 	CMAKE_FLAGS += -DPLUGIN_XENCPU:BOOL=ON
+else
+	CMAKE_FLAGS += -DPLUGIN_XENCPU:BOOL=OFF
 endif
 
-ifeq (,$(filter amd64 i386, $(DEB_HOST_ARCH)))
-	CMAKE_FLAGS += -DPLUGIN_TURBOSTAT:BOOL=OFF \
-		-DPLUGIN_INTEL_RDT:BOOL=OFF
-else
+ifneq (,$(filter amd64 i386, $(DEB_HOST_ARCH)))
 	CMAKE_FLAGS += -DPLUGIN_TURBOSTAT:BOOL=ON \
 		-DPLUGIN_INTEL_RDT:BOOL=ON
+	ARCH_PLUGINS += turbostat
+else
+	CMAKE_FLAGS += -DPLUGIN_TURBOSTAT:BOOL=OFF \
+		-DPLUGIN_INTEL_RDT:BOOL=OFF
 endif
 
 ifneq (,$(filter hppa sparc, $(DEB_HOST_ARCH)))
@@ -256,41 +249,33 @@ else
 	CMAKE_FLAGS += -DPLUGIN_JAVA:BOOL=ON
 endif
 
-ifeq (,$(filter armhf arm64 ppc64el amd64 riscv64, $(DEB_HOST_ARCH))) 
-	CMAKE_FLAGS += -DPLUGIN_EBPF:BOOL=OFF
-else
+ifneq (,$(filter armhf arm64 ppc64el amd64 riscv64, $(DEB_HOST_ARCH)))
 	CMAKE_FLAGS += -DPLUGIN_EBPF:BOOL=ON
+	ARCH_PLUGINS += ebpf
+else
+	CMAKE_FLAGS += -DPLUGIN_EBPF:BOOL=OFF
+endif
+
+# libvarnishapi-dev is not available in every release, build with
+# DEB_BUILD_PROFILES=pkg.ncollectd.novarnish to leave the plugin out.
+ifneq (,$(filter pkg.ncollectd.novarnish, $(DEB_BUILD_PROFILES)))
+	CMAKE_FLAGS += -DPLUGIN_VARNISH:BOOL=OFF
+else
+	CMAKE_FLAGS += -DPLUGIN_VARNISH:BOOL=ON
 endif
 
 %:
-	dh $@ --without autoreconf
-
-override_dh_auto_clean:
-	dh_auto_clean -B $(BUILDDIR)
+	dh $@ --buildsystem=cmake --builddirectory=$(BUILDDIR)
 
 override_dh_auto_configure:
-	dh_auto_configure -S cmake -B $(BUILDDIR) -- $(CMAKE_FLAGS)
+	dh_auto_configure -- $(CMAKE_FLAGS)
 
 override_dh_auto_test:
 #	dh_auto_test
 
-override_dh_auto_install:
-	rm -f debian/tmp/etc/ncollectd.conf
-	dh_auto_install -B $(BUILDDIR)
-
-override_dh_strip:
-	dh_strip --dbgsym-migration='ncollectd-dbg (<< 0.0.0-1~)'
-	dh_strip_nondeterminism -pncollectd
-
-override_dh_shlibdeps:
-	dh_shlibdeps -a -Nncollectd
-
-override_dh_installsystemd:
-	dh_installsystemd -pncollectd --name=ncollectd
-
-override_dh_installinit:
-	dh_installinit -pncollectd --name=ncollectd
-
-override_dh_installdocs:
-#	none
-
+override_dh_install:
+	dh_install
+	set -e; for plugin in $(ARCH_PLUGINS); do \
+		dh_install -pncollectd usr/lib/ncollectd/$$plugin.so; \
+		dh_install -pncollectd usr/share/man/man5/ncollectd-$$plugin.5; \
+	done
