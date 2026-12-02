@@ -22,7 +22,7 @@ int config_compress(config_item_t *ci, compress_format_t *format)
     } else if (strcasecmp(fmt, "snappy") == 0) {
         *format = COMPRESS_FORMAT_SNAPPY;
     } else if (strcasecmp(fmt, "lz4") == 0) {
-        *format = COMPRESS_FORMAT_SNAPPY;
+        *format = COMPRESS_FORMAT_LZ4;
     } else if (strcasecmp(fmt, "gzip") == 0) {
         *format = COMPRESS_FORMAT_GZIP;
     } else if (strcasecmp(fmt, "zlib") == 0) {
@@ -45,12 +45,14 @@ const char *compress_get_encoding(compress_format_t format)
     case COMPRESS_FORMAT_SNAPPY:
         return "snappy";
     case COMPRESS_FORMAT_LZ4:
-        return "snappy";
+        return "lz4";
     case COMPRESS_FORMAT_GZIP:
         return "gzip";
     case COMPRESS_FORMAT_ZLIB:
-        return "zlib"; // FIXME
+        /* HTTP "deflate" is the zlib format (RFC 9110 8.4.1.2). */
+        return "deflate";
     case COMPRESS_FORMAT_DEFLATE:
+         /* Raw deflate (RFC 1951) has no HTTP token, non-standard. */
         return "deflate";
     }
 
@@ -65,6 +67,10 @@ char *compress(compress_format_t format, char *in_data, size_t in_data_len, size
         return in_data;
         break;
     case COMPRESS_FORMAT_SNAPPY: {
+        if (in_data_len > (UINT32_MAX - 64 - UINT32_MAX / 6)) {
+            PLUGIN_ERROR("Input data too large for snappy compression: %zu bytes", in_data_len);
+            return NULL;
+        }
         uint32_t compressed_length = csnappy_max_compressed_length(in_data_len);
         char *out_data = malloc(sizeof(*out_data)*compressed_length);
         if (out_data == NULL) {
@@ -86,6 +92,10 @@ char *compress(compress_format_t format, char *in_data, size_t in_data_len, size
         return out_data;
     }   break;
     case COMPRESS_FORMAT_LZ4: {
+        if (in_data_len > LZ4_MAX_INPUT_SIZE) {
+            PLUGIN_ERROR("Input data too large for lz4 compression: %zu bytes", in_data_len);
+            return NULL;
+        }
         int compressed_length = LZ4_compressBound(in_data_len);
         char *out_data = malloc(sizeof(*out_data)*compressed_length);
         if (out_data == NULL) {
@@ -106,6 +116,10 @@ char *compress(compress_format_t format, char *in_data, size_t in_data_len, size
     case COMPRESS_FORMAT_GZIP:
     case COMPRESS_FORMAT_ZLIB:
     case COMPRESS_FORMAT_DEFLATE: {
+        if (in_data_len > INT_MAX) {
+            PLUGIN_ERROR("Input data too large for slz compression: %zu bytes", in_data_len);
+            return NULL;
+        }
         int fmt = 0;
         if (format == COMPRESS_FORMAT_GZIP) {
             fmt = SLZ_FMT_GZIP;
@@ -117,10 +131,17 @@ char *compress(compress_format_t format, char *in_data, size_t in_data_len, size
 
         struct slz_stream strm = {0};
         int status = slz_init(&strm, 1, fmt);
-        if (status == 0)
+        if (status != 0) {
+            PLUGIN_ERROR("slz_init failed");
             return NULL;
+        }
 
-        char *out_data = malloc(sizeof(*out_data)*(in_data_len+12));
+        /* slz has no bound function: in fixed huffman mode each byte costs at
+         * most 9 bits (stored blocks and matches are only used when cheaper),
+         * plus block headers, the pending bit queue and the gzip/zlib header
+         * and trailer (up to 18 bytes). */
+        size_t out_size = in_data_len + in_data_len / 8 + 64;
+        char *out_data = malloc(sizeof(*out_data)*out_size);
         if (out_data == NULL) {
             PLUGIN_ERROR("malloc failed");
             return NULL;
