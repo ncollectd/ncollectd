@@ -4,22 +4,22 @@ when:
 
 steps:
   package-dist:
-    image: ncollectd/ci-fedora:43
+    image: ncollectd/ci-fedora:45
     commands:
       - cmake -B package-dist -S .
       - cmake --build package-dist -- dist
       - VERSION=`git describe --tags --match "v*" | sed -r 's/^v//;s/-([0-9]+)-g([a-f0-9]+)$/+\1.g\2/g'`
       - echo "VERSION=$${VERSION}" > package-dist/envvars
-  package-fedora-43:
-    image: ncollectd/ci-fedora:43
+  package-fedora-45:
+    image: ncollectd/ci-fedora:45
     commands:
       - . ./package-dist/envvars
       - export GIT_DIR=.do-not-find-it
-      - mkdir -p package-fedora-43/SOURCES
-      - cp packaging/fedora/init.d-ncollectd package-fedora-43/SOURCES
-      - cp packaging/fedora/systemd.ncollectd.service package-fedora-43/SOURCES
-      - cp package-dist/ncollectd-$${VERSION}.tar.xz package-fedora-43/SOURCES
-      - rpmbuild --define "_topdir `pwd`/package-fedora-43" --define "bundle_version $${VERSION}" -ba packaging/fedora/ncollectd.spec
+      - mkdir -p package-fedora-45/SOURCES
+      - cp packaging/fedora/init.d-ncollectd package-fedora-45/SOURCES
+      - cp packaging/fedora/systemd.ncollectd.service package-fedora-45/SOURCES
+      - cp package-dist/ncollectd-$${VERSION}.tar.xz package-fedora-45/SOURCES
+      - rpmbuild --define "_topdir `pwd`/package-fedora-45" --define "bundle_version $${VERSION}" -ba packaging/fedora/ncollectd.spec
   package-fedora-rawhide:
     image: ncollectd/ci-fedora:rawhide
     commands:
@@ -76,7 +76,6 @@ steps:
       - cp -r packaging/debian package-debian-bookworm/ncollectd-$${PKGVERSION}/
       - cd package-debian-bookworm/ncollectd-$${PKGVERSION}
       - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/changelog
-      - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/NEWS
       - dpkg-buildpackage
       - cd ..
       - rm -rf ncollectd-$${PKGVERSION}
@@ -93,10 +92,7 @@ steps:
       - cp -r packaging/debian package-debian-trixie/ncollectd-$${PKGVERSION}/
       - cd package-debian-trixie/ncollectd-$${PKGVERSION}
       - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/changelog
-      - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/NEWS
-      - sed -i '/libvarnishapi-dev/d' debian/control
-      - rm -f debian/ncollectd-varnish.install
-      - dpkg-buildpackage
+      - DEB_BUILD_PROFILES=pkg.ncollectd.novarnish dpkg-buildpackage
       - cd ..
       - rm -rf ncollectd-$${PKGVERSION}
   package-debian-testing:
@@ -112,7 +108,6 @@ steps:
       - cp -r packaging/debian package-debian-testing/ncollectd-$${PKGVERSION}/
       - cd package-debian-testing/ncollectd-$${PKGVERSION}
       - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/changelog
-      - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/NEWS
       - dpkg-buildpackage
       - cd ..
       - rm -rf ncollectd-$${PKGVERSION}
@@ -129,7 +124,6 @@ steps:
       - cp -r packaging/debian package-ubuntu-jammy/ncollectd-$${PKGVERSION}/
       - cd package-ubuntu-jammy/ncollectd-$${PKGVERSION}
       - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/changelog
-      - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/NEWS
       - dpkg-buildpackage
       - cd ..
       - rm -rf ncollectd-$${PKGVERSION}
@@ -146,7 +140,6 @@ steps:
       - cp -r packaging/debian package-ubuntu-noble/ncollectd-$${PKGVERSION}/
       - cd package-ubuntu-noble/ncollectd-$${PKGVERSION}
       - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/changelog
-      - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/NEWS
       - dpkg-buildpackage
       - cd ..
       - rm -rf ncollectd-$${PKGVERSION}
@@ -163,7 +156,6 @@ steps:
       - cp -r packaging/debian package-ubuntu-devel/ncollectd-$${PKGVERSION}/
       - cd package-ubuntu-devel/ncollectd-$${PKGVERSION}
       - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/changelog
-      - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/NEWS
       - dpkg-buildpackage
       - cd ..
       - rm -rf ncollectd-$${PKGVERSION}
@@ -177,7 +169,7 @@ steps:
       - cp packaging/archlinux/PKGBUILD package-archlinux-base-devel/
       - cp package-dist/ncollectd-$${VERSION}.tar.xz package-archlinux-base-devel/
       - cd package-archlinux-base-devel
-      - sed -i 's/^pkgver=.*$/pkgver='$${VERSION}'/' PKGBUILD
+      - sed -i 's/^_pkgver=.*$/_pkgver='$${VERSION}'/' PKGBUILD
       - makepkg --skipchecksums
       - rm -rf src pkg
       - cd ..

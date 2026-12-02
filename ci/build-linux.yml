@@ -4,13 +4,13 @@ when:
   - event: manual
 
 steps:
-  build-fedora-43:
-    image: ncollectd/ci-fedora:43
+  build-fedora-45:
+    image: ncollectd/ci-fedora:45
     commands:
-      - cmake -B build-fedora-43 -S . -DNCOLLECTD_DEBUG=ON
-      - cmake --build build-fedora-43 $${MAKE_FLAGS}
-      - cmake --build build-fedora-43 -- build_tests $${MAKE_FLAGS}
-      - cmake --build build-fedora-43 -- test
+      - cmake -B build-fedora-45 -S . -DNCOLLECTD_DEBUG=ON
+      - cmake --build build-fedora-45 $${MAKE_FLAGS}
+      - cmake --build build-fedora-45 -- build_tests $${MAKE_FLAGS}
+      - cmake --build build-fedora-45 -- test
   build-fedora-rawhide:
     image: ncollectd/ci-fedora:rawhide
     commands:
