@@ -138,14 +138,17 @@ REVISION-write_mqtt =       0
 REVISION-write_postgresql = 0
 REVISION-write_redis =      0
 
-HOMEPAGE = http://www.ncollectd.org/
-# SITES = http://www.ncollectd.org/
+HOMEPAGE = https://ncollectd.org/
 
 # GPLv2
 PERMIT_PACKAGE = Yes
 
-MASTER_SITES = ${HOMEPAGE}/files/
+SITES = https://ncollectd.org/files/
 EXTRACT_SUFX = .tar.xz
+
+# bison >= 3.0.4 and gperf >= 3.1 are required, base only has yacc
+BUILD_DEPENDS = devel/bison \
+		devel/gperf
 
 MODULES = devel/cmake
 MODULES += lang/python
@@ -343,7 +346,10 @@ ENABLED_PLUGINS =	apache apcups ats beanstalkd bind ceph cert chrony cpu df dns 
 	write_exporter write_file write_http write_log write_mqtt write_postgresql \
 	write_redis write_tcp write_udp zookeeper
 
-CONFIGURE_ARGS += -DENABLE_ALL_PLUGINS=OFF
+CONFIGURE_ARGS += -DENABLE_ALL_PLUGINS=OFF \
+		-DENABLE_WERROR=OFF \
+		-DCMAKE_INSTALL_SYSCONFDIR=${SYSCONFDIR} \
+		-DCMAKE_INSTALL_LOCALSTATEDIR=${LOCALSTATEDIR}
 
 .for _plugin in ${ENABLED_PLUGINS}
 CONFIGURE_ARGS += -DPLUGIN_${_plugin:U}:BOOL=ON
@@ -352,5 +358,15 @@ CONFIGURE_ARGS += -DPLUGIN_${_plugin:U}:BOOL=ON
 CONFIGURE_ENV += PYTHON_CONFIG='${LOCALBASE}/bin/python${MODPY_VERSION}-config' \
 			CPPFLAGS='-I${LOCALBASE}/include' \
 			LDFLAGS='-L${LOCALBASE}/lib -pthread'
+
+# The configuration file is installed as an example and copied to
+# ${SYSCONFDIR} by @sample, the data directory is /var/db/ncollectd.
+post-install:
+	${INSTALL_DATA_DIR} ${PREFIX}/share/examples/ncollectd
+	sed -e 's|${LOCALSTATEDIR}/lib/ncollectd|${LOCALSTATEDIR}/db/ncollectd|' \
+		${WRKBUILD}/src/ncollectd/ncollectd.conf \
+		> ${PREFIX}/share/examples/ncollectd/ncollectd.conf
+	rm -f ${WRKINST}${SYSCONFDIR}/ncollectd.conf
+	rm -rf ${WRKINST}${LOCALSTATEDIR}/lib/ncollectd ${WRKINST}${LOCALSTATEDIR}/run
 
 .include <bsd.port.mk>
