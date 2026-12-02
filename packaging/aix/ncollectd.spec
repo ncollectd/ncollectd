@@ -13,6 +13,7 @@
 %define build_with_apcups 0%{!?_without_apcups:1}
 %define build_with_ats 0%{!?_without_ats:1}
 %define build_with_beanstalkd 0%{!?_without_beanstalkd:1}
+%define build_with_ceph 0%{!?_without_ceph:1}
 %define build_with_bind 0%{!?_without_bind:1}
 %define build_with_contextswitch 0%{!?_without_contextswitch:1}
 %define build_with_cpu 0%{!?_without_cpu:1}
@@ -29,6 +30,7 @@
 %define build_with_info 0%{!?_without_info:1}
 %define build_with_interface 0%{!?_without_interface:1}
 %define build_with_ipc 0%{!?_without_ipc:1}
+%define build_with_javascript 0%{!?_without_javascript:1}
 %define build_with_jolokia 0%{!?_without_jolokia:1}
 %define build_with_kea 0%{!?_without_kea:1}
 %define build_with_keepalived 0%{!?_without_keepalived:1}
@@ -393,7 +395,6 @@ Requires: %{name}%{?_isa} = %{version}-%{release}
 BuildRequires: postgresql-devel
 %description write_postgresql
 The write_postgresql plugin write values to a postgresql database.
-database.
 %endif
 
 %prep
@@ -404,19 +405,25 @@ database.
 %if %{build_with_apache}
 %define _build_with_apache -DPLUGIN_APACHE:BOOL=ON
 %else
-%define _build_with_apache -DPLUGIN_APACHE:BOOL==OFF
+%define _build_with_apache -DPLUGIN_APACHE:BOOL=OFF
 %endif
 
 %if %{build_with_apcups}
 %define _build_with_apcups -DPLUGIN_APCUPS:BOOL=ON
 %else
-%define _build_with_apcups -DPLUGIN_APCUPS:BOOL==OFF
+%define _build_with_apcups -DPLUGIN_APCUPS:BOOL=OFF
 %endif
 
 %if %{build_with_ats}
 %define _build_with_ats -DPLUGIN_ATS:BOOL=ON
 %else
-%define _build_with_ats -DPLUGIN_ATS:BOOL==OFF
+%define _build_with_ats -DPLUGIN_ATS:BOOL=OFF
+%endif
+
+%if %{build_with_ceph}
+%define _build_with_ceph -DPLUGIN_CEPH:BOOL=ON
+%else
+%define _build_with_ceph -DPLUGIN_CEPH:BOOL=OFF
 %endif
 
 %if %{build_with_beanstalkd}
@@ -428,43 +435,43 @@ database.
 %if %{build_with_bind}
 %define _build_with_bind -DPLUGIN_BIND:BOOL=ON
 %else
-%define _build_with_bind -DPLUGIN_BIND:BOOL==OFF
+%define _build_with_bind -DPLUGIN_BIND:BOOL=OFF
 %endif
 
 %if %{build_with_contextswitch}
 %define _build_with_contextswitch -DPLUGIN_CONTEXTSWITCH:BOOL=ON
 %else
-%define _build_with_contextswitch -DPLUGIN_CONTEXTSWITCH:BOOL==OFF
+%define _build_with_contextswitch -DPLUGIN_CONTEXTSWITCH:BOOL=OFF
 %endif
 
 %if %{build_with_cpu}
 %define _build_with_cpu -DPLUGIN_CPU:BOOL=ON
 %else
-%define _build_with_cpu -DPLUGIN_CPU:BOOL==OFF
+%define _build_with_cpu -DPLUGIN_CPU:BOOL=OFF
 %endif
 
 %if %{build_with_df}
 %define _build_with_df -DPLUGIN_DF:BOOL=ON
 %else
-%define _build_with_df -DPLUGIN_DF:BOOL==OFF
+%define _build_with_df -DPLUGIN_DF:BOOL=OFF
 %endif
 
 %if %{build_with_disk}
 %define _build_with_disk -DPLUGIN_DISK:BOOL=ON
 %else
-%define _build_with_disk -DPLUGIN_DISK:BOOL==OFF
+%define _build_with_disk -DPLUGIN_DISK:BOOL=OFF
 %endif
 
 %if %{build_with_dnsmasq}
 %define _build_with_dnsmasq -DPLUGIN_DNSMASQ:BOOL=ON
 %else
-%define _build_with_dnsmasq -DPLUGIN_DNSMASQ:BOOL==OFF
+%define _build_with_dnsmasq -DPLUGIN_DNSMASQ:BOOL=OFF
 %endif
 
 %if %{build_with_exec}
 %define _build_with_exec -DPLUGIN_EXEC:BOOL=ON
 %else
-%define _build_with_exec -DPLUGIN_EXEC:BOOL==OFF
+%define _build_with_exec -DPLUGIN_EXEC:BOOL=OFF
 %endif
 
 %if %{build_with_freeradius}
@@ -476,145 +483,151 @@ database.
 %if %{build_with_fcgi}
 %define _build_with_fcgi -DPLUGIN_FCGI:BOOL=ON
 %else
-%define _build_with_fcgi -DPLUGIN_FCGI:BOOL==OFF
+%define _build_with_fcgi -DPLUGIN_FCGI:BOOL=OFF
 %endif
 
 %if %{build_with_filecount}
 %define _build_with_filecount -DPLUGIN_FILECOUNT:BOOL=ON
 %else
-%define _build_with_filecount -DPLUGIN_FILECOUNT:BOOL==OFF
+%define _build_with_filecount -DPLUGIN_FILECOUNT:BOOL=OFF
 %endif
 
 %if %{build_with_haproxy}
 %define _build_with_haproxy -DPLUGIN_HAPROXY:BOOL=ON
 %else
-%define _build_with_haproxy -DPLUGIN_HAPROXY:BOOL==OFF
+%define _build_with_haproxy -DPLUGIN_HAPROXY:BOOL=OFF
 %endif
 
 %if %{build_with_hba}
 %define _build_with_hba -DPLUGIN_HBA:BOOL=ON
 %else
-%define _build_with_hba -DPLUGIN_HBA:BOOL==OFF
+%define _build_with_hba -DPLUGIN_HBA:BOOL=OFF
 %endif
 
 %if %{build_with_http}
 %define _build_with_http -DPLUGIN_HTTP:BOOL=ON
 %else
-%define _build_with_http -DPLUGIN_HTTP:BOOL==OFF
+%define _build_with_http -DPLUGIN_HTTP:BOOL=OFF
 %endif
 
 %if %{build_with_info}
 %define _build_with_info -DPLUGIN_INFO:BOOL=ON
 %else
-%define _build_with_info -DPLUGIN_INFO:BOOL==OFF
+%define _build_with_info -DPLUGIN_INFO:BOOL=OFF
 %endif
 
 %if %{build_with_interface}
 %define _build_with_interface -DPLUGIN_INTERFACE:BOOL=ON
 %else
-%define _build_with_interface -DPLUGIN_INTERFACE:BOOL==OFF
+%define _build_with_interface -DPLUGIN_INTERFACE:BOOL=OFF
 %endif
 
 %if %{build_with_ipc}
 %define _build_with_ipc -DPLUGIN_IPC:BOOL=ON
 %else
-%define _build_with_ipc -DPLUGIN_IPC:BOOL==OFF
+%define _build_with_ipc -DPLUGIN_IPC:BOOL=OFF
+%endif
+
+%if %{build_with_javascript}
+%define _build_with_javascript -DPLUGIN_JAVASCRIPT:BOOL=ON
+%else
+%define _build_with_javascript -DPLUGIN_JAVASCRIPT:BOOL=OFF
 %endif
 
 %if %{build_with_jolokia}
 %define _build_with_jolokia -DPLUGIN_JOLOKIA:BOOL=ON
 %else
-%define _build_with_jolokia -DPLUGIN_JOLOKIA:BOOL==OFF
+%define _build_with_jolokia -DPLUGIN_JOLOKIA:BOOL=OFF
 %endif
 
 %if %{build_with_kea}
 %define _build_with_kea -DPLUGIN_KEA:BOOL=ON
 %else
-%define _build_with_kea -DPLUGIN_KEA:BOOL==OFF
+%define _build_with_kea -DPLUGIN_KEA:BOOL=OFF
 %endif
 
 %if %{build_with_keepalived}
 %define _build_with_keepalived -DPLUGIN_KEEPALIVED:BOOL=ON
 %else
-%define _build_with_keepalived -DPLUGIN_KEEPALIVED:BOOL==OFF
+%define _build_with_keepalived -DPLUGIN_KEEPALIVED:BOOL=OFF
 %endif
 
 %if %{build_with_load}
 %define _build_with_load -DPLUGIN_LOAD:BOOL=ON
 %else
-%define _build_with_load -DPLUGIN_LOAD:BOOL==OFF
+%define _build_with_load -DPLUGIN_LOAD:BOOL=OFF
 %endif
 
 %if %{build_with_log_file}
 %define _build_with_log_file -DPLUGIN_LOG_FILE:BOOL=ON
 %else
-%define _build_with_log_file -DPLUGIN_LOG_FILE:BOOL==OFF
+%define _build_with_log_file -DPLUGIN_LOG_FILE:BOOL=OFF
 %endif
 
 %if %{build_with_log_gelf}
 %define _build_with_log_gelf -DPLUGIN_LOG_GELF:BOOL=ON
 %else
-%define _build_with_log_gelf -DPLUGIN_LOG_GELF:BOOL==OFF
+%define _build_with_log_gelf -DPLUGIN_LOG_GELF:BOOL=OFF
 %endif
 
 %if %{build_with_log_syslog}
 %define _build_with_log_syslog -DPLUGIN_LOG_SYSLOG:BOOL=ON
 %else
-%define _build_with_log_syslog -DPLUGIN_LOG_SYSLOG:BOOL==OFF
+%define _build_with_log_syslog -DPLUGIN_LOG_SYSLOG:BOOL=OFF
 %endif
 
 %if %{build_with_lpar}
 %define _build_with_lpar -DPLUGIN_LPAR:BOOL=ON
 %else
-%define _build_with_lpar -DPLUGIN_LPAR:BOOL==OFF
+%define _build_with_lpar -DPLUGIN_LPAR:BOOL=OFF
 %endif
 
 %if %{build_with_lua}
 %define _build_with_lua -DPLUGIN_LUA:BOOL=ON
 %else
-%define _build_with_lua -DPLUGIN_LUA:BOOL==OFF
+%define _build_with_lua -DPLUGIN_LUA:BOOL=OFF
 %endif
 
 %if %{build_with_match_csv}
 %define _build_with_match_csv -DPLUGIN_MATCH_CSV:BOOL=ON
 %else
-%define _build_with_match_csv -DPLUGIN_MATCH_CSV:BOOL==OFF
+%define _build_with_match_csv -DPLUGIN_MATCH_CSV:BOOL=OFF
 %endif
 
 %if %{build_with_match_jsonpath}
 %define _build_with_match_jsonpath -DPLUGIN_MATCH_JSONPATH:BOOL=ON
 %else
-%define _build_with_match_jsonpath -DPLUGIN_MATCH_JSONPATH:BOOL==OFF
+%define _build_with_match_jsonpath -DPLUGIN_MATCH_JSONPATH:BOOL=OFF
 %endif
 
 %if %{build_with_match_regex}
 %define _build_with_match_regex -DPLUGIN_MATCH_REGEX:BOOL=ON
 %else
-%define _build_with_match_regex -DPLUGIN_MATCH_REGEX:BOOL==OFF
+%define _build_with_match_regex -DPLUGIN_MATCH_REGEX:BOOL=OFF
 %endif
 
 %if %{build_with_match_table}
 %define _build_with_match_table -DPLUGIN_MATCH_TABLE:BOOL=ON
 %else
-%define _build_with_match_table -DPLUGIN_MATCH_TABLE:BOOL==OFF
+%define _build_with_match_table -DPLUGIN_MATCH_TABLE:BOOL=OFF
 %endif
 
 %if %{build_with_match_xpath}
 %define _build_with_match_xpath -DPLUGIN_MATCH_XPATH:BOOL=ON
 %else
-%define _build_with_match_xpath -DPLUGIN_MATCH_XPATH:BOOL==OFF
+%define _build_with_match_xpath -DPLUGIN_MATCH_XPATH:BOOL=OFF
 %endif
 
 %if %{build_with_memcached}
 %define _build_with_memcached -DPLUGIN_MEMCACHED:BOOL=ON
 %else
-%define _build_with_memcached -DPLUGIN_MEMCACHED:BOOL==OFF
+%define _build_with_memcached -DPLUGIN_MEMCACHED:BOOL=OFF
 %endif
 
 %if %{build_with_memory}
 %define _build_with_memory -DPLUGIN_MEMORY:BOOL=ON
 %else
-%define _build_with_memory -DPLUGIN_MEMORY:BOOL==OFF
+%define _build_with_memory -DPLUGIN_MEMORY:BOOL=OFF
 %endif
 
 %if %{build_with_mongodb}
@@ -632,73 +645,73 @@ database.
 %if %{build_with_nagios_check}
 %define _build_with_nagios_check -DPLUGIN_NAGIOS_CHECK:BOOL=ON
 %else
-%define _build_with_nagios_check -DPLUGIN_NAGIOS_CHECK:BOOL==OFF
+%define _build_with_nagios_check -DPLUGIN_NAGIOS_CHECK:BOOL=OFF
 %endif
 
 %if %{build_with_nginx}
 %define _build_with_nginx -DPLUGIN_NGINX:BOOL=ON
 %else
-%define _build_with_nginx -DPLUGIN_NGINX:BOOL==OFF
+%define _build_with_nginx -DPLUGIN_NGINX:BOOL=OFF
 %endif
 
 %if %{build_with_nginx_vts}
 %define _build_with_nginx_vts -DPLUGIN_NGINX_VTS:BOOL=ON
 %else
-%define _build_with_nginx_vts -DPLUGIN_NGINX_VTS:BOOL==OFF
+%define _build_with_nginx_vts -DPLUGIN_NGINX_VTS:BOOL=OFF
 %endif
 
 %if %{build_with_notify_exec}
 %define _build_with_notify_exec -DPLUGIN_NOTIFY_EXEC:BOOL=ON
 %else
-%define _build_with_notify_exec -DPLUGIN_NOTIFY_EXEC:BOOL==OFF
+%define _build_with_notify_exec -DPLUGIN_NOTIFY_EXEC:BOOL=OFF
 %endif
 
 %if %{build_with_notify_nagios}
-%define _build_with_arp -DPLUGIN_NOTIFY_NAGIOS:BOOL=ON
+%define _build_with_notify_nagios -DPLUGIN_NOTIFY_NAGIOS:BOOL=ON
 %else
-%define _build_with_arp -DPLUGIN_NOTIFY_NAGIOS:BOOL==OFF
+%define _build_with_notify_nagios -DPLUGIN_NOTIFY_NAGIOS:BOOL=OFF
 %endif
 
 %if %{build_with_ntpd}
 %define _build_with_ntpd -DPLUGIN_NTPD:BOOL=ON
 %else
-%define _build_with_ntpd -DPLUGIN_NTPD:BOOL==OFF
+%define _build_with_ntpd -DPLUGIN_NTPD:BOOL=OFF
 %endif
 
 %if %{build_with_odbc}
 %define _build_with_odbc -DPLUGIN_ODBC:BOOL=ON
 %else
-%define _build_with_odbc -DPLUGIN_ODBC:BOOL==OFF
+%define _build_with_odbc -DPLUGIN_ODBC:BOOL=OFF
 %endif
 
 %if %{build_with_olsrd}
 %define _build_with_olsrd -DPLUGIN_OLSRD:BOOL=ON
 %else
-%define _build_with_olsrd -DPLUGIN_OLSRD:BOOL==OFF
+%define _build_with_olsrd -DPLUGIN_OLSRD:BOOL=OFF
 %endif
 
 %if %{build_with_openntpd}
 %define _build_with_openntpd -DPLUGIN_OPENNTPD:BOOL=ON
 %else
-%define _build_with_openntpd -DPLUGIN_OPENNTPD:BOOL==OFF
+%define _build_with_openntpd -DPLUGIN_OPENNTPD:BOOL=OFF
 %endif
 
 %if %{build_with_openvpn}
 %define _build_with_openvpn -DPLUGIN_OPENVPN:BOOL=ON
 %else
-%define _build_with_openvpn -DPLUGIN_OPENVPN:BOOL==OFF
+%define _build_with_openvpn -DPLUGIN_OPENVPN:BOOL=OFF
 %endif
 
 %if %{build_with_pdns}
 %define _build_with_pdns -DPLUGIN_PDNS:BOOL=ON
 %else
-%define _build_with_pdns -DPLUGIN_PDNS:BOOL==OFF
+%define _build_with_pdns -DPLUGIN_PDNS:BOOL=OFF
 %endif
 
 %if %{build_with_ping}
 %define _build_with_ping -DPLUGIN_PING:BOOL=ON
 %else
-%define _build_with_ping -DPLUGIN_PING:BOOL==OFF
+%define _build_with_ping -DPLUGIN_PING:BOOL=OFF
 %endif
 
 %if %{build_with_pgbouncer}
@@ -728,37 +741,37 @@ database.
 %if %{build_with_processes}
 %define _build_with_processes -DPLUGIN_PROCESSES:BOOL=ON
 %else
-%define _build_with_processes -DPLUGIN_PROCESSES:BOOL==OFF
+%define _build_with_processes -DPLUGIN_PROCESSES:BOOL=OFF
 %endif
 
 %if %{build_with_proxysql}
 %define _build_with_proxysql -DPLUGIN_PROXYSQL:BOOL=ON
 %else
-%define _build_with_proxysql -DPLUGIN_PROXYSQL:BOOL==OFF
+%define _build_with_proxysql -DPLUGIN_PROXYSQL:BOOL=OFF
 %endif
 
 %if %{build_with_python}
 %define _build_with_python -DPLUGIN_PYTHON:BOOL=ON
 %else
-%define _build_with_python -DPLUGIN_PYTHON:BOOL==OFF
+%define _build_with_python -DPLUGIN_PYTHON:BOOL=OFF
 %endif
 
 %if %{build_with_recursor}
 %define _build_with_recursor -DPLUGIN_RECURSOR:BOOL=ON
 %else
-%define _build_with_recursor -DPLUGIN_RECURSOR:BOOL==OFF
+%define _build_with_recursor -DPLUGIN_RECURSOR:BOOL=OFF
 %endif
 
 %if %{build_with_routeros}
 %define _build_with_routeros -DPLUGIN_ROUTEROS:BOOL=ON
 %else
-%define _build_with_routeros -DPLUGIN_ROUTEROS:BOOL==OFF
+%define _build_with_routeros -DPLUGIN_ROUTEROS:BOOL=OFF
 %endif
 
 %if %{build_with_scraper}
 %define _build_with_scraper -DPLUGIN_SCRAPER:BOOL=ON
 %else
-%define _build_with_scraper -DPLUGIN_SCRAPER:BOOL==OFF
+%define _build_with_scraper -DPLUGIN_SCRAPER:BOOL=OFF
 %endif
 
 %if %{build_with_sendmail}
@@ -770,97 +783,97 @@ database.
 %if %{build_with_squid}
 %define _build_with_squid -DPLUGIN_SQUID:BOOL=ON
 %else
-%define _build_with_squid -DPLUGIN_SQUID:BOOL==OFF
+%define _build_with_squid -DPLUGIN_SQUID:BOOL=OFF
 %endif
 
 %if %{build_with_statsd}
 %define _build_with_statsd -DPLUGIN_STATSD:BOOL=ON
 %else
-%define _build_with_statsd -DPLUGIN_STATSD:BOOL==OFF
+%define _build_with_statsd -DPLUGIN_STATSD:BOOL=OFF
 %endif
 
 %if %{build_with_swap}
 %define _build_with_swap -DPLUGIN_SWAP:BOOL=ON
 %else
-%define _build_with_swap -DPLUGIN_SWAP:BOOL==OFF
+%define _build_with_swap -DPLUGIN_SWAP:BOOL=OFF
 %endif
 
 %if %{build_with_table}
 %define _build_with_table -DPLUGIN_TABLE:BOOL=ON
 %else
-%define _build_with_table -DPLUGIN_TABLE:BOOL==OFF
+%define _build_with_table -DPLUGIN_TABLE:BOOL=OFF
 %endif
 
 %if %{build_with_tail}
 %define _build_with_tail -DPLUGIN_TAIL:BOOL=ON
 %else
-%define _build_with_tail -DPLUGIN_TAIL:BOOL==OFF
+%define _build_with_tail -DPLUGIN_TAIL:BOOL=OFF
 %endif
 
 %if %{build_with_tape}
 %define _build_with_tape -DPLUGIN_TAPE:BOOL=ON
 %else
-%define _build_with_tape -DPLUGIN_TAPE:BOOL==OFF
+%define _build_with_tape -DPLUGIN_TAPE:BOOL=OFF
 %endif
 
 %if %{build_with_tcpconns}
 %define _build_with_tcpconns -DPLUGIN_TCPCONNS:BOOL=ON
 %else
-%define _build_with_tcpconns -DPLUGIN_TCPCONNS:BOOL==OFF
+%define _build_with_tcpconns -DPLUGIN_TCPCONNS:BOOL=OFF
 %endif
 
 %if %{build_with_uname}
 %define _build_with_uname -DPLUGIN_UNAME:BOOL=ON
 %else
-%define _build_with_uname -DPLUGIN_UNAME:BOOL==OFF
+%define _build_with_uname -DPLUGIN_UNAME:BOOL=OFF
 %endif
 
 %if %{build_with_uptime}
 %define _build_with_uptime -DPLUGIN_UPTIME:BOOL=ON
 %else
-%define _build_with_uptime -DPLUGIN_UPTIME:BOOL==OFF
+%define _build_with_uptime -DPLUGIN_UPTIME:BOOL=OFF
 %endif
 
 %if %{build_with_users}
 %define _build_with_users -DPLUGIN_USERS:BOOL=ON
 %else
-%define _build_with_users -DPLUGIN_USERS:BOOL==OFF
+%define _build_with_users -DPLUGIN_USERS:BOOL=OFF
 %endif
 
 %if %{build_with_uuid}
 %define _build_with_uuid -DPLUGIN_UUID:BOOL=ON
 %else
-%define _build_with_uuid -DPLUGIN_UUID:BOOL==OFF
+%define _build_with_uuid -DPLUGIN_UUID:BOOL=OFF
 %endif
 
 %if %{build_with_wlm}
 %define _build_with_wlm -DPLUGIN_WLM:BOOL=ON
 %else
-%define _build_with_wlm -DPLUGIN_WLM:BOOL==OFF
+%define _build_with_wlm -DPLUGIN_WLM:BOOL=OFF
 %endif
 
 %if %{build_with_wpar}
 %define _build_with_wpar -DPLUGIN_WPAR:BOOL=ON
 %else
-%define _build_with_wpar -DPLUGIN_WPAR:BOOL==OFF
+%define _build_with_wpar -DPLUGIN_WPAR:BOOL=OFF
 %endif
 
 %if %{build_with_write_file}
 %define _build_with_write_file -DPLUGIN_WRITE_FILE:BOOL=ON
 %else
-%define _build_with_write_file -DPLUGIN_WRITE_FILE:BOOL==OFF
+%define _build_with_write_file -DPLUGIN_WRITE_FILE:BOOL=OFF
 %endif
 
 %if %{build_with_write_http}
 %define _build_with_write_http -DPLUGIN_WRITE_HTTP:BOOL=ON
 %else
-%define _build_with_write_http -DPLUGIN_WRITE_HTTP:BOOL==OFF
+%define _build_with_write_http -DPLUGIN_WRITE_HTTP:BOOL=OFF
 %endif
 
 %if %{build_with_write_log}
 %define _build_with_write_log -DPLUGIN_WRITE_LOG:BOOL=ON
 %else
-%define _build_with_write_log -DPLUGIN_WRITE_LOG:BOOL==OFF
+%define _build_with_write_log -DPLUGIN_WRITE_LOG:BOOL=OFF
 %endif
 
 %if %{build_with_write_mongodb}
@@ -878,31 +891,31 @@ database.
 %if %{build_with_write_tcp}
 %define _build_with_write_tcp -DPLUGIN_WRITE_TCP:BOOL=ON
 %else
-%define _build_with_write_tcp -DPLUGIN_WRITE_TCP:BOOL==OFF
+%define _build_with_write_tcp -DPLUGIN_WRITE_TCP:BOOL=OFF
 %endif
 
 %if %{build_with_write_udp}
 %define _build_with_write_udp -DPLUGIN_WRITE_UDP:BOOL=ON
 %else
-%define _build_with_write_udp -DPLUGIN_WRITE_UDP:BOOL==OFF
+%define _build_with_write_udp -DPLUGIN_WRITE_UDP:BOOL=OFF
 %endif
 
 %if %{build_with_zookeeper}
 %define _build_with_zookeeper -DPLUGIN_ZOOKEEPER:BOOL=ON
 %else
-%define _build_with_zookeeper -DPLUGIN_ZOOKEEPER:BOOL==OFF
+%define _build_with_zookeeper -DPLUGIN_ZOOKEEPER:BOOL=OFF
 %endif
 
 %if %{build_with_notify_snmp}
 %define _build_with_notify_snmp -DPLUGIN_NOTIFY_SNMP:BOOL=ON
 %else
-%define _build_with_notify_snmp -DPLUGIN_NOTIFY_SNMP:BOOL==OFF
+%define _build_with_notify_snmp -DPLUGIN_NOTIFY_SNMP:BOOL=OFF
 %endif
 
 %if %{build_with_snmp}
 %define _build_with_snmp -DPLUGIN_SNMP:BOOL=ON
 %else
-%define _build_with_snmp -DPLUGIN_SNMP:BOOL==OFF
+%define _build_with_snmp -DPLUGIN_SNMP:BOOL=OFF
 %endif
 
 %if %{build_with_db2}
@@ -934,13 +947,15 @@ export OBJECT_MODE=64
         -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON \
         -DCMAKE_INSTALL_DO_STRIP:BOOL=OFF \
         -DCMAKE_INSTALL_PREFIX:PATH=%{_prefix} \
-        -DSYSCONF_INSTALL_DIR:PATH=%{_sysconfdir} \
-        -DSHARE_INSTALL_PREFIX:PATH=%{_libdir}/ncollectd \
+        -DCMAKE_INSTALL_SYSCONFDIR:PATH=/etc \
+        -DCMAKE_INSTALL_LOCALSTATEDIR:PATH=%{_localstatedir} \
+        -DENABLE_WERROR:BOOL=OFF \
         -DENABLE_ALL_PLUGINS:BOOL=ON \
         %{?_build_with_apache} \
         %{?_build_with_apcups} \
         %{?_build_with_ats} \
         %{?_build_with_beanstalkd} \
+        %{?_build_with_ceph} \
         %{?_build_with_bind} \
         %{?_build_with_contextswitch} \
         %{?_build_with_cpu} \
@@ -957,6 +972,7 @@ export OBJECT_MODE=64
         %{?_build_with_info} \
         %{?_build_with_interface} \
         %{?_build_with_ipc} \
+        %{?_build_with_javascript} \
         %{?_build_with_jolokia} \
         %{?_build_with_kea} \
         %{?_build_with_keepalived} \
@@ -1044,7 +1060,7 @@ export OBJECT_MODE=64
         -DPLUGIN_CONNTRACK:BOOL=OFF \
         -DPLUGIN_CPUFREQ:BOOL=OFF \
         -DPLUGIN_CPUSLEEP:BOOL=OFF \
-        -DPLUGIN_CORETEMP:BOOL=OFF
+        -DPLUGIN_CORETEMP:BOOL=OFF \
         -DPLUGIN_CUPS:BOOL=OFF \
         -DPLUGIN_NSD:BOOL=OFF \
         -DPLUGIN_UNBOUND:BOOL=OFF \
@@ -1055,6 +1071,7 @@ export OBJECT_MODE=64
         -DPLUGIN_EBPF:BOOL=OFF \
         -DPLUGIN_EDAC:BOOL=OFF \
         -DPLUGIN_ENTROPY:BOOL=OFF \
+        -DPLUGIN_EPICS:BOOL=OFF \
         -DPLUGIN_ETHSTAT:BOOL=OFF \
         -DPLUGIN_FCHOST:BOOL=OFF \
         -DPLUGIN_FHCOUNT:BOOL=OFF \
@@ -1085,6 +1102,7 @@ export OBJECT_MODE=64
         -DPLUGIN_MULTIPATHD:BOOL=OFF \
         -DPLUGIN_MODBUS:BOOL=OFF \
         -DPLUGIN_MOSQUITTO:BOOL=OFF \
+        -DPLUGIN_MSSQL:BOOL=OFF \
         -DPLUGIN_NETSTAT_UDP:BOOL=OFF \
         -DPLUGIN_NFACCT:BOOL=OFF \
         -DPLUGIN_NFCONNTRACK:BOOL=OFF \
@@ -1155,11 +1173,9 @@ DESTDIR="%{buildroot}" /opt/freeware/bin/cmake --install aix-build
 mkdir -p %{buildroot}/%{_localstatedir}/lib/ncollectd
 mkdir -p %{buildroot}/%{_localstatedir}/run
 
-# mv %{buildroot}/%{_sysconfdir}/ncollectd.conf %{buildroot}/etc/ncollectd.conf
-mv %{buildroot}/etc/opt/freeware/ncollectd.conf %{buildroot}/etc/ncollectd.conf
-
 mkdir -p %{buildroot}/etc/rc.d/init.d
-cp %{SOURCE1} %{buildroot}/etc/rc.d/init.d/ncollectd
+sed -e 's|@SBINDIR@|%{_sbindir}|g' -e 's|@LOCALSTATEDIR@|%{_localstatedir}|g' \
+    %{SOURCE1} > %{buildroot}/etc/rc.d/init.d/ncollectd
 
 mkdir -p %{buildroot}/etc/rc.d/rc2.d/
 ln -sf ../init.d/ncollectd %{buildroot}/etc/rc.d/rc2.d/Sncollectd
@@ -1203,6 +1219,10 @@ fi
 %if %{build_with_apcups}
 %{_libdir}/%{name}/apcups.so
 %{_datadir}/man/man5/ncollectd-apcups.5*
+%endif
+%if %{build_with_ceph}
+%{_libdir}/%{name}/ceph.so
+%{_datadir}/man/man5/ncollectd-ceph.5*
 %endif
 %if %{build_with_beanstalkd}
 %{_libdir}/%{name}/beanstalkd.so
@@ -1319,6 +1339,10 @@ fi
 %if %{build_with_notify_exec}
 %{_libdir}/%{name}/notify_exec.so
 %{_datadir}/man/man5/ncollectd-notify_exec.5*
+%endif
+%if %{build_with_javascript}
+%{_libdir}/%{name}/javascript.so
+%{_datadir}/man/man5/ncollectd-javascript.5*
 %endif
 %if %{build_with_notify_nagios}
 %{_libdir}/%{name}/notify_nagios.so
@@ -1479,6 +1503,12 @@ fi
 %{_datadir}/man/man5/ncollectd-jolokia.5*
 %endif
 
+%if %{build_with_lua}
+%files lua
+%{_libdir}/%{name}/lua.so
+%{_datadir}/man/man5/ncollectd-lua.5*
+%endif
+
 %if %{build_with_match_xpath}
 %files match_xpath
 %{_libdir}/%{name}/match_xpath.so
@@ -1513,6 +1543,12 @@ fi
 %files nginx_vts
 %{_libdir}/%{name}/nginx_vts.so
 %{_datadir}/man/man5/ncollectd-nginx_vts.5*
+%endif
+
+%if %{build_with_notify_snmp}
+%files notify_snmp
+%{_libdir}/%{name}/notify_snmp.so
+%{_datadir}/man/man5/ncollectd-notify_snmp.5*
 %endif
 
 %if %{build_with_odbc}
