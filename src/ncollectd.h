@@ -187,11 +187,11 @@
 #endif
 
 #ifndef PKGLOCALSTATEDIR
-#    define PKGLOCALSTATEDIR PREFIX "/var/lib/" PACKAGE_NAME
+#    define PKGLOCALSTATEDIR LOCALSTATEDIR "/lib/" PACKAGE_NAME
 #endif
 
 #ifndef PIDFILE
-#    define PIDFILE PREFIX "/var/run/" PACKAGE_NAME ".pid"
+#    define PIDFILE LOCALSTATEDIR "/run/" PACKAGE_NAME ".pid"
 #endif
 
 #ifndef PLUGINDIR
