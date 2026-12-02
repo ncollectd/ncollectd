@@ -1,5 +1,8 @@
 pkgname=ncollectd
-pkgver=0.0.0.208.gd8e36308
+# Upstream version. Release candidates are tagged 'X.Y.Z-rcN' and '-' is not
+# allowed in pkgver.
+_pkgver=0.0.0+208.gd8e36308
+pkgver=${_pkgver/-rc/rc}
 pkgrel=1
 pkgdesc='Daemon which collects system performance statistics periodically'
 url='https://ncollectd.org/'
@@ -7,7 +10,7 @@ arch=('x86_64' 'aarch64')
 license=('GPL-2.0-only')
 
 optdepends=('c-ares: dns plugin'
-            'libcurl-compat: apache, ats, bind, docker, haproxy, http, jolokia, nginx, nginx_vts, podman, redfish, scraper, squid and write_http plugins'
+            'curl: apache, ats, bind, docker, haproxy, http, jolokia, nginx, nginx_vts, podman, redfish, scraper, squid and write_http plugins'
             'jdk-openjdk: java plugin'
             'libatasmart: smart plugin'
             'libmicrohttpd: write_exporter plugin'
@@ -16,10 +19,10 @@ optdepends=('c-ares: dns plugin'
             'librdkafka: kafka and write_kafka plugins'
             'libvirt: virt plugin'
             'libxml2: virt, bind and match_xpath plugins'
-            'lm_sensors: sensor plugin'
+            'lm_sensors: sensors plugin'
             'lua: lua plugin'
             'mariadb-libs: proxysql and mysql plugin'
-            'net-snmp: snmp and notify_snmp plugins' 
+            'net-snmp: snmp and notify_snmp plugins'
             'openipmi: ipmi plugin'
             'libldap: ldap, ds389 and openldap plugins'
             'openssl: cert, nsd and unbound plugins'
@@ -29,10 +32,9 @@ optdepends=('c-ares: dns plugin'
             'unixodbc: odbc plugin'
             'varnish: varnish plugin'
             'libcups: cups plugin'
-            'libatasmart: smart plugin'
             'libesmtp: notify_email plugin'
-            'mosquitto: mosquitto amd write_mqtt plugins'
-            'mongo-c-driver: mongodb and write_mongo plugins'
+            'mosquitto: mosquitto and write_mqtt plugins'
+            'mongo-c-driver: mongodb and write_mongodb plugins'
             'libsigrok: sigrok plugin'
             'gpsd: gps plugin'
             'hiredis: redis and write_redis plugins'
@@ -46,10 +48,10 @@ makedepends=('gcc' 'binutils' 'glibc' 'cmake' 'bison' 'flex' 'gperf' 'pkgconf'
              ${optdepends[@]%:*})
 depends=('libmnl' 'systemd-libs' 'libcap')
 
-source=("${pkgname}-${pkgver}.tar.xz"
+source=("${pkgname}-${_pkgver}.tar.xz"
         'service')
 
-sha256sums=('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+sha256sums=('SKIP'
             '6f51a4ac7dbad15aecf13a0e106e562844a18369506575de5171958fbef048b1')
 
 backup=('etc/ncollectd.conf')
@@ -57,10 +59,13 @@ backup=('etc/ncollectd.conf')
 build() {
     cmake \
         -G 'Unix Makefiles' \
-        -B "${pkgname}-${pkgver}/build" \
-        -S "${pkgname}-${pkgver}" \
+        -B "${pkgname}-${_pkgver}/build" \
+        -S "${pkgname}-${_pkgver}" \
         -DCMAKE_INSTALL_PREFIX:PATH='/usr' \
-        -DCMAKE_INSTALL_SYSCONFDIR:STRING=/etc \
+        -DCMAKE_INSTALL_SBINDIR:PATH=bin \
+        -DCMAKE_INSTALL_SYSCONFDIR:PATH=/etc \
+        -DCMAKE_INSTALL_LOCALSTATEDIR:PATH=/var \
+        -DENABLE_WERROR:BOOL=OFF \
         -DENABLE_ALL_PLUGINS:BOOL=ON \
         -DPLUGIN_DB2:BOOL=OFF \
         -DPLUGIN_DCPMM:BOOL=OFF \
@@ -82,11 +87,16 @@ build() {
         -DPLUGIN_XENCPU:BOOL=OFF \
         -DPLUGIN_ZONE:BOOL=OFF
 
-    cmake --build "${pkgname}-${pkgver}/build"
+    cmake --build "${pkgname}-${_pkgver}/build"
 }
 
 package() {
-    DESTDIR="${pkgdir}" cmake --install "${pkgname}-${pkgver}/build"
-    cd ${pkgname}-${pkgver}
-    install -Dm644 ../service "${pkgdir}"/usr/lib/systemd/system/ncollectd.service
+    DESTDIR="${pkgdir}" cmake --install "${pkgname}-${_pkgver}/build"
+
+    # /var/run is a symlink to /run owned by the filesystem package, a
+    # directory in the package would be a file conflict.
+    rm -rf "${pkgdir}/var/run" "${pkgdir}/usr/var"
+    install -dm755 "${pkgdir}/var/lib/ncollectd"
+
+    install -Dm644 "${srcdir}/service" "${pkgdir}/usr/lib/systemd/system/ncollectd.service"
 }
