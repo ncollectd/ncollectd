@@ -200,14 +200,18 @@ typedef struct {
     char error_msg[EXPR_PARSE_RESULT_ERROR_MSG_SIZE];
 } expr_parse_result_t;
 
+expr_value_t *expr_value_alloc(expr_value_type_t type);
+expr_value_t *expr_value_clone(expr_value_t *value);
 expr_value_t *expr_value_alloc_bool(bool boolean);
 expr_value_t *expr_value_alloc_number(double number);
 expr_value_t *expr_value_alloc_string(char *str);
 bool expr_value_to_bool(expr_value_t *value);
+double expr_value_to_number(expr_value_t *value);
 
 expr_symtab_t *expr_symtab_alloc(void);
 void expr_symtab_free(expr_symtab_t *symtab);
 void expr_symtab_entry_free(expr_symtab_entry_t *entry);
+int expr_symtab_append(expr_symtab_t *symtab, expr_symtab_entry_t *entry);
 int expr_symtab_append_number(expr_symtab_t *symtab, expr_id_t *id, double value);
 int expr_symtab_append_boolean(expr_symtab_t *symtab, expr_id_t *id, bool boolean);
 int expr_symtab_append_string(expr_symtab_t *symtab, expr_id_t *id, char *str);

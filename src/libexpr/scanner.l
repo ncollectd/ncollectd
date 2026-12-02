@@ -24,6 +24,18 @@ static char *expr_unquote(char *str);
 static double expr_strtod(char *str, size_t suffix);
 static double expr_duration (char *str);
 
+#define YY_USER_ACTION                                    \
+    yylloc->first_line = yylloc->last_line;               \
+    yylloc->first_column = yylloc->last_column;           \
+    for (int i = 0; yytext[i] != '\0'; i++) {             \
+        if (yytext[i] == '\n') {                          \
+            yylloc->last_line++;                          \
+            yylloc->last_column = 1;                      \
+        } else {                                          \
+            yylloc->last_column++;                        \
+        }                                                 \
+    }
+
 #if 0
 integer (0|[1-9][0-9]*)
 decimal (((0|[1-9][0-9]*)(\.[0-9]+)?)|\.[0-9]+)
@@ -38,6 +50,7 @@ number ([0-9]+|[0-9]+\.[0-9]*|[0-9]*\.[0-9]+)([Ee][+\-]?[0-9]+)?
 %option bison-bridge
 %option bison-locations
 %option noyywrap
+%option nodefault
 %option noinput
 %option nounput
 %option nostdinit
@@ -162,6 +175,8 @@ duration   ([0-9]+(\.[0-9]*)?(ms|s|m|h|d|w|y))+
 {identifier}        { yylval->string = strdup(yytext);       return T_IDENTIFIER; }
 \"([^\"\n]|\\\")*\" { yylval->string = expr_unquote(yytext); return T_STRING;     }
 \'([^\'\n]|\\\')*\' { yylval->string = expr_unquote(yytext); return T_STRING;     }
+
+.                   { return (unsigned char)yytext[0]; }
 
 %%
 static double expr_strtod(char *str, size_t suffix)

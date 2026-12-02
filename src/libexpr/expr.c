@@ -138,11 +138,19 @@ expr_node_t *expr_parse(char *str, expr_symtab_t *symtab)
 #endif
     yyscan_t scanner;
 
-    expr_yylex_init (&scanner);
+    if (expr_yylex_init(&scanner) != 0) {
+        ERROR("expr_yylex_init failed.");
+        return NULL;
+    }
 //    expr_string_t scanstring = {0};
 //    expr_yylex_init_extra(&scanstring, &scanner);
 
     YY_BUFFER_STATE  buffer = expr_yy_scan_string(str, scanner);
+    if (buffer == NULL) {
+        ERROR("expr_yy_scan_string failed.");
+        expr_yylex_destroy(scanner);
+        return NULL;
+    }
 
     expr_parse_result_t parse_result = {0};
     parse_result.root = NULL;
@@ -150,6 +158,7 @@ expr_node_t *expr_parse(char *str, expr_symtab_t *symtab)
     parse_result.symtab = symtab;
     if (expr_yyparse(scanner, &parse_result) != 0)  {
         ERROR("parse failed: '%s': %s", str, parse_result.error_msg);
+        parse_result.error = true;
     }
 
     expr_yy_delete_buffer(buffer, scanner);
@@ -157,7 +166,6 @@ expr_node_t *expr_parse(char *str, expr_symtab_t *symtab)
 //    free(scanstring.val);
 
     if (parse_result.error == true) {
-        fprintf(stderr, "**** error true\n");
         if (parse_result.root != NULL)
             expr_node_free(parse_result.root);
         return NULL;

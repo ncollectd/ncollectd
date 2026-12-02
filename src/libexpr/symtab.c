@@ -44,6 +44,8 @@ static int expr_id_cmp(const void *a, const void *b)
 }
 #endif
 
+/* Only the first component of the identifier is compared: a symbol registered
+ * as "name" (e.g. a callback) also resolves "name.field" or "name[0]". */
 static int expr_id_cmp(const void *a, const void *b)
 {
     const expr_id_t *aid = a;
@@ -55,10 +57,13 @@ static int expr_id_cmp(const void *a, const void *b)
         return 1;
 
     if ((aid->num < 1) || (bid->num < 1))
-        return aid->num - bid->num;
+        return (aid->num > bid->num) - (aid->num < bid->num);
 
-    if ((aid->ptr[0].type != EXPR_ID_NAME) || (bid->ptr[0].type != EXPR_ID_NAME))
-        return -1;
+    if (aid->ptr[0].type != bid->ptr[0].type)
+        return aid->ptr[0].type == EXPR_ID_NAME ? -1 : 1;
+
+    if (aid->ptr[0].type == EXPR_ID_IDX)
+        return (aid->ptr[0].idx > bid->ptr[0].idx) - (aid->ptr[0].idx < bid->ptr[0].idx);
 
     return strcmp(aid->ptr[0].name, bid->ptr[0].name);
 }
@@ -214,6 +219,7 @@ int expr_symtab_append_number(expr_symtab_t *symtab, expr_id_t *id, double numbe
     if (entry == NULL)
         return -1;
 
+    entry->value.type = EXPR_VALUE_NUMBER;
     entry->value.number = number;
 
     int status = expr_symtab_append(symtab, entry);
@@ -231,6 +237,7 @@ int expr_symtab_append_boolean(expr_symtab_t *symtab, expr_id_t *id, bool boolea
     if (entry == NULL)
         return -1;
 
+    entry->value.type = EXPR_VALUE_BOOLEAN;
     entry->value.boolean = boolean;
 
     int status = expr_symtab_append(symtab, entry);
@@ -248,6 +255,7 @@ int expr_symtab_append_string(expr_symtab_t *symtab, expr_id_t *id, char *str)
     if (entry == NULL)
         return -1;
 
+    entry->value.type = EXPR_VALUE_STRING;
     entry->value.string = strdup(str);
     if (entry->value.string == NULL) {
         expr_symtab_entry_free(entry);
@@ -308,6 +316,10 @@ int expr_symtab_append_callback(expr_symtab_t *symtab, expr_id_t *id, expr_symta
 
 int expr_symtab_default(expr_symtab_t *symtab, expr_symtab_cb_t cb, void *data)
 {
+    if (symtab == NULL)
+        return -1;
+
+    symtab->default_cb.type = EXPR_SYMTAB_CALLBACK;
     symtab->default_cb.cb = cb;
     symtab->default_cb.data = data;
 
