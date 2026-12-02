@@ -2,7 +2,10 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <stdlib.h>
+#include <errno.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <stdatomic.h>
 
 #include "libutils/common.h"
 #include "libhttp/http.h"
@@ -10,6 +13,8 @@
 #include "libutils/buf.h"
 
 #define STATIC_ARRAY_SIZE(a) (sizeof(a) / sizeof(*(a)))
+
+#define HTTP_CONTENT_MAX_SIZE (64 * 1024 * 1024)
 
 void http_response_reset(http_response_t *response)
 {
@@ -19,21 +24,73 @@ void http_response_reset(http_response_t *response)
     http_header_reset(&(response->headers));
 }
 
+/* Wait until fd is ready for events. If *timeout (ms) is > 0 it is used as
+ * the maximum time to wait and the elapsed time is subtracted from it. */
+static int http_wait(int fd, short events, int *timeout)
+{
+    if ((timeout == NULL) || (*timeout <= 0))
+        return 0;
+
+    while (true) {
+        struct pollfd pfd = {.fd = fd, .events = events};
+        cdtime_t start = cdtime();
+        int status = poll(&pfd, 1, *timeout);
+        cdtime_t end = cdtime();
+        int elapsed = end > start ? (int)CDTIME_T_TO_MS(end - start) : 0;
+        /* keep at least 1ms: a value <= 0 means no timeout */
+        *timeout = elapsed < *timeout ? *timeout - elapsed : 1;
+        if (status > 0)
+            return 0;
+        if (status == 0) {
+            errno = ETIMEDOUT;
+            return -1;
+        }
+        if (errno != EINTR)
+            return -1;
+    }
+
+    return 0;
+}
+
 ssize_t http_write(int fd, const void *buf, size_t count, int *timeout)
 {
-    if (*timeout > 0) {
+    if (http_wait(fd, POLLOUT, timeout) != 0)
+        return -1;
 
+    const char *ptr = buf;
+    size_t written = 0;
+    while (written < count) {
+#ifdef MSG_NOSIGNAL
+        /* Avoid SIGPIPE if the peer has closed the connection. */
+        ssize_t wsize = send(fd, ptr + written, count - written, MSG_NOSIGNAL);
+        if ((wsize < 0) && (errno == ENOTSOCK))
+            wsize = write(fd, ptr + written, count - written);
+#else
+        ssize_t wsize = write(fd, ptr + written, count - written);
+#endif
+        if (wsize < 0) {
+            if (errno == EINTR)
+                continue;
+            return -1;
+        }
+        if (wsize == 0)
+            return -1;
+        written += wsize;
     }
-    return write(fd, buf, count);
+
+    return written;
 }
 
 ssize_t http_read(int fd, void *buf, size_t count, int *timeout)
 {
-    if (*timeout > 0) {
-
+    while (true) {
+        if (http_wait(fd, POLLIN, timeout) != 0)
+            return -1;
+        ssize_t rsize = read(fd, buf, count);
+        if ((rsize < 0) && (errno == EINTR))
+            continue;
+        return rsize;
     }
-        //while ((rret = read(sock, buf + buflen, sizeof(buf) - buflen)) == -1 && errno == EINTR)
-    return read(fd, buf, count);
 }
 
 int http_write_request(int fd, http_request_t *request, int *timeout)
@@ -96,11 +153,10 @@ int http_write_request(int fd, http_request_t *request, int *timeout)
 
 int http_read_response(int fd, http_response_t *response, int *timeout)
 {
-    http_parse_header_t parse_headers[32] = {0};
+    http_parse_header_t parse_headers[64] = {0};
     http_parse_response_t parse_response = {0};
 
     parse_response.headers = parse_headers;
-    parse_response.num_headers = STATIC_ARRAY_SIZE(parse_headers);
 
     char buf[4096];
     size_t buf_len = 0;
@@ -116,6 +172,8 @@ int http_read_response(int fd, http_response_t *response, int *timeout)
         prev_buf_len = buf_len;
         buf_len += rret;
 
+        /* num_headers is an in/out parameter: restore the capacity before each call */
+        parse_response.num_headers = STATIC_ARRAY_SIZE(parse_headers);
         int status = http_parse_response(&parse_response, buf, buf_len, prev_buf_len);
         if (status > 0) {
             psize = status;
@@ -144,12 +202,20 @@ int http_read_response(int fd, http_response_t *response, int *timeout)
                                                    parse_response.headers[i].value_len);
             if (parse_response.headers[i].header == HTTP_HEADER_CONTENT_LENGTH) {
                 char cbuf[24];
-                size_t len = sizeof(cbuf)-1;
-                if (parse_response.headers[i].value_len < len)
-                    len = parse_response.headers[i].value_len;
+                size_t len = parse_response.headers[i].value_len;
+                if ((len == 0) || (len >= sizeof(cbuf)))
+                    return -1;
                 memcpy(cbuf, parse_response.headers[i].value, len);
                 cbuf[len] = '\0';
-                content_length = atoi(cbuf);
+                if ((cbuf[0] < '0') || (cbuf[0] > '9'))
+                    return -1;
+                char *endptr = NULL;
+                errno = 0;
+                unsigned long long value = strtoull(cbuf, &endptr, 10);
+                if ((errno != 0) || (endptr == NULL) || (*endptr != '\0') ||
+                    (value > HTTP_CONTENT_MAX_SIZE))
+                    return -1;
+                content_length = (size_t)value;
             }
         }
     }
@@ -162,7 +228,8 @@ int http_read_response(int fd, http_response_t *response, int *timeout)
         }
         size_t buf_remain = rsize - psize;
         if (buf_remain > content_length) {
-            // FIXME
+            free(response->content);
+            response->content = NULL;
             return -1;
         }
 
@@ -172,9 +239,9 @@ int http_read_response(int fd, http_response_t *response, int *timeout)
         size_t content_pos = buf_remain;
         while (remain > 0) {
             ssize_t rrsize = http_read(fd, response->content + content_pos, remain, timeout);
-            if (rrsize  < 0) {
-                return -1; // IO_ERROR
-            } else if (rrsize  == 0) {
+            if (rrsize <= 0) {
+                free(response->content);
+                response->content = NULL;
                 return -1; // IO_ERROR
             }
             remain -= rrsize;

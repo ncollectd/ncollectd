@@ -221,7 +221,7 @@ int http_get_status(http_status_code_t status_code)
     case HTTP_STATUS_511:
         return 511;
     }
-    return HTTP_STATUS_500;
+    return 500;
 }
 
 http_status_code_t http_get_status_code(int status)
@@ -332,7 +332,11 @@ http_status_code_t http_get_status_code(int status)
     case 511:
         return HTTP_STATUS_511;
     }
-    return 999;
+    /* Unknown status codes are treated as the x00 code of their class
+     * (RFC 9110 section 15). */
+    if ((status >= 100) && (status < 600))
+        return http_get_status_code((status / 100) * 100);
+    return HTTP_STATUS_500;
 }
 
 const char *http_get_method(http_method_t method)
@@ -347,7 +351,7 @@ const char *http_get_method(http_method_t method)
     case HTTP_METHOD_HEAD:
         return "HEAD";
     case HTTP_METHOD_PATCH:
-        return "PATH";
+        return "PATCH";
     case HTTP_METHOD_TRACE:
         return "TRACE";
     case HTTP_METHOD_DELETE:

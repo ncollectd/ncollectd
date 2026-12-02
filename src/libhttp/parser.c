@@ -518,7 +518,7 @@ static const char *parse_response(http_parse_response_t *response,
     if ((buf[2] < '0') || (buf[2] > '9')) goto error;
     response->status = buf[0] -'0';
 
-    switch(response->status) {
+    switch(buf[0]) {
     case '1':
         response->status_class = HTTP_STATUS_1xx;
         break;
@@ -606,6 +606,7 @@ int http_parse_headers(const char *buf_start, size_t len,
     const char *buf = buf_start, *buf_end = buf + len;
     int r;
 
+    size_t max_headers = *num_headers;
     *num_headers = 0;
 
     /* if last_len != 0, check if the response is complete (a fast countermeasure
@@ -614,7 +615,6 @@ int http_parse_headers(const char *buf_start, size_t len,
         return r;
     }
 
-    size_t max_headers = *num_headers;
     buf = parse_headers(buf, buf_end, headers, num_headers, max_headers, &r);
     if (buf == NULL)
         return r;

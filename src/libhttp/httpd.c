@@ -2,6 +2,9 @@
 
 #include <stddef.h>
 #include <stdbool.h>
+#include <stdatomic.h>
+#include <errno.h>
+#include <limits.h>
 #include <poll.h>
 #include <unistd.h>
 #include <sys/types.h>
@@ -26,7 +29,12 @@
 
 #define BUFFER_SIZE      4096
 #define REQUEST_MAX_SIZE 65536
-#define HEADER_SIZE      32
+#define HEADER_SIZE      64
+#define BODY_MAX_SIZE    (16 * 1024 * 1024)
+/* Maximum time a client may stay idle before the connection is closed. */
+#define CLIENT_IDLE_TIMEOUT TIME_T_TO_CDTIME_T(30)
+/* Maximum poll() timeout (ms) while there are connected clients. */
+#define POLL_CHECK_INTERVAL 1000
 
 typedef enum {
     HTTPD_CLIENT_STATE_READ_REQUEST,
@@ -47,6 +55,7 @@ struct httpd_client_s {
     size_t offset_data;
     ssize_t content_length;
     size_t bin_last_len;
+    cdtime_t last_activity;
     buf_t bin;
     buf_t bout;
 };
@@ -59,7 +68,7 @@ struct httpd_listen_s {
 struct httpd_s {
     int timeout;
 
-    bool run;
+    atomic_bool run;
 
     int listeners;
 
@@ -70,37 +79,37 @@ struct httpd_s {
     httpd_client_t **clients;
 };
 
-#define MAX_VALUE_TO_MULTIPLY ((LLONG_MAX / 10) + (LLONG_MAX % 10))
+/* Parse a decimal integer with an optional sign. On error errno is set to
+ * EINVAL (empty or non numeric) or ERANGE (overflow). */
 static ssize_t parse_integer(const char *number, size_t length)
 {
     ssize_t sign = 1;
-    const unsigned char *start = (const unsigned char *)number;
     const unsigned char *pos = (const unsigned char *)number;
+    const unsigned char *end = pos + length;
 
-    if (*pos == '-') {
+    if ((pos < end) && ((*pos == '-') || (*pos == '+'))) {
+        if (*pos == '-')
+            sign = -1;
         pos++;
-        sign = -1;
     }
 
-    if (*pos == '+')
-        pos++;
+    if (pos == end) {
+        errno = EINVAL;
+        return 0;
+    }
 
-    ssize_t ret  = 0;
-    while (pos < start + length) {
-        if (ret > MAX_VALUE_TO_MULTIPLY)  {
-            errno = ERANGE;
-            return sign == 1 ? LLONG_MAX : LLONG_MIN;
+    ssize_t ret = 0;
+    while (pos < end) {
+        if ((*pos < '0') || (*pos > '9')) {
+            errno = EINVAL;
+            return 0;
         }
-        ret *= 10;
-        if (LLONG_MAX - ret < (*pos - '0')) {
+        ssize_t digit = *pos++ - '0';
+        if (ret > (SSIZE_MAX - digit) / 10) {
             errno = ERANGE;
-            return sign == 1 ? LLONG_MAX : LLONG_MIN;
+            return sign == 1 ? SSIZE_MAX : -SSIZE_MAX;
         }
-        if (*pos < '0' || *pos > '9') {
-            errno = ERANGE;
-            return sign == 1 ? LLONG_MAX : LLONG_MIN;
-        }
-        ret += (*pos++ - '0');
+        ret = ret * 10 + digit;
     }
 
     return sign * ret;
@@ -149,6 +158,7 @@ static httpd_client_t *httpd_client_alloc(int fd)
     client->fd = fd;
     client->state = HTTPD_CLIENT_STATE_READ_REQUEST;
     client->content_length = -1;
+    client->last_activity = cdtime();
     client->request.headers = client->headers;
     client->request.num_headers = STATIC_ARRAY_SIZE(client->headers);
 
@@ -167,23 +177,61 @@ static httpd_client_t *httpd_client_alloc(int fd)
     return client;
 }
 
+/* Returns the request Content-Length, -1 if there is none or < -1 if the
+ * request body cannot be delimited unambiguously (RFC 7230 section 3.3.3). */
 static ssize_t httpd_client_get_content_length(httpd_client_t *client)
 {
+    ssize_t content_length = -1;
+
     for (size_t i = 0; i < client->request.num_headers; i++) {
+        /* Transfer-Encoding (chunked) bodies are not supported. */
+        if (client->request.headers[i].header == HTTP_HEADER_TRANSFER_ENCODING)
+            return -2;
+
         if (client->request.headers[i].header == HTTP_HEADER_CONTENT_LENGTH) {
-            return parse_integer(client->request.headers[i].value,
-                                 client->request.headers[i].value_len);
+            ssize_t value = parse_integer(client->request.headers[i].value,
+                                          client->request.headers[i].value_len);
+            /* Several Content-Length headers with different values. */
+            if ((content_length >= 0) && (value != content_length))
+                return -2;
+            content_length = value;
         }
     }
-    return -1;
+
+    return content_length;
 }
+
+#define WRITE_TIMEOUT 10000
 
 ssize_t httpd_write(int fd,  buf_t *buf)
 {
     size_t len = buf_len(buf);
-    ssize_t wsize = write(fd, buf->ptr, len);
+    size_t written = 0;
 
-    return wsize;
+    while (written < len) {
+        ssize_t wsize = write(fd, buf->ptr + written, len - written);
+        if (wsize < 0) {
+            if (errno == EINTR)
+                continue;
+            if (errno == EAGAIN) {
+                /* The client socket is non-blocking: wait until it is writable. */
+                struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+                int status = poll(&pfd, 1, WRITE_TIMEOUT);
+                if ((status > 0) || ((status < 0) && (errno == EINTR)))
+                    continue;
+                if (status == 0)
+                    ERROR("Timeout writing http response.");
+                else
+                    ERROR("poll failed: %s", STRERRNO);
+                return -1;
+            }
+            ERROR("write failed: %s", STRERRNO);
+            return -1;
+        }
+        written += wsize;
+    }
+
+    return written;
 }
 
 int httpd_response(httpd_client_t *client, http_version_t version, http_status_code_t status_code,
@@ -228,14 +276,25 @@ int httpd_response(httpd_client_t *client, http_version_t version, http_status_c
         status |= buf_put(&client->bout, "\r\n", 2);
     }
 
+    /* The connection is always closed after the response. */
+    header = http_get_header(HTTP_HEADER_CONNECTION);
+    if (header != NULL) {
+        status |= buf_put(&client->bout, header, strlen(header));
+        status |= buf_put(&client->bout, ": close\r\n", 9);
+    }
+
     status |= buf_put(&client->bout, "\r\n", 2);
 
     if ((content != NULL) && (content_length > 0))
         status |= buf_put(&client->bout, content, content_length);
 
-    httpd_write(client->fd, &client->bout);
+    if (status != 0)
+        return status;
 
-    return status;
+    if (httpd_write(client->fd, &client->bout) < 0)
+        return -1;
+
+    return 0;
 }
 
 ssize_t httpd_read(int fd, buf_t *buf, size_t min_size)
@@ -272,6 +331,8 @@ ssize_t httpd_read(int fd, buf_t *buf, size_t min_size)
 
 int httpd_client_read(httpd_client_t *client)
 {
+    client->last_activity = cdtime();
+
     switch (client->state) {
     case HTTPD_CLIENT_STATE_READ_REQUEST: {
         ssize_t rsize = httpd_read(client->fd, &client->bin, BUFFER_SIZE);
@@ -279,11 +340,19 @@ int httpd_client_read(httpd_client_t *client)
             return -1;
 /* returns number of bytes consumed if successful, -2 if request is partial, -1 if failed */
 // const char *buf, size_t len, size_t last_len);
+        /* num_headers is an in/out parameter: restore the capacity before each call */
+        client->request.num_headers = STATIC_ARRAY_SIZE(client->headers);
         int status = http_parse_request(&client->request, (char *)client->bin.ptr,
                                         buf_len(&client->bin), client->bin_last_len);
         client->bin_last_len = buf_len(&client->bin);
         if (status > 0) {
             client->content_length = httpd_client_get_content_length(client);
+            if (client->content_length < -1) {
+                httpd_response(client, HTTP_VERSION_1_1, HTTP_STATUS_400, NULL, NULL, 0);
+                return -1;
+            }
+            if (client->content_length > BODY_MAX_SIZE)
+                return -1; // RequestBodyTooLarge
             if (client->content_length > 0)
                 client->state = HTTPD_CLIENT_STATE_READ_DATA;
             else
@@ -304,6 +373,8 @@ int httpd_client_read(httpd_client_t *client)
 //            break; /* successfully parsed the request */
         } else if (status == -1) {
 //            return ParseError;
+            if (client->request.num_headers == STATIC_ARRAY_SIZE(client->headers))
+                httpd_response(client, HTTP_VERSION_1_1, HTTP_STATUS_431, NULL, NULL, 0);
             return -1;
         }
         /* request is incomplete, continue the loop */
@@ -317,7 +388,8 @@ int httpd_client_read(httpd_client_t *client)
             client->state = HTTPD_CLIENT_STATE_DONE;
             return -1;
         } else if (client->content_length > 0) {
-            if (client->content_length >= (ssize_t)(buf_len(&client->bin) - client->offset_data)) {
+            ssize_t readed = (ssize_t)(buf_len(&client->bin) - client->offset_data);
+            if (readed >= client->content_length) {
                 client->state = HTTPD_CLIENT_STATE_DONE;
                 return 0;
             }
@@ -332,8 +404,13 @@ int httpd_client_read(httpd_client_t *client)
 int httpd_loop(httpd_t *httpd, httpd_request_t request_cb)
 {
     while (httpd->run) {
-        int result = poll(httpd->pfds, httpd->nclients+1, httpd->timeout);
+        int timeout = httpd->timeout;
+        if ((httpd->nclients > 0) && ((timeout < 0) || (timeout > POLL_CHECK_INTERVAL)))
+            timeout = POLL_CHECK_INTERVAL;
 
+        /* Client slots are not contiguous: poll the whole array, free slots
+         * have fd == -1 and are ignored by poll(). */
+        int result = poll(httpd->pfds, httpd->npfds_max, timeout);
         if (result > 0) {
             for (int i = 0; i < httpd->listeners; i++) {
                 if (httpd->pfds[i].revents & POLLIN) {
@@ -341,6 +418,12 @@ int httpd_loop(httpd_t *httpd, httpd_request_t request_cb)
                     socklen_t addrlen = sizeof(cliaddr);
 
                     int client_socket = accept(httpd->pfds[i].fd, (struct sockaddr *)&cliaddr, &addrlen);
+                    if (client_socket < 0) {
+                        if ((errno != EINTR) && (errno != EAGAIN) && (errno != EWOULDBLOCK) &&
+                            (errno != ECONNABORTED))
+                            ERROR("accept failed: %s", STRERRNO);
+                        continue;
+                    }
 
                     size_t j;
                     for (j = httpd->listeners; j < httpd->npfds_max; j++) {
@@ -355,8 +438,10 @@ int httpd_loop(httpd_t *httpd, httpd_request_t request_cb)
                             httpd->clients[j] = httpd_client_alloc(client_socket);
                             if (httpd->clients[j] != NULL) {
                                 httpd->pfds[j].fd = client_socket;
-                                httpd->pfds[j].events = POLLIN | POLLPRI;
+                                httpd->pfds[j].events = POLLIN;
                                 httpd->nclients++;
+                            } else {
+                                close(client_socket);
                             }
                             break;
                         }
@@ -368,6 +453,17 @@ int httpd_loop(httpd_t *httpd, httpd_request_t request_cb)
                 }
             }
             for (size_t i = httpd->listeners; i < httpd->npfds_max; i++) {
+                if ((httpd->pfds[i].fd >= 0) && !(httpd->pfds[i].revents & POLLIN) &&
+                    (httpd->pfds[i].revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                    close(httpd->pfds[i].fd);
+                    httpd->pfds[i].fd = -1;
+                    httpd->pfds[i].events = 0;
+                    httpd->pfds[i].revents = 0;
+                    httpd_client_free(httpd->clients[i]);
+                    httpd->clients[i] = NULL;
+                    httpd->nclients--;
+                    continue;
+                }
                 if ((httpd->pfds[i].fd > 0) && (httpd->pfds[i].revents & POLLIN)) {
                     int status = httpd_client_read(httpd->clients[i]);
                     if (status == -1) {
@@ -394,6 +490,19 @@ int httpd_loop(httpd_t *httpd, httpd_request_t request_cb)
 
                             if (request_cb != NULL) {
                                 httpd_client_t *client = httpd->clients[i];
+                                /* bin may have been reallocated after parsing:
+                                 * use the offsets, not the parsed pointers. */
+                                http_header_set_t headers = {0};
+                                for (size_t h = 0; h < client->request.num_headers; h++) {
+                                    http_parse_header_t *ph = &client->request.headers[h];
+                                    if (ph->name == NULL)
+                                        continue; /* obsolete line folding */
+                                    http_header_append(&headers, ph->header,
+                                                       (const char *)client->bin.ptr + ph->name_offset,
+                                                       ph->name_len,
+                                                       (const char *)client->bin.ptr + ph->value_offset,
+                                                       ph->value_len);
+                                }
 #if  0
                                 if (client->request.path_len > 0){
                                     client->request.path[client->request.path_len-1] = '\0';
@@ -406,7 +515,7 @@ int httpd_loop(httpd_t *httpd, httpd_request_t request_cb)
                                                client->request.http_method,
                                                (const char *)client->bin.ptr + client->request.path_offset,
                                                client->request.path_len,
-                                               NULL,
+                                               &headers,
                                                client->bin.ptr + client->offset_data,
                                                client->content_length);
                                 } else {
@@ -414,8 +523,9 @@ int httpd_loop(httpd_t *httpd, httpd_request_t request_cb)
                                                client->request.http_method,
                                                (const char *)client->bin.ptr + client->request.path_offset,
                                                client->request.path_len,
-                                               NULL, NULL, 0);
+                                               &headers, NULL, 0);
                                 }
+                                http_header_reset(&headers);
                             }
 
                             close(httpd->pfds[i].fd);
@@ -428,6 +538,25 @@ int httpd_loop(httpd_t *httpd, httpd_request_t request_cb)
                         }
                     }
                 }
+            }
+        }
+
+        if (httpd->nclients > 0) {
+            cdtime_t now = cdtime();
+            for (size_t i = httpd->listeners; i < httpd->npfds_max; i++) {
+                httpd_client_t *client = httpd->clients[i];
+                if ((client == NULL) || (httpd->pfds[i].fd < 0))
+                    continue;
+                if ((now < client->last_activity) ||
+                    ((now - client->last_activity) < CLIENT_IDLE_TIMEOUT))
+                    continue;
+                close(httpd->pfds[i].fd);
+                httpd->pfds[i].fd = -1;
+                httpd->pfds[i].events = 0;
+                httpd->pfds[i].revents = 0;
+                httpd_client_free(client);
+                httpd->clients[i] = NULL;
+                httpd->nclients--;
             }
         }
     }
@@ -453,13 +582,18 @@ static int httpd_listen_add(httpd_listen_t *httpd_listen, int fd)
 int httpd_open_unix_socket(httpd_listen_t *httpd_listen, char const *file, int backlog,
                                            char const *group, int perms, bool delete)
 {
+    struct sockaddr_un sa = {0};
+    if (strlen(file) >= sizeof(sa.sun_path)) {
+        ERROR("Socket path \"%s\" is too long (max %zu bytes).", file, sizeof(sa.sun_path) - 1);
+        return -1;
+    }
+
     int fd = socket(PF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) {
         ERROR("socket failed: %s", STRERRNO);
         return -1;
     }
 
-    struct sockaddr_un sa = {0};
     sa.sun_family = AF_UNIX;
     sstrncpy(sa.sun_path, file, sizeof(sa.sun_path));
 
@@ -489,13 +623,8 @@ int httpd_open_unix_socket(httpd_listen_t *httpd_listen, char const *file, int b
         return -1;
     }
 
-    status = listen(fd, backlog);
-    if (status != 0) {
-        ERROR("listen failed: %s", STRERRNO);
-        close(fd);
-        return -1;
-    }
-
+    /* Set the group before listen(), so no connection can be accepted
+     * before ownership and permissions are in place. */
     if (group != NULL) {
         long int grbuf_size = sysconf(_SC_GETGR_R_SIZE_MAX);
         if (grbuf_size <= 0)
@@ -509,19 +638,26 @@ int httpd_open_unix_socket(httpd_listen_t *httpd_listen, char const *file, int b
         status = getgrnam_r(group, &sg, grbuf, sizeof(grbuf), &g);
         if (status != 0) {
             WARNING("getgrnam_r (%s) failed: %s", group, STRERROR(status));
-            return httpd_listen_add(httpd_listen, fd);
-        }
-        if (g == NULL) {
+        } else if (g == NULL) {
             WARNING("No such group: `%s'", group);
-            return httpd_listen_add(httpd_listen, fd);
-        }
-
-        if (chown(file, (uid_t)-1, g->gr_gid) != 0) {
-            WARNING("chown (%s, -1, %i) failed: %s", file, (int)g->gr_gid, STRERRNO);
+        } else if (chown(sa.sun_path, (uid_t)-1, g->gr_gid) != 0) {
+            WARNING("chown (%s, -1, %i) failed: %s", sa.sun_path, (int)g->gr_gid, STRERRNO);
         }
     }
 
-    return httpd_listen_add(httpd_listen, fd);
+    status = listen(fd, backlog);
+    if (status != 0) {
+        ERROR("listen failed: %s", STRERRNO);
+        close(fd);
+        return -1;
+    }
+
+    if (httpd_listen_add(httpd_listen, fd) != 0) {
+        close(fd);
+        return -1;
+    }
+
+    return 0;
 }
 
 int httpd_open_socket(httpd_listen_t *httpd_listen, const char *node, const char *service, int backlog)
@@ -541,6 +677,7 @@ int httpd_open_socket(httpd_listen_t *httpd_listen, const char *node, const char
         return -1;
     }
 
+    int nlisten = 0;
     for (struct addrinfo *ai = ai_list; ai != NULL; ai = ai->ai_next) {
         int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (fd < 0) {
@@ -550,30 +687,45 @@ int httpd_open_socket(httpd_listen_t *httpd_listen, const char *node, const char
 
         if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &(int){1}, sizeof(int)) != 0) {
             ERROR("setsockopt(SO_REUSEADDR) failed: %s", STRERRNO);
-            freeaddrinfo(ai_list);
             close(fd);
             continue;
         }
 
+#ifdef IPV6_V6ONLY
+        /* Use the same dual-stack behaviour on every platform: the IPv4
+         * address is bound with its own socket. */
+        if (ai->ai_family == AF_INET6) {
+            if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &(int){1}, sizeof(int)) != 0)
+                WARNING("setsockopt(IPV6_V6ONLY) failed: %s", STRERRNO);
+        }
+#endif
+
         if (bind(fd, ai->ai_addr, ai->ai_addrlen) == -1) {
             ERROR("bind: %s", STRERRNO);
-            freeaddrinfo(ai_list);
             close(fd);
-            return -1;
+            continue;
         }
 
         status = listen(fd, backlog);
         if (status != 0) {
             ERROR("listen failed: %s", STRERRNO);
-            freeaddrinfo(ai_list);
             close(fd);
-            return -1;
+            continue;
         }
 
-        httpd_listen_add(httpd_listen, fd);
+        if (httpd_listen_add(httpd_listen, fd) != 0) {
+            ERROR("Failed to add listen socket.");
+            close(fd);
+            continue;
+        }
+
+        nlisten++;
     }
 
     freeaddrinfo(ai_list);
+
+    if (nlisten == 0)
+        return -1;
 
     return 0;
 }
@@ -591,12 +743,20 @@ void httpd_free(httpd_t *httpd)
     if (httpd == NULL)
         return;
 
-    free(httpd->pfds);
-
-    for (size_t i=0; i < httpd->nclients; i++) {
-        httpd_client_free(httpd->clients[i]);
+    /* Client slots are sparse in [listeners, npfds_max); listener fds are
+     * owned and closed by httpd_listen_free. */
+    if (httpd->clients != NULL) {
+        for (size_t i = httpd->listeners; i < httpd->npfds_max; i++) {
+            if (httpd->clients[i] == NULL)
+                continue;
+            if (httpd->clients[i]->fd >= 0)
+                close(httpd->clients[i]->fd);
+            httpd_client_free(httpd->clients[i]);
+        }
     }
     free(httpd->clients);
+
+    free(httpd->pfds);
 
     free(httpd);
 }
@@ -626,7 +786,7 @@ httpd_t *httpd_init(httpd_listen_t *httpd_listen, int max, int timeout)
 
     for (int i = 0; i < httpd_listen->num; i++) {
         httpd->pfds[i].fd = httpd_listen->fds[i];
-        httpd->pfds[i].events = POLLIN | POLLPRI;
+        httpd->pfds[i].events = POLLIN;
     }
 
     httpd->listeners = httpd_listen->num;

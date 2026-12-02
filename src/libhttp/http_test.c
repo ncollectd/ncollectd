@@ -6,6 +6,7 @@
 #include "libutils/common.h"
 #include "libutils/socket.h"
 #include "libhttp/httpd.h"
+#include "libhttp/parser.h"
 #include "libtest/testing.h"
 
 #include <pthread.h>
@@ -731,6 +732,26 @@ DEF_TEST(success)
     return 0;
 }
 
+DEF_TEST(method)
+{
+    for (http_method_t method = HTTP_METHOD_GET; method <= HTTP_METHOD_CONNECT; method++) {
+        const char *smethod = http_get_method(method);
+        CHECK_NOT_NULL(smethod);
+
+        char buf[64];
+        ssnprintf(buf, sizeof(buf), "%s / HTTP/1.1\r\n\r\n", smethod);
+
+        http_parse_header_t headers[4];
+        http_parse_request_t request = {0};
+        request.headers = headers;
+        request.num_headers = STATIC_ARRAY_SIZE(headers);
+        EXPECT_EQ_INT((int)strlen(buf), http_parse_request(&request, buf, strlen(buf), 0));
+        EXPECT_EQ_INT(method, request.http_method);
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     pthread_cond_init(&cond, NULL);
@@ -743,6 +764,7 @@ int main(void)
         pthread_cond_wait(&cond, &lock);
     pthread_mutex_unlock(&lock);
 
+    RUN_TEST(method);
     RUN_TEST(success);
 
     httpd_in_loop = 0;
