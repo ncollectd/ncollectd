@@ -2,14 +2,20 @@
 
 # PROVIDE: ncollectdmon
 # REQUIRE: LOGIN
+# KEYWORD: shutdown
 #
 # Add the following lines to /etc/rc.conf.local or /etc/rc.conf
 # to enable this service:
 #
 # ncollectdmon_enable (bool):   Set to NO by default.
 #               Set it to YES to enable ncollectdmon.
-# ncollectdmon_flags (string):  Set to "-c %%PREFIX%%/sbin/ncollectd" by default.
+# ncollectdmon_config (path):   Set to %%PREFIX%%/etc/ncollectd.conf by default.
+#               Configuration file of the supervised ncollectd.
+# ncollectdmon_flags (string):  Set to "" by default.
 #               Additional flags to ncollectdmon, see manual page.
+#
+# Do not enable ncollectd and ncollectdmon at the same time: ncollectdmon
+# starts and supervises its own ncollectd process.
 #
 
 . /etc/rc.subr
@@ -17,11 +23,14 @@
 name="ncollectdmon"
 rcvar=ncollectdmon_enable
 
-command=%%PREFIX%%/sbin/${name}
-
 load_rc_config $name
 
-: ${ncollectdmon_enable="NO"}
-: ${ncollectdmon_flags="-c %%PREFIX%%/sbin/ncollectd"}
+: ${ncollectdmon_enable:="NO"}
+: ${ncollectdmon_config:="%%PREFIX%%/etc/ncollectd.conf"}
+
+command=%%PREFIX%%/sbin/${name}
+pidfile="/var/run/${name}.pid"
+required_files="${ncollectdmon_config}"
+command_args="-P ${pidfile} -c %%PREFIX%%/sbin/ncollectd -- -C ${ncollectdmon_config}"
 
 run_rc_command "$1"

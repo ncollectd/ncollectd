@@ -228,3 +228,5 @@ share/man/man5/ncollectd-javascript.5.gz
 %%WRITE_POSTGRESQL%%share/man/man5/ncollectd-write_postgresql.5.gz
 %%WRITE_REDIS%%lib/ncollectd/write_redis.so
 %%WRITE_REDIS%%share/man/man5/ncollectd-write_redis.5.gz
+@dir %%DATADIR%%
+@dir /var/db/ncollectd

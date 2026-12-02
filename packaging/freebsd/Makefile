@@ -1,20 +1,18 @@
 PORTNAME=	ncollectd
-PORTVERSION=    0.0.0
-PORTREVISION=	1
+PORTVERSION=	0.0.0
 CATEGORIES=	net-mgmt
-MASTER_SITES=	https://ncollectd.org/
-PKGNAMESUFFIX=	1
+MASTER_SITES=	https://ncollectd.org/files/
 
 MAINTAINER=	ports@ncollectd.org
 COMMENT=	Systems & network statistics collection daemon
-WWW=		https://www.ncollectd.org/
+WWW=		https://ncollectd.org/
 
 LICENSE=	GPLv2
 LICENSE_FILE=	${WRKSRC}/COPYING
 
-BUILD_DEPENDS=  flex:textproc/flex
+BUILD_DEPENDS=	flex:textproc/flex
 
-USES=		cpe cmake:noninja gmake compiler:c11 bison gperf pkgconfig tar:xz
+USES=		cmake:noninja compiler:c11 bison gperf pkgconfig ssl tar:xz
 
 OPTIONS_DEFINE=	APACHE ATS BIND CUPS DNS DS389 GPS HAPROXY HTTP IPMI JOLOKIA \
 		KAFKA LDAP LUA MATCH_XPATH MODBUS MONGODB MOSQUITTO MSSQL \
@@ -30,7 +28,10 @@ USE_RC_SUBR=	ncollectd ncollectdmon
 CPPFLAGS+=	-I${LOCALBASE}/include
 LIBS+=		-L${LOCALBASE}/lib
 
-CMAKE_ARGS= -DCMAKE_INSTALL_LOCALSTATEDIR:PATH=/var/db/ncollectd \
+# The PID file goes to /var/run. The data directory is moved from
+# /var/lib/ncollectd to /var/db/ncollectd in the sample configuration file.
+CMAKE_ARGS= -DCMAKE_INSTALL_LOCALSTATEDIR:PATH=/var \
+		-DENABLE_WERROR:BOOL=OFF \
 		-DPLUGIN_ARP:BOOL=OFF \
 		-DPLUGIN_ARPCACHE:BOOL=OFF \
 		-DPLUGIN_AVCCACHE:BOOL=OFF \
@@ -110,6 +111,7 @@ CMAKE_ARGS= -DCMAKE_INSTALL_LOCALSTATEDIR:PATH=/var/db/ncollectd \
 		-DPLUGIN_SSSD:BOOL=OFF \
 		-DPLUGIN_SYNPROXY:BOOL=OFF \
 		-DPLUGIN_SYSTEMD:BOOL=OFF \
+		-DPLUGIN_SYSTEMD_RESOLVED:BOOL=OFF \
 		-DPLUGIN_TAPE:BOOL=OFF \
 		-DPLUGIN_TC:BOOL=OFF \
 		-DPLUGIN_THERMAL:BOOL=OFF \
@@ -205,7 +207,7 @@ MOSQUITTO_LIB_DEPENDS= libmosquitto.so:net/mosquitto
 MOSQUITTO_CMAKE_BOOL=  PLUGIN_MOSQUITTO
 
 MSSQL_DESC=        Enable mssql plugin
-MSSQL_LIB_DEPENDS= libsybdb.so:databases/freetds-devel
+MSSQL_LIB_DEPENDS= libsybdb.so:databases/freetds
 MSSQL_CMAKE_BOOL=  PLUGIN_MSSQL
 
 MYSQL_DESC=       Enable mysql plugin
@@ -281,6 +283,7 @@ SCRAPER_LIB_DEPENDS= libcurl.so:ftp/curl
 SCRAPER_CMAKE_BOOL=  PLUGIN_SCRAPER
 
 SIGROK_DESC=        Enable sigrok plugin
+SIGROK_USES=        gnome
 SIGROK_USE=         GNOME=glib20
 SIGROK_LIB_DEPENDS= libsigrok.so:devel/libsigrok libglib-2.0.so:devel/glib20
 SIGROK_CMAKE_BOOL=  PLUGIN_SIGROK
@@ -340,7 +343,6 @@ CMAKE_ARGS+= -DPLUGIN_APCUPS:BOOL=ON \
 		-DPLUGIN_CHRONY:BOOL=ON \
 		-DPLUGIN_CONTEXTSWITCH:BOOL=ON \
 		-DPLUGIN_CPU:BOOL=ON \
-		-DPLUGIN_CUPS:BOOL=ON \
 		-DPLUGIN_DF:BOOL=ON \
 		-DPLUGIN_DISK:BOOL=ON \
 		-DPLUGIN_DNSMASQ:BOOL=ON \
@@ -397,7 +399,12 @@ CMAKE_ARGS+= -DPLUGIN_APCUPS:BOOL=ON \
 		-DPLUGIN_ZOOKEEPER:BOOL=ON
 
 post-install:
-	${INSTALL_DATA} ${BUILD_WRKSRC}/src/ncollectd/ncollectd.conf \
-		${STAGEDIR}${PREFIX}/etc/ncollectd.conf.sample
+	${RM} ${STAGEDIR}${PREFIX}/etc/ncollectd.conf
+	${SED} -e 's|/var/lib/ncollectd|/var/db/ncollectd|' \
+		${BUILD_WRKSRC}/src/ncollectd/ncollectd.conf \
+		> ${STAGEDIR}${PREFIX}/etc/ncollectd.conf.sample
+	${RM} -r ${STAGEDIR}/var/lib/ncollectd ${STAGEDIR}/var/run
+	${RMDIR} ${STAGEDIR}/var/lib 2>/dev/null || ${TRUE}
+	${MKDIR} ${STAGEDIR}/var/db/ncollectd
 
 .include <bsd.port.mk>
