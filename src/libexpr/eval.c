@@ -87,6 +87,10 @@ expr_value_t *expr_value_alloc_string(char *str)
         return NULL;
 
     value->string = strdup(str);
+    if (value->string == NULL) {
+        free(value);
+        return NULL;
+    }
 
     return value;
 }
@@ -105,7 +109,7 @@ bool expr_value_to_bool(expr_value_t *value)
         errno = 0;
         char *endptr = NULL;
         double num = strtod(value->string, &endptr);
-        if (errno == 0)
+        if (errno != 0)
             boolean = false;
         else if ((endptr != NULL) && (*endptr != '\0'))
             boolean = false;
@@ -154,6 +158,24 @@ double expr_value_to_number(expr_value_t *value)
     return num;
 }
 
+/* Convert a double to an uint64_t for the bitwise operators, negative values
+ * are converted using the two's complement representation. Returns false if
+ * the value is NaN or out of range. */
+static bool expr_double_to_uint64(double num, uint64_t *ret)
+{
+    if ((num >= 0) && (num < 18446744073709551616.0)) {
+        *ret = (uint64_t)num;
+        return true;
+    }
+
+    if ((num < 0) && (num >= -9223372036854775808.0)) {
+        *ret = (uint64_t)(int64_t)num;
+        return true;
+    }
+
+    return false;
+}
+
 static bool expr_eval_match(expr_node_t *node)
 {
     expr_value_t *lval = expr_eval(node->regex_expr);
@@ -180,7 +202,7 @@ static expr_value_t *expr_eval_binary(expr_node_t *node)
     double lnum = expr_value_to_number(expr_eval(node->left));
     double rnum = expr_value_to_number(expr_eval(node->right));
 
-    if ((lnum == NAN) || (rnum == NAN))
+    if (isnan(lnum) || isnan(rnum))
         return expr_value_alloc_number(NAN);
 
     double num = 0;
@@ -205,16 +227,18 @@ static expr_value_t *expr_eval_binary(expr_node_t *node)
         if (rnum == 0)
            num = NAN;
         else
-            num = (long long int)lnum % (long long int)rnum;
+            num = fmod(lnum, rnum);
         break;
     case EXPR_BIT_AND:
     case EXPR_BIT_OR:
     case EXPR_BIT_XOR:
     case EXPR_BIT_LSHIFT:
     case EXPR_BIT_RSHIFT: {
-        uint64_t lint = lnum;
-        uint64_t rint = rnum;
+        uint64_t lint = 0;
+        uint64_t rint = 0;
         uint64_t inum = 0;
+        if (!expr_double_to_uint64(lnum, &lint) || !expr_double_to_uint64(rnum, &rint))
+            return expr_value_alloc_number(NAN);
         switch (node->type) {
         case EXPR_BIT_AND:
             inum = lint & rint;
@@ -226,10 +250,10 @@ static expr_value_t *expr_eval_binary(expr_node_t *node)
             inum = lint ^ rint;
             break;
         case EXPR_BIT_LSHIFT:
-            inum = lint << rint;
+            inum = rint >= 64 ? 0 : lint << rint;
             break;
         case EXPR_BIT_RSHIFT:
-            inum = lint >> rint;
+            inum = rint >= 64 ? 0 : lint >> rint;
             break;
         default:
             break;
@@ -285,16 +309,16 @@ static bool expr_eval_cmp(expr_node_t *node)
         case EXPR_VALUE_NUMBER: {
             char num[DTOA_MAX];
             dtoa(rval->number, num, sizeof(num));
-            cmp = strcmp(rval->string, num);
+            cmp = strcmp(lval->string, num);
         }   break;
         case EXPR_VALUE_STRING:
-            cmp = strcmp(rval->string, lval->string);
+            cmp = strcmp(lval->string, rval->string);
             break;
         case EXPR_VALUE_BOOLEAN: {
             if (rval->boolean)
-                cmp = strcmp(rval->string, "true");
+                cmp = strcmp(lval->string, "true");
             else
-                cmp = strcmp(rval->string, "false");
+                cmp = strcmp(lval->string, "false");
         }   break;
         }
         break;
@@ -305,9 +329,9 @@ static bool expr_eval_cmp(expr_node_t *node)
             cmp = lval->boolean == boolean ? 0 : lval->boolean ? 1 : -1;
         }   break;
         case EXPR_VALUE_STRING:
-            if (strcmp("true", lval->string) == 0) {
+            if (strcmp("true", rval->string) == 0) {
                 cmp = lval->boolean == true ? 0 : -1;
-            } else if (strcmp("false", lval->string) == 0) {
+            } else if (strcmp("false", rval->string) == 0) {
                 cmp = lval->boolean == false ? 0 : 1;
             } else {
                 goto exit;
@@ -391,7 +415,7 @@ static bool expr_eval_bool(expr_node_t *node)
     case EXPR_NUMBER:
         return node->number == 0 ? false : true;
     default:
-        return false;
+        return expr_value_to_bool(expr_eval(node));
         break;
     }
 
@@ -423,7 +447,7 @@ static expr_value_t *expr_eval_minus(expr_node_t *node)
         errno = 0;
         char *endptr = NULL;
         num = -(double)strtod(value->string, &endptr);
-        if (errno == 0)
+        if (errno != 0)
             num = NAN;
         else if ((endptr != NULL) && (*endptr != '\0'))
             num = NAN;
@@ -446,29 +470,29 @@ static expr_value_t *expr_eval_bitwise_not(expr_node_t *node)
     double num = NAN;
     switch (value->type) {
     case EXPR_VALUE_NUMBER: {
-        uint64_t ival = value->number;
-        ival = ~ival;
-        num = ival;
+        uint64_t ival = 0;
+        if (expr_double_to_uint64(value->number, &ival))
+            num = ~ival;
     }   break;
     case EXPR_VALUE_STRING: {
         errno = 0;
         char *endptr = NULL;
         num = strtod(value->string, &endptr);
-        if (errno == 0) {
+        if (errno != 0) {
             num = NAN;
         } else if ((endptr != NULL) && (*endptr != '\0')) {
             num = NAN;
         } else {
-            uint64_t ival = num;
-            ival = ~ival;
-            num = ival;
+            uint64_t ival = 0;
+            if (expr_double_to_uint64(num, &ival))
+                num = ~ival;
+            else
+                num = NAN;
         }
     }   break;
     case EXPR_VALUE_BOOLEAN: {
-        num = - (value->boolean ? 1.0 : 0.0);
-        uint64_t ival = num;
-        ival = ~ival;
-        num = ival;
+        uint64_t ival = value->boolean ? UINT64_MAX : 0;
+        num = ~ival;
     }   break;
     }
 

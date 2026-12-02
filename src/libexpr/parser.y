@@ -15,7 +15,8 @@
 static expr_node_t *make_string(char *str);
 static expr_node_t *make_number(double number);
 static expr_node_t *make_boolean(bool boolean);
-static expr_node_t *make_match(bool match, expr_node_t *expr, char *pattern);
+static expr_node_t *make_match(bool match, expr_node_t *expr, char *pattern,
+                               expr_parse_result_t *result);
 static expr_node_t *make_unary(expr_node_type_t type, expr_node_t *arg);
 static expr_node_t *make_binary(expr_node_type_t type, expr_node_t *left, expr_node_t *right);
 static expr_node_t *make_call0(expr_node_type_t type);
@@ -66,6 +67,9 @@ void expr_yyerror(EXPR_YYLTYPE *loc, void *scanner, void *result, const char *me
 %type <string> T_STRING
 %type <number> T_NUMBER
 %type <string> T_IDENTIFIER
+
+%destructor { expr_node_free($$); } <node>
+%destructor { free($$); } <string>
 
 %token T_TRUE
 %token T_FALSE
@@ -170,8 +174,16 @@ expr
     | expr T_LTE    expr        { $$ = make_binary(EXPR_LTE, $1, $3);  }
     | expr T_GT     expr        { $$ = make_binary(EXPR_GT, $1, $3);   }
     | expr T_GTE    expr        { $$ = make_binary(EXPR_GTE, $1, $3);  }
-    | expr T_MATCH  T_STRING    { $$ = make_match(true, $1, $3);       }
-    | expr T_NMATCH T_STRING    { $$ = make_match(false, $1, $3);      }
+    | expr T_MATCH  T_STRING    {
+        $$ = make_match(true, $1, $3, result);
+        if ($$ == NULL)
+            YYERROR;
+      }
+    | expr T_NMATCH T_STRING    {
+        $$ = make_match(false, $1, $3, result);
+        if ($$ == NULL)
+            YYERROR;
+      }
     | expr T_OR     expr        { $$ = make_binary(EXPR_OR, $1, $3);   }
     | expr T_AND    expr        { $$ = make_binary(EXPR_AND, $1, $3);  }
     | expr T_PLUS   expr        { $$ = make_binary(EXPR_ADD, $1, $3);  }
@@ -213,8 +225,8 @@ void expr_yyerror(EXPR_YYLTYPE *yylloc, __attribute__((unused)) void *scanner,
     expr_parse_result_t *eresult = result;
 
     if (eresult != NULL) {
-        snprintf(eresult->error_msg, sizeof(eresult->error_msg), "error line %i: %s",
-                 yylloc->first_line, message);
+        snprintf(eresult->error_msg, sizeof(eresult->error_msg), "error line %i column %i: %s",
+                 yylloc->first_line, yylloc->first_column, message);
 
     } else {
         fprintf(stderr, "Parse error: %s\n", message);
@@ -304,8 +316,10 @@ static expr_node_t *make_identifier_append(expr_node_t *node, expr_id_item_t *it
 {
     expr_id_item_t *tmp = realloc(node->id.ptr, sizeof(node->id.ptr[0])*(node->id.num+1));
     if (tmp == NULL) {
-        // FIXME
-        return node;
+        if (item->type == EXPR_ID_NAME)
+            free(item->name);
+        expr_node_free(node);
+        return NULL;
     }
 
     node->id.ptr = tmp;
@@ -331,8 +345,10 @@ static expr_node_t *make_identifier(char *name)
         return NULL;
 
     expr_node_t *node = make_node(EXPR_IDENTIFIER);
-    if (node == NULL)
+    if (node == NULL) {
+        free(name);
         return NULL;
+    }
     return make_identifier_append(node, &(expr_id_item_t){.type = EXPR_ID_NAME, .name = name});
 }
 
@@ -433,19 +449,31 @@ static expr_node_t *make_if(expr_node_t *expr, expr_node_t *expr_then, expr_node
     return node;
 }
 
-static expr_node_t *make_match(bool match, expr_node_t *expr, char *pattern)
+static expr_node_t *make_match(bool match, expr_node_t *expr, char *pattern,
+                               expr_parse_result_t *result)
 {
-    if ((expr == NULL) || (pattern == NULL))
+    if ((expr == NULL) || (pattern == NULL)) {
+        expr_node_free(expr);
+        free(pattern);
         return NULL;
+    }
 
     expr_node_t *node = make_node(match ? EXPR_MATCH : EXPR_NMATCH);
-    if (node == NULL)
+    if (node == NULL) {
+        expr_node_free(expr);
+        free(pattern);
         return NULL;
+    }
 
     int status = regcomp(&node->regex,  pattern, 0);
     if (status != 0) {
-        // FIXME
-        free (node);
+        char errbuf[128];
+        regerror(status, &node->regex, errbuf, sizeof(errbuf));
+        snprintf(result->error_msg, sizeof(result->error_msg),
+                 "invalid regex '%s': %s", pattern, errbuf);
+        free(node);
+        expr_node_free(expr);
+        free(pattern);
         return NULL;
     }
 

@@ -70,6 +70,9 @@ expr_test_t expr_test[] = {
     {"atan2((3+3),(4*2))",  &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=0.64350110879328437097}},
     {"0/0",                 &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=NAN}},
     {"1%0",                 &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=NAN}},
+    {"7%3",                 &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=1}},
+    {"-7%3",                &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=-1}},
+    {"5%0.5",               &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=0}},
 //    {"1%(1%0)",             &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=NAN}},
 //    {"(1%0)%1",             &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=NAN}},
 //    {"1/0",                 &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=INFINITY}},
@@ -79,6 +82,11 @@ expr_test_t expr_test[] = {
     {"0xaf",                &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=0xaf}},
     {"0022",                &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=0022}},
     {"0755 | 0001 != 0",    &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
+    {"1 << 70",             &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=0}},
+    {"1 << 3",              &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=8}},
+    {"~-1",                 &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=0}},
+    {"~NAN",                &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=NAN}},
+    {"NAN & 1",             &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=NAN}},
     {"5>4",                 &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     {"true",                &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     {"false",               &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=false}},
@@ -90,10 +98,18 @@ expr_test_t expr_test[] = {
     {"false || true",       &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     {"true || false",       &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     {"false || false",      &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=false}},
+    {"(2-1) && true",       &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
+    {"(1-1) || false",      &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=false}},
+    {"!(1+1)",              &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=false}},
+    {"isnan(NAN) && true",  &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
+    {"(1+1) ? 3 : 4",       &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=3}},
     {"\"foo\" == \"foo\"",  &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     {"\"foo\" == 'foo'",    &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     {"\"foo\" == 'bar'",    &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=false}},
     {"\"foo\" != 'bar'",    &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
+    {"\"a\" < \"b\"",       &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
+    {"\"b\" < \"a\"",       &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=false}},
+    {"'b' >= 'a'",          &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     {"2.5 == 5/2",          &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     {"\"Word\" =~ \"[Ww]o.*\"", &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     {"'Word' =~ '[Ww]o.*'", &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
@@ -109,8 +125,15 @@ expr_test_t expr_test[] = {
     {"64T",                 &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=64000000000000}},
     {"6.4Ki",               &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=6553.6}},
     {"6.4k",                &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=6400}},
+    {"\"5\" == 5",          &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
+    {"\"true\" == true",    &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
+    {"\"false\" == true",   &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=false}},
+    {"true == \"true\"",    &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
+    {"false == \"true\"",   &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=false}},
     {"\"1\"+1",             &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=2}},
     {"\"1x\"+1",            &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=NAN}},
+    {"-\"5\"",              &(expr_value_t){.type=EXPR_VALUE_NUMBER, .number=-5}},
+    {"~\"5\" == ~5",        &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=true}},
     { NULL,                 &(expr_value_t){.type=EXPR_VALUE_BOOLEAN, .boolean=false}},
 };
 
@@ -312,10 +335,90 @@ DEF_TEST(expr_eval)
     return 0;
 }
 
+DEF_TEST(expr_parse_error)
+{
+    char *exprs[] = { "1 2", "1 +", "(1", "1 + 2 )", "true true" };
+
+    for (size_t i = 0; i < sizeof(exprs)/sizeof(exprs[0]); i++) {
+        expr_node_t *node = expr_parse(exprs[i], NULL);
+        EXPECT_EQ_PTR(NULL, node);
+        expr_node_free(node);
+    }
+
+    return 0;
+}
+
+DEF_TEST(expr_symtab_values)
+{
+    expr_symtab_t *symtab = expr_symtab_alloc();
+    CHECK_NOT_NULL(symtab);
+
+    expr_id_item_t num_item = {.type = EXPR_ID_NAME, .name = "num"};
+    expr_id_t num_id = {.num = 1, .ptr = &num_item};
+    CHECK_ZERO(expr_symtab_append_number(symtab, &num_id, 5));
+
+    expr_id_item_t bool_item = {.type = EXPR_ID_NAME, .name = "flag"};
+    expr_id_t bool_id = {.num = 1, .ptr = &bool_item};
+    CHECK_ZERO(expr_symtab_append_boolean(symtab, &bool_id, true));
+
+    expr_id_item_t str_item = {.type = EXPR_ID_NAME, .name = "str"};
+    expr_id_t str_id = {.num = 1, .ptr = &str_item};
+    CHECK_ZERO(expr_symtab_append_string(symtab, &str_id, "abc"));
+
+    expr_node_t *node = expr_parse("num == 5", symtab);
+    CHECK_NOT_NULL(node);
+    EXPECT_EQ_INT(true, expr_value_to_bool(expr_eval(node)));
+    expr_node_free(node);
+
+    node = expr_parse("flag == true", symtab);
+    CHECK_NOT_NULL(node);
+    EXPECT_EQ_INT(true, expr_value_to_bool(expr_eval(node)));
+    expr_node_free(node);
+
+    node = expr_parse("str == 'abc'", symtab);
+    CHECK_NOT_NULL(node);
+    EXPECT_EQ_INT(true, expr_value_to_bool(expr_eval(node)));
+    expr_node_free(node);
+
+    expr_symtab_free(symtab);
+
+    return 0;
+}
+
+DEF_TEST(expr_parse_invalid_regex)
+{
+    expr_node_t *node = expr_parse("'foo' =~ '\\('", NULL);
+    EXPECT_EQ_PTR(NULL, node);
+    expr_node_free(node);
+
+    node = expr_parse("'foo' + 'bar' * (foo.bar", NULL);
+    EXPECT_EQ_PTR(NULL, node);
+    expr_node_free(node);
+
+    return 0;
+}
+
+DEF_TEST(expr_parse_invalid_char)
+{
+    char *exprs[] = { "@1", "1 + @", "1 + $ 2", "\"foo" };
+
+    for (size_t i = 0; i < sizeof(exprs)/sizeof(exprs[0]); i++) {
+        expr_node_t *node = expr_parse(exprs[i], NULL);
+        EXPECT_EQ_PTR(NULL, node);
+        expr_node_free(node);
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     RUN_TEST(expr_eval);
+    RUN_TEST(expr_parse_error);
     RUN_TEST(expr_eval_functions);
+    RUN_TEST(expr_symtab_values);
+    RUN_TEST(expr_parse_invalid_regex);
+    RUN_TEST(expr_parse_invalid_char);
 
     END_TEST;
 }
