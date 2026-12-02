@@ -101,7 +101,7 @@
 %define build_with_mongodb 0%{!?_without_mongodb:1}
 %define build_with_mosquitto 0%{!?_without_mosquitto:1}
 %define build_with_mssql 0%{!?_without_mssql:1}
-%define build_with_multipathd 0%{!?_without_mutipathd:1}
+%define build_with_multipathd 0%{!?_without_multipathd:1}
 %define build_with_mysql 0%{!?_without_mysql:1}
 %define build_with_nagios_check 0%{!?_without_nagios_check:1}
 %define build_with_nfacct 0%{!?_without_nfacct:1}
@@ -236,7 +236,7 @@
 %define build_with_write_mongodb 0%{?_with_write_mongodb:1}
 %define build_with_gpu_intel 0%{?_with_gpu_intel:1}
 %define build_with_perl 0%{?_with_perl:1}
-%define build_with_python 0%{?_with_perl:1}
+%define build_with_python 0%{?_with_python:1}
 %define build_with_nftables 0%{?_with_nftables:1}
 
 %ifnarch aarch64 ppc64le riscv64 x86_64
@@ -249,7 +249,7 @@ Version: %{_pkg_version}
 Release: 1
 URL: https://ncollectd.org
 Source: https://ncollectd.org/files/%{name}-%{_bundle_version}.tar.xz
-License: GPLv2
+License: GPL-2.0-only
 Group: System Environment/Daemons
 BuildRoot: %{_tmppath}/%{name}-%{version}-root
 BuildRequires: kernel-headers
@@ -259,11 +259,19 @@ Vendor: ncollectd development team
 
 Source1: systemd.ncollectd.service
 
-%{?systemd_requires}
-BuildRequires: systemd
-
-# BuildRequires: libcap
-BuildRequires: xfsprogs-devel
+%{?systemd_ordering}
+BuildRequires: systemd-rpm-macros
+# libsystemd: certmonger, journal, logind, log_systemd, postfix, sssd, systemd
+# libudev: disk, mmc, smart
+BuildRequires: systemd-devel
+BuildRequires: libcap-devel
+# interface, nfacct, processes, tc, wireguard, wireless
+BuildRequires: libmnl-devel
+# routeros
+BuildRequires: openssl-devel
+%if %{build_with_btrfs}
+BuildRequires: libbtrfs-devel
+%endif
 
 %description
 ncollectd is a small daemon which collects system information periodically and
@@ -389,7 +397,7 @@ This plugin monitor gps related data through gpsd.
 Summary: GPU_intel plugin for ncollectd
 Group: System Environment/Daemons
 Requires: %{name}%{?_isa} = %{version}-%{release}
-BuildRequires: oneapi-level-zero
+BuildRequires: level-zero-devel
 %description gpu_intel
 The gpu_intel ncollectd plugin collects Intel GPU metrics.
 %endif
@@ -814,6 +822,7 @@ This plugin for ncollectd provides querying of sensors supported by lm_sensors.
 Summary: sigrok plugin for ncollectd
 Group: System Environment/Daemons
 Requires: %{name}%{?_isa} = %{version}-%{release}
+BuildRequires: libsigrok-devel, glib2-devel
 %description sigrok
 Uses libsigrok as a backend, allowing any sigrok-supported device to have its
 measurements fed to ncollectd. This includes multimeters, sound level meters,
@@ -1409,9 +1418,9 @@ The xencpu plugin collects CPU statistics from Xen.
 %endif
 
 %if %{build_with_journal}
-%define _build_with_journal -DPLUGIN_IRQ:BOOL=ON
+%define _build_with_journal -DPLUGIN_JOURNAL:BOOL=ON
 %else
-%define _build_with_journal -DPLUGIN_IRQ:BOOL=OFF
+%define _build_with_journal -DPLUGIN_JOURNAL:BOOL=OFF
 %endif
 
 %if %{build_with_kafka}
@@ -2260,6 +2269,11 @@ The xencpu plugin collects CPU statistics from Xen.
 
 %cmake -DCMAKE_INSTALL_SYSCONFDIR:STRING=/etc \
     -DENABLE_ALL_PLUGINS:BOOL=ON \
+    -DENABLE_WERROR:BOOL=OFF \
+    -DPLUGIN_EPICS:BOOL=OFF \
+    -DPLUGIN_HBA:BOOL=OFF \
+    -DPLUGIN_WLM:BOOL=OFF \
+    -DPLUGIN_WPAR:BOOL=OFF \
     %{?_build_with_arp} \
     %{?_build_with_arpcache} \
     %{?_build_with_ats} \
@@ -2492,23 +2506,30 @@ find %{buildroot} -type f -name perllocal.pod -delete
 %clean
 rm -rf %{buildroot}
 
+%pre
+%service_add_pre ncollectd.service
+
 %post
-%systemd_post ncollectd.service
+%service_add_post ncollectd.service
 
 %preun
-%systemd_preun ncollectd.service
+%service_del_preun ncollectd.service
 
 %postun
-%systemd_postun_with_restart ncollectd.service
+%service_del_postun ncollectd.service
 
 
 %files
+%license COPYING
 %config(noreplace) %{_sysconfdir}/ncollectd.conf
+%dir %{_sysconfdir}/ncollectd.d
+%dir %{_libdir}/%{name}
+%dir %{_datadir}/%{name}
 %{_unitdir}/ncollectd.service
 %{_sbindir}/ncollectd
 %{_sbindir}/ncollectdmon
 %{_bindir}/ncollectdctl
-%{_sharedstatedir}/ncollectd
+%dir %{_sharedstatedir}/ncollectd
 %{_mandir}/man1/ncollectd.1*
 %{_mandir}/man1/ncollectdmon.1*
 %{_mandir}/man1/ncollectdctl.1*
