@@ -44,7 +44,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/ncollectd.conf.5 DESTINATION ${CMAKE_I
 
 configure_file(ncollectd.conf.in ncollectd.conf @ONLY)
 install(CODE "
-    if(NOT EXISTS \"${CMAKE_INSTALL_FULL_SYSCONFDIR}/ncollectd.conf\")
+    if(NOT EXISTS \"\$ENV{DESTDIR}${CMAKE_INSTALL_FULL_SYSCONFDIR}/ncollectd.conf\")
         file(INSTALL \"${CMAKE_BINARY_DIR}/src/ncollectd/ncollectd.conf\"
              DESTINATION \"${CMAKE_INSTALL_FULL_SYSCONFDIR}\")
     endif()

@@ -236,6 +236,14 @@ else()
     add_definitions(-DPREFIX=\"${CMAKE_INSTALL_PREFIX}\")
 endif()
 
+# Builtin defaults must match the directories the files are installed to,
+# otherwise -DCMAKE_INSTALL_SYSCONFDIR, -DCMAKE_INSTALL_LOCALSTATEDIR or a
+# lib64 CMAKE_INSTALL_LIBDIR leave the daemon looking in the wrong place.
+add_definitions(-DSYSCONFDIR=\"${CMAKE_INSTALL_FULL_SYSCONFDIR}\")
+add_definitions(-DLOCALSTATEDIR=\"${CMAKE_INSTALL_FULL_LOCALSTATEDIR}\")
+add_definitions(-DPLUGINDIR=\"${CMAKE_INSTALL_FULL_LIBDIR}/${CMAKE_PROJECT_NAME}\")
+add_definitions(-DPKGDATADIR=\"${CMAKE_INSTALL_FULL_DATAROOTDIR}/${CMAKE_PROJECT_NAME}\")
+
 if(BUILD_SOLARIS)
     add_definitions(-D_POSIX_PTHREAD_SEMANTICS)
     set(CMAKE_MODULE_LINKER_FLAGS
@@ -269,13 +277,16 @@ configure_file(src/config.h.in src/config.h)
 
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_BINARY_DIR}/src")
 
-install(DIRECTORY DESTINATION ${CMAKE_INSTALL_SYSCONFDIR})
+# The FULL variants are needed for sysconfdir and localstatedir: with the
+# /usr prefix GNUInstallDirs maps them to /etc and /var, while the relative
+# ones would create /usr/etc and /usr/var.
+install(DIRECTORY DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR})
 install(DIRECTORY DESTINATION ${CMAKE_INSTALL_LIBDIR}/ncollectd)
 install(DIRECTORY DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/ncollectd)
 install(DIRECTORY DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 install(DIRECTORY DESTINATION ${CMAKE_INSTALL_MANDIR}/man5)
-install(DIRECTORY DESTINATION ${CMAKE_INSTALL_LOCALSTATEDIR}/run)
-install(DIRECTORY DESTINATION ${CMAKE_INSTALL_LOCALSTATEDIR}/lib/${CMAKE_PROJECT_NAME})
+install(DIRECTORY DESTINATION ${CMAKE_INSTALL_FULL_LOCALSTATEDIR}/run)
+install(DIRECTORY DESTINATION ${CMAKE_INSTALL_FULL_LOCALSTATEDIR}/lib/${CMAKE_PROJECT_NAME})
 
 find_program(MEMORYCHECK_COMMAND valgrind)
 
