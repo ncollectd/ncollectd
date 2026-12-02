@@ -1,9 +1,7 @@
 etc/ncollectd.conf
-usr/sbin
 usr/sbin/ncollectd
 usr/sbin/ncollectdmon
 usr/bin/ncollectdctl
-usr/share/ncollectd
 usr/share/man/man1/ncollectd.1
 usr/share/man/man1/ncollectdmon.1
 usr/share/man/man1/ncollectdctl.1
@@ -60,8 +58,6 @@ usr/lib/ncollectd/dmi.so
 usr/share/man/man5/ncollectd-dmi.5
 usr/lib/ncollectd/drbd.so
 usr/share/man/man5/ncollectd-drbd.5
-usr/lib/ncollectd/ebpf.so
-usr/share/man/man5/ncollectd-ebpf.5
 usr/lib/ncollectd/edac.so
 usr/share/man/man5/ncollectd-edac.5
 usr/lib/ncollectd/entropy.so
@@ -170,8 +166,6 @@ usr/lib/ncollectd/processes.so
 usr/share/man/man5/ncollectd-processes.5
 usr/lib/ncollectd/protocols.so
 usr/share/man/man5/ncollectd-protocols.5
-usr/lib/ncollectd/python.so
-usr/share/man/man5/ncollectd-python.5
 usr/lib/ncollectd/quota.so
 usr/share/man/man5/ncollectd-quota.5
 usr/lib/ncollectd/resctrl.so
@@ -220,8 +214,6 @@ usr/lib/ncollectd/thermal.so
 usr/share/man/man5/ncollectd-thermal.5
 usr/lib/ncollectd/thermal_throttle.so
 usr/share/man/man5/ncollectd-thermal_throttle.5
-usr/lib/ncollectd/turbostat.so
-usr/share/man/man5/ncollectd-turbostat.5
 usr/lib/ncollectd/ubi.so
 usr/share/man/man5/ncollectd-ubi.5
 usr/lib/ncollectd/uname.so
@@ -274,3 +266,5 @@ usr/lib/ncollectd/pdns.so
 usr/share/man/man5/ncollectd-pdns.5
 usr/lib/ncollectd/recursor.so
 usr/share/man/man5/ncollectd-recursor.5
+usr/lib/ncollectd/wireguard.so
+usr/share/man/man5/ncollectd-wireguard.5

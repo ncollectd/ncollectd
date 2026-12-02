@@ -1,5 +1,29 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: ncollectd
+Upstream-Contact: ncollectd <info@ncollectd.org>
 Source: https://ncollectd.org
+Comment:
+ Every source file carries its own SPDX-License-Identifier and copyright
+ notice. The daemon as a whole is distributed under the GPL-2.0-only; some
+ files are under compatible licenses (GPL-2.0-or-later, LGPL-2.1-or-later,
+ MIT, ISC, BSD-2-Clause, BSD-3-Clause, FSFAP, PostgreSQL) whose texts are
+ shipped in the LICENSES directory of the source tree.
 
 Files: *
+Copyright: 2005-2026 Manuel Sanmartín, Florian octo Forster, Sebastian Harl
+ and the other authors named in the header of each source file
+ and the other authors named in the header of each source file
 License: GPL-2.0-only
+
+License: GPL-2.0-only
+ This program is free software; you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the
+ Free Software Foundation; only version 2 of the License is applicable.
+ .
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 2 can be found in "/usr/share/common-licenses/GPL-2".

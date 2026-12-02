@@ -2,53 +2,65 @@ Source: ncollectd
 Section: utils
 Priority: optional
 Maintainer: ncollectd Team <info@ncollectd.org>
-Uploaders: info@ncollectd.org
-Build-Depends: gcc, bison, flex, cmake, gperf, pkg-config,
- libmariadb-dev | libmysqlclient-dev,
+Build-Depends: debhelper-compat (= 13),
+ bison,
+ cmake,
+ flex,
+ gperf,
+ pkgconf | pkg-config,
+ default-jdk [!hppa !sparc],
+ freetds-dev,
  intel-cmt-cat [amd64 i386],
- libiptc-dev,
- javahelper,
  libatasmart-dev,
+ libbtrfs-dev,
+ libc-ares-dev,
  libcap-dev,
+ libcups2-dev,
  libcurl4-openssl-dev,
  libesmtp-dev,
  libglib2.0-dev,
  libgps-dev,
  libhiredis-dev,
- libldap2-dev,
- liblua5.3-dev | liblua5.4-dev,
- libmemcached-dev,
+ libiptc-dev,
+ libldap-dev | libldap2-dev,
+ liblua5.4-dev | liblua5.3-dev,
+ libmariadb-dev | libmysqlclient-dev,
  libmicrohttpd-dev,
+ libmnl-dev,
  libmodbus-dev,
  libmongoc-dev,
- libmnl-dev,
+ libmosquitto-dev,
+ libnftnl-dev,
  libopenipmi-dev,
  libpcap-dev,
  libperl-dev,
  libpq-dev,
+ libqpid-proton11-dev,
  librabbitmq-dev,
  librdkafka-dev,
  libsensors-dev,
+ libsigrok-dev,
  libsnmp-dev,
+ libssl-dev,
+ libsystemd-dev,
  libudev-dev,
  libupsclient-dev,
- libvarnishapi-dev,
- libvirt-dev [!sh4 !ia64 !alpha],
+ libvarnishapi-dev <!pkg.ncollectd.novarnish>,
+ libvirt-dev,
  libxen-dev [amd64 arm64 armhf],
  libxml2-dev,
  linux-libc-dev,
- default-jdk [!hppa !sparc],
  python3-dev,
- libqpid-proton11-dev,
- libmosquitto-dev,
- libslurm-dev,
- freetds-dev
-Build-Conflicts: libpthread-dev, libhal-dev, python-dev
-Standards-Version: 4.2.1
+ unixodbc-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
 Homepage: https://ncollectd.org/
+Vcs-Git: https://github.com/ncollectd/ncollectd.git
+Vcs-Browser: https://github.com/ncollectd/ncollectd
 
 Package: ncollectd
 Architecture: any
+Pre-Depends: ${misc:Pre-Depends}
 Depends: ${shlibs:Depends}, ${misc:Depends}
 Description: statistics collection and monitoring daemon
  ncollectd is a small daemon which collects system information periodically and
@@ -63,394 +75,476 @@ Description: statistics collection and monitoring daemon
 Package: ncollectd-apache
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The apache plugin collects data provided by Apache's mod_status.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (apache plugin)
+ The apache plugin collects data provided by Apache's mod_status.
 
 Package: ncollectd-ats
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The ATS plugin collects data provided by Apache Traffic Server.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (ats plugin)
+ The ATS plugin collects data provided by Apache Traffic Server.
 
 Package: ncollectd-bind
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The bind plugin retrieves this information that's encoded in XML and provided
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (bind plugin)
+ The bind plugin retrieves this information that's encoded in XML and provided
  via HTTP and submits the values to ncollectd.
 
 Package: ncollectd-cert
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The cert plugin retrieves information of expiration date of certificates.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (cert plugin)
+ The cert plugin retrieves information of expiration date of certificates.
 
 Package: ncollectd-cups
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The cups plugin collect printer and jobs metrics from a cups server.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (cups plugin)
+ The cups plugin collect printer and jobs metrics from a cups server.
 
 Package: ncollectd-dns
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This dns plugin retrieves information from dns server responses.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (dns plugin)
+ This dns plugin retrieves information from dns server responses.
 
 Package: ncollectd-docker
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The docker plugin collect metrics from the contariners running with docker.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (docker plugin)
+ The docker plugin collect metrics from the contariners running with docker.
 
 Package: ncollectd-ds389
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin reads monitoring information from DS389 server.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (ds389 plugin)
+ This plugin reads monitoring information from DS389 server.
 
 Package: ncollectd-gps
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin monitor gps related data through gpsd.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (gps plugin)
+ This plugin monitor gps related data through gpsd.
 
 Package: ncollectd-haproxy
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The haproxy plugin collects metrics from a haproxy server.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (haproxy plugin)
+ The haproxy plugin collects metrics from a haproxy server.
 
 Package: ncollectd-http
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The http plugin queries a http server and parser the data using the match plugins.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (http plugin)
+ The http plugin queries a http server and parser the data using the match
+ plugins.
 
 Package: ncollectd-ipmi
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The IPMI plugin uses the OpenIPMI library to read hardware sensors from servers
- using the Intelligent Platform Management Interface (IPMI).
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (ipmi plugin)
+ The IPMI plugin uses the OpenIPMI library to read hardware sensors from
+ servers using the Intelligent Platform Management Interface (IPMI).
 
 Package: ncollectd-intel-rdt
 Section: utils
-Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The intel-rdt plugin collects information provided by monitoring features of
+Architecture: amd64 i386
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (intel_rdt plugin)
+ The intel-rdt plugin collects information provided by monitoring features of
  Intel Resource Director Technology (Intel(R) RDT).
 
 Package: ncollectd-iptables
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The IPtables plugin can gather statistics from your ip_tables based packet
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (iptables plugin)
+ The IPtables plugin can gather statistics from your ip_tables based packet
  filter (aka. firewall) for both the IPv4 and the IPv6 protocol. It can collect
  the byte- and packet-counters of selected rules and submit them to ncollectd.
 
 Package: ncollectd-java
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin for ncollectd allows plugins to be written in Java and executed
- in an embedded JVM.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends},
+ default-jre-headless | java-runtime-headless
+Breaks: ncollectd (<< ${binary:Version})
+Replaces: ncollectd (<< ${binary:Version})
+Description: statistics collection daemon (java plugin)
+ This plugin for ncollectd allows plugins to be written in Java and executed in
+ an embedded JVM.
 
 Package: ncollectd-jolokia
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The jolokia plugin collects values from MBeanServevr - servlet engines equipped
- with the jolokia MBean.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (jolokia plugin)
+ The jolokia plugin collects values from MBeanServevr - servlet engines
+ equipped with the jolokia MBean.
 
 Package: ncollectd-kafka
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The kafka plugin collect metrics from a kafka broker.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (kafka plugin)
+ The kafka plugin collect metrics from a kafka broker.
 
 Package: ncollectd-lua
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The Lua plugin embeds a Lua interpreter into ncollectd and exposes the
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (lua plugin)
+ The Lua plugin embeds a Lua interpreter into ncollectd and exposes the
  application programming interface (API) to Lua scripts.
 
 Package: ncollectd-match-xpath
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The match_xpath plugin parser data as Extensible Markup Language (XML) using
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (match_xpath plugin)
+ The match_xpath plugin parser data as Extensible Markup Language (XML) using
  xpath expressions.
 
 Package: ncollectd-modbus
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The modbus plugin collects values from Modbus/TCP enabled devices
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (modbus plugin)
+ The modbus plugin collects values from Modbus/TCP enabled devices.
 
 Package: ncollectd-mongodb
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The mongodb pluginb provides metrics from a mongodb database.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (mongodb plugin)
+ The mongodb pluginb provides metrics from a mongodb database.
 
 Package: ncollectd-mosquitto
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The mosquitto plugin ncollectd metrics from a mosquitto broker.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (mosquitto plugin)
+ The mosquitto plugin ncollectd metrics from a mosquitto broker.
 
 Package: ncollectd-mssql
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: MS SQL querying plugin.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (mssql plugin)
+ MS SQL querying plugin.
 
 Package: ncollectd-mysql
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: MySQL querying plugin. This plugin provides data of issued commands, called
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (mysql plugin)
+ MySQL querying plugin. This plugin provides data of issued commands, called
  handlers and database traffic.
 
 Package: ncollectd-nftables
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The nftables plugin get counters from nftables.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (nftables plugin)
+ The nftables plugin get counters from nftables.
 
 Package: ncollectd-nginx
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin gets metrics provided by nginx.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (nginx plugin)
+ This plugin gets metrics provided by nginx.
 
 Package: ncollectd-nginx-vts
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin gets metrics provided by the Nginx virtual host traffic status module.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (nginx_vts plugin)
+ This plugin gets metrics provided by the Nginx virtual host traffic status
+ module.
 
 Package: ncollectd-notify-email
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The notify Email plugin uses libESMTP to send notifications to a configured
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (notify_email plugin)
+ The notify Email plugin uses libESMTP to send notifications to a configured
  email address.
 
 Package: ncollectd-notify-snmp
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The notify smp plugin send notification as SNMP traps.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (notify_snmp plugin)
+ The notify smp plugin send notification as SNMP traps.
 
 Package: ncollectd-nsd
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin collect metrics from the Name Server Daemon (NSD).
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (nsd plugin)
+ This plugin collect metrics from the Name Server Daemon (NSD).
 
 Package: ncollectd-nut
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin for ncollectd provides Network UPS Tools support.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (nut plugin)
+ This plugin for ncollectd provides Network UPS Tools support.
 
 Package: ncollectd-ldap
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The ldap plugin execute queries on a ldap server and read back the result.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (ldap plugin)
+ The ldap plugin execute queries on a ldap server and read back the result.
 
 Package: ncollectd-odbc
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The odbc plugin uses ODBC, a database abstraction library, to execute SQL
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (odbc plugin)
+ The odbc plugin uses ODBC, a database abstraction library, to execute SQL
  statements on a database and read back the result.
 
 Package: ncollectd-openldap
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin reads monitoring information from OpenLDAP's cn=Monitor subtree.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (openldap plugin)
+ This plugin reads monitoring information from OpenLDAP's cn=Monitor subtree.
 
 Package: ncollectd-pcap
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The pcap plugin uses libpcap to get a copy of all traffic and generates statistics
- of some protocols such as DNS.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (pcap plugin)
+ The pcap plugin uses libpcap to get a copy of all traffic and generates
+ statistics of some protocols such as DNS.
 
 Package: ncollectd-perl
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The Perl plugin embeds a Perl interpreter into ncollectd and exposes the
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (perl plugin)
+ The Perl plugin embeds a Perl interpreter into ncollectd and exposes the
  application programming interface (API) to Perl-scripts.
 
 Package: ncollectd-pgbouncer
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The pgbouncer plugin collects metrics from a PgBouncer instance.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (pgbouncer plugin)
+ The pgbouncer plugin collects metrics from a PgBouncer instance.
 
 Package: ncollectd-pgpool
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The pgpool plugin collects metrics from a Pgpool-II instance.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (pgpool plugin)
+ The pgpool plugin collects metrics from a Pgpool-II instance.
 
 Package: ncollectd-podman
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The podman plugin collect metrics from the contariners running with podman.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (podman plugin)
+ The podman plugin collect metrics from the contariners running with podman.
 
 Package: ncollectd-postgresql
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The PostgreSQL plugin connects to and executes SQL statements on a PostgreSQL
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (postgresql plugin)
+ The PostgreSQL plugin connects to and executes SQL statements on a PostgreSQL
  database.
 
 Package: ncollectd-proxysql
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The ProxySQL plugin collect metrics from the MySQL proxy: ProxySQL.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (proxysql plugin)
+ The ProxySQL plugin collect metrics from the MySQL proxy: ProxySQL.
+
+Package: ncollectd-python
+Section: utils
+Architecture: any
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Breaks: ncollectd (<< ${binary:Version})
+Replaces: ncollectd (<< ${binary:Version})
+Description: statistics collection daemon (python plugin)
+ The Python plugin embeds a Python interpreter into ncollectd and exposes the
+ application programming interface (API) to Python-scripts.
 
 Package: ncollectd-redis
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The Redis plugin connects to one or more instances of Redis, a key-value store,
- and collects usage information using the hiredis library.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (redis plugin)
+ The Redis plugin connects to one or more instances of Redis, a key-value
+ store, and collects usage information using the hiredis library.
 
 Package: ncollectd-redfish
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The Redfish plugin collects sensor data from BMCs using REST protocol called Redfish.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (redfish plugin)
+ The Redfish plugin collects sensor data from BMCs using REST protocol called
+ Redfish.
 
 Package: ncollectd-scraper
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The scraper plugin queries a http endpoint to get metrics in openmetrics format.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (scraper plugin)
+ The scraper plugin queries a http endpoint to get metrics in openmetrics
+ format.
 
 Package: ncollectd-sensors
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin for ncollectd provides querying of sensors supported by lm_sensors.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (sensors plugin)
+ This plugin for ncollectd provides querying of sensors supported by
+ lm_sensors.
 
 Package: ncollectd-sigrok
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: Uses libsigrok as a backend, allowing any sigrok-supported device to have its
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (sigrok plugin)
+ Uses libsigrok as a backend, allowing any sigrok-supported device to have its
  measurements fed to ncollectd. This includes multimeters, sound level meters,
  thermometers, and much more.
-
-Package: ncollectd-slurm
-Section: utils
-Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The slurm plugin collects per-partition SLURM node and job state information, as
- well as internal health statistics.
 
 Package: ncollectd-smart
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: Collect SMART statistics, notably load cycle count, temperature and bad sectors.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (smart plugin)
+ Collect SMART statistics, notably load cycle count, temperature and bad
+ sectors.
 
 Package: ncollectd-snmp
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin for ncollectd allows querying of network equipment using SNMP.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (snmp plugin)
+ This plugin for ncollectd allows querying of network equipment using SNMP.
 
 Package: ncollectd-squid
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The squid plugin collects data provided by squid proxy.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (squid plugin)
+ The squid plugin collects data provided by squid proxy.
 
 Package: ncollectd-unbound
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin collect metrics from the Unbound dns resolver.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (unbound plugin)
+ This plugin collect metrics from the Unbound dns resolver.
 
 Package: ncollectd-varnish
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The Varnish plugin collects information about Varnish, an HTTP accelerator.
+Build-Profiles: <!pkg.ncollectd.novarnish>
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (varnish plugin)
+ The Varnish plugin collects information about Varnish, an HTTP accelerator.
 
 Package: ncollectd-virt
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: This plugin collects information from virtualized guests.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (virt plugin)
+ This plugin collects information from virtualized guests.
 
 Package: ncollectd-write-amqp
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The AMQP 0.9 plugin transmits values collected by ncollectd via the
- Advanced Message Queuing Protocol v0.9 (AMQP).
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (write_amqp plugin)
+ The AMQP 0.9 plugin transmits values collected by ncollectd via the Advanced
+ Message Queuing Protocol v0.9 (AMQP).
 
 Package: ncollectd-write-amqp1
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The AMQP 1.0 plugin transmits values collected by ncollectd via the
- Advanced Message Queuing Protocol v1.0 (AMQP1).
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (write_amqp1 plugin)
+ The AMQP 1.0 plugin transmits values collected by ncollectd via the Advanced
+ Message Queuing Protocol v1.0 (AMQP1).
 
 Package: ncollectd-write-exporter
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The write_exporter plugin exposes ncollected values using an embedded HTTP
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (write_exporter plugin)
+ The write_exporter plugin exposes ncollected values using an embedded HTTP
  server, turning the ncollectd daemon into a openmetrics exporter.
 
 Package: ncollectd-write-http
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The write_http plugin sends the values collected by ncollectd to a web-server
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (write_http plugin)
+ The write_http plugin sends the values collected by ncollectd to a web-server
  using HTTP POST requests.
 
 Package: ncollectd-write-kafka
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The write_kafka plugin sends values to kafka, a distributed messaging system.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (write_kafka plugin)
+ The write_kafka plugin sends values to kafka, a distributed messaging system.
 
 Package: ncollectd-write-mongodb
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The write_mongodb plugin write values to a mongodb database.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (write_mongodb plugin)
+ The write_mongodb plugin write values to a mongodb database.
 
 Package: ncollectd-write-mqtt
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The MQTT plugin publishes and subscribes to MQTT topics.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (write_mqtt plugin)
+ The MQTT plugin publishes and subscribes to MQTT topics.
 
 Package: ncollectd-write-postgresql
 Section: utils
 Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The write_postgresql plugin write values to a postgresql database.
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (write_postgresql plugin)
+ The write_postgresql plugin write values to a postgresql database.
+
+Package: ncollectd-write-redis
+Section: utils
+Architecture: any
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (write_redis plugin)
+ The write_redis plugin writes values to a Redis database with the
+ RedisTimeSeries module.
 
 Package: ncollectd-xencpu
 Section: utils
-Architecture: any
-Depends: ncollectd (= ${source:Version}), ${shlibs:Depends}, ${misc:Depends}
-Description: The xencpu plugin collects CPU statistics from Xen.
+Architecture: amd64 arm64 armhf
+Depends: ncollectd (= ${binary:Version}), ${shlibs:Depends}, ${misc:Depends}
+Description: statistics collection daemon (xencpu plugin)
+ The xencpu plugin collects CPU statistics from Xen.
