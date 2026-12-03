@@ -17,7 +17,7 @@
 #  endif
 #endif
 
-#define EXP2_30 0x1p30
+#define EXP2_34 0x1p34
 #define EXP2_63 0x1p63
 #define EXP2_64 0x1p64
 
@@ -43,8 +43,8 @@ cdtime_t luac_to_cdtime(lua_State *L, int idx)
 cdtime_t luac_checkcdtime(lua_State *L, int idx)
 {
     lua_Number d = luaL_checknumber(L, idx);
-    /* cdtime_t is an uint64_t with 2^30 units per second, this also rejects NaN. */
-    if (!((d >= 0) && (d < EXP2_30)))
+    /* cdtime_t is an uint64_t with 2^34 units per second, this also rejects NaN. */
+    if (!((d >= 0) && (d < EXP2_34)))
         luaL_argerror(L, idx, "time must be a non-negative number of seconds");
 
     return DOUBLE_TO_CDTIME_T(d);
