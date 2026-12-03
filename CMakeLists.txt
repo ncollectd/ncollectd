@@ -25,6 +25,7 @@ set_property(CACHE ENABLE_ALL_PLUGINS PROPERTY STRINGS AUTO ON OFF)
 option(ENABLE_LTO "Check whether the compiler supports Link time optimization (IPO/LTO)" ON)
 option(ENABLE_LINK_GC "Enable Linker Garbage Collection" OFF)
 option(ENABLE_WERROR "Build with -Werror" ON)
+option(INSTALL_STATE_DIRS "Create the run and data directories at install time" ON)
 
 find_package(Git)
 if(GIT_EXECUTABLE)
@@ -280,13 +281,20 @@ include_directories("${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_BINARY_DI
 # The FULL variants are needed for sysconfdir and localstatedir: with the
 # /usr prefix GNUInstallDirs maps them to /etc and /var, while the relative
 # ones would create /usr/etc and /usr/var.
-install(DIRECTORY DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR})
+# NCOLLECTD_CONFIG_INSTALL_DIR and INSTALL_STATE_DIRS are for package managers
+# that install into an isolated prefix without DESTDIR (Nix, Guix): the daemon
+# must be built for /etc and /var but nothing can be written there.
+set(NCOLLECTD_CONFIG_INSTALL_DIR "${CMAKE_INSTALL_FULL_SYSCONFDIR}" CACHE PATH
+    "Directory where the default ncollectd.conf is installed")
+install(DIRECTORY DESTINATION ${NCOLLECTD_CONFIG_INSTALL_DIR})
 install(DIRECTORY DESTINATION ${CMAKE_INSTALL_LIBDIR}/ncollectd)
 install(DIRECTORY DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/ncollectd)
 install(DIRECTORY DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 install(DIRECTORY DESTINATION ${CMAKE_INSTALL_MANDIR}/man5)
-install(DIRECTORY DESTINATION ${CMAKE_INSTALL_FULL_LOCALSTATEDIR}/run)
-install(DIRECTORY DESTINATION ${CMAKE_INSTALL_FULL_LOCALSTATEDIR}/lib/${CMAKE_PROJECT_NAME})
+if(INSTALL_STATE_DIRS)
+    install(DIRECTORY DESTINATION ${CMAKE_INSTALL_FULL_LOCALSTATEDIR}/run)
+    install(DIRECTORY DESTINATION ${CMAKE_INSTALL_FULL_LOCALSTATEDIR}/lib/${CMAKE_PROJECT_NAME})
+endif()
 
 find_program(MEMORYCHECK_COMMAND valgrind)
 
