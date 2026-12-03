@@ -283,7 +283,7 @@ static int redfish_get_value(xson_value_t *xvalue, metric_type_t type, value_t *
             *value = VALUE_COUNTER(number);
         } else if (xson_value_is_number(xvalue)) {
             double number = xson_value_get_number(xvalue);
-            if (!isfinite(number) || (number < 0) || (number >= 18446744073709551616.0))
+            if (!isfinite(number) || (number < 0) || (number >= 0x1p64))
                 return -1;
             *value = VALUE_COUNTER((uint64_t)number);
         } else {

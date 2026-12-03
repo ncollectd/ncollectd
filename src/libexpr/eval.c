@@ -163,12 +163,12 @@ double expr_value_to_number(expr_value_t *value)
  * the value is NaN or out of range. */
 static bool expr_double_to_uint64(double num, uint64_t *ret)
 {
-    if ((num >= 0) && (num < 18446744073709551616.0)) {
+    if ((num >= 0) && (num < 0x1p64)) {
         *ret = (uint64_t)num;
         return true;
     }
 
-    if ((num < 0) && (num >= -9223372036854775808.0)) {
+    if ((num < 0) && (num >= -0x1p63)) {
         *ret = (uint64_t)(int64_t)num;
         return true;
     }

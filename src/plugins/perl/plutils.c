@@ -9,8 +9,8 @@
 #include "libutils/dtoa.h"
 
 
-#define POW_2_63 9223372036854775808.0
-#define POW_2_64 18446744073709551616.0
+#define POW_2_63 0x1p63
+#define POW_2_64 0x1p64
 
 #define CPL_REPR_MAX_DEPTH 16
 
