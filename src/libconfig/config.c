@@ -322,3 +322,8 @@ void config_free(config_item_t *ci)
     config_free_all(ci);
     free(ci);
 }
+
+void config_free_item(config_item_t *ci)
+{
+    config_free_all(ci);
+}

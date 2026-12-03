@@ -51,3 +51,7 @@ config_item_t *config_clone(const config_item_t *ci);
 void config_dump(FILE *fh, config_item_t *ci);
 
 void config_free(config_item_t *ci);
+
+/* Free the contents (key, values, file reference and children) of 'ci'
+ * but not 'ci' itself, e.g. for an element of a children array. */
+void config_free_item(config_item_t *ci);
