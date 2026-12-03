@@ -26,7 +26,8 @@ in which case the \fBPATH\fP variable will be searched for it.
 The default is "\fBncollectd\fP".
 .It \fB\-P\fR \fI\,pid-file\fR
 Specify the pid file.
-The default is "\fI/var/run/ncollectdmon.pid\fP".
+The default is "\fIPREFIX/var/run/ncollectdmon.pid\fP", where \fIPREFIX\fP is
+the installation prefix of ncollectd (empty if it was installed in \fI/usr\fP).
 .It \fB\-h\fR
 Output usage information and exit.
 .It \fI\,ncollectd options\/\fR
@@ -35,6 +36,16 @@ If it is not already included, \fB\-f\fR will be added to these options.
 See
 .Xr ncollectd 1 .
 .El
+.Pp
+ncollectdmon changes its working directory to \fI/\fP before starting
+ncollectd.
+Relative paths given with \fB\-c\fR and \fB\-P\fR are resolved against the
+directory ncollectdmon was started from, but the paths in the ncollectd
+options are passed on unchanged and should be absolute.
+.Sh EXIT STATUS
+ncollectdmon exits with 0 once the pid file has been written and ncollectd
+has been executed, and with a non-zero status if the pid file could not be
+locked or written or if ncollectd could not be executed.
 .Sh SIGNALS
 \fB\,ncollectdmon\/\fP accepts the following signals:
 .Bl -tag -width Ds
