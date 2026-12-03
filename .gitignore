@@ -18,3 +18,7 @@
 
 # cscope stuff
 cscope.*
+
+# python plugin
+__pycache__/
+*.py[cod]
