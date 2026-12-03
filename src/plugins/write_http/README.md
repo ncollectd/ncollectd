@@ -125,7 +125,12 @@ Within each **instance** block, the following options are available:
 
 > If set to *true* tunnel all operations through the HTTP proxy.
 
-**compress** *none|snappy|gzip|zlib|deflate*
+**compress** *none|snappy|lz4|gzip|zlib|deflate*
+
+> Compress the HTTP body.
+> Both *zlib* and *deflate* are sent with **Content-Encoding: deflate**;
+> *zlib* is the standard HTTP deflate format (RFC 1950), while *deflate*
+> sends raw RFC 1951 data, which is not standard and may be rejected by some servers.
 
 **collect** *flags*
 
