@@ -223,6 +223,9 @@ enum {
 
 int notification_pack(buf_t *buf, const notification_t *n)
 {
+    if (n == NULL)
+        return 0;
+
     size_t begin = 0;
 
     int status = pack_block_begin(buf, &begin);
