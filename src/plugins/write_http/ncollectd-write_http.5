@@ -95,7 +95,11 @@ Define which SSL protocol version must be used.
 Set the proxy URL to send requests through the HTTP proxy.
 .It \fBproxy-tunnel\fP \fItrue|false\fP
 If set to \fItrue\fP tunnel all operations through the HTTP proxy.
-.It \fBcompress\fP \fInone|snappy|gzip|zlib|deflate\fP
+.It \fBcompress\fP \fInone|snappy|lz4|gzip|zlib|deflate\fP
+Compress the HTTP body.
+Both \fIzlib\fP and \fIdeflate\fP are sent with \fBContent-Encoding: deflate\fP;
+\fIzlib\fP is the standard HTTP deflate format (RFC 1950), while \fIdeflate\fP
+sends raw RFC 1951 data, which is not standard and may be rejected by some servers.
 .It \fBcollect\fP \fIflags\fP
 .Bl -tag -width Ds
 .It \fBtotal_time\fP
