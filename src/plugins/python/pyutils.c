@@ -12,7 +12,7 @@
 
 #include "cpython.h"
 
-#define POW_2_64 18446744073709551616.0
+#define POW_2_64 0x1p64
 
 typedef struct {
     bool is_unsigned;

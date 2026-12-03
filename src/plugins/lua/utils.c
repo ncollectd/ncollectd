@@ -17,9 +17,9 @@
 #  endif
 #endif
 
-#define EXP2_30 17179869184.0
-#define EXP2_63 9223372036854775808.0
-#define EXP2_64 1.8446744073709552e+19
+#define EXP2_30 0x1p30
+#define EXP2_63 0x1p63
+#define EXP2_64 0x1p64
 
 int luac_push_cdtime(lua_State *L, cdtime_t t)
 {

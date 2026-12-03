@@ -330,7 +330,7 @@ static void jlk_submit(jlk_t *jlk, jlk_mbean_t *mbean, jlk_mbean_attribute_t *at
     if (attribute->type == METRIC_TYPE_COUNTER) {
         /* Negative values (e.g. -1 for "not available") or values out of range
            cannot be represented as a counter. */
-        if (!isfinite(number) || (number < 0) || (number >= 18446744073709551616.0))
+        if (!isfinite(number) || (number < 0) || (number >= 0x1p64))
             return;
         uint64_t inumber = number;
         if (number != (double)inumber)
