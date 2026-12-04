@@ -395,11 +395,15 @@ static int fcgi_read(user_data_t *ud)
 
     char *body = NULL;
     char *end = strstr(ctx->response.ptr, "\r\n\r\n");
-    if (end == NULL)
-        end = strstr(ctx->response.ptr, "\n\n");
     if (end != NULL) {
         *end = '\0';
         body = end + 4;
+    } else {
+        end = strstr(ctx->response.ptr, "\n\n");
+        if (end != NULL) {
+            *end = '\0';
+            body = end + 2;
+        }
     }
 
     int code = 200;

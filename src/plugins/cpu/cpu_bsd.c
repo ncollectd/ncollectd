@@ -374,6 +374,7 @@ int cpu_init(void)
         PLUGIN_ERROR("calloc failed.");
         return -1;
     }
+    numcpu = (size_t)ncpu;
 #elif defined(HAVE_SYSCTLBYNAME)
     /* Only on BSD variant */
     size_t numcpu_size = sizeof(numcpu);

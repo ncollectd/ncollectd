@@ -96,4 +96,5 @@ int memory_init(void)
 int memory_shutdown(void)
 {
     mach_port_deallocate(mach_task_self(), port_host);
+    return 0;
 }

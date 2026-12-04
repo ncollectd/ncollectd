@@ -151,7 +151,7 @@ metrics will be batched / metrics are cached for longer before being sent,
 introducing additional delay until they are available on the server side.
 \fIBytes\fP must be at least 1024 and cannot exceed the size of an
 \f(CWint\fP, i.e. 2 GByte.
-Defaults to \f(CW4096\fP.
+Defaults to \f(CW65536\fP.
 .It \fBlow-speed-limit\fP \fIlimit\fP
 Sets the minimal transfer rate in I<Bytes per Second> below which the
 connection with the HTTP server will be considered too slow and aborted.

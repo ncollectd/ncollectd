@@ -60,7 +60,7 @@ struct tfield f_pt_regs_fields[] = {
     { .name = "gpr18",     .type = &t_reg_t },
     { .name = "gpr19",     .type = &t_reg_t },
     { .name = "gpr20",     .type = &t_reg_t },
-    { .name = "gpr12",     .type = &t_reg_t },
+    { .name = "gpr21",     .type = &t_reg_t },
     { .name = "gpr22",     .type = &t_reg_t },
     { .name = "gpr23",     .type = &t_reg_t },
     { .name = "gpr24",     .type = &t_reg_t },

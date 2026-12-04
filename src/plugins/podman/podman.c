@@ -520,7 +520,8 @@ static bool podman_container_info_json_number(void *ctx, const char *number_val,
             strtouint(number, &sctx->info.exit_code);
             break;
         case PODMAN_CONTAINER_INFO_JSON_STARTED_AT:
-            strtouint(number, &sctx->info.started);
+            if (number_val[0] != '-')
+                strtouint(number, &sctx->info.started);
             break;
         default:
             break;

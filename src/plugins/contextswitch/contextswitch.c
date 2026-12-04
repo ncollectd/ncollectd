@@ -38,7 +38,8 @@ static int cs_read(void)
     uint64_t context_switches = 0;
 
 #ifdef HAVE_SYSCTLBYNAME
-    unsigned int value = 0;
+    /* v_swtch is a 64 bit counter since FreeBSD 12, and a 32 bit one before. */
+    uint64_t value = 0;
     size_t value_len = sizeof(value);
     int status = sysctlbyname("vm.stats.sys.v_swtch", &value, &value_len,
                           /* new pointer = */ NULL, /* new length = */ 0);
@@ -47,7 +48,13 @@ static int cs_read(void)
         return -1;
     }
 
-    context_switches = (uint64_t)value;
+    if (value_len == sizeof(uint32_t)) {
+        uint32_t value32 = 0;
+        memcpy(&value32, &value, sizeof(value32));
+        context_switches = (uint64_t)value32;
+    } else {
+        context_switches = value;
+    }
 
 #elif defined(KERNEL_LINUX)
     FILE *fh = fopen(path_proc_stat, "r");
@@ -85,6 +92,9 @@ static int cs_read(void)
         PLUGIN_ERROR("Unable to find context switch value.");
         return status;
     }
+
+    if (status != 0)
+        return status;
 
 #elif defined(HAVE_PERFSTAT)
     perfstat_cpu_total_t perfcputotal;

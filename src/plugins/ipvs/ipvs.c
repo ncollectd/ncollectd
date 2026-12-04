@@ -145,7 +145,7 @@ static struct ip_vs_get_services *ipvs_get_services(void)
     len = sizeof(*services) +
                 sizeof(struct ip_vs_service_entry) * ipvs_info.num_services;
 
-    services = malloc(len);
+    services = calloc(1, len);
     if (services == NULL) {
         PLUGIN_ERROR("Out of memory.");
         return NULL;
@@ -168,7 +168,7 @@ static struct ip_vs_get_dests *ipvs_get_dests(struct ip_vs_service_entry *se)
 
     socklen_t len = sizeof(*dests) + sizeof(struct ip_vs_dest_entry) * se->num_dests;
 
-    dests = malloc(len);
+    dests = calloc(1, len);
     if (dests == NULL) {
         PLUGIN_ERROR("Out of memory.");
         return NULL;
@@ -200,7 +200,8 @@ static int cipvs_read(void)
 
     for (size_t i = 0; i < services->num_services; ++i) {
         struct ip_vs_service_entry *se = &services->entrytable[i];
-        if (se == NULL)
+        /* The kernel can fill less entries than requested. */
+        if ((se->protocol == 0) && (se->fwmark == 0))
             continue;
 
         label_set_t labels = {0};
@@ -217,7 +218,9 @@ static int cipvs_read(void)
             char buffer[24];
             ssnprintf(buffer, sizeof(buffer), "%u", ntohs(se->port));
             label_set_add(&labels, true, "vport", buffer);
-            label_set_add(&labels, true, "protocol", (se->protocol == IPPROTO_TCP) ? "TCP" : "UDP");
+            label_set_add(&labels, true, "protocol", (se->protocol == IPPROTO_TCP) ? "TCP" :
+                                                     (se->protocol == IPPROTO_SCTP) ? "SCTP" :
+                                                                                      "UDP");
         }
 
         struct ip_vs_stats_user sstats = se->stats;
@@ -244,11 +247,14 @@ static int cipvs_read(void)
         }
 
         size_t live_dests = 0;
+        size_t total_dests = 0;
 
         for (size_t n = 0; n < dests->num_dests; ++n) {
             struct ip_vs_dest_entry *de = &dests->entrytable[n];
-            if (de == NULL)
+            /* The kernel can fill less entries than requested. */
+            if ((de->addr == 0) && (de->port == 0))
                 continue;
+            total_dests++;
 
             struct in_addr daddr = {.s_addr = de->addr};
             char addr[INET_ADDRSTRLEN];
@@ -288,7 +294,7 @@ static int cipvs_read(void)
         metric_family_append(&fams[FAM_IPVS_SERVICE_ACTIVE_DESTINATIONS],
                              VALUE_GAUGE(live_dests), &labels, NULL);
         metric_family_append(&fams[FAM_IPVS_SERVICE_INACTIVE_DESTINATIONS],
-                             VALUE_GAUGE(dests->num_dests - live_dests), &labels, NULL);
+                             VALUE_GAUGE(total_dests - live_dests), &labels, NULL);
 
         free(dests);
 

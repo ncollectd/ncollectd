@@ -267,8 +267,8 @@ static procstat_t *ps_list_register(const char *name, const char *regexp, const 
     procstat_t *ptr;
     for (ptr = list_head_g; ptr != NULL; ptr = ptr->next) {
         if (strcmp(ptr->name, name) == 0) {
-            PLUGIN_WARNING("You have configured more than one `Process' or 'ProcessMatch' "
-                           "with the same name. All but the first setting will be ignored.");
+            PLUGIN_ERROR("You have configured more than one 'process', 'process-match' or "
+                         "'process-pidfile' with the same name '%s'.", name);
             return NULL;
         }
 

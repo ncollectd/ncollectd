@@ -295,6 +295,9 @@ int pids_list_diff(proc_pids_t *proc, pids_list_t *added, pids_list_t *removed)
     assert(removed);
 
     if ((proc->prev == NULL) || (proc->prev->size == 0)) {
+        /* the list was never updated: nothing to compare */
+        if (proc->curr == NULL)
+            return 0;
         /* append all PIDs from curr to added*/
         return pids_list_add_list(added, proc->curr);
     } else if ((proc->curr == NULL) || (proc->curr->size == 0)) {

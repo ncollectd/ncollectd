@@ -56,6 +56,7 @@ struct qjs_script {
     qjs_callback_t *cb_init;
     qjs_callback_t *cb_shutdown;
     qjs_callback_t *cb_config;
+    qjs_callback_t *cb_running;
     pthread_mutex_t lock;
     bool in_write_callback;
     bool in_notification_callback;
@@ -221,6 +222,10 @@ static int qjs_callback_list_remove(qjs_callback_t **head, const char *name)
     if (qjc == NULL)
         return -1;
 
+    /* The callback is being called: its caller still needs it. */
+    if (qjc == qjc->qjs->cb_running)
+        return -1;
+
     if (prev == NULL)
         *head = qjc->next;
     else
@@ -376,9 +381,16 @@ static int qjs_callback_status(qjs_callback_t *qjc, JSValue ret)
 /* The caller must hold the script lock. */
 static int qjs_cb_call(qjs_callback_t *qjc)
 {
-    JS_UpdateStackTop(qjc->qjs->rt);
-    JSValue ret = qjs_call0(qjc->qjs->ctx, qjc->cb, qjc->data);
-    return qjs_callback_status(qjc, ret);
+    qjs_script_t *qjs = qjc->qjs;
+    qjs_callback_t *running = qjs->cb_running;
+    qjs->cb_running = qjc;
+
+    JS_UpdateStackTop(qjs->rt);
+    JSValue ret = qjs_call0(qjs->ctx, qjc->cb, qjc->data);
+    int status = qjs_callback_status(qjc, ret);
+
+    qjs->cb_running = running;
+    return status;
 }
 
 static int qjs_cb_config(qjs_callback_t *qjc, config_item_t *ci)
@@ -391,9 +403,16 @@ static int qjs_cb_config(qjs_callback_t *qjc, config_item_t *ci)
         return -1;
     }
 
-    JSValue ret = qjs_call1(qjc->qjs->ctx, qjc->cb, qjc->data, jconfig);
-    JS_FreeValue(qjc->qjs->ctx, jconfig);
-    return qjs_callback_status(qjc, ret);
+    qjs_script_t *qjs = qjc->qjs;
+    qjs_callback_t *running = qjs->cb_running;
+    qjs->cb_running = qjc;
+
+    JSValue ret = qjs_call1(qjs->ctx, qjc->cb, qjc->data, jconfig);
+    JS_FreeValue(qjs->ctx, jconfig);
+    int status = qjs_callback_status(qjc, ret);
+
+    qjs->cb_running = running;
+    return status;
 }
 
 static int qjs_read(user_data_t *user_data)

@@ -302,6 +302,8 @@ static int read_keepalived_data(keepalived_t *kpd, int pid)
         size_t indent = strspn(key, " ");
         if (indent == 1) {
             key += 1;
+            /* A new top level entry ends the previous instance or script. */
+            section = KEEPALIVED_DATA_SECTION_NONE;
             if (strcmp("VRRP Instance", key) == 0) {
                 section = KEEPALIVED_DATA_SECTION_INSTANCE;
                 iname[0] = '\0';

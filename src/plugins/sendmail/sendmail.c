@@ -497,7 +497,7 @@ static int sendmail_read_mailstats(sendmail_ctx_t *ctx)
         return -1;
     }
 
-    mailstats_v4_t stats;
+    mailstats_v4_t stats = {0};
     ssize_t size = read(fd, &stats, sizeof(stats));
 
     close(fd);

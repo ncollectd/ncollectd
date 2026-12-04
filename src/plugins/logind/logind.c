@@ -494,12 +494,27 @@ static int logind_read(void)
     size_t seats_size = 1;
     seats[0] = "none";
 
-    if (logind_group_by & LOGIND_GROUP_BY_SEAT)
-        seats_size += logind_list_seats(bus, seats + 1,  STATIC_ARRAY_SIZE(seats) - 1);
+    bool failed = false;
 
-    logind_list_sessions(bus, sessions);
+    if (logind_group_by & LOGIND_GROUP_BY_SEAT) {
+        int nseats = logind_list_seats(bus, seats + 1,  STATIC_ARRAY_SIZE(seats) - 1);
+        if (nseats < 0) {
+            PLUGIN_ERROR("Failed to list the seats.");
+            failed = true;
+        } else {
+            seats_size += nseats;
+        }
+    }
+
+    if (!failed && (logind_list_sessions(bus, sessions) != 0)) {
+        PLUGIN_ERROR("Failed to list the sessions.");
+        failed = true;
+    }
 
     sd_bus_unref(bus);
+
+    if (failed)
+        goto cleanup;
 
     logind_group_by &= (LOGIND_GROUP_BY_SEAT | LOGIND_GROUP_BY_REMOTE |
                         LOGIND_GROUP_BY_TYPE | LOGIND_GROUP_BY_CLASS);
@@ -617,6 +632,7 @@ static int logind_read(void)
         metric_family_append(&fams[FAM_LOGIND_SESSIONS], VALUE_GAUGE(sessions_total), NULL, NULL);
     }
 
+cleanup:
     while (true) {
         logind_session_t *lk = NULL;
         logind_session_t *lv = NULL;
@@ -633,6 +649,9 @@ static int logind_read(void)
             break;
         free(seats[i]);
     }
+
+    if (failed)
+        return -1;
 
     plugin_dispatch_metric_family_array(fams, FAM_LOGIND_MAX, 0);
 

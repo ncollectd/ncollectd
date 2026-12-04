@@ -624,24 +624,24 @@ static bool kea_json_stats_number(void *ctx, const char *num, size_t num_len)
         return true;
         break;
     case KEA_DHCP4:
-        if ((strncmp(key, "pkt4-", strlen("pkt4-")) == 0) ||
-            (strncmp(key, "v4-", strlen("v4-")) == 0)) {
-            sstrncpy(skey, key, sizeof(skey));
-        } else if (subnet_id != NULL) {
+        if (subnet_id != NULL) {
             sstrncpy(skey, "subnet4::", sizeof(skey));
             sstrncpy(skey + strlen("subnet4::"), key, sizeof(skey) - strlen("subnet4::"));
+        } else if ((strncmp(key, "pkt4-", strlen("pkt4-")) == 0) ||
+                   (strncmp(key, "v4-", strlen("v4-")) == 0)) {
+            sstrncpy(skey, key, sizeof(skey));
         } else {
             sstrncpy(skey, "global4::", sizeof(skey));
             sstrncpy(skey + strlen("global4::"), key, sizeof(skey) - strlen("global4::"));
         }
         break;
     case KEA_DHCP6:
-        if ((strncmp(key, "pkt6-", strlen("pkt6-")) == 0) ||
-            (strncmp(key, "v6-", strlen("v6-")) == 0)) {
-            sstrncpy(skey, key, sizeof(skey));
-        } else if (subnet_id != NULL) {
+        if (subnet_id != NULL) {
             sstrncpy(skey, "subnet6::", sizeof(skey));
             sstrncpy(skey + strlen("subnet6::"), key, sizeof(skey) - strlen("subnet6::"));
+        } else if ((strncmp(key, "pkt6-", strlen("pkt6-")) == 0) ||
+                   (strncmp(key, "v6-", strlen("v6-")) == 0)) {
+            sstrncpy(skey, key, sizeof(skey));
         } else {
             sstrncpy(skey, "global6::", sizeof(skey));
             sstrncpy(skey + strlen("global6::"), key, sizeof(skey) - strlen("global6::"));
@@ -957,9 +957,9 @@ static bool kea_json_config_number(void *ctx, const char *str, size_t str_len)
         } else if (stack[4] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_ID) {
             kea_subnet_set_id(sctx->subnet, str, str_len);
         }
-    } else if (sctx->depth == 7) {
-        if ((sctx->stack[5] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY) &&
-            (sctx->stack[6] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY_PREFIX_LEN)) {
+    } else if (depth == 7) {
+        if ((stack[5] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY) &&
+            (stack[6] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY_PREFIX_LEN)) {
             char number[32];
             sstrnncpy(number, sizeof(number), str, str_len);
             sctx->pd_prefix_len = atoi(number);
@@ -1001,8 +1001,8 @@ static bool kea_json_config_string(void *ctx, const char *str, size_t str_len)
             if (stack[6] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_POOLS_ARRAY_POOL) {
                 kea_subnet_add_pool(sctx->subnet, str, str_len);
             }
-        } else if (sctx->stack[5] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY) {
-            if (sctx->stack[6] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY_PREFIX) {
+        } else if (stack[5] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY) {
+            if (stack[6] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY_PREFIX) {
                 sstrnncpy(sctx->pd_prefix, sizeof(sctx->pd_prefix), str, str_len);
             }
         }
@@ -1119,11 +1119,11 @@ static bool kea_json_config_map_key(void * ctx, const char *ukey, size_t key_len
             break;
         case KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY:
             if ((key_len == 6) && (strncmp(ukey, "prefix", key_len) == 0)) {
-                sctx->stack[6] = KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY_PREFIX;
+                stack[6] = KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY_PREFIX;
             } else if ((key_len == 10) && (strncmp(ukey, "prefix-len", key_len) == 0)) {
-                sctx->stack[6] = KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY_PREFIX_LEN;
+                stack[6] = KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY_PREFIX_LEN;
             } else {
-                sctx->stack[6] = KEA_CONFIG_JSON_NONE;
+                stack[6] = KEA_CONFIG_JSON_NONE;
             }
             break;
         default:
@@ -1173,12 +1173,12 @@ static bool kea_json_config_start_map(void *ctx)
             stack[4] = KEA_CONFIG_JSON_NONE;
             break;
         }
-    } else if (sctx->depth == 7) {
-        if (sctx->stack[5] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY) {
+    } else if (depth == 7) {
+        if (stack[5] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY) {
             sctx->pd_prefix[0] = '\0';
             sctx->pd_prefix_len = 0;
         }
-        sctx->stack[6] = KEA_CONFIG_JSON_NONE;
+        stack[6] = KEA_CONFIG_JSON_NONE;
     } else {
         stack[depth-1] = KEA_CONFIG_JSON_NONE;
     }
@@ -1246,6 +1246,8 @@ static bool kea_json_config_start_array(void *ctx)
             stack[5] = KEA_CONFIG_JSON_ARGS_DHCP4_SUBNET4_ARRAY_POOLS_ARRAY;
         } else if (stack[4] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_POOLS) {
             stack[5] = KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_POOLS_ARRAY;
+        } else if (stack[4] == KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS) {
+            stack[5] = KEA_CONFIG_JSON_ARGS_DHCP6_SUBNET6_ARRAY_PD_POOLS_ARRAY;
         } else {
             stack[5] = KEA_CONFIG_JSON_NONE;
         }

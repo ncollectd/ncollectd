@@ -332,6 +332,8 @@ static void sensor_read_handler(ipmi_sensor_t *sensor, int err,
                     notification_annotation_set(&n, "summary", message);
 
                     plugin_dispatch_notification(&n);
+                    label_set_reset(&n.label);
+                    label_set_reset(&n.annotation);
                 }
             }
         } else if (IPMI_IS_IPMI_ERR(err) &&
@@ -390,6 +392,8 @@ static void sensor_read_handler(ipmi_sensor_t *sensor, int err,
             notification_annotation_set(&n, "summary", message);
 
             plugin_dispatch_notification(&n);
+            label_set_reset(&n.label);
+            label_set_reset(&n.annotation);
         }
     }
 
@@ -454,8 +458,16 @@ static void sensor_read_handler(ipmi_sensor_t *sensor, int err,
 
     m.value = VALUE_GAUGE(value);
 
+    for (size_t i = 0; i < st->labels.num; i++)
+        metric_label_set(&m, st->labels.ptr[i].name, st->labels.ptr[i].value);
+
     if (st->host != NULL)
         metric_label_set(&m, "host", st->host);
+
+    metric_label_set(&m, "name", list_item->sensor_name);
+
+    if (fam == &st->fams[FAM_IPMI_SENSOR_VALUE])
+        metric_label_set(&m, "type", ipmi_sensor_get_sensor_type_string(sensor));
 
     metric_family_metric_append(fam, m);
     metric_reset(&m, METRIC_TYPE_GAUGE);
@@ -620,7 +632,7 @@ static int sensor_list_add(c_ipmi_instance_t *st, ipmi_sensor_t *sensor)
     else
         st->sensor_list = list_item;
 
-//  sstrncpy(list_item->sensor_name, sensor_name_ptr, sizeof(list_item->sensor_name)); FIXME
+    sstrncpy(list_item->sensor_name, sensor_name_ptr, sizeof(list_item->sensor_name));
     list_item->sensor_type = sensor_type;
 
     pthread_mutex_unlock(&st->sensor_list_lock);
@@ -642,6 +654,8 @@ static int sensor_list_add(c_ipmi_instance_t *st, ipmi_sensor_t *sensor)
         notification_annotation_set(&n, "summary", message);
 
         plugin_dispatch_notification(&n);
+        label_set_reset(&n.label);
+        label_set_reset(&n.annotation);
     }
 
     return 0;
@@ -692,6 +706,8 @@ static int sensor_list_remove(c_ipmi_instance_t *st, ipmi_sensor_t *sensor)
         notification_annotation_set(&n, "summary", message);
 
         plugin_dispatch_notification(&n);
+        label_set_reset(&n.label);
+        label_set_reset(&n.annotation);
     }
 
     free(list_item);
@@ -856,6 +872,8 @@ static int sensor_threshold_event_handler(
     add_event_common_data(&n, sensor, dir, event);
 
     plugin_dispatch_notification(&n);
+    label_set_reset(&n.label);
+    label_set_reset(&n.annotation);
 
     /* Delete handled ipmi event from the list */
     if (st->sel_clear_event) {
@@ -920,6 +938,8 @@ static int sensor_discrete_event_handler(ipmi_sensor_t *sensor,
 #endif
 
     plugin_dispatch_notification(&n);
+    label_set_reset(&n.label);
+    label_set_reset(&n.annotation);
 
     /* Delete handled ipmi event from the list */
     if (st->sel_clear_event) {
@@ -1051,6 +1071,8 @@ static void domain_connection_change_handler(ipmi_domain_t *domain, int err,
             notification_annotation_set(&n, "summary", message);
 
             plugin_dispatch_notification(&n);
+            label_set_reset(&n.label);
+            label_set_reset(&n.annotation);
         }
 
         st->connected = false;
@@ -1072,6 +1094,8 @@ static void domain_connection_change_handler(ipmi_domain_t *domain, int err,
         notification_annotation_set(&n, "summary", message);
 
         plugin_dispatch_notification(&n);
+        label_set_reset(&n.label);
+        label_set_reset(&n.annotation);
     }
 
     st->connected = true;
@@ -1157,11 +1181,25 @@ static int c_ipmi_read(user_data_t *user_data)
     return 0;
 }
 
+static void c_ipmi_thread_stop(void)
+{
+    os_handler_active = false;
+
+    if (!pthread_equal(os_handler_thread_id, (pthread_t){0})) {
+        pthread_join(os_handler_thread_id, NULL);
+        os_handler_thread_id = (pthread_t){0};
+    }
+}
+
 static void c_ipmi_instance_free(void *arg)
 {
     c_ipmi_instance_t *st = arg;
     if (st == NULL)
         return;
+
+    /* The OpenIPMI handlers run in the os_handler thread and use the instance
+     * and its sensor list: stop that thread before freeing them. */
+    c_ipmi_thread_stop();
 
     sensor_list_remove_all(st);
 
@@ -1219,7 +1257,8 @@ static int c_ipmi_config_instance(config_item_t *ci)
             status = cf_util_exclist(child, &st->excl_sel_sensor);
         } else if (strcasecmp("sel-enable", child->key) == 0) {
             status = cf_util_get_boolean(child, &st->sel_enabled);
-        } else if (strcasecmp("sel-celear-event", child->key) == 0) {
+        } else if ((strcasecmp("sel-clear-event", child->key) == 0) ||
+                   (strcasecmp("sel-celear-event", child->key) == 0)) {
             status = cf_util_get_boolean(child, &st->sel_clear_event);
         } else if (strcasecmp("host", child->key) == 0) {
             status = cf_util_get_string(child, &st->host);
@@ -1265,6 +1304,13 @@ static int c_ipmi_config_instance(config_item_t *ci)
     if (status != 0) {
         c_ipmi_instance_free(st);
         return status;
+    }
+
+    if ((st->connaddr != NULL) && ((st->username == NULL) || (st->password == NULL))) {
+        PLUGIN_ERROR("Instance '%s': 'user' and 'password' are required when "
+                     "'address' is set.", st->name);
+        c_ipmi_instance_free(st);
+        return -1;
     }
 
     label_set_add(&st->labels, true, "instance", st->name);
@@ -1328,6 +1374,7 @@ static int c_ipmi_init(void)
     if (status != 0) {
         PLUGIN_ERROR("ipmi_init() failed.");
         os_handler->free_os_handler(os_handler);
+        os_handler = NULL;
         return -1;
     };
 
@@ -1353,8 +1400,10 @@ static int c_ipmi_shutdown(void)
         os_handler_thread_id = (pthread_t){0};
     }
 
-    os_handler->free_os_handler(os_handler);
-    os_handler = NULL;
+    if (os_handler != NULL) {
+        os_handler->free_os_handler(os_handler);
+        os_handler = NULL;
+    }
     return 0;
 }
 

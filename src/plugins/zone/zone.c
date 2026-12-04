@@ -26,8 +26,8 @@
 #define FRC2PCT(pp) (((float)(pp)) / 0x8000 * 100)
 
 typedef struct {
-    ushort_t pctcpu;
-    ushort_t pctmem;
+    uint64_t pctcpu;
+    uint64_t pctmem;
 } zone_stats_t;
 
 enum {
@@ -110,7 +110,7 @@ static int zone_read(void)
         zoneid_t zoneid = psinfo.pr_zoneid;
         zone_stats_t *stats = NULL;
         if (c_avl_get(tree, (void **)&zoneid, (void **)&stats)) {
-            stats = malloc(sizeof(*stats));
+            stats = calloc(1, sizeof(*stats));
             if (stats == NULL) {
                 PLUGIN_WARNING("no memory");
                 continue;

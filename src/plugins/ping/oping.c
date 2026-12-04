@@ -1040,6 +1040,10 @@ int ping_send (pingobj_t *obj)
     for (ptr = obj->head; ptr != NULL; ptr = ptr->next) {
         ptr->latency  = -1.0;
         ptr->recv_ttl = -1;
+        /* Forget the echo requests of the previous round that were not
+         * answered in time: a late reply must not be taken for a reply of
+         * this round, nor be accounted in pings_in_flight. */
+        timerclear(ptr->timer);
 
         if (ptr->addrfamily == AF_INET)
             need_ipv4_socket = 1;

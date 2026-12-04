@@ -263,14 +263,16 @@ static int statsd_handle_gauge(statsd_instance_t *si, char const *name, char con
 }
 
 static int statsd_handle_timer(statsd_instance_t *si, char const *name, char const *tags,
-                                                      char const *value_str, double scale)
+                                                      char const *value_str)
 {
     double value_ms = 0.0;
     int status = statsd_parse_value(value_str, &value_ms);
     if (status != 0)
         return status;
 
-    double value = (value_ms / scale) / 1000.0;
+    /* The sample rate tells how many timings were sampled out, it does not
+     * change the value of the timing. */
+    double value = value_ms / 1000.0;
     if (!isfinite(value) || (value < 0.0))
         return -1;
 
@@ -438,7 +440,7 @@ static int statsd_parse_line(statsd_instance_t *si, char *buffer)
     if (strcmp("c", type) == 0)
         return statsd_handle_counter(si, name, tags, value, scale);
     else if (strcmp("ms", type) == 0)
-        return statsd_handle_timer(si, name, tags, value, scale);
+        return statsd_handle_timer(si, name, tags, value);
     else if (strcmp("g", type) == 0)
         return statsd_handle_gauge(si, name, tags, value);
     else if (strcmp("s", type) == 0)

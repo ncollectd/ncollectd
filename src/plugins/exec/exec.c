@@ -250,8 +250,21 @@ static void *exec_read_one(void *arg)
         }
     }
 
+    /* Parse the last line if it does not end with a newline. */
+    if (!discard && (pbuffer > buffer)) {
+        *pbuffer = '\0';
+        if (metric_parse_line(pm->mp, buffer) < 0)
+            PLUGIN_WARNING("Cannot parse line: '%s'.", buffer);
+    }
+
     metric_parser_dispatch(pm->mp, plugin_dispatch_metric_family_filtered, pm->filter, 0);
     metric_parser_reset(pm->mp);
+
+    /* Close the pipes before waiting for the child: if it is still running
+       and writing it must not block forever on a pipe that nobody reads. */
+    close(fd);
+    if (fd_err >= 0)
+        close(fd_err);
 
     PLUGIN_DEBUG("exec_read_one: Waiting for '%s' to exit.", pm->exec.exec);
     /* Wait for the child without reaping it, so the pid can not be reused
@@ -272,10 +285,6 @@ static void *exec_read_one(void *arg)
     pm->pid = 0;
     pm->running = false;
     pthread_mutex_unlock(&pm->lock);
-
-    close(fd);
-    if (fd_err >= 0)
-        close(fd_err);
 
     pthread_exit((void *)0);
     return NULL;
@@ -400,6 +409,12 @@ static int exec_config_exec(config_item_t *ci)
 
         if (status != 0)
             break;
+    }
+
+    if ((status == 0) && (pm->exec.exec == NULL)) {
+        PLUGIN_ERROR("Missing 'cmd' option in 'instance' block in %s:%d.",
+                     cf_get_file(ci), cf_get_lineno(ci));
+        status = -1;
     }
 
     if (status != 0) {

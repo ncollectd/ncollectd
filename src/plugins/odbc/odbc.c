@@ -189,7 +189,7 @@ static int codbc_ping(codbc_database_t *db)
     if (!SQL_SUCCEEDED(rc)) {
         char errbuf[1024];
         PLUGIN_ERROR("Error executing ping in %s: %s", db->name,
-                     codbc_strerror(db->hdbc, SQL_HANDLE_DBC, errbuf, sizeof(errbuf)));
+                     codbc_strerror(hstmt, SQL_HANDLE_STMT, errbuf, sizeof(errbuf)));
         SQLFreeHandle(SQL_HANDLE_STMT, hstmt);
         return 0;
     }
@@ -314,6 +314,14 @@ static int codbc_read_database_query(codbc_database_t *db, db_query_t *q,
             PLUGIN_ERROR("codbc_read_database_query (%s, %s): SQLNumResultCols failed : %s",
                         db->name, db_query_get_name(q),
                         codbc_strerror(hstmt, SQL_HANDLE_STMT, errbuf, sizeof(errbuf)));
+            status = -1;
+            goto error;
+        }
+
+        if (columns <= 0) {
+            PLUGIN_ERROR("codbc_read_database_query (%s, %s): "
+                         "the statement did not return a result set.",
+                         db->name, db_query_get_name(q));
             status = -1;
             goto error;
         }

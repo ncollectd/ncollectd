@@ -12,6 +12,9 @@ NCOLLECTD-GPU\_INTEL(5) - File Formats Manual
 	    log-gpu-info true|false
 	    metrics-output string
 	    samples samples
+	    filter {
+	        ...
+	    }
 	}
 
 # DESCRIPTION
@@ -155,6 +158,12 @@ Sysman backend (compute) driver implementation.
 > slower, and are read only at submit intervals.
 > If collecting of the sampled values is disabled, it is better to
 > set Samples to 1 (default).
+
+**filter**
+
+> Configure a filter to modify or drop the metrics.
+> See **FILTER CONFIGURATION** in
+> ncollectd.conf(5)
 
 # SEE ALSO
 

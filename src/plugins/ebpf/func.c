@@ -30,7 +30,8 @@ static int func_validate_expr(const struct func *func, struct node *n, int stric
         nargs = node_nargs(n);
 
         if (nargs) {
-            fargs = type_nargs(func->type);
+            /* not a function: its type has no list of arguments */
+            fargs = 0;
             goto too_many;
         }
 

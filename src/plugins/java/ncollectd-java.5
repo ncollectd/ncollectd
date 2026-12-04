@@ -464,7 +464,7 @@ in case you know it.
             \fBobject-name\fP "\fIpattern\fP"
             \fBlabel\fP \fIkey\fP \fIvalue\fP
             \fBlabel-from\fP \fIkey\fP \fIproperty\fP
-            \fBmetrix-prefix\fP "\fIprefix\fP"
+            \fBmetric-prefix\fP "\fIprefix\fP"
             \fBmetric\fP \fIname\fP {
                 \fBlabel\fP \fIkey\fP \fIvalue\fP
                 \fBlabel-from\fP \fIkey\fP \fIproperty\fP
@@ -509,7 +509,7 @@ The \fIobject names\fP used by JMX to identify \fIMBeans\fP include so called
 “\fIproperties\fP” which are basically key-value-pairs.
 If the given object name is not unique and multiple MBeans are returned,
 the values of those properties usually differ.
-.It \fBmetrix-prefix\fP "\fIprefix\fP"
+.It \fBmetric-prefix\fP "\fIprefix\fP"
 .It \fBmetric\fP \fIname\fP
 The \fBmetric\fP blocks map one or more attributes of an \fImben\fP
 to a value list in \fIncollectd\fP.
@@ -537,7 +537,7 @@ Any string accepted by the \fIJMXServiceURL\fP is valid.
 See also:
 .Lk http://java.sun.com/javase/6/docs/api/javax/management/remote/JMXServiceURL.html
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-.It \fBmetrix-prefix\fP "\fIprefix\fP"
+.It \fBmetric-prefix\fP "\fIprefix\fP"
 .It \fBcollect\fP \fImbean\fP
 Configures which of the \fIMBean\fP blocks to use with this connection.
 May be repeated to collect multiple \fIMBeans\fP from this server.

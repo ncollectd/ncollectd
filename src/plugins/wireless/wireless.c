@@ -458,7 +458,7 @@ static int nl80211_cmd_get_interfaces(void)
 static uint8_t *find_ie(uint8_t *buf, size_t len, uint8_t ie)
 {
     while (len >= 2) {
-        size_t elem = (size_t)buf[1] + 1;
+        size_t elem = (size_t)buf[1] + 2;
         if (len < elem)
             break;
         if (buf[0] == ie)
@@ -587,6 +587,7 @@ static int nl80211_cmd_get_scan(wireless_dev_t *wdev)
         status = nlmsg_errno((void *)buffer, buffer_size);
         if (status != 0) {
             PLUGIN_ERROR("NL80211_CMD_GET_SCAN failed: %s", STRERROR(status));
+            mnl_socket_flush(nl);
             return -1;
         }
 
@@ -596,6 +597,7 @@ static int nl80211_cmd_get_scan(wireless_dev_t *wdev)
                             nl80211_cmd_get_scan_msg_cb, wdev);
         if (status < MNL_CB_STOP) {
             PLUGIN_ERROR("Parsing message failed.");
+            mnl_socket_flush(nl);
             return -1;
         } else if (status == MNL_CB_STOP) {
             break;
@@ -821,7 +823,7 @@ static char *mac2str(uint8_t mac[ETH_ALEN], char smac[ETH_ALEN*3+1])
 static int nl80211_cmd_get_station_msg_cb(const struct nlmsghdr *nlh, void *data)
 {
     wireless_dev_t *wdev = data;
-    wireless_station_t wst = {0};
+    wireless_station_t wst = {.rx_bitrate = NAN, .tx_bitrate = NAN};
 
     int status = mnl_attr_parse(nlh, sizeof(struct genlmsghdr),
                                      nl80211_cmd_get_station_attr_cb, &wst);
@@ -917,6 +919,7 @@ static int nl80211_cmd_get_station(wireless_dev_t *wdev)
         status = nlmsg_errno((void *)buffer, buffer_size);
         if (status != 0) {
             PLUGIN_ERROR("NL80211_CMD_GET_STATION failed: %s", STRERROR(status));
+            mnl_socket_flush(nl);
             return -1;
         }
 
@@ -926,6 +929,7 @@ static int nl80211_cmd_get_station(wireless_dev_t *wdev)
                             nl80211_cmd_get_station_msg_cb, wdev);
         if (status < MNL_CB_STOP) {
             PLUGIN_ERROR("Parsing message failed.");
+            mnl_socket_flush(nl);
             return -1;
         } else if (status == MNL_CB_STOP) {
             break;

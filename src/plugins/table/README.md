@@ -21,7 +21,7 @@ NCOLLECTD-TABLE(5) - File Formats Manual
 	            metric-prefix prefix
 	            metric-from column
 	            label key value
-	            label-from column
+	            label-from key column
 	            value-from column
 	            shift value
 	            scale value
@@ -86,9 +86,10 @@ The following options are available inside a **table** block:
 
 > **label** *key* *value*
 
-> **label-from** *column*
+> **label-from** *key* *column*
 
-> > Append the label *key*=*value* to the submitting metrics.
+> > Append the label *key* to the submitting metrics, with the content of the
+> > column number *column* as value.
 
 > **value-from** *column*
 

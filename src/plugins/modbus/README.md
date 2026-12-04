@@ -10,7 +10,7 @@ NCOLLECTD-MODBUS(5) - File Formats Manual
 	plugin modbus {
 	    data data-name {
 	        register-base base
-	        register-type int16|int32|int64|uint16|uint32|uint64|float|int32le|int32le|floatle
+	        register-type int16|int32|int64|uint16|uint32|uint64|float|int32le|uint32le|floatle
 	        register-cmd read-holding|read-input
 	        metric metric
 	        help help
@@ -23,7 +23,7 @@ NCOLLECTD-MODBUS(5) - File Formats Manual
 	        address address
 	        port port
 	        device devicenode
-	        baudrate baudrate
+	        baud-rate baudrate
 	        parity none|even|odd
 	        data-bit 5|6|7|8
 	        stop-bit 1|2
@@ -61,11 +61,11 @@ values (unsigned 32 bit and 64 bit values) and floating point values
 > > this and the next register will be read
 > > (the register number is increased by one).
 
-> **register-type** *int16|int32|int64|uint16|uint32|uint64|float|int32le|int32le|floatle*
+> **register-type** *int16|int32|int64|uint16|uint32|uint64|float|int32le|uint32le|floatle*
 
 > > Specifies what kind of data is returned by the device.
 > > This defaults to **uint16**.
-> > If the type is **int32**, **int32le**, **uint32**, **int32le**,
+> > If the type is **int32**, **int32le**, **uint32**, **uint32le**,
 > > **float** or **floatle**, two 16 bit registers
 > > at **register-base** and **register-rase+1** will be read and the data is
 > > combined into one 32 value.
@@ -147,7 +147,7 @@ values (unsigned 32 bit and 64 bit values) and floating point values
 
 > > For Modbus/RTU, specifies the path to the serial device being used.
 
-> **baudrate** *baudrate*
+> **baud-rate** *baudrate*
 
 > > For Modbus/RTU, specifies the baud rate of the serial device.
 > > Note, connections currently support only 8/N/1.

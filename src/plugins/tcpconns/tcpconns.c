@@ -101,14 +101,15 @@ void conn_submit_all(const char *tcp_state[], int tcp_state_min, int tcp_state_m
 
             label_pairs[label_num++] = LABEL_PAIR_CONST("counter", counter->name);
 
-            if (counter->local.str_port != NULL)
-                label_pairs[label_num++] = LABEL_PAIR_CONST("local_port", counter->local.str_port);
+            /* The labels of a label_set_t must be sorted by name. */
             if (counter->local.str_addr != NULL)
                 label_pairs[label_num++] = LABEL_PAIR_CONST("local_addr", counter->local.str_addr);
-            if (counter->remote.str_port != NULL)
-                label_pairs[label_num++] = LABEL_PAIR_CONST("remote_port", counter->remote.str_port);
+            if (counter->local.str_port != NULL)
+                label_pairs[label_num++] = LABEL_PAIR_CONST("local_port", counter->local.str_port);
             if (counter->remote.str_addr != NULL)
                 label_pairs[label_num++] = LABEL_PAIR_CONST("remote_addr", counter->remote.str_addr);
+            if (counter->remote.str_port != NULL)
+                label_pairs[label_num++] = LABEL_PAIR_CONST("remote_port", counter->remote.str_port);
 
             label_pairs[label_num++] = LABEL_PAIR_CONST("state", tcp_state[i]);
 

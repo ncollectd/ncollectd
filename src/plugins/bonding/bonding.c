@@ -37,7 +37,7 @@ static int bonding_read(void)
 
     char masters[4097];
     ssize_t size = read_file(path, masters, sizeof(masters));
-    if (size <= 0) {
+    if (size < 0) {
         PLUGIN_ERROR("Cannot read '%s'.", path);
         return -1;
     }
@@ -51,7 +51,7 @@ static int bonding_read(void)
 
         char slaves[4097];
         size = read_file(path, slaves, sizeof(slaves));
-        if (size <= 0) {
+        if (size < 0) {
             PLUGIN_ERROR("Cannot read '%s'.", path);
             continue;
         }

@@ -38,6 +38,8 @@ static kstat_ctl_t *kc;
 static kstat_t *ksp[MAX_NUMTAPE];
 static int numtape;
 
+int tape_init(void);
+
 int tape_read(void)
 {
     static kstat_io_t kio;
@@ -45,10 +47,15 @@ int tape_read(void)
     if (kc == NULL)
         return -1;
 
-    if (kstat_chain_update(kc) < 0) {
+    kid_t kid = kstat_chain_update(kc);
+    if (kid < 0) {
         PLUGIN_ERROR("kstat_chain_update failed.");
         return -1;
     }
+
+    /* The chain has changed, the cached kstat pointers are no longer valid. */
+    if ((kid > 0) && (tape_init() != 0))
+        return -1;
 
     if (numtape <= 0)
         return -1;
@@ -120,6 +127,12 @@ int tape_shutdown(void)
 {
     exclist_reset(&excl_tape);
     plugin_filter_free(tape_filter);
+
+    numtape = 0;
+    if (kc != NULL) {
+        kstat_close(kc);
+        kc = NULL;
+    }
 
     return 0;
 }

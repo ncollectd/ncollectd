@@ -75,7 +75,7 @@ pspec    {ident}:[^ \n\r\t]*
 {ident}            { *yylval = node_expr  (yylloc, yytext, NULL);   return IDENT;  }
 {agg}              { *yylval = node_expr_ident(yylloc, yytext);     return AGG;    }
 {env}              { *yylval = node_expr_ident(yylloc, yytext);     return IDENT;  }
-{pspec}            { *yylval = node_string(yylloc, strdup(yytext)); return PSPEC;  }
+{pspec}            { *yylval = node_string(yylloc, strdup(yytext)); if (!*yylval) yyterminate(); return PSPEC;  }
 
 #.*\n             ;
 "/*"              BEGIN(COMMENT);

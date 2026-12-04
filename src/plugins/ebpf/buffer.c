@@ -71,6 +71,7 @@ struct buffer_q {
 struct buffer {
     int mapfd;
     uint32_t ncpus;
+    size_t mmap_size;
 
     struct pollfd *poll;
     struct buffer_q q[];
@@ -201,9 +202,11 @@ static int buffer_q_init(struct ply *ply, struct buffer *buf, uint32_t cpu)
     size_t size = sysconf(_SC_PAGESIZE) * (ply->buf_pages + 1);
     q->mem = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, q->fd, 0);
     if (q->mem == MAP_FAILED) {
+        q->mem = NULL;
         PLUGIN_ERROR("Could not mmap queue.");
         return -1;
     }
+    buf->mmap_size = size;
 
     buf->poll[cpu].fd     = q->fd;
     buf->poll[cpu].events = POLLIN;
@@ -237,6 +240,34 @@ nfds_t buffer_get_nfds(struct buffer *buf)
     return buf->ncpus;
 }
 
+/* Close the events and release the memory of a buffer. */
+void buffer_free(void *data)
+{
+    struct buffer *buf = data;
+
+    if (buf == NULL)
+        return;
+
+    for (uint32_t cpu = 0; cpu < buf->ncpus; cpu++) {
+        struct buffer_q *q = &buf->q[cpu];
+
+        if (q->mem != NULL) {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-qual"
+            munmap((void *)q->mem, buf->mmap_size);
+#pragma GCC diagnostic pop
+        }
+
+        if (q->fd >= 0)
+            close(q->fd);
+
+        free(q->buf);
+    }
+
+    free(buf->poll);
+    free(buf);
+}
+
 struct buffer *buffer_new(struct ply *ply, int mapfd)
 {
     int ncpus = t_buffer.map.len;
@@ -254,11 +285,13 @@ struct buffer *buffer_new(struct ply *ply, int mapfd)
         return NULL;
     }
 
+    for (int cpu = 0; cpu < ncpus; cpu++)
+        buf->q[cpu].fd = -1;
+
     for (int cpu = 0; cpu < ncpus; cpu++) {
         int err = buffer_q_init(ply, buf, cpu);
         if (err) {
-            free(buf->poll);
-            free(buf);
+            buffer_free(buf);
             return NULL;
         }
     }

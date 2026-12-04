@@ -71,6 +71,7 @@ static void ldap_metric_free(ldap_metric_t *metric)
 
     free(metric->dn);
     free(metric->cn);
+    free(metric->metric_prefix);
     free(metric->metric);
     free(metric->metric_from);
     free(metric->help);
@@ -90,6 +91,7 @@ static void ldap_query_free(ldap_query_t *query)
     free(query->name);
     free(query->base);
     free(query->filter);
+    free(query->metric_prefix);
 
     if (query->attrs != NULL) {
         for (size_t i = 0; query->attrs[i] != NULL; i++)
@@ -122,6 +124,7 @@ static void ldap_free(void *arg)
     free(st->password);
     free(st->cacert);
     free(st->url);
+    free(st->metric_prefix);
     if (st->ld)
         ldap_unbind_ext_s(st->ld, NULL, NULL);
 
@@ -191,6 +194,16 @@ static int ldap_init_host(ldap_t *st)
         rc = ldap_set_option(st->ld, LDAP_OPT_X_TLS_REQUIRE_CERT, &never);
         if (rc != LDAP_OPT_SUCCESS) {
             PLUGIN_ERROR("Failed to set LDAP_OPT_X_TLS_REQUIRE_CERT on %s.", st->url);
+            goto error;
+        }
+    }
+
+    if ((st->cacert != NULL) || (st->verifyhost == false)) {
+        /* Create a new TLS context so the per handle TLS options take effect. */
+        int is_server = 0;
+        rc = ldap_set_option(st->ld, LDAP_OPT_X_TLS_NEWCTX, &is_server);
+        if (rc != LDAP_OPT_SUCCESS) {
+            PLUGIN_ERROR("Failed to create a new TLS context for %s.", st->url);
             goto error;
         }
     }

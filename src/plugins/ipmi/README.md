@@ -25,7 +25,7 @@ NCOLLECTD-IPMI(5) - File Formats Manual
 	        notify-sensor-not-present true|false
 	        sel-sensor sensor
 	        sel-enable true|false
-	        sel-celear-event true|false
+	        sel-clear-event true|false
 	        filter {
 	            ...
 	        }
@@ -120,7 +120,7 @@ Within the **instance** blocks, the following options are allowed:
 > SEL event filtering can be configured using **sel-sensor**.
 > Defaults to *false*.
 
-**sel-celear-event** *true|false*
+**sel-clear-event** *true|false*
 
 > If SEL clear event is enabled, plugin will delete event from SEL list after
 > it is received and successfully handled.

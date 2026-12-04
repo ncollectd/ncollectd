@@ -481,7 +481,19 @@ static int clua_cb_unregister_daemon(lua_State *L, int (*unregister)(const char 
     if (strncmp(name, "lua/", strlen("lua/")) != 0)
         return luaL_error(L, "'%s' is not the identifier of a lua %s callback.", name, type);
 
-    if (unregister(name) != 0)
+    clua_script_t *script = clua_get_context(L);
+    if (script == NULL)
+        return luaL_error(L, "Missing script context.");
+
+    /* Unregistering a write or notification callback joins its thread, which
+     * may be waiting for the lock of this script to run the callback. The Lua
+     * state is not used while the lock is released and the name is kept alive
+     * by the stack of this thread. */
+    pthread_mutex_unlock(&script->lock);
+    int status = unregister(name);
+    pthread_mutex_lock(&script->lock);
+
+    if (status != 0)
         return luaL_error(L, "Unable to unregister the %s callback '%s'.", type, name);
 
     return 0;
@@ -910,6 +922,8 @@ static int clua_init(void)
         if (config_block != NULL) {
             cb = script->config_callbacks;
             while (cb != NULL) {
+                /* The callback can unregister itself. */
+                clua_cb_data_t *cb_next = cb->next;
                 for (int i = 0; i < config_block->children_num; i++) {
                     config_item_t *child = config_block->children + i;
                     if (cb->name != NULL) {
@@ -919,14 +933,15 @@ static int clua_init(void)
                         }
                     }
                 }
-                cb = cb->next;
+                cb = cb_next;
             }
         }
 
         cb = script->init_callbacks;
         while (cb != NULL) {
+            clua_cb_data_t *cb_next = cb->next;
             clua_cb_call(cb, "init");
-            cb = cb->next;
+            cb = cb_next;
         }
 
         script = next;

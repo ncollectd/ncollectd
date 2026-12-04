@@ -72,13 +72,14 @@ static int exporter_metric_cmp(void const *a, void const *b)
         return 1;
 
     for (size_t i = 0; i < m_a->label.num; i++) {
-        int status = strcmp(m_a->label.ptr[i].value, m_b->label.ptr[i].value);
+        /* Metrics of the same family can have different label names. */
+        int status = strcmp(m_a->label.ptr[i].name, m_b->label.ptr[i].name);
         if (status != 0)
             return status;
 
-#ifdef NCOLLECTD_DEBUG
-        assert(strcmp(m_a->label.ptr[i].name, m_b->label.ptr[i].name) == 0);
-#endif
+        status = strcmp(m_a->label.ptr[i].value, m_b->label.ptr[i].value);
+        if (status != 0)
+            return status;
     }
     return 0;
 }
@@ -579,6 +580,9 @@ static int exporter_config_instance(config_item_t *ci)
         return -1;
     }
 
+    /* exporter_free() locks and destroys the mutex. */
+    pthread_mutex_init(&exporter->metrics_lock, NULL);
+
     exporter->name = name;
     exporter->port = 9103;
     exporter->format = FORMAT_STREAM_METRIC_OPENMETRICS_TEXT;
@@ -643,7 +647,8 @@ static int exporter_config_instance(config_item_t *ci)
             status = cf_util_get_string_env(child, &exporter->password);
         } else if (strcasecmp("realm", child->key) == 0) {
             status = cf_util_get_string(child, &exporter->realm);
-        } else if (strcasecmp("format", child->key) == 0) {
+        } else if ((strcasecmp("format-metric", child->key) == 0) ||
+                   (strcasecmp("format", child->key) == 0)) {
             status = config_format_stream_metric(child, &exporter->format);
         } else {
             PLUGIN_WARNING("Ignoring unknown configuration option '%s'.", child->key);
@@ -690,8 +695,6 @@ static int exporter_config_instance(config_item_t *ci)
         PLUGIN_ERROR("c_avl_create() failed.");
         return -1;
     }
-
-    pthread_mutex_init(&exporter->metrics_lock, NULL);
 
     /* The HTTP daemon is started from the init callback: its thread would not
      * survive the fork() done when daemonizing after the configuration. */

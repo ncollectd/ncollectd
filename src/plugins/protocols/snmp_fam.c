@@ -87,9 +87,9 @@ static metric_family_t fams[FAM_SNMP_MAX] = {
     },
     [FAM_IP_REASSEMBLY_TIMEOUT] = {
         .name = "system_ip_reassembly_timeout",
-        .type = METRIC_TYPE_GAUGE,
-        .help = "The maximum number of seconds which received fragments "
-                "are held while they are awaiting reassembly at this entity.",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "The number of times the reassembly timer expired "
+                "while fragments were awaiting reassembly at this entity.",
     },
     [FAM_IP_REASSEMBLY_REQUIRED] = {
         .name = "system_ip_reassembly_required",

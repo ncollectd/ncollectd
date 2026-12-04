@@ -56,9 +56,9 @@ static int ps_read_schedstat(process_entry_t *ps)
     if (numfields < 3)
      return -1;
 
-    ps->sched_running = strtoul(fields[0], NULL, /* base = */ 10);
-    ps->sched_waiting = strtoul(fields[1], NULL, /* base = */ 10);
-    ps->sched_timeslices = strtoul(fields[2], NULL, /* base = */ 10);
+    ps->sched_running = strtoull(fields[0], NULL, /* base = */ 10);
+    ps->sched_waiting = strtoull(fields[1], NULL, /* base = */ 10);
+    ps->sched_timeslices = strtoull(fields[2], NULL, /* base = */ 10);
 
     return 0;
 }

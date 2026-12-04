@@ -794,7 +794,11 @@ static int ebpf_ply_load(ebpf_ctx_t *ctx)
         ply_fill_pollset(ctx->ply, ctx->fds);
     }
 
-    ply_start(ctx->ply);
+    int status = ply_start(ctx->ply);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to start the probes of instance '%s'.", ctx->instance);
+        return -1;
+    }
 
     return 0;
 }

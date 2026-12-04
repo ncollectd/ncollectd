@@ -363,7 +363,7 @@ static int ipstats_read(void)
         PLUGIN_COMPLAIN_WARNING(&ip_complaint, "ipstats plugin: sysctl \"%s\" returned %zu bytes, "
                                 "expected %zu.", mib, ipslen, sizeof(ipstat));
     } else {
-        PLUGIN_RELASE_INFO(&ip_complaint, "ipstats plugin: sysctl \"%s\" succeeded.", mib);
+        PLUGIN_RELEASE_INFO(&ip_complaint, "ipstats plugin: sysctl \"%s\" succeeded.", mib);
         metric_family_append(&fams[FAM_IP_PACKETS],
                              VALUE_COUNTER(ipstat.ips_total), NULL, NULL);
         metric_family_append(&fams[FAM_IP_BADSUM_PACKETS],
@@ -434,7 +434,7 @@ static int ipstats_read(void)
         PLUGIN_COMPLAIN_WARNING(&ip6_complaint, "ipstats plugin: sysctl \"%s\" returned %zu bytes, "
                                 "expected %zu.", mib6, ip6slen, sizeof(ip6stat));
     } else {
-        PLUGIN_RELASE_INFO(&ip6_complaint, "ipstats plugin: sysctl \"%s\" succeeded.", mib);
+        PLUGIN_RELEASE_INFO(&ip6_complaint, "ipstats plugin: sysctl \"%s\" succeeded.", mib6);
         metric_family_append(&fams[FAM_IP6_PACKETS],
                              VALUE_COUNTER(ip6stat.ip6s_total), NULL, NULL);
         metric_family_append(&fams[FAM_IP6_TOOSHORT_PACKETS],

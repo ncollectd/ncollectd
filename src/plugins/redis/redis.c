@@ -166,6 +166,12 @@ static int redis_handle_query(redis_node_t *rn, redis_query_t *rq)
                         rq->database, rn->name);
         return -1;
     }
+    if (unlikely(rr->type == REDIS_REPLY_ERROR)) {
+        PLUGIN_WARNING("unable to switch to database '%d' on node '%s': %s.",
+                        rq->database, rn->name, rr->str);
+        freeReplyObject(rr);
+        return -1;
+    }
     freeReplyObject(rr);
 
     rr = c_redisCommandString(rn, rq->query);

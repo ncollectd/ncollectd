@@ -14,9 +14,9 @@
 
 #include <unistd.h>
 
-#define MAX_ORDER 11
-#define BUDDYINFO_FIELDS MAX_ORDER + 4 // "Node" + node_num + "zone" + Name + (MAX_ORDER entries)
-#define NUM_OF_KB(pagesize, order) ((pagesize) / 1024) * (1 << (order))
+/* The number of orders depends on the architecture and the kernel configuration */
+#define MAX_ORDER 24
+#define BUDDYINFO_FIELDS (MAX_ORDER + 4) // "Node" + node_num + "zone" + Name + (orders entries)
 
 static char *path_proc_buddyinfo;
 static int pagesize;
@@ -47,10 +47,11 @@ static int buddyinfo_read(void)
 
         char *fields[BUDDYINFO_FIELDS];
         int numfields = strsplit(dummy, fields, BUDDYINFO_FIELDS);
-        if (numfields != BUDDYINFO_FIELDS) {
-            PLUGIN_WARNING("Line '%s' doesn't contain %d orders, skipping...", buffer, MAX_ORDER);
+        if (numfields < 5) {
+            PLUGIN_WARNING("Line doesn't contain any order, skipping...");
             continue;
         }
+        int orders = numfields - 4;
 
         int node_num = atoi(fields[1]);
         char *zone = fields[3];
@@ -61,9 +62,10 @@ static int buddyinfo_read(void)
         char node_name[16];
         ssnprintf(node_name, sizeof(node_name), "%d", node_num);
 
-        for (int i = 1; i <= MAX_ORDER; i++) {
-            char pagesize_kb[8];
-            ssnprintf(pagesize_kb, sizeof(pagesize_kb), "%d", NUM_OF_KB(pagesize, i - 1));
+        for (int i = 1; i <= orders; i++) {
+            char pagesize_kb[24];
+            ssnprintf(pagesize_kb, sizeof(pagesize_kb), "%" PRIu64,
+                      ((uint64_t)pagesize / 1024) << (i - 1));
             metric_family_append(&fam, VALUE_GAUGE(atoi(fields[i + 3])), NULL,
                                  &LABEL_PAIR_CONST("node", node_name),
                                  &LABEL_PAIR_CONST("zone", zone),

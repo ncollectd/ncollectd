@@ -127,8 +127,22 @@ static bool handle(amqp1_instance_t *inst, pn_event_t *event)
     case PN_DELIVERY: {
         /* acknowledgement from peer that a message was delivered */
         pn_delivery_t *dlv = pn_event_delivery(event);
-        if (pn_delivery_remote_state(dlv) == PN_ACCEPTED)
+        switch (pn_delivery_remote_state(dlv)) {
+        case PN_ACCEPTED:
             pn_delivery_settle(dlv);
+            break;
+        case PN_REJECTED:
+        case PN_RELEASED:
+        case PN_MODIFIED:
+            /* terminal states, the message is not resent: settle it too */
+            PLUGIN_WARNING("The message was not accepted by the peer.");
+            pn_delivery_settle(dlv);
+            break;
+        default:
+            if (pn_delivery_settled(dlv))
+                pn_delivery_settle(dlv);
+            break;
+        }
     }   break;
     case PN_CONNECTION_WAKE:
         if (!inst->stopping)
@@ -460,13 +474,18 @@ static int amqp1_event_thread(amqp1_instance_t *inst)
     if (inst->event_thread_running)
         return 0;
 
+    /* The previous thread has finished with an error, reap it. */
+    if (inst->event_thread_created) {
+        pthread_join(inst->event_thread_id, NULL);
+        inst->event_thread_created = false;
+    }
+
     /* start_thread */
     inst->event_thread_running = true;
     int status = plugin_thread_create(&inst->event_thread_id, event_thread, inst, "write_amqp1");
     if (status != 0) {
         PLUGIN_ERROR("pthread_create failed: %s", STRERRNO);
         inst->event_thread_running = false;
-        amqp1_config_instance_free(inst);
         return -1;
     }
     inst->event_thread_created = true;
@@ -544,9 +563,6 @@ static int amqp1_config_instance(config_item_t *ci)
 
     inst->retry_delay = 1;
     inst->tls_verify_peer = true;
-
-    pthread_mutex_init(&inst->send_lock, /* attr = */ NULL);
-    pthread_cond_init(&inst->send_cond, /* attr = */ NULL);
 
     pthread_mutex_init(&inst->send_lock, /* attr = */ NULL);
     pthread_cond_init(&inst->send_cond, /* attr = */ NULL);

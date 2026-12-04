@@ -72,7 +72,7 @@ The plugin has the following options:
 
 > If the filename is *stderr* the metrics are send to standard error,
 > if the filename is *stdout* the metrics are send to standard output.
-> If the option **file** is not set the metrics are send to the standard output.
+> If the option **file** is not set the metrics are send to the standard error.
 
 # SEE ALSO
 

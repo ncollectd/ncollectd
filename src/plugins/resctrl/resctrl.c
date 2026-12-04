@@ -103,7 +103,11 @@ static int resctrl_read_mon_groups(int dir_fd, __attribute__((unused)) const cha
 
     resctrl_labels_t rl = {.domain = NULL, .group = entry};
 
-    walk_directory_at(dir_fd, entry, resctrl_read_mon_data, &rl, 0);
+    /* The monitoring data of a group is in the subdirectory "mon_data". */
+    char path_mon_data[PATH_MAX];
+    ssnprintf(path_mon_data, sizeof(path_mon_data), "%s/mon_data", entry);
+
+    walk_directory_at(dir_fd, path_mon_data, resctrl_read_mon_data, &rl, 0);
 
     return 0;
 }

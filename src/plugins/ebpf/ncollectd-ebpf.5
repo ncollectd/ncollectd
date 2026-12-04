@@ -209,7 +209,7 @@ set of common functions and variables:
 \fIname\fP of the running process's executable.
 .It \f(CWu32 cpu\fP
 \fICPU ID\fP of the processor on which the probe fired.
-.It \f(CWu32 gid\FP
+.It \f(CWu32 gid\fP
 \fIGroup ID\fP of the running process.
 .It \f(CWu32 kpid\fP
 \fIKernel PID\fP of the running process.
@@ -219,7 +219,7 @@ For multi-threaded processes, \fIkpid\fP will be unique while \fIpid\fP
 will be the same across all threads.
 .It \f(CWchar[N] mem(void *address [, int size])\fP
 Copy \fIsize\fP bytes from \fIaddress\fP.
-If \fIsize\fP is omitted, 64 bytes will be copied.
+If \fIsize\fP is omitted, 128 bytes will be copied.
 .It \f(CWchar[N] str(void *address [, int size])\fP
 Copy a NUL terminated string or \fIsize\fP bytes from an
 unsafe kernel or user address.

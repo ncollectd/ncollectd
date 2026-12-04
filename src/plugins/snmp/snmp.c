@@ -700,7 +700,7 @@ static int csnmp_dispatch_table(host_definition_t *host, data_definition_t *data
         memcpy(&current_suffix, &ptr->suffix, sizeof(current_suffix));
 
         /* Update filter_cell_ptr to point expected suffix */
-        if (filter_cells != NULL) {
+        if (data->filter_oid.len > 0) {
             while ((filter_cell_ptr != NULL) &&
                          (csnmp_oid_compare(&filter_cell_ptr->suffix, &current_suffix) < 0))
                 filter_cell_ptr = filter_cell_ptr->next;
@@ -1058,6 +1058,18 @@ static int csnmp_read_table(host_definition_t *host, data_definition_t *data)
             /* Skip values of OIDs that already left their subtree */
             if (oid_list_todo[i] == OID_TYPE_SKIP)
                 continue;
+
+            /* The agent must answer with an OID greater than the requested one.
+             * Otherwise (endOfMibView, broken agents) the same OID would be
+             * requested again forever. */
+            if ((vb->type == SNMP_ENDOFMIBVIEW) ||
+                (snmp_oid_compare(vb->name, vb->name_length,
+                                  oid_list[i].oid, oid_list[i].len) <= 0)) {
+                PLUGIN_DEBUG("host = %s; data = %s; i = %" PRIsz "; "
+                             "OID is not increasing.", host->name, data->name, i);
+                oid_list_todo[i] = OID_TYPE_SKIP;
+                continue;
+            }
 
             if (oid_list_todo[i] == OID_TYPE_LABEL) {
                 if (i >= data->labels_from.num) {

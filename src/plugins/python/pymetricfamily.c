@@ -469,6 +469,14 @@ static PyObject *MetricFamily_append(PyObject *s, PyObject *args, PyObject *kwds
         self->metrics = PyList_New(0); /* New reference. */
         if (self->metrics == NULL)
             return NULL;
+    } else if (!PyList_Check(self->metrics)) {
+        /* The constructor also accepts a tuple, but PyList_Append() needs a list. */
+        PyObject *list = PySequence_List(self->metrics); /* New reference. */
+        if (list == NULL)
+            return NULL;
+        PyObject *old_metrics = self->metrics;
+        self->metrics = list;
+        Py_DECREF(old_metrics);
     }
 
     if ((!PyTuple_Check(metrics) && !PyList_Check(metrics))) {

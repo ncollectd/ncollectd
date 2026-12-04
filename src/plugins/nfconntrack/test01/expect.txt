@@ -1,7 +1,7 @@
-# TYPE system_nf_conntrack_entries counter
-system_nf_conntrack_entries_total{hostname="localhost.localdomain"} 255
-# TYPE system_nf_conntrack_searched counter
-system_nf_conntrack_searched_total{hostname="localhost.localdomain"} 292
+# TYPE system_nf_conntrack_entries gauge
+system_nf_conntrack_entries{hostname="localhost.localdomain"} 255
+# TYPE system_nf_conntrack_clash_resolve counter
+system_nf_conntrack_clash_resolve_total{hostname="localhost.localdomain"} 292
 # TYPE system_nf_conntrack_found counter
 system_nf_conntrack_found_total{hostname="localhost.localdomain"} 420
 # TYPE system_nf_conntrack_new counter
@@ -12,8 +12,8 @@ system_nf_conntrack_invalid_total{hostname="localhost.localdomain"} 676
 system_nf_conntrack_ignore_total{hostname="localhost.localdomain"} 804
 # TYPE system_nf_conntrack_delete counter
 system_nf_conntrack_delete_total{hostname="localhost.localdomain"} 932
-# TYPE system_nf_conntrack_delete_list counter
-system_nf_conntrack_delete_list_total{hostname="localhost.localdomain"} 1060
+# TYPE system_nf_conntrack_chain_toolong counter
+system_nf_conntrack_chain_toolong_total{hostname="localhost.localdomain"} 1060
 # TYPE system_nf_conntrack_insert counter
 system_nf_conntrack_insert_total{hostname="localhost.localdomain"} 1188
 # TYPE system_nf_conntrack_insert_failed counter

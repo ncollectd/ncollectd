@@ -633,6 +633,12 @@ static int pdns_read(user_data_t *user_data)
         return status;
     }
 
+    if (buffer == NULL) {
+        PLUGIN_ERROR("Socket '%s' closed without sending a response.",
+                     server->sockaddr.sun_path);
+        return -1;
+    }
+
     char *dummy = buffer;
     char *saveptr = NULL;
     char *key;

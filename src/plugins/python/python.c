@@ -636,14 +636,13 @@ static int cpy_notification_callback(const notification_t *notification, user_da
     PyObject *name = cpy_string_to_unicode_or_bytes(notification->name); /* New reference. */
 
     PyObject *notify = Notification_New(name); /* New reference. */
+    Py_XDECREF(name);
     if (notify == NULL) {
         cpy_log_exception("failed to create Notification object");
         CPY_RETURN_FROM_THREADS -1;
     }
 
     Notification *n = (Notification *)notify;
-
-    Py_XDECREF(name);
 
     n->severity = notification->severity;
     n->time = CDTIME_T_TO_DOUBLE(notification->time);
@@ -818,8 +817,14 @@ static PyObject *cpy_register_generic_userdata(void *reg, void *handler,
 
     ++cpy_num_callbacks;
 
-    register_function("python", buf, handler,
-                      &(user_data_t){.data = c, .free_func = cpy_destroy_user_data});
+    int status = register_function("python", buf, handler,
+                                   &(user_data_t){.data = c,
+                                                  .free_func = cpy_destroy_user_data});
+    if (status != 0) {
+        /* The user data has already been released by the register function. */
+        PyErr_Format(PyExc_RuntimeError, "Unable to register callback '%s'.", buf);
+        return NULL;
+    }
 
     char fullname[512];
     ssnprintf(fullname, sizeof(fullname), "%s/%s", "python", buf);
@@ -1238,6 +1243,9 @@ static void cpy_call_callback_list(cpy_callback_t **list_head, const char *conte
 
 static int cpy_shutdown(void)
 {
+    if (!Py_IsInitialized())
+        return 0;
+
     if (!state) {
         printf("================================================================\n");
         printf("ncollectd shutdown while running an interactive session.\n");
@@ -1859,6 +1867,8 @@ static int cpy_config(config_item_t *ci)
             if (PyList_Insert(sys_path, 0, dir_object) != 0) {
                 ERROR("python plugin: Unable to prepend \"%s\" to "
                       "python module path.", dir);
+                Py_DECREF(dir_object);
+                free(dir);
                 cpy_log_exception("python initialization");
                 status = 1;
                 break;
@@ -1876,6 +1886,7 @@ static int cpy_config(config_item_t *ci)
             module = PyImport_ImportModule(module_name); /* New reference. */
             if (module == NULL) {
                 PLUGIN_ERROR("Error importing module \"%s\".", module_name);
+                free(module_name);
                 cpy_log_exception("importing module");
                 status = 1;
                 break;

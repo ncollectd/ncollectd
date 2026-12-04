@@ -172,6 +172,10 @@ static char *camqp_strerror(camqp_config_t *conf, char *buffer, size_t buffer_si
 #ifdef HAVE_AMQP_RPC_REPLY_T_LIBRARY_ERRNO
         if (r.library_errno)
             return sstrerror(r.library_errno, buffer, buffer_size);
+#elif defined(AMQP_VERSION) && AMQP_VERSION >= 0x00040000
+        /* library_error is an amqp_status_enum, not an errno value */
+        if (r.library_error)
+            sstrncpy(buffer, amqp_error_string2(r.library_error), buffer_size);
 #else
         if (r.library_error)
             return sstrerror(r.library_error, buffer, buffer_size);

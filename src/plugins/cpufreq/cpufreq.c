@@ -129,7 +129,7 @@ static void cpufreq_read_stats(int cpu, char *cpunum)
          * we have to divide by 100. To get percents we have to multiply it
          * by 100 back. So, just use parsed value directly.
          */
-        if (!sscanf(buffer, "%u%llu", &frequency, &time)) {
+        if (sscanf(buffer, "%u%llu", &frequency, &time) != 2) {
             PLUGIN_ERROR("Reading \"%s\" failed.", filename);
             break;
         }

@@ -202,13 +202,11 @@ static int mqtt_connect(mqtt_client_conf_t *conf)
     }
 #endif
 
-    if (conf->username && conf->password) {
-        status =
-                mosquitto_username_pw_set(conf->mosq, conf->username, conf->password);
+    if (conf->username != NULL) {
+        status = mosquitto_username_pw_set(conf->mosq, conf->username, conf->password);
         if (status != MOSQ_ERR_SUCCESS) {
             PLUGIN_ERROR("mosquitto_username_pw_set failed: %s",
                         (status == MOSQ_ERR_ERRNO) ? STRERRNO : mosquitto_strerror(status));
-
             mosquitto_destroy(conf->mosq);
             conf->mosq = NULL;
             return -1;
@@ -224,7 +222,6 @@ static int mqtt_connect(mqtt_client_conf_t *conf)
     if (status != MOSQ_ERR_SUCCESS) {
         PLUGIN_ERROR("mosquitto_connect failed: %s",
                     (status == MOSQ_ERR_ERRNO) ? STRERRNO : mosquitto_strerror(status));
-
         mosquitto_destroy(conf->mosq);
         conf->mosq = NULL;
         return -1;
@@ -308,8 +305,6 @@ static int mqtt_notify(notification_t const *n, user_data_t *user_data)
     size_t size = strbuf_len(&buf);
 
     status = publish(conf, buf.ptr, size);
-    if (status != 0)
-        return status;
 
     strbuf_destroy(&buf);
     return status;
@@ -335,8 +330,6 @@ static int mqtt_write(metric_family_t const *fam, user_data_t *user_data)
     size_t size = strbuf_len(&buf);
 
     status = publish(conf, buf.ptr, size);
-    if (status != 0)
-        return status;
 
     strbuf_destroy(&buf);
     return status;

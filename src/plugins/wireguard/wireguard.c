@@ -438,6 +438,10 @@ static int kernel_get_device(const char *iface)
     struct mnlg_socket nlg = {0};
     nlg.buf = mnlg_buffer;
     int retries = 0;
+    size_t fams_num[FAM_WIREGUARD_MAX];
+
+    for (size_t i = 0; i < FAM_WIREGUARD_MAX; i++)
+        fams_num[i] = fams[i].metric.num;
 
 try_again:;
     int ret = 0;
@@ -464,8 +468,17 @@ try_again:;
 out:
     mnlg_socket_close(&nlg);
     if (ret) {
-        if ((ret == -EINTR) && (retries++ < WG_MAX_RETRIES))
+        if ((ret == -EINTR) && (retries++ < WG_MAX_RETRIES)) {
+            /* Discard the peers of the interrupted dump, they are read again. */
+            for (size_t i = 0; i < FAM_WIREGUARD_MAX; i++) {
+                while (fams[i].metric.num > fams_num[i]) {
+                    fams[i].metric.num--;
+                    metric_reset(&fams[i].metric.ptr[fams[i].metric.num], fams[i].type);
+                }
+            }
+            memset(&device, 0, sizeof(device));
             goto try_again;
+        }
     }
     errno = -ret;
     return ret;

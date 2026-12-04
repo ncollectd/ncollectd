@@ -25,6 +25,7 @@
 static pthread_t sr_thread;
 static int sr_thread_running = FALSE;
 static pthread_mutex_t sr_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sr_cond = PTHREAD_COND_INITIALIZER;
 static struct sr_session *sr_sess;
 static bool sr_session_running;
 static bool sr_stop_requested;
@@ -344,12 +345,29 @@ static void sigrok_feed_callback(const struct sr_dev_inst *sdi,
     if (first.num_samples > 1)
         first.num_samples = 1;
 
-    float data;
-    if (sr_analog_to_float(&first, &data) != SR_OK) {
-        PLUGIN_ERROR("sr_analog_to_float failed.");
+    /* sr_analog_to_float() writes one float for each sample of each channel
+     * of the packet. */
+    guint channels_num = g_slist_length(analog->meaning->channels);
+    if (channels_num == 0) {
+        metric_reset(&m, METRIC_TYPE_GAUGE);
         return;
     }
-    m.value = VALUE_GAUGE(data);
+
+    float *data = calloc(channels_num, sizeof(*data));
+    if (data == NULL) {
+        PLUGIN_ERROR("calloc failed.");
+        metric_reset(&m, METRIC_TYPE_GAUGE);
+        return;
+    }
+
+    if (sr_analog_to_float(&first, data) != SR_OK) {
+        PLUGIN_ERROR("sr_analog_to_float failed.");
+        free(data);
+        metric_reset(&m, METRIC_TYPE_GAUGE);
+        return;
+    }
+    m.value = VALUE_GAUGE(data[0]);
+    free(data);
 
     strbuf_t buf = STRBUF_CREATE;
 
@@ -557,12 +575,24 @@ static void sigrok_run_session(void)
             /* Start acquisition on all devices. */
             PLUGIN_ERROR("Failed to start the acquisition.");
         } else {
-            /* Main loop, runs until the acquisition ends. */
+            /* Main loop, runs until the acquisition ends or the shutdown
+             * callback stops the session. */
+            pthread_mutex_lock(&sr_lock);
+            sr_session_running = true;
+            if (sr_stop_requested)
+                sr_session_stop(sr_sess);
+            pthread_mutex_unlock(&sr_lock);
+
             sr_session_run(sr_sess);
         }
     }
 
 cleanup:
+    /* From here the session can not be stopped from the shutdown callback. */
+    pthread_mutex_lock(&sr_lock);
+    sr_session_running = false;
+    pthread_mutex_unlock(&sr_lock);
+
     for (l = config_devices; l; l = l->next) {
         cfdev = l->data;
         if (cfdev->sdi != NULL) {
@@ -590,9 +620,23 @@ static void *sigrok_read_thread(void *arg __attribute__((unused)))
 
     while (true) {
         sigrok_run_session();
-        PLUGIN_WARNING("Acquisition ended, retrying in %d seconds.", SIGROK_RETRY_INTERVAL);
-        /* sleep is a cancellation point. */
-        sleep(SIGROK_RETRY_INTERVAL);
+
+        /* Wait for the retry interval or until the shutdown is requested. */
+        pthread_mutex_lock(&sr_lock);
+        if (!sr_stop_requested) {
+            PLUGIN_WARNING("Acquisition ended, retrying in %d seconds.", SIGROK_RETRY_INTERVAL);
+            struct timespec ts = CDTIME_T_TO_TIMESPEC(cdtime() +
+                                                      TIME_T_TO_CDTIME_T(SIGROK_RETRY_INTERVAL));
+            while (!sr_stop_requested) {
+                if (pthread_cond_timedwait(&sr_cond, &sr_lock, &ts) == ETIMEDOUT)
+                    break;
+            }
+        }
+        bool stop = sr_stop_requested;
+        pthread_mutex_unlock(&sr_lock);
+
+        if (stop)
+            break;
     }
 
     return NULL;
@@ -756,8 +800,10 @@ static int sigrok_shutdown(void)
          * request is queued in the session main loop. */
         if (sr_session_running)
             sr_session_stop(sr_sess);
+        pthread_cond_broadcast(&sr_cond);
         pthread_mutex_unlock(&sr_lock);
         pthread_join(sr_thread, NULL);
+        sr_thread_running = FALSE;
     }
 
     for (GSList *l = config_devices; l; l = l->next) {

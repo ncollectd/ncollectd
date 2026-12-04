@@ -24,12 +24,12 @@ metric_family_t fams[FAM_VARNISH_MAX] = {
     [FAM_VARNISH_MGT_CHILD_EXIT] = {
         .name = "varnish_mgt_child_exit",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of times the child process has been cleanly stopped.",
+        .help = "Number of times the child process has exited with an unexpected return code.",
     },
     [FAM_VARNISH_MGT_CHILD_STOP] = {
         .name = "varnish_mgt_child_stop",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of times the child process has exited with an unexpected return code.",
+        .help = "Number of times the child process has been cleanly stopped.",
     },
     [FAM_VARNISH_MGT_CHILD_DIED] = {
         .name = "varnish_mgt_child_died",
@@ -276,6 +276,11 @@ metric_family_t fams[FAM_VARNISH_MAX] = {
         .name = "varnish_fetch_no_thread",
         .type = METRIC_TYPE_COUNTER,
         .help = "Fetch failed no thread available.",
+    },
+    [FAM_VARNISH_BGFETCH_NO_THREAD] = {
+        .name = "varnish_bgfetch_no_thread",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Background fetch tasks fail to be scheduled because thread pools are saturated."
     },
     [FAM_VARNISH_THREAD_POOLS] = {
         .name = "varnish_thread_pools",

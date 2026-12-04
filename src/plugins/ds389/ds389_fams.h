@@ -494,7 +494,7 @@ static metric_family_t fams_ds389[FAM_DS389_MAX] = {
     },
     [FAM_DS389_DB_LOG_BYTES_SINCE_CHECKPOINT] = {
         .name = "ds389_db_log_bytes_since_checkpoint",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "The number of bytes written to this log since the last checkpoint.",
     },
     [FAM_DS389_DB_LOG_REGION_WAIT] = {

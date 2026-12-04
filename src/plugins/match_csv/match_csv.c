@@ -411,7 +411,7 @@ static int match_csv_config_metric(const config_item_t *ci, match_csv_t *csv)
 
     csv_metric->metric_from = -1;
     csv_metric->value_from = -1;
-    csv_metric->type = MATCH_METRIC_TYPE_GAUGE;
+    csv_metric->type = MATCH_METRIC_TYPE_GAUGE_LAST;
 
     int status = 0;
     for (int i = 0; i < ci->children_num; ++i) {

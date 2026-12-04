@@ -31,7 +31,7 @@ enum {
     FAM_POSTFIX_SMTP_DELIVERY_DELAY_SECONDS,
     FAM_POSTFIX_SMTP_TLS_CONNECTIONS,
     FAM_POSTFIX_SMTP_MESSAGES_PROCESSED,
-    FAM_POSTFIX_SMTP_SASL_MESSAGES_PROCESSED,
+    FAM_POSTFIX_SMTPD_SASL_MESSAGES_PROCESSED,
     FAM_POSTFIX_SMTP_CONNECTION_TIMED_OUT,
     FAM_POSTFIX_SMTPD_CONNECTS,
     FAM_POSTFIX_SMTPD_DISCONNECTS,
@@ -177,7 +177,7 @@ static const char *postfix_regex[POSTFIX_REGEX_MAX] = {
     [POSTFIX_REGEX_SMTPD_FCRDNS_ERRORS] =
         "^warning: hostname [^ \\t]+ does not resolve to address ",
     [POSTFIX_REGEX_SMTPD_PROCESSES_SASL] =
-        ": client=.*, sasl_method=([^ \\t]+)",
+        ": client=.*, sasl_method=([^ \\t,]+)",
     [POSTFIX_REGEX_SMTPD_REJECTS] =
         "^NOQUEUE: reject: RCPT from [^ \\t]+: ([0-9]+) ",
     [POSTFIX_REGEX_SMTPD_LOST_CONNECTION] =
@@ -249,10 +249,10 @@ static metric_family_t fams[FAM_POSTFIX_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of messages that have been processed by the smtp process.",
     },
-    [FAM_POSTFIX_SMTP_SASL_MESSAGES_PROCESSED] = {
-        .name = "postfix_smtp_sasl_messages_processed",
+    [FAM_POSTFIX_SMTPD_SASL_MESSAGES_PROCESSED] = {
+        .name = "postfix_smtpd_sasl_messages_processed",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of messages that have been processed by the smtp process "
+        .help = "Total number of messages that have been processed by the smtpd process "
                 "with SASL auth.",
     },
     [FAM_POSTFIX_SMTP_CONNECTION_TIMED_OUT] = {
@@ -818,9 +818,9 @@ static int postfix_log_parse_smtpd(postfix_ctx_t *ctx, char *message, size_t mes
     regmatch_t match[2] = {0};
     size_t match_size = STATIC_ARRAY_SIZE(match);
 
-    if (strstr(message, "connect from ") != NULL) {
+    if (strncmp(message, "connect from ", strlen("connect from ")) == 0) {
         ctx->stats.smtpd_connects++;
-    } else if (strstr(message, "disconnect from ") != NULL) {
+    } else if (strncmp(message, "disconnect from ", strlen("disconnect from ")) == 0) {
         ctx->stats.smtpd_disconnects++;
     } else if (regexec(&ctx->preg[POSTFIX_REGEX_SMTPD_FCRDNS_ERRORS] , message,
                        match_size, match, 0) == 0) {
@@ -908,6 +908,8 @@ static size_t postfix_journal_get_data(sd_journal *j, char *label,
     if (status != 0)
         return 0;
 
+    if (data_len < prefix_len)
+        return 0;
     if (strncmp(prefix, data, prefix_len) != 0)
         return 0;
     data += prefix_len;
@@ -1083,7 +1085,7 @@ static int postfix_read(user_data_t *user_data)
                                        &ctx->fams[FAM_POSTFIX_SMTP_MESSAGES_PROCESSED],
                                        &ctx->labels, "status");
     postfix_counter_tree_metric_append(ctx->stats.smtpd_sasl_msg_processed,
-                                       &ctx->fams[FAM_POSTFIX_SMTP_SASL_MESSAGES_PROCESSED],
+                                       &ctx->fams[FAM_POSTFIX_SMTPD_SASL_MESSAGES_PROCESSED],
                                        &ctx->labels, "sasl_method");
     postfix_counter_tree_metric_append(ctx->stats.smtpd_lost_connections,
                                        &ctx->fams[FAM_POSTFIX_SMTPD_CONNECTIONS_LOST],
@@ -1294,6 +1296,11 @@ static int postfix_config_instance (config_item_t *ci)
                     ctx->log_from = POSTFIX_LOG_FROM_FILE;
                 } else if (strcmp(kind, "systemd") == 0) {
                     ctx->log_from = POSTFIX_LOG_FROM_SD_JOURNAL;
+                } else {
+                    PLUGIN_ERROR("Invalid value '%s' for option '%s' in %s:%d, "
+                                 "must be 'file' or 'systemd'.",
+                                 kind, child->key, cf_get_file(child), cf_get_lineno(child));
+                    status = -1;
                 }
                 free(kind);
             }
@@ -1384,6 +1391,11 @@ static int postfix_config_instance (config_item_t *ci)
 
     for (size_t i = 0; buckets[i].buckets != 0; i++) {
         if (postfix_buckets_copy(buckets[i].buckets, buckets[i].default_buckets) != 0) {
+            postfix_ctx_free(ctx);
+            return -1;
+        }
+        if (!histogram_check_custom(buckets[i].buckets->size, buckets[i].buckets->buckets)) {
+            PLUGIN_ERROR("Invalid list of histogram buckets in instance '%s'.", ctx->name);
             postfix_ctx_free(ctx);
             return -1;
         }

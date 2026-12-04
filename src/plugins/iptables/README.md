@@ -8,8 +8,8 @@ NCOLLECTD-IPTABLES(5) - File Formats Manual
 
 	load-plugin iptables
 	plugin iptables {
-	    chain fable chain [comment|number [name]]
-	    chain6 fable chain [comment|number [name]]
+	    chain table chain [comment|number [name]]
+	    chain6 table chain [comment|number [name]]
 	}
 
 # DESCRIPTION
@@ -27,9 +27,9 @@ or networks, dropped packets and much more.
 
 The plugin support the following options:
 
-**chain** *fable* *chain* \[*comment|number* \[*name*]]
+**chain** *table* *chain* \[*comment|number* \[*name*]]
 
-**chain6** *fable* *chain* \[*comment|number* \[*name*]]
+**chain6** *table* *chain* \[*comment|number* \[*name*]]
 
 > Select the iptables/ip6tables filter rules to count packets and bytes from.
 

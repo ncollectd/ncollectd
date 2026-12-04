@@ -81,7 +81,7 @@ The following configuration options are available:
 
 > *RtrMapBtMem*
 
-> *RtRedCntBt*
+> *RtRefCntBt*
 
 > *Qm*
 

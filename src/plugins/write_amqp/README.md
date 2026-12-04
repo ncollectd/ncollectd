@@ -107,7 +107,7 @@ The following options are accepted within each **instance** block:
 **tls-client-key** */proc/to/key*
 
 > Path to the client key in PEM format.
-> If this is set, then **tls-client-key** must be set as well.
+> If this is set, then **tls-client-cert** must be set as well.
 
 **exchange** *exchange*
 

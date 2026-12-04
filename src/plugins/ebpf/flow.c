@@ -187,6 +187,18 @@ static int exit_type_infer(__attribute__((unused)) const struct func *func, stru
     if (n->sym->type)
         return 0;
 
+    /* exit_rewrite() needs the event handler in the first pass, when the
+     * type of the argument may still be unknown. */
+    if (!n->sym->priv) {
+        struct buffer_evh *evh = xcalloc(1, sizeof(*evh));
+
+        evh->handle = exit_ev_handler;
+        buffer_evh_register(evh);
+
+        /* TODO: leaked */
+        n->sym->priv = evh;
+    }
+
     if (!expr->sym->type)
         return 0;
 
@@ -197,13 +209,6 @@ static int exit_type_infer(__attribute__((unused)) const struct func *func, stru
         return -EINVAL;
     }
 
-    struct buffer_evh *evh = xcalloc(1, sizeof(*evh));
-
-    evh->handle = exit_ev_handler;
-    buffer_evh_register(evh);
-
-    /* TODO: leaked */
-    n->sym->priv = evh;
     n->sym->type = &t_void;
     return 0;
 }

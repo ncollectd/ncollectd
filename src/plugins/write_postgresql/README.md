@@ -6,7 +6,7 @@ NCOLLECTD-WRITE\_POSTGRESQL(5) - File Formats Manual
 
 # SYNOPSIS
 
-	load-plugin write postgresql
+	load-plugin write_postgresql
 	plugin write_postgresql {
 	    instance instance {
 	        host host

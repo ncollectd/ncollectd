@@ -1461,7 +1461,8 @@ static int unit_service(sd_bus *bus, char *name, char *unit_path)
     uint64_t tasks = 0;
     status = get_property_uint64(bus, "org.freedesktop.systemd1", unit_path,
                                       "org.freedesktop.systemd1.Service", "TasksCurrent", &tasks);
-    if (status == 0)
+    /* UINT64_MAX means not set (unit not running or tasks accounting disabled). */
+    if ((status == 0) && (tasks != UINT64_MAX))
         metric_family_append(&fam[FAM_SYSTEMD_UNIT_TASKS_CURRENT], VALUE_GAUGE(tasks), NULL,
                              &LABEL_PAIR_CONST("unit", name), NULL);
 
@@ -1929,19 +1930,19 @@ static int systemd_config(config_item_t *ci)
 
 static int systemd_shutdown(void)
 {
-    if (units == NULL)
-        return 0;
+    if (units != NULL) {
+        for (size_t i = 0; i < units_size; i++) {
+            free(units[i]);
+        }
 
-    for (size_t i = 0; i < units_size; i++) {
-        free(units[i]);
+        free(units);
     }
-
-    free(units);
 
     units_size = 0;
     units = NULL;
 
     plugin_filter_free(filter);
+    filter = NULL;
 
     free(path_sys_cgroup);
     path_sys_cgroup = NULL;

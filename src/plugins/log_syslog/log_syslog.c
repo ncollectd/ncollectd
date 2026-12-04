@@ -219,6 +219,7 @@ static void sl_log(const log_msg_t *msg, user_data_t *ud)
     sl_fmt_msg(&buf, msg);
     if (buf.ptr == NULL) {
         strbuf_destroy(&buf);
+        sl_in_log = false;
         return;
     }
 
@@ -273,6 +274,7 @@ static int sl_notification(const notification_t *n, user_data_t *ud)
     notification_marshal(&buf, n);
     if (buf.ptr == NULL) {
         strbuf_destroy(&buf);
+        sl_in_log = false;
         return 0;
     }
 
@@ -289,6 +291,8 @@ static int sl_notification(const notification_t *n, user_data_t *ud)
     }
 
     sl_in_log = false;
+
+    strbuf_destroy(&buf);
 
     return 0;
 }

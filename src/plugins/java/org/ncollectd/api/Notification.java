@@ -154,6 +154,7 @@ public class Notification
                 sb.append("\"").append(set.getValue()).append("\"");
                 i++;
             }
+            sb.append("}");
         }
 
         switch (this._severity) {

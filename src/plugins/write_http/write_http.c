@@ -39,7 +39,7 @@ struct wh_callback_s {
     bool log_http_error;
     int low_speed_limit;
     time_t low_speed_time;
-    int timeout;
+    cdtime_t timeout;
     cdtime_t flush_timeout;
     format_stream_metric_t format_metric;
     format_notification_t format_notification;
@@ -67,8 +67,9 @@ static size_t wh_curl_write_callback(char *ptr, __attribute__((unused)) size_t s
     wh_callback_t *cb = (wh_callback_t *)userdata;
     unsigned int len = 0;
 
-    if ((cb->response_buffer_pos + nmemb) > sizeof(cb->response_buffer))
-        len = sizeof(cb->response_buffer) - cb->response_buffer_pos;
+    /* Keep one byte for the terminating null byte. */
+    if ((cb->response_buffer_pos + nmemb) > (sizeof(cb->response_buffer) - 1))
+        len = (sizeof(cb->response_buffer) - 1) - cb->response_buffer_pos;
     else
         len = nmemb;
 
@@ -77,7 +78,7 @@ static size_t wh_curl_write_callback(char *ptr, __attribute__((unused)) size_t s
 
     memcpy(cb->response_buffer + cb->response_buffer_pos, ptr, len);
     cb->response_buffer_pos += len;
-    cb->response_buffer[sizeof(cb->response_buffer) - 1] = '\0';
+    cb->response_buffer[cb->response_buffer_pos] = '\0';
 
     /* Always return nmemb even if we write less so libcurl won't throw an error */
     return nmemb;
@@ -100,6 +101,10 @@ static int wh_post(wh_callback_t *cb, char *data, size_t data_len)
     if ((data == NULL) || (data_len == 0))
         return 0;
 
+    /* Discard the response of the previous request. */
+    cb->response_buffer_pos = 0;
+    cb->response_buffer[0] = '\0';
+
     size_t post_data_len = 0;
     char *post_data = compress(cb->compress, data, data_len, &post_data_len);
     if (post_data == NULL)
@@ -110,6 +115,7 @@ static int wh_post(wh_callback_t *cb, char *data, size_t data_len)
     rcode = curl_easy_setopt(cb->curl, CURLOPT_URL, cb->location);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_URL failed: %s", curl_easy_strerror(rcode));
+        compress_free(cb->compress, post_data);
         return -1;
     }
 
@@ -118,6 +124,7 @@ static int wh_post(wh_callback_t *cb, char *data, size_t data_len)
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_POSTFIELDSIZE_LARGE failed: %s",
                      curl_easy_strerror(rcode));
+        compress_free(cb->compress, post_data);
         return -1;
     }
 
@@ -125,6 +132,7 @@ static int wh_post(wh_callback_t *cb, char *data, size_t data_len)
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_POSTFIELDS failed: %s",
                      curl_easy_strerror(rcode));
+        compress_free(cb->compress, post_data);
         return -1;
     }
 
@@ -132,6 +140,7 @@ static int wh_post(wh_callback_t *cb, char *data, size_t data_len)
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_WRITEFUNCTION failed: %s",
                      curl_easy_strerror(rcode));
+        compress_free(cb->compress, post_data);
         return -1;
     }
 
@@ -139,6 +148,7 @@ static int wh_post(wh_callback_t *cb, char *data, size_t data_len)
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_WRITEDATA failed: %s",
                      curl_easy_strerror(rcode));
+        compress_free(cb->compress, post_data);
         return -1;
     }
 
@@ -151,7 +161,7 @@ static int wh_post(wh_callback_t *cb, char *data, size_t data_len)
             .ptr = (label_pair_t[]) {{.name = "instance", .value = cb->name }},
             .num = 1,
         };
-        int rc = curl_stats_dispatch(cb->curl, cb->curl_stats_flags, "write_http", &labels);
+        int rc = curl_stats_dispatch(cb->curl, cb->curl_stats_flags, "write_http_", &labels);
         if (rc != 0)
             PLUGIN_ERROR("curl_stats_dispatch failed with status %d", rc);
     }
@@ -184,7 +194,7 @@ static int wh_callback_init(wh_callback_t *cb)
 
     if (cb->low_speed_limit > 0 && cb->low_speed_time > 0) {
         rcode = curl_easy_setopt(cb->curl, CURLOPT_LOW_SPEED_LIMIT,
-                                   (long)(cb->low_speed_limit * cb->low_speed_time));
+                                   (long)cb->low_speed_limit);
         if (rcode != CURLE_OK) {
             PLUGIN_ERROR("curl_easy_setopt CURLOPT_LOW_SPEED_LIMIT failed: %s",
                          curl_easy_strerror(rcode));
@@ -200,7 +210,7 @@ static int wh_callback_init(wh_callback_t *cb)
 
 #ifdef HAVE_CURLOPT_TIMEOUT_MS
     if (cb->timeout > 0) {
-        rcode = curl_easy_setopt(cb->curl, CURLOPT_TIMEOUT_MS, (long)cb->timeout);
+        rcode = curl_easy_setopt(cb->curl, CURLOPT_TIMEOUT_MS, (long)CDTIME_T_TO_MS(cb->timeout));
         if (rcode != CURLE_OK) {
             PLUGIN_ERROR("curl_easy_setopt CURLOPT_TIMEOUT_MS failed: %s",
                          curl_easy_strerror(rcode));
@@ -663,7 +673,7 @@ static int wh_config_instance(config_item_t *ci)
         } else if (strcasecmp("low-speed-limit", child->key) == 0) {
             status = cf_util_get_int(child, &cb->low_speed_limit);
         } else if (strcasecmp("timeout", child->key) == 0) {
-            status = cf_util_get_int(child, &cb->timeout);
+            status = cf_util_get_cdtime(child, &cb->timeout);
         } else if (strcasecmp("log-http-error", child->key) == 0) {
             status = cf_util_get_boolean(child, &cb->log_http_error);
         } else if (strcasecmp("header", child->key) == 0) {

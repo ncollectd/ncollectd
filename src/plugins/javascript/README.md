@@ -395,6 +395,7 @@ The following functions are provided to javascript modules:
 > Write and notification callbacks cannot be unregistered from a write or
 > notification callback, and while they are being unregistered other callbacks
 > of the script can run.
+> An init, config or shutdown callback cannot unregister itself while it is running.
 
 **error, warning, notice, info, debug**(*message*\[, ...])
 

@@ -9,8 +9,8 @@
 .Bd -literal -compact
 \fBload-plugin\fP iptables
 \fBplugin\fP iptables {
-    \fBchain\fP \fIfable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
-    \fBchain6\fP \fIfable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
+    \fBchain\fP \fItable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
+    \fBchain6\fP \fItable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
 }
 .Ed
 .Sh DESCRIPTION
@@ -27,8 +27,8 @@ or networks, dropped packets and much more.
 .Pp
 The plugin support the following options:
 .Bl -tag -width Ds
-.It \fBchain\fP \fIfable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
-.It \fBchain6\fP \fIfable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
+.It \fBchain\fP \fItable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
+.It \fBchain6\fP \fItable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
 Select the iptables/ip6tables filter rules to count packets and bytes from.
 .Pp
 If only \fItable\fP and \fIchain\fP are given, this plugin will collect

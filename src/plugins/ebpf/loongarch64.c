@@ -39,7 +39,7 @@ struct type t_reg_t = {
 };
 
 struct tfield f_pt_regs_fields[] = {
-    { .name = "pc",    .type = &t_reg_t },
+    { .name = "zero",  .type = &t_reg_t },
     { .name = "ra",    .type = &t_reg_t },
     { .name = "tp",    .type = &t_reg_t },
     { .name = "sp",    .type = &t_reg_t },
@@ -71,6 +71,14 @@ struct tfield f_pt_regs_fields[] = {
     { .name = "s6",    .type = &t_reg_t },
     { .name = "s7",    .type = &t_reg_t },
     { .name = "s8",    .type = &t_reg_t },
+    { .name = "orig_a0",      .type = &t_reg_t },
+    { .name = "csr_era",      .type = &t_reg_t },
+    { .name = "csr_badvaddr", .type = &t_reg_t },
+    { .name = "csr_crmd",     .type = &t_reg_t },
+    { .name = "csr_prmd",     .type = &t_reg_t },
+    { .name = "csr_euen",     .type = &t_reg_t },
+    { .name = "csr_ecfg",     .type = &t_reg_t },
+    { .name = "csr_estat",    .type = &t_reg_t },
 
     { .type = NULL }
 };
@@ -110,7 +118,7 @@ const char *arch_register_argument(int num)
 
 const char *arch_register_pc(void)
 {
-    return "pc";
+    return "csr_era";
 }
 
 const char *arch_register_return(void)

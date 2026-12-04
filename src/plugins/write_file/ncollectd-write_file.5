@@ -22,8 +22,7 @@ The \fBwrite_file\fP plugin writes the metrics to a file.
 .Pp
 The plugin has the following options:
 .Bl -tag -width Ds
-.It .Bl -tag -width Ds
-\fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|remote\fP
+.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
 Selects the format in which metrics are written.
 .Bl -tag -width Ds
 .It \fBinfluxdb\fP [\fIsec|msec|usec|nsec\fP]
@@ -51,7 +50,7 @@ If set to \fInotifications\fP the plugin will handle notifications.
 .It \fBfile\fP "\fIfile-name\fP"
 If the filename is \fIstderr\fP the metrics are send to standard error,
 if the filename is \fIstdout\fP the metrics are send to standard output.
-If the option \fBfile\fP is not set the metrics are send to the standard output.
+If the option \fBfile\fP is not set the metrics are send to the standard error.
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

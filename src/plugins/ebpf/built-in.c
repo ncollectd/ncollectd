@@ -152,7 +152,10 @@ static int env_rewrite(__attribute__((unused)) const struct func *func, struct n
     errno = 0;
     strtoll(val, &end, 0);
     if (!errno && !*end) {
-        new = node_num(&n->loc, strdup(val));
+        /* node_num() does not take the ownership of the string */
+        char *num = strdup(val);
+        new = num ? node_num(&n->loc, num) : NULL;
+        free(num);
     } else {
     string:
         new = node_string(&n->loc, strdup(val ? val : ""));

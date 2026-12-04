@@ -43,7 +43,8 @@ static int log_gelf_send_chunked (log_gelf_t *ctx, uint8_t *msg, size_t msg_size
     header[0] = 0x1e;
     header[1] = 0x0f;
     memcpy (header+2, &messageid, 8);
-    header[10] = chunks;
+    /* Sequence number (byte 10) and sequence count (byte 11) */
+    header[11] = chunks;
 
     struct iovec iov[2];
     iov[0].iov_base = header;
@@ -56,7 +57,7 @@ static int log_gelf_send_chunked (log_gelf_t *ctx, uint8_t *msg, size_t msg_size
 
     size_t offset = 0;
     for (uint8_t n = 0; n < chunks; n++) {
-        header[11] = n;
+        header[10] = n;
 
         iov[1].iov_base = msg + offset;
         if ((msg_size - offset) < ctx->pckt_size) {
@@ -77,7 +78,9 @@ static int log_gelf_send_chunked (log_gelf_t *ctx, uint8_t *msg, size_t msg_size
 static int log_gelf_send(log_gelf_t *ctx, char *msg, size_t msg_size)
 {
     if (ctx->compress) {
-        size_t zdata_size = msg_size + 12;
+        /* Worst case: gzip header (10) + stored blocks overhead (5 + 2) +
+         * pending bits, crc and length written by slz_finish (12). */
+        size_t zdata_size = msg_size + 32;
         uint8_t *zdata = malloc(zdata_size);
         if (zdata == NULL) {
             PLUGIN_ERROR("malloc failed.");
@@ -97,7 +100,7 @@ static int log_gelf_send(log_gelf_t *ctx, char *msg, size_t msg_size)
         zsize += slz_finish(&stream, zdata+zsize);
 
         int status = 0;
-        if (msg_size > ctx->pckt_size) {
+        if ((size_t)zsize > ctx->pckt_size) {
             status = log_gelf_send_chunked(ctx, zdata, zsize);
         } else {
             status = send(ctx->fd, zdata, zsize, MSG_DONTWAIT | MSG_NOSIGNAL);
@@ -111,6 +114,9 @@ static int log_gelf_send(log_gelf_t *ctx, char *msg, size_t msg_size)
 
         return 0;
     }
+
+    if (msg_size > ctx->pckt_size)
+        return log_gelf_send_chunked(ctx, (uint8_t *)msg, msg_size);
 
     return send(ctx->fd, msg, msg_size, MSG_DONTWAIT | MSG_NOSIGNAL);
 }
@@ -218,7 +224,7 @@ static int log_gelf_fmt_notification(strbuf_t *buf, const notification_t *n)
     status |= xson_render_key_string(&r, "level");
     status |= xson_render_integer(&r, 6);
 
-    status |= xson_render_key_string(&r, "severiry");
+    status |= xson_render_key_string(&r, "_severity");
     switch (n->severity) {
     case NOTIF_FAILURE:
         status |= xson_render_string(&r, "failure");
@@ -249,6 +255,7 @@ static int log_gelf_fmt_notification(strbuf_t *buf, const notification_t *n)
         status |= xson_render_string(&r, pair->value);
     }
 
+    bool short_message = false;
     for (size_t i = 0; i < n->annotation.num ; i++) {
         label_pair_t *pair = &n->annotation.ptr[i];
         struct iovec iov[2] = {
@@ -259,10 +266,17 @@ static int log_gelf_fmt_notification(strbuf_t *buf, const notification_t *n)
         if (strcmp(pair->name, "summary") == 0) {
             status |= xson_render_key_string(&r, "short_message");
             status |= xson_render_string(&r, pair->value);
+            short_message = true;
         }
 
         status |= xson_render_key_iov(&r, iov, 2);
         status |= xson_render_string(&r, pair->value);
+    }
+
+    /* The field short_message is mandatory in GELF. */
+    if (!short_message) {
+        status |= xson_render_key_string(&r, "short_message");
+        status |= xson_render_string(&r, n->name != NULL ? n->name : "notification");
     }
 
     status |= xson_render_map_close(&r);
@@ -319,6 +333,7 @@ static int log_gelf_config_instance(config_item_t *ci)
         PLUGIN_ERROR("calloc failed.");
         return -1;
     }
+    ctx->fd = -1;
 
     int status = cf_util_get_string(ci, &ctx->instance);
     if (status != 0) {
@@ -361,6 +376,12 @@ static int log_gelf_config_instance(config_item_t *ci)
     }
 
     if (status != 0) {
+        log_gelf_free(ctx);
+        return -1;
+    }
+
+    if ((ctx->pckt_size < 1) || (ctx->pckt_size > 65507)) {
+        PLUGIN_ERROR("invalid packet-size must be between 1 and 65507.");
         log_gelf_free(ctx);
         return -1;
     }

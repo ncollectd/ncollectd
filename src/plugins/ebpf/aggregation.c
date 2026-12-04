@@ -294,8 +294,10 @@ static int quantize_type_infer(__attribute__((unused)) const struct func *func, 
 
     struct type *array = type_array_of(&t_uint, type_sizeof(t) * 8);
 
+    /* The typedef carries the type of the argument in 'priv': it can only be
+     * shared by the aggregations of arguments with the same type. */
     char *type_name;
-    if (asprintf(&type_name, "quantize_%s_t", n->sym->name) < 0)
+    if (asprintf(&type_name, "quantize_%p_t", (void *)arg->sym->type) < 0)
         return -ENOMEM;
 
     n->sym->type = type_typedef(array, type_name);

@@ -498,7 +498,7 @@ static void dns_rr_reset(dns_rr_t *rr)
         return;
 
     if (rr->host)
-        free(rr->host);
+        ares_free_string(rr->host);
 
     switch (rr->type) {
     case T_CNAME:

@@ -32,7 +32,7 @@ Available configuration options:
 The default encoding for Unicode objects you pass to ncollectd.
 If you omit this option it will default to \fBascii\fP on \fIPython 2\fP.
 On \fIPython 3\fP it will always be \fButf-8\fP, as this function was removed,
-so this will be silently ignored.
+so using this option is a configuration error.
 .Pp
 These defaults are hardcoded in Python and will ignore everything else,
 including your locale.
@@ -47,7 +47,7 @@ If a Python script throws an exception it will be logged by ncollectd with the
 name of the exception and the message.
 If you set this option to true it will also log the full stacktrace just like
 the default output of an interactive Python interpreter.
-This does not apply to the CollectError exception, which will never log a
+This does not apply to the NCollectdError exception, which will never log a
 stacktrace.
 .Pp
 This should probably be set to false most of the time but is very useful for
@@ -329,7 +329,7 @@ See \fBclass Metric\fP.
 .El
 .It \fBMetricCounterULong\fP
 .Bd -literal
-    class MetricCounterUlong(value[, labels][, time][, interval])
+    class MetricCounterULong(value[, labels][, time][, interval])
 .Ed
 .Bl -tag -width Ds
 .It \fBvalue\fP
@@ -381,9 +381,9 @@ See \fBclass Metric\fP.
 .It \fBinterval\fP
 See \fBclass Metric\fP.
 .El
-.It \fBMetricHistorgram\fP
+.It \fBMetricHistogram\fP
 .Bd -literal
-    class MetricHistorgram(sum, buckets[, labels][, time][, interval])
+    class MetricHistogram(sum, buckets[, labels][, time][, interval])
 .Ed
 .Bl -tag -width Ds
 .It \fBsum\fP
@@ -395,9 +395,9 @@ See \fBclass Metric\fP.
 .It \fBinterval\fP
 See \fBclass Metric\fP.
 .El
-.It \fBMetricGaugeHistorgram\fP
+.It \fBMetricGaugeHistogram\fP
 .Bd -literal
-    class MetricGaugeHistorgram(sum, buckets[, labels][, time][, interval])
+    class MetricGaugeHistogram(sum, buckets[, labels][, time][, interval])
 .Ed
 .Bl -tag -width Ds
 .It \fBsum\fP
@@ -465,7 +465,7 @@ The severity of this notification.
 Assign or compare to \fBNOTIF_FAILURE\fP, \fBNOTIF_WARNING\fP or
 \fBNOTIF_OKAY\fP.
 .It \fBtime\fP
-.It \fBlabel\fP
+.It \fBlabels\fP
 .It \fBannotations\fP
 .El
 .El
@@ -528,7 +528,7 @@ The arguments are \fIseverity\fP and \fImessage\fP.
 The severity is an integer and small for important messages and high for less
 important messages.
 The least important level is \fBLOG_DEBUG\fP, the most important level
-is \fBLOG_ERR\fP.
+is \fBLOG_ERROR\fP.
 In between there are (from least to most important): \fBLOG_INFO\fP,
 \fBLOG_NOTICE\fP, and \fBLOG_WARNING\fP.
 \fImessage\fP is simply a string \fBwithout\fP a newline at the end.

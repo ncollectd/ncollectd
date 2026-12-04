@@ -207,7 +207,8 @@ static metric_family_t fams[FAM_ZRAM_MAX] = {
 };
 
 static exclist_t excl_device;
-static uint64_t pagesize;
+/* The values of bd_stat are always in units of 4K bytes. */
+#define ZRAM_BD_STAT_UNIT 4096
 
 static int zram_read_device_stat(int dirfd, const char *device)
 {
@@ -225,7 +226,8 @@ static int zram_read_device_stat(int dirfd, const char *device)
     char *fields[15];
     int fields_num = strsplit(line, fields, STATIC_ARRAY_SIZE(fields));
 
-    if (unlikely(fields_num < 15))
+    /* The discard fields are only available since Linux 4.18. */
+    if (unlikely(fields_num < 11))
         return -1;
 
     uint64_t value = 0;
@@ -267,6 +269,10 @@ static int zram_read_device_stat(int dirfd, const char *device)
         metric_family_append(&fams[FAM_ZRAM_TIME_IN_QUEUE_SECONDS],
                              VALUE_COUNTER_FLOAT64(((double)value)/1000.0), NULL,
                              &LABEL_PAIR_CONST("device", device), NULL);
+
+    if (fields_num < 15)
+        return 0;
+
     if (strtouint(fields[11], &value) == 0)
         metric_family_append(&fams[FAM_ZRAM_DISCARD_IOS], VALUE_COUNTER(value), NULL,
                              &LABEL_PAIR_CONST("device", device), NULL);
@@ -338,7 +344,8 @@ static int zram_read_device_mm_stat(int dirfd, const char *device)
     char *fields[8];
     int fields_num = strsplit(line, fields, STATIC_ARRAY_SIZE(fields));
 
-    if (unlikely(fields_num < 8))
+    /* The huge_pages field is only available since Linux 4.18. */
+    if (unlikely(fields_num < 7))
         return -1;
 
     uint64_t value = 0;
@@ -364,7 +371,7 @@ static int zram_read_device_mm_stat(int dirfd, const char *device)
     if (strtouint(fields[6], &value) == 0)
         metric_family_append(&fams[FAM_ZRAM_COMPACTED_PAGES], VALUE_COUNTER(value), NULL,
                              &LABEL_PAIR_CONST("device", device), NULL);
-    if (strtouint(fields[7], &value) == 0)
+    if ((fields_num > 7) && (strtouint(fields[7], &value) == 0))
         metric_family_append(&fams[FAM_ZRAM_HUGE_PAGES], VALUE_GAUGE(value), NULL,
                              &LABEL_PAIR_CONST("device", device), NULL);
 
@@ -395,15 +402,15 @@ static int zram_read_device_bd_stat(int dirfd, const char *device)
 
     if (strtouint(fields[0], &value) == 0)
         metric_family_append(&fams[FAM_ZRAM_BACKING_BYTES],
-                             VALUE_GAUGE(value * pagesize), NULL,
+                             VALUE_GAUGE(value * ZRAM_BD_STAT_UNIT), NULL,
                              &LABEL_PAIR_CONST("device", device), NULL);
     if (strtouint(fields[1], &value) == 0)
         metric_family_append(&fams[FAM_ZRAM_BACKING_READ_BYTES],
-                             VALUE_COUNTER(value * pagesize), NULL,
+                             VALUE_COUNTER(value * ZRAM_BD_STAT_UNIT), NULL,
                              &LABEL_PAIR_CONST("device", device), NULL);
     if (strtouint(fields[2], &value) == 0)
         metric_family_append(&fams[FAM_ZRAM_BACKING_WRITTEN_BYTES],
-                             VALUE_COUNTER(value * pagesize), NULL,
+                             VALUE_COUNTER(value * ZRAM_BD_STAT_UNIT), NULL,
                              &LABEL_PAIR_CONST("device", device), NULL);
 
     return 0;
@@ -462,8 +469,6 @@ static int zram_init(void)
         PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
-
-    pagesize = sysconf(_SC_PAGESIZE);
 
     return 0;
 }

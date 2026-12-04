@@ -153,6 +153,8 @@ static int write_psql_check_connection(psql_database_t *db)
         }
 
         db->proto_version = PQprotocolVersion(db->conn);
+        /* the pending transaction (if any) died with the old connection */
+        db->next_commit = 0;
     }
 
     db->server_version = PQserverVersion(db->conn);
@@ -451,7 +453,7 @@ static int write_psql_metric_str(psql_database_t *db, strbuf_t *buf,
     }
 
     size_t metric_len = strbuf_len(buf);
-    strbuf_putchar(buf, ' ');
+    status |= strbuf_putchar(buf, ' ');
 
     if (((labels1 != NULL) && (labels1->num > 0)) || ((labels2 != NULL) && (labels2->num > 0))) {
         size_t n = 0;

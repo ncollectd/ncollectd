@@ -994,6 +994,7 @@ static int redfish_config_get_uint64_array (const config_item_t *ci,
         values[i] = (uint64_t)ci->values[i].value.number;
     }
 
+    free(*ret_values);
     *ret_values = values;
     *ret_size = ci->values_num;
 

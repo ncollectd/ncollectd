@@ -36,6 +36,6 @@ struct ksyms *ksyms_new(void);
 
 #define ksyms_foreach(_sym, _ks)                    \
     for ((_sym) = &(_ks)->cache->sym[1];                \
-         (_sym) < &(_ks)->cache->sym[(_ks)->cache->hdr.n_syms - 2]; \
+         (_sym) < &(_ks)->cache->sym[(_ks)->cache->hdr.n_syms - 1]; \
          (_sym)++)
 

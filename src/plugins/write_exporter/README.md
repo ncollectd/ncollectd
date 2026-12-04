@@ -43,7 +43,7 @@ The following options are accepted within each **instance** block:
 **port** *port*
 
 > Port the embedded webserver should listen on.
-> Defaults to B9103.
+> Defaults to 9103.
 
 **staleness-delta** *seconds*
 

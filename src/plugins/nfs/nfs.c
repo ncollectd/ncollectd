@@ -383,7 +383,7 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
     },
     [FAM_NFS_MOUNT_XPTR_LOCAL_IDLE_SECONDS] = {
         .name = "system_nfs_mount_xptr_local_idle_seconds",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_NFS_MOUNT_XPTR_LOCAL_SENDS] = {
@@ -548,7 +548,7 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
     },
     [FAM_NFS_MOUNT_XPTR_RDMA_IDLE_SECONDS] = {
         .name = "system_nfs_mount_xptr_rdma_idle_seconds",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_NFS_MOUNT_XPTR_RDMA_SENDS] = {
@@ -913,7 +913,7 @@ static void nfs_read_mountstats_xprt(char *line, nfs_mountstats_t *nfs, label_se
         metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_CONNECT_JIFFIES],
                              VALUE_COUNTER(atoull(fields[4])), labels, NULL);
         metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_IDLE_SECONDS],
-                             VALUE_COUNTER(atoull(fields[5])), labels, NULL);
+                             VALUE_GAUGE(atoull(fields[5])), labels, NULL);
         metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_SENDS],
                              VALUE_COUNTER(atoull(fields[6])), labels, NULL);
         metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_RECVS],
@@ -994,7 +994,7 @@ static void nfs_read_mountstats_xprt(char *line, nfs_mountstats_t *nfs, label_se
         metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_CONNECT_JIFFIES],
                              VALUE_COUNTER(atoull(fields[5])), labels, NULL);
         metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_IDLE_SECONDS],
-                             VALUE_COUNTER(atoull(fields[6])), labels, NULL);
+                             VALUE_GAUGE(atoull(fields[6])), labels, NULL);
         metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_SENDS],
                              VALUE_COUNTER(atoull(fields[7])), labels, NULL);
         metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_RECVS],
@@ -1094,6 +1094,7 @@ static void nfs_read_mountstats_ops(char *line, nfs_mountstats_t *nfs, label_set
 static int nfs_read_mountstats_device(FILE *fh, nfs_mountstats_t *nfs, label_set_t *labels)
 {
     char line[4096];
+    bool xprt_seen = false;
     while (fgets(line, sizeof(line), fh) != NULL) {
         char *str = line;
         while ((*str == ' ') || (*str == '\t')) str++;
@@ -1110,7 +1111,11 @@ static int nfs_read_mountstats_device(FILE *fh, nfs_mountstats_t *nfs, label_set
         } else if (strncmp(str, "fsc:", strlen("fsc:")) == 0) {
             nfs_read_mountstats_fsc(str, nfs, labels);
         } else if (strncmp(str, "xprt:", strlen("xprt:")) == 0) {
-            nfs_read_mountstats_xprt(str, nfs, labels);
+            /* With nconnect or multipath there is one line per transport,
+               all of them would have the same labels: use only the first one. */
+            if (!xprt_seen)
+                nfs_read_mountstats_xprt(str, nfs, labels);
+            xprt_seen = true;
         } else if (strncmp(str, "per-op statistics", strlen("per-op statistics")) == 0) {
             char *rline = NULL;
             while ((rline = fgets(line, sizeof(line), fh)) != NULL) {

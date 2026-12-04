@@ -21,7 +21,7 @@ enum {
 static metric_family_t fams_rt_cache[FAM_RT_CACHE_MAX] = {
     [FAM_RT_CACHE_ENTRIES] = {
         .name = "system_rt_cache_entries",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of entries in routing cache.",
     },
     [FAM_RT_CACHE_IN_SLOW_TOT] = {
@@ -72,7 +72,6 @@ typedef struct {
 } field_fam_t;
 
 static field_fam_t field_fam[] = {
-    {  0, FAM_RT_CACHE_ENTRIES        },
     {  2, FAM_RT_CACHE_IN_SLOW_TOT    },
     {  3, FAM_RT_CACHE_IN_SLOW_MC     },
     {  4, FAM_RT_CACHE_IN_NO_ROUTE    },
@@ -101,12 +100,21 @@ static int rt_cache_read(void)
         return -1;
     }
 
+    bool entries_found = false;
     char *fields[17];
     for (int ncpu = 0; fgets(buffer, sizeof(buffer), fh) != NULL ; ncpu++) {
         int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
 
         if (fields_num < 17)
             continue;
+
+        /* The number of entries is global: the kernel repeats it in every cpu line. */
+        if (!entries_found) {
+            uint64_t entries = (uint64_t)strtoull(fields[0], NULL, 16);
+            metric_family_append(&fams_rt_cache[FAM_RT_CACHE_ENTRIES],
+                                 VALUE_GAUGE(entries), NULL, NULL);
+            entries_found = true;
+        }
 
         char cpu[64];
         ssnprintf(cpu, sizeof(cpu), "%d", ncpu);

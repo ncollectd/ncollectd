@@ -43,7 +43,7 @@ collection only of specific disks.
 > If the attribute is not defined for the given device, the default name is used.
 > Example:
 
-> > UdevNameAttr "DM\_NAME"
+> > udev-name-attr "DM\_NAME"
 
 > Please note that using an attribute that does not differentiate between the
 > whole disk and its particular partitions (like **ID\_SERIAL**) will result in

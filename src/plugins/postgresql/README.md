@@ -70,8 +70,9 @@ installation.
 
 > The **instance** block defines one PostgreSQL database for which to collect
 > statistics.
-> It accepts a single mandatory argument which specifies the database name.
-> None of the other options are required.
+> It accepts a single mandatory argument which specifies the name of the
+> instance, used as the value of the **instance** label.
+> The **database** option is mandatory, none of the other options are required.
 > PostgreSQL will use default values as documented in the section
 > "CONNECTING TO A DATABASE" in the
 > psql(1)

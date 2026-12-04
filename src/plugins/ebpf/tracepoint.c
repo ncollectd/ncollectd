@@ -75,6 +75,12 @@ static int tracepoint_dyn_rewrite(__attribute__((unused)) const struct func *fun
                                   __attribute__((unused)) struct ply_probe *pb)
 {
     struct node *arg = n->expr.args;
+    if (arg == NULL) {
+        PLUGIN_ERROR("%s: '%s' requires a dynamic data pointer (__data_loc) argument.",
+                     STRNODELOC(n), STRNODE(n));
+        return -EINVAL;
+    }
+
     if (node_is(arg, "ctx"))
         return 0;
 
@@ -322,6 +328,8 @@ static int tracepoint_parse(struct ply_probe *pb)
         if (err < 0) {
             free(line);
             fclose(fmt);
+            for (int i = 0; i < (n - 1); i++)
+                free(t->sou.fields[i].name);
             free(t->sou.fields);
             t->sou.fields = NULL;
             return err;
@@ -356,16 +364,33 @@ static int tracepoint_attach(struct ply_probe *pb)
 static int tracepoint_detach(struct ply_probe *pb)
 {
     struct tracepoint *tp = pb->provider_data;
-    free(tp->data_func.type->ptr.type);
+    struct type *t = tp->data_func.type->ptr.type;
+
+    if (tp->evfd >= 0) {
+        if (tp->evfd == pb->ply->group_fd)
+            pb->ply->group_fd = -1;
+        close(tp->evfd);
+    }
+
+    if (t->sou.fields != NULL) {
+        tfields_foreach(f, t->sou.fields) {
+            free(f->name);
+        }
+        free(t->sou.fields);
+    }
+
+    free(t);
     free(tp->data_func.type);
     free(tp->path);
     free(tp);
+    pb->provider_data = NULL;
     return 0;
 }
 
 static int tracepoint_probe(struct ply_probe *pb)
 {
     struct tracepoint *tp = xcalloc(1, sizeof(*tp));
+    tp->evfd = -1;
     pb->provider_data = tp;
 
     const char *name = strchr(pb->probe, ':');

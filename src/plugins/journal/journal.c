@@ -22,7 +22,7 @@ typedef struct {
     pthread_t thread_id;
     pthread_mutex_t lock;
     bool thread_created;
-    bool thread_running;
+    atomic_bool thread_running;
 } journal_t;
 
 #define JOURNAL_REOPEN_DELAY 10
@@ -103,8 +103,6 @@ static void *journal_thread_read(void *data)
 {
     journal_t *ctx = data;
 
-    ctx->thread_running = true;
-
     while (ctx->thread_running) {
         if (ctx->journal == NULL) {
             if (journal_open(ctx) != 0) {
@@ -158,20 +156,15 @@ static int journal_read(user_data_t *ud)
 {
     journal_t *ctx = ud->data;
 
-    if (!ctx->thread_running) {
-        int status = plugin_thread_create(&ctx->thread_id, journal_thread_read, ctx, "journal");
-        if (status != 0) {
-            PLUGIN_ERROR("pthread_create() failed.");
-            return -1;
-        }
-        return 0;
-    }
-
     /* The thread is created here and not in the config callback because
      * the threads do not survive the fork() when the daemon is daemonized. */
     if (!ctx->thread_created) {
+        /* Set the flag before starting the thread, otherwise a shutdown
+         * racing with the thread startup would be overwritten by it. */
+        ctx->thread_running = true;
         int status = plugin_thread_create(&ctx->thread_id, journal_thread_read, ctx, "journal");
         if (status != 0) {
+            ctx->thread_running = false;
             PLUGIN_ERROR("pthread_create() failed: %s", STRERROR(status));
             return -1;
         }
@@ -233,8 +226,11 @@ static int journal_config_instance(config_item_t *ci)
         return status;
 
     journal_t *journal  = calloc(1, sizeof(*journal));
-    if (journal == NULL)
+    if (journal == NULL) {
+        PLUGIN_ERROR("calloc failed.");
+        free(name);
         return -1;
+    }
     journal->name = name;
 
     pthread_mutex_init(&journal->lock, NULL);

@@ -213,7 +213,7 @@ static int cups_read_instance(user_data_t *user_data)
             return 0;
         }
 
-        httpSetTimeout(ins->http, CDTIME_T_TO_MS(ins->timeout), NULL, NULL);
+        httpSetTimeout(ins->http, CDTIME_T_TO_DOUBLE(ins->timeout), NULL, NULL);
     } else {
         if (httpReconnect2(ins->http, CDTIME_T_TO_MS(ins->timeout), NULL)) {
             metric_family_append(&ins->fams[FAM_CUPS_UP], VALUE_GAUGE(0), &ins->labels, NULL);

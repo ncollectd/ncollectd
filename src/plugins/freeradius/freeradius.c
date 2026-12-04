@@ -689,7 +689,7 @@ static int freeradius_read(user_data_t *user_data)
 
     /* Restore the length in network byte order to verify the authenticators. */
     hdr->length = htons(hdr->length);
-    if (!freeradius_verify_response(resp, (size_t)rsize, pkt.hdr.vector,
+    if (!freeradius_verify_response(resp, (size_t)ntohs(hdr->length), pkt.hdr.vector,
                                     ctx->secret, secret_len)) {
         PLUGIN_ERROR("Error in received packet: invalid authenticator.");
         goto error;
@@ -776,7 +776,7 @@ error:
 
     metric_family_append(&ctx->fams[FAM_FREERADIUS_UP], VALUE_GAUGE(0), &ctx->labels, NULL);
 
-    plugin_dispatch_metric_family(&ctx->fams[FAM_FREERADIUS_UP], 0);
+    plugin_dispatch_metric_family_filtered(&ctx->fams[FAM_FREERADIUS_UP], ctx->filter, 0);
 
     return 0;
 }

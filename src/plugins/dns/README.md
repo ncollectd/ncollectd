@@ -208,7 +208,7 @@ The following options are accepted within each **instance** block:
 
 > > **response.opcode**
 
-> > **response.query.length**
+> > **response.question.length**
 
 > > > **name**
 

@@ -94,6 +94,14 @@
 #define HAVE_VIR_DOMAIN_MEMORY_STAT_HUGETLB_PGFAIL 1
 #endif
 
+#if LIBVIR_CHECK_VERSION(8, 5, 0)
+#define HAVE_DOM_REASON_RUNNING_POSTCOPY_FAILED 1
+#endif
+
+#if LIBVIR_CHECK_VERSION(9, 2, 0)
+#define HAVE_DOM_REASON_PAUSED_API_ERROR 1
+#endif
+
 #endif
 
 enum {
@@ -911,6 +919,9 @@ static const char *domain_reasons[][DOMAIN_STATE_REASON_MAX_SIZE] = {
 #ifdef HAVE_DOM_REASON_POSTCOPY
         [VIR_DOMAIN_RUNNING_POSTCOPY]           = "running in post-copy migration mode",
 #endif
+#ifdef HAVE_DOM_REASON_RUNNING_POSTCOPY_FAILED
+        [VIR_DOMAIN_RUNNING_POSTCOPY_FAILED]    = "running in failed post-copy migration",
+#endif
     },
     [VIR_DOMAIN_BLOCKED] = {
         [VIR_DOMAIN_BLOCKED_UNKNOWN]            = "the reason is unknown",
@@ -940,6 +951,9 @@ static const char *domain_reasons[][DOMAIN_STATE_REASON_MAX_SIZE] = {
         [VIR_DOMAIN_PAUSED_POSTCOPY]            = "paused for post-copy migration",
         [VIR_DOMAIN_PAUSED_POSTCOPY_FAILED]     = "paused after failed post-copy",
 #endif
+#ifdef HAVE_DOM_REASON_PAUSED_API_ERROR
+        [VIR_DOMAIN_PAUSED_API_ERROR]           = "paused after failure to resume in a libvirt API call",
+#endif
     },
     [VIR_DOMAIN_SHUTDOWN] = {
         [VIR_DOMAIN_SHUTDOWN_UNKNOWN]           = "the reason is unknown",
@@ -962,7 +976,7 @@ static const char *domain_reasons[][DOMAIN_STATE_REASON_MAX_SIZE] = {
     },
     [VIR_DOMAIN_CRASHED] = {
         [VIR_DOMAIN_CRASHED_UNKNOWN]            = "the reason is unknown",
-#ifdef VIR_DOMAIN_CRASHED_PANICKED
+#ifdef HAVE_DOM_REASON_PAUSED_CRASHED
         [VIR_DOMAIN_CRASHED_PANICKED]           = "domain panicked",
 #endif
     },
@@ -1395,7 +1409,8 @@ static int get_vcpu_stats(virt_ctx_t *ctx, virDomainPtr domain, unsigned short n
         return -1;
     }
 
-    for (int i = 0; i < nr_virt_cpu; i++) {
+    /* virDomainGetVcpus returns the number of entries actually filled */
+    for (int i = 0; i < status; i++) {
         if (ctx->flags & COLLECT_VIRT_VCPU) {
             char cpu[ITOA_MAX];
             itoa(vinfo[i].number, cpu);
@@ -3049,6 +3064,7 @@ static int lv_config_instance(config_item_t *ci)
     }
 
     ctx->domain_event_cb_id = -1;
+    ctx->interface_format = if_name;
 
     memcpy(ctx->fams, fams_virt, sizeof(ctx->fams[0])*FAM_VIRT_MAX);
 

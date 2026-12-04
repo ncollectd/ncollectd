@@ -14,7 +14,7 @@
         \fBaddress-family\fP [\fIany|ipv4|ipv6\fP]
         \fBsource-address\fP \fIhost\fP
         \fBdevice\fP \fIname\fP
-        \fBttl\fP [\fI0-255\fP]
+        \fBttl\fP [\fI1-255\fP]
         \fBping-interval\fP \fIseconds\fP
         \fBinterval\fP \fIseconds\fP
         \fBsize\fP \fIsize\fP
@@ -50,7 +50,7 @@ Sets the source address to use.
 Sets the outgoing network device to be used.
 \fIname\fP has to specify an interface name.
 This might not be supported by all operating systems.
-.It \fBttl\fP [\fI0-255\fP]
+.It \fBttl\fP [\fI1-255\fP]
 Sets the Time-To-Live of generated ICMP packets.
 .It \fBping-interval\fP \fIseconds\fP
 Sets the interval in which to send ICMP echo packets to the configured hosts.

@@ -145,14 +145,21 @@ int tape_read(void)
         metric_family_append(&tape_fams[FAM_TAPE_WRITE_OPS], VALUE_COUNTER(write_ops), NULL,
                              &LABEL_PAIR_CONST("device", tape_name), NULL);
 
+        metric_family_append(&tape_fams[FAM_TAPE_READ_TIME],
+                             VALUE_COUNTER_FLOAT64((double)read_time/(double)1e9), NULL,
+                             &LABEL_PAIR_CONST("device", tape_name), NULL);
+        metric_family_append(&tape_fams[FAM_TAPE_WRITE_TIME],
+                             VALUE_COUNTER_FLOAT64((double)write_time/(double)1e9), NULL,
+                             &LABEL_PAIR_CONST("device", tape_name), NULL);
+
         ts->poll_count++;
         if (ts->poll_count <= 2)
             continue;
 
-        metric_family_append(&tape_fams[FAM_TAPE_READ_TIME],
-                             VALUE_COUNTERi_FLOAT64((double)ts->avg_read_time/(double)1e9), NULL,
+        metric_family_append(&tape_fams[FAM_TAPE_READ_WEIGHTED_TIME],
+                             VALUE_COUNTER_FLOAT64((double)ts->avg_read_time/(double)1e9), NULL,
                              &LABEL_PAIR_CONST("device", tape_name), NULL);
-        metric_family_append(&tape_fams[FAM_TAPE_WRITE_TIME],
+        metric_family_append(&tape_fams[FAM_TAPE_WRITE_WEIGHTED_TIME],
                              VALUE_COUNTER_FLOAT64((double)ts->avg_write_time/(double)1e9), NULL,
                              &LABEL_PAIR_CONST("device", tape_name), NULL);
     }

@@ -251,8 +251,9 @@ static int ply_unload_map(struct ply *ply)
     symtab_foreach(&ply->globals, symp) {
         sym = *symp;
 
-        if (sym->type->ttype != T_MAP)
-            continue;
+        /* Don't look at the type: it is NULL after a failed compilation
+         * and the types of a tracepoint are already freed by its detach.
+         * Only the maps that were created have a valid fd. */
 
         if (sym->mapfd >= 0) {
             close(sym->mapfd);
@@ -280,18 +281,19 @@ static int ply_unload_bpf(struct ply *ply)
 static int ply_unload_detach(struct ply *ply)
 {
     struct ply_probe *pb;
-    int err;
+    int err, ret = 0;
 
+    /* detach all the probes, also when one of them fails */
     ply_probe_foreach(ply, pb) {
         if (!pb->provider->detach)
             continue;
 
         err = pb->provider->detach(pb);
-        if (err)
-            return err;
+        if (err && !ret)
+            ret = err;
     }
 
-    return 0;
+    return ret;
 }
 
 int ply_unload(struct ply *ply)
@@ -331,6 +333,8 @@ static int ply_load_map(struct ply *ply)
                 PLUGIN_ERROR("Unable to create buffer '%s'.", sym->name);
                 return -EINVAL;
             }
+            /* released by symtab_reset() */
+            sym->free = buffer_free;
 
             if (!strcmp("stdbuf", sym->name))
                 ply->stdbuf = sym;

@@ -130,8 +130,10 @@ static int entropy_shutdown(void)
 #elif defined(KERNEL_NETBSD)
 static int entropy_shutdown(void)
 {
-    if (fd >= 0)
+    if (fd >= 0) {
         close(fd);
+        fd = -1;
+    }
     return 0;
 }
 #endif
@@ -140,7 +142,7 @@ void module_register(void)
 {
 #ifdef KERNEL_LINUX
     plugin_register_init("entropy", entropy_init);
-    plugin_register_shutdown("entropy", entropy_shutdown);
 #endif
+    plugin_register_shutdown("entropy", entropy_shutdown);
     plugin_register_read("entropy", entropy_read);
 }

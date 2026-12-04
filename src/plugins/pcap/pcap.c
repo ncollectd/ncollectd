@@ -328,7 +328,7 @@ static int handle_ipv6(nc_pcap_ctx_t *ctx, const struct ip6_hdr *ipv6, size_t le
 
         memcpy(&ext_hdr, (const char *)ipv6 + offset, sizeof(struct ip6_ext));
         nexthdr = ext_hdr.ip6e_nxt;
-        ext_hdr_len = (8 * (ntohs(ext_hdr.ip6e_len) + 1));
+        ext_hdr_len = (uint16_t)(8 * ((uint16_t)ext_hdr.ip6e_len + 1));
 
         /* This header is longer than the packets payload.. WTF? */
         if (ext_hdr_len > payload_len)
@@ -613,12 +613,17 @@ static int nc_pcap_loop(nc_pcap_ctx_t *ctx)
                               ctx->filter != NULL ? ctx->filter : PCAP_DNS_FILTER, 1, 0);
     if (status < 0) {
         PLUGIN_ERROR("pcap_compile failed: %s", get_pcap_error(ctx->pcap_obj, status));
+        pcap_close(ctx->pcap_obj);
+        ctx->pcap_obj = NULL;
         return status;
     }
 
     status = pcap_setfilter(ctx->pcap_obj, &fp);
+    pcap_freecode(&fp);
     if (status < 0) {
         PLUGIN_ERROR("pcap_setfilter failed: %s", get_pcap_error(ctx->pcap_obj, status));
+        pcap_close(ctx->pcap_obj);
+        ctx->pcap_obj = NULL;
         return status;
     }
 
@@ -664,6 +669,7 @@ static int nc_pcap_loop(nc_pcap_ctx_t *ctx)
         status = PCAP_ERROR_IFACE_NOT_UP;
 
     pcap_close(ctx->pcap_obj);
+    ctx->pcap_obj = NULL;
     return status;
 }
 

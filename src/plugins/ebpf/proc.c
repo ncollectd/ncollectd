@@ -165,7 +165,9 @@ static int kpid_ir_post(__attribute__((unused)) const struct func *func, struct 
     ir_init_sym(pb->ir, n->sym);
 
     ir_emit_insn(pb->ir, CALL(BPF_FUNC_get_current_pid_tgid), 0, 0);
-    ir_emit_insn(pb->ir, ALU64_IMM(BPF_AND, 0xffffffff), BPF_REG_0, 0);
+    /* a 32-bit move clears the upper half, the immediate of a 64-bit
+     * AND is sign extended and would keep it. */
+    ir_emit_insn(pb->ir, MOV32, BPF_REG_0, BPF_REG_0);
     ir_emit_reg_to_sym(pb->ir, n->sym, BPF_REG_0);
     return 0;
 }
@@ -205,7 +207,9 @@ static int uid_ir_post(__attribute__((unused)) const struct func *func, struct n
     ir_init_sym(pb->ir, n->sym);
 
     ir_emit_insn(pb->ir, CALL(BPF_FUNC_get_current_uid_gid), 0, 0);
-    ir_emit_insn(pb->ir, ALU64_IMM(BPF_AND, 0xffffffff), BPF_REG_0, 0);
+    /* a 32-bit move clears the upper half, the immediate of a 64-bit
+     * AND is sign extended and would keep it. */
+    ir_emit_insn(pb->ir, MOV32, BPF_REG_0, BPF_REG_0);
     ir_emit_reg_to_sym(pb->ir, n->sym, BPF_REG_0);
     return 0;
 }

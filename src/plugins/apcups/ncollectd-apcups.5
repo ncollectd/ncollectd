@@ -16,6 +16,9 @@
         \fBlabel\fP "\fIkey\fP" "\fIvalue\fP"
         \fBtimeout\fP \fIseconds\fP
         \fBinterval\fP \fIseconds\fP
+        \fBfilter\fP {
+            ...
+        }
     }
 }
 .Ed
@@ -59,6 +62,10 @@ By default, the configured \fBinterval\fP is used to set the timeout.
 .It \fBinterval\fP \fIseconds\fP
 Sets the interval (in seconds) in which the values will be collected.
 By default the global \fBinterval\fP setting will be used.
+.It \fBfilter\fP
+Configure a filter to modify or drop the metrics.
+See \fBFILTER CONFIGURATION\fP in
+.Xr ncollectd.conf 5 .
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

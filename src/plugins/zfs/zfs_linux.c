@@ -179,7 +179,11 @@ static int zfs_append_metric(char *buffer, size_t prefix_len, size_t buffer_len,
     if (fam->type == METRIC_TYPE_COUNTER) {
         value = VALUE_COUNTER(num);
     } else if (fam->type == METRIC_TYPE_GAUGE) {
-        value = VALUE_GAUGE(num);
+        /* KSTAT_DATA_INT32 and KSTAT_DATA_INT64 are signed values */
+        if ((data == '1') || (data == '3'))
+            value = VALUE_GAUGE((double)(int64_t)num);
+        else
+            value = VALUE_GAUGE(num);
     } else {
         return -1;
     }
@@ -216,7 +220,7 @@ static int zfs_read_proc_pool_objset(int dir_fd, const char *pool, const char *f
         { NULL,        false,  -1,                                  0}
     };
 
-    char buffer[256];
+    char buffer[512];
 
     int lineno = 0;
     char *fields[4];
@@ -224,14 +228,26 @@ static int zfs_read_proc_pool_objset(int dir_fd, const char *pool, const char *f
         lineno++;
         if (lineno < 3)
             continue;
+
+        size_t name_len = strlen("dataset_name");
+        if ((strncmp(buffer, "dataset_name", name_len) == 0) &&
+            ((buffer[name_len] == ' ') || (buffer[name_len] == '\t'))) {
+            /* The dataset name can contain spaces: take the rest of the line. */
+            char *ptr = buffer + name_len;
+            while ((*ptr == ' ') || (*ptr == '\t'))
+                ptr++;
+            if (*ptr != '7')
+                continue;
+            ptr++;
+            sstrncpy(dataset_name, strntrim(ptr, strlen(ptr)), sizeof(dataset_name));
+            continue;
+        }
+
         int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
         if (fields_num != 3)
             continue;
 
-        if (fields[1][0] == '7') {
-            if (strcmp(fields[0], "dataset_name") == 0)
-                sstrncpy(dataset_name, fields[2], sizeof(dataset_name));
-        } else if (fields[1][0] == '4') {
+        if (fields[1][0] == '4') {
             for (size_t i = 0; metrics[i].name != NULL; i++) {
                 if (strcmp(fields[0], metrics[i].name) == 0) {
                     int status = parse_uinteger(fields[2], &metrics[i].value);

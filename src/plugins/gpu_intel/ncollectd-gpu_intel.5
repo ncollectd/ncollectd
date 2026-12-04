@@ -13,6 +13,9 @@
     \fBlog-gpu-info\fP \fItrue|false\fP
     \fBmetrics-output\fP \fIstring\fP
     \fBsamples\fP \fIsamples\fP
+    \fBfilter\fP {
+        ...
+    }
 }
 .Ed
 .Sh DESCRIPTION
@@ -128,6 +131,10 @@ Most of the other metric values are either counters, or change much
 slower, and are read only at submit intervals.
 If collecting of the sampled values is disabled, it is better to
 set Samples to 1 (default).
+.It \fBfilter\fP
+Configure a filter to modify or drop the metrics.
+See \fBFILTER CONFIGURATION\fP in
+.Xr ncollectd.conf 5
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd  1 ,

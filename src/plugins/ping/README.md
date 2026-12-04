@@ -13,7 +13,7 @@ NCOLLECTD-PING(5) - File Formats Manual
 	        address-family [any|ipv4|ipv6]
 	        source-address host
 	        device name
-	        ttl [0-255]
+	        ttl [1-255]
 	        ping-interval seconds
 	        interval seconds
 	        size size
@@ -58,7 +58,7 @@ Available configuration options for a **instance** block:
 > *name* has to specify an interface name.
 > This might not be supported by all operating systems.
 
-**ttl** \[*0-255*]
+**ttl** \[*1-255*]
 
 > Sets the Time-To-Live of generated ICMP packets.
 

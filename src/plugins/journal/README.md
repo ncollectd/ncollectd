@@ -13,6 +13,7 @@ NCOLLECTD-JOURNAL(5) - File Formats Manual
 	        path path
 	        unit name
 	        interval seconds
+	        label key value
 	        match match {
 	            ...
 	        }
@@ -55,6 +56,11 @@ The **instance** block has the following options:
 
 > Configures the interval in which to read log lines.
 > Defaults to the plugin's default interval.
+
+**label** *key* *value*
+
+> Append the label *key*=*value* to the submitting metrics.
+> Can appear multiple times.
 
 **match** *match*
 

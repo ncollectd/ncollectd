@@ -459,11 +459,16 @@ int disk_init(void)
 int disk_shutdown(void)
 {
     free(path_proc_diskstats);
+    path_proc_diskstats = NULL;
 
 #ifdef HAVE_LIBUDEV_H
     if (handle_udev != NULL)
         udev_unref(handle_udev);
+    handle_udev = NULL;
 #endif
+
+    free(disk_conf_udev_name_attr);
+    disk_conf_udev_name_attr = NULL;
 
     diskstats_t *ds = disklist;
     while (ds != NULL) {

@@ -86,6 +86,12 @@ int conn_read(void)
         return -1;
     }
 
+    struct xinpgen *in_orig = (struct xinpgen *)buffer;
+    if ((in_orig->xig_len < sizeof(struct xinpgen)) || (in_orig->xig_len > buffer_len)) {
+        PLUGIN_ERROR("Invalid xinpgen header length.");
+        free(buffer);
+        return -1;
+    }
 
     size_t offset = in_orig->xig_len;
     while ((offset < buffer_len) && ((buffer_len - offset) >= sizeof(struct xinpgen))) {

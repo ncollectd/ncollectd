@@ -295,7 +295,7 @@ static metric_family_t fams[FAM_VM_MAX] = {
     [FAM_VM_PAGE_STEAL_DIRECT] = {
         .name = "system_vm_page_steal_direct",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Amount of reclaimed pages directly.",
     },
     [FAM_VM_PAGE_STEAL_KSWAPD] = {
         .name = "system_vm_page_steal_kswapd",
@@ -305,7 +305,7 @@ static metric_family_t fams[FAM_VM_MAX] = {
     [FAM_VM_PAGE_STEAL_KHUGEPAGED] = {
         .name = "system_vm_page_steal_khugepaged",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Amount of reclaimed pages directly.",
+        .help = "Amount of reclaimed pages by khugepaged.",
     },
     [FAM_VM_PAGE_STEAL_ANON] = {
         .name = "system_vm_page_steal_anon",
@@ -541,7 +541,7 @@ static metric_family_t fams[FAM_VM_MAX] = {
     [FAM_VM_COMPACT_FAIL] = {
         .name = "system_vm_compact_fail",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Incremented if the system compacted memory and freed a huge page for use.",
+        .help = "Incremented if the system tries to compact memory but failed.",
     },
     [FAM_VM_COMPACT_SUCCESS] = {
         .name = "system_vm_compact_success",

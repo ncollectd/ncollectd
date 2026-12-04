@@ -156,5 +156,12 @@ int interface_init(void)
 int interface_shutdown(void)
 {
     exclist_reset(&excl_interface);
+
+    numif = 0;
+    if (kc != NULL) {
+        kstat_close(kc);
+        kc = NULL;
+    }
+
     return 0;
 }

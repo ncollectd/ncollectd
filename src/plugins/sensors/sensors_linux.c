@@ -206,7 +206,6 @@ int ncsensors_read(void)
 #if SENSORS_API_VERSION >= 0x431
         } else if (fl->feature->type == SENSORS_FEATURE_HUMIDITY) {
             fam = &sensors_fams[FAM_SENSOR_HUMIDITY];
-            value = value / 100.0;
         } else if (fl->feature->type == SENSORS_FEATURE_INTRUSION) {
             fam = &sensors_fams[FAM_SENSOR_INTRUSION_ALARM];
 #endif

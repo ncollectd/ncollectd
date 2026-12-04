@@ -16,7 +16,7 @@ char *sensors_conffile = NULL;
 bool sensors_use_labels = false;
 plugin_filter_t *sensors_filter = NULL;
 
-metric_family_t fams[FAM_SENSOR_MAX] = {
+metric_family_t sensors_fams[FAM_SENSOR_MAX] = {
     [FAM_SENSOR_VOLTAGE_VOLTS] = {
         .name = "system_sensor_voltage_volts",
         .type = METRIC_TYPE_GAUGE,

@@ -769,7 +769,7 @@ static int chrony_request_daemon_stats(chrony_ctx_t *ctx)
                      "= %u, .ref_time = %u:%u:%u, .current_correction = %f, .last_offset "
                      "= %f, .rms_offset = %f, .freq_ppm = %f, .skew_ppm = %f, .root_delay "
                      "= %f, .root_dispersion = %f, .last_update_interval = %f",
-                     src_addr, ntohs(chrony_resp.body.tracking.f_ref_id),
+                     src_addr, ntohl(chrony_resp.body.tracking.f_ref_id),
                      ntohs(chrony_resp.body.tracking.f_stratum),
                      ntohs(chrony_resp.body.tracking.f_leap_status),
                      ntohl(chrony_resp.body.tracking.f_ref_time.tv_sec_high),
@@ -1017,7 +1017,7 @@ static int chrony_read(user_data_t *user_data)
             ctx->is_connected = false;
         }
         metric_family_append(&ctx->fams[FAM_CHRONY_UP], VALUE_GAUGE(0), &ctx->labels, NULL);
-        plugin_dispatch_metric_family(&ctx->fams[FAM_CHRONY_UP], 0);
+        plugin_dispatch_metric_family_filtered(&ctx->fams[FAM_CHRONY_UP], ctx->filter, 0);
         return 0;
     }
 

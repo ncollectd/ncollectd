@@ -1688,17 +1688,13 @@ static JSValue qjs_metric_generic_histogram_ctor(JSContext *ctx, JSValueConst ne
     }
 
     if (!JS_IsUndefined(argv[3]) && !JS_IsNull(argv[3])) {
-        double mtime = 0;
-        if (JS_ToFloat64(ctx, &mtime, argv[3]))
+        if (qjs_to_cdtime(ctx, &m->time, argv[3]))
             goto fail;
-        m->time = DOUBLE_TO_CDTIME_T(mtime);
     }
 
     if (!JS_IsUndefined(argv[4]) && !JS_IsNull(argv[4])) {
-        double minterval = 0;
-        if (JS_ToFloat64(ctx, &minterval, argv[4]))
+        if (qjs_to_cdtime(ctx, &m->interval, argv[4]))
             goto fail;
-        m->interval = DOUBLE_TO_CDTIME_T(minterval);
     }
 
     /* using new_target to get the prototype is necessary when the class is extended. */
@@ -1759,18 +1755,14 @@ static JSValue qjs_metric_generic_histogram_set(JSContext *ctx, JSValueConst thi
         return JS_EXCEPTION;
 
     switch (magic) {
-    case METRIC_GETSET_TIME: {
-       double ntime = 0;
-        if (JS_ToFloat64(ctx, &ntime, val))
+    case METRIC_GETSET_TIME:
+        if (qjs_to_cdtime(ctx, &m->time, val))
             return JS_EXCEPTION;
-        m->time = DOUBLE_TO_CDTIME_T(ntime);
-    }   break;
-    case METRIC_GETSET_INTERVAL: {
-       double ninterval = 0;
-        if (JS_ToFloat64(ctx, &ninterval, val))
+        break;
+    case METRIC_GETSET_INTERVAL:
+        if (qjs_to_cdtime(ctx, &m->interval, val))
             return JS_EXCEPTION;
-        m->interval = DOUBLE_TO_CDTIME_T(ninterval);
-    }   break;
+        break;
     case METRIC_GETSET_LABELS:
         label_set_reset(&m->label);
         return qjs_to_label_set(ctx, val, &m->label);

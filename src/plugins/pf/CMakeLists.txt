@@ -1,6 +1,7 @@
 plugin_option(PLUGIN_PF "BSD packet filter (PF) statistics" ON)
 
 include(CheckIncludeFiles)
+include(CheckLibraryExists)
 
 set(BUILD_PLUGIN_PF 0)
 
@@ -23,6 +24,12 @@ if(BUILD_PLUGIN_PF)
     set(PLUGIN_PF_SRC pf.c)
     add_library(pf MODULE ${PLUGIN_PF_SRC})
     target_link_libraries(pf PRIVATE libmetric libutils)
+    if(BUILD_FREEBSD)
+        check_library_exists(nv nvlist_create "" HAVE_LIBNV_NVLIST_CREATE)
+        if(HAVE_LIBNV_NVLIST_CREATE)
+            target_link_libraries(pf PRIVATE nv)
+        endif()
+    endif()
     set_target_properties(pf PROPERTIES PREFIX "")
 
 #    add_executable(test_plugin_pf EXCLUDE_FROM_ALL pf_test.c ${PLUGIN_PF_SRC})

@@ -117,6 +117,7 @@ static int tbl_result_dispatch(tbl_t *tbl, tbl_result_t *res, char **fields, int
     if (status != 0) {
         PLUGIN_ERROR("Cannot format metric name.");
         strbuf_destroy(&buf);
+        return -1;
     }
 
     fam.name = buf.ptr;
@@ -210,6 +211,11 @@ static int tbl_read_table(user_data_t *user_data)
         line++;
         if (line <= tbl->skip_lines)
             continue;
+
+        /* Remove the end of line, it is not part of the last column. */
+        size_t len = strlen(buf);
+        while ((len > 0) && ((buf[len - 1] == '\n') || (buf[len - 1] == '\r')))
+            buf[--len] = '\0';
 
         if (tbl_parse_line(tbl, buf, fields, fields_num) != 0) {
             PLUGIN_WARNING("Table %s: Failed to parse line: %s", tbl->file, buf);

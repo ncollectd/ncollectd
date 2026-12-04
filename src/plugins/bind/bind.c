@@ -145,15 +145,15 @@ static metric_family_t fams_bind[FAM_BIND_MAX] = {
     [FAM_BIND_RESOLVER_QUERIES] = {  // resolver qtype "type", "x"
         .name = "bind_resolver_queries",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of failed resolver queries.",
+        .help = "Number of outgoing DNS queries.",
     },
     [FAM_BIND_RESOLVER_QUERY_ERRORS] = {
         .name = "bind_resolver_query_errors",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of outgoing DNS queries.",
+        .help = "Number of failed resolver queries.",
     },
     [FAM_BIND_RESOLVER_RESPONSE_ERRORS] = {
-        .name = "bind_resolver_resolver_errors",
+        .name = "bind_resolver_response_errors",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of resolver response errors received.",
     },
@@ -290,7 +290,7 @@ static metric_family_t fams_bind[FAM_BIND_MAX] = {
     [FAM_BIND_SOCKET_ACCEPT] = {
         .name = "bind_socket_accept",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The number of sockets opened successfully.",
+        .help = "The number of incoming connections accepted successfully.",
     },
     [FAM_BIND_SOCKET_ACCEPT_FAIL] = {
         .name = "bind_socket_accept_fail",
@@ -355,7 +355,7 @@ typedef enum {
 typedef struct {
     char *instance;
     char *url;
-    int timeout;
+    cdtime_t timeout;
     label_set_t labels;
     plugin_filter_t *filter;
 
@@ -400,9 +400,10 @@ static int bind_traffic_histograms(metric_family_t *fams, label_set_t *labels, h
 
         h->sum = NAN;
         uint64_t total = 0;
-        for (size_t j = 1; j < h->num; j++) {
-            total += h->buckets[j].counter;
-            h->buckets[j].counter = total;
+        /* buckets[1..num-1] are sorted from the highest maximum to the lowest one. */
+        for (size_t j = h->num; j > 1; j--) {
+            total += h->buckets[j-1].counter;
+            h->buckets[j-1].counter = total;
         }
         total += h->buckets[0].counter;
         h->buckets[0].counter = total;
@@ -429,14 +430,16 @@ int bind_traffic_histogram_append(histogram_t **rh, const char *maximum, const c
 
     double max = 0.0;
     size_t maximum_len = strlen(maximum);
+    if (maximum_len == 0)
+        return -1;
     if (maximum[maximum_len-1] == '+') {
         max = INFINITY;
     } else {
-        char *c = strchr(maximum, '-');
+        /* The name of the bucket is "<minimum>-<maximum>". */
+        const char *c = strchr(maximum, '-');
         if (c == NULL)
             return -1;
-        *c = '\0';
-        max = atof(maximum);
+        max = atof(c + 1);
     }
 
     uint64_t cnt = atoll(counter);
@@ -556,9 +559,12 @@ size_t bind_header_callback(char *buffer, size_t size, size_t nitems, void *user
         buffer += content_type_len;
         size_t rlen = len - content_type_len;
 
-        if (rlen < strlen("text/xml"))
-            return 0;
-        if (strncasecmp(buffer, "text/xml", strlen("text/xml")) == 0) {
+        /* Only the first supported Content-Type creates a parser. */
+        if (bi->fmt != BIND_FORMAT_NONE)
+            return len;
+
+        if ((rlen >= strlen("text/xml")) &&
+            (strncasecmp(buffer, "text/xml", strlen("text/xml")) == 0)) {
             bi->fmt = BIND_FORMAT_XML;
             memset(&bi->ctx_xml, 0, sizeof(bi->ctx_xml));
             bi->ctx_xml.fams = bi->fams;
@@ -567,9 +573,8 @@ size_t bind_header_callback(char *buffer, size_t size, size_t nitems, void *user
             return len;
         }
 
-        if (rlen < strlen("application/json"))
-            return 0;
-        if (strncasecmp(buffer, "application/json", strlen("application/json")) == 0) {
+        if ((rlen >= strlen("application/json")) &&
+            (strncasecmp(buffer, "application/json", strlen("application/json")) == 0)) {
             bi->fmt = BIND_FORMAT_JSON;
             memset(&bi->ctx_json, 0, sizeof(bi->ctx_json));
             bi->ctx_json.fams = bi->fams;
@@ -686,7 +691,7 @@ static int bind_curl_init(bind_instance_t *bi)
 
 #ifdef HAVE_CURLOPT_TIMEOUT_MS
     rcode = curl_easy_setopt(bi->curl, CURLOPT_TIMEOUT_MS,
-                             (bi->timeout >= 0) ? (long)bi->timeout
+                             (bi->timeout != 0) ? (long)CDTIME_T_TO_MS(bi->timeout)
                              : (long)CDTIME_T_TO_MS(plugin_get_interval()));
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_TIMEOUT_MS failed: %s",
@@ -735,6 +740,26 @@ static int bind_read(user_data_t *user_data)
 
     if (curl_easy_perform(bi->curl) != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_perform failed: %s", bi->bind_curl_error);
+        /* Free the parser and discard the data of the partial response. */
+        histogram_t **partial = NULL;
+        if (bi->fmt == BIND_FORMAT_XML) {
+            bind_xml_parse_end(&bi->ctx_xml);
+            partial = bi->ctx_xml.traffic;
+        } else if (bi->fmt == BIND_FORMAT_JSON) {
+            bind_json_parse_end(&bi->ctx_json);
+            partial = bi->ctx_json.traffic;
+        }
+        if (partial != NULL) {
+            for (size_t i = 0; i < BIND_TRAFFIC_MAX; i++) {
+                if (partial[i] != NULL) {
+                    histogram_destroy(partial[i]);
+                    partial[i] = NULL;
+                }
+            }
+        }
+        bi->fmt = BIND_FORMAT_NONE;
+        for (size_t i = 0; i < FAM_BIND_MAX; i++)
+            metric_family_metric_reset(&bi->fams[i]);
         metric_family_append(&bi->fams[FAM_BIND_UP], VALUE_GAUGE(0), &bi->labels, NULL);
         plugin_dispatch_metric_family(&bi->fams[FAM_BIND_UP], 0);
         bind_curl_cleanup(bi);
@@ -787,8 +812,6 @@ static int bind_config_instance(config_item_t *ci)
         return -1;
     }
 
-    bi->timeout = -1;
-
     memcpy(bi->fams, fams_bind, FAM_BIND_MAX * sizeof(bi->fams[0]));
 
     int status = cf_util_get_string(ci, &bi->instance);
@@ -805,7 +828,7 @@ static int bind_config_instance(config_item_t *ci)
         if (strcasecmp("url", child->key) == 0) {
             status = cf_util_get_string(child, &bi->url);
         } else if (strcasecmp("timeout", child->key) == 0) {
-            status = cf_util_get_int(child, &bi->timeout);
+            status = cf_util_get_cdtime(child, &bi->timeout);
         } else if (strcasecmp("interval", child->key) == 0) {
             status = cf_util_get_cdtime(child, &interval);
         } else if (strcasecmp("label", child->key) == 0) {
