@@ -364,7 +364,7 @@ static int mb_init_connection(mb_host_t *host)
 #define CAST_TO_VALUE_T(d, vt, raw, scale, shift)                  \
     do {                                                           \
         if ((d)->type == METRIC_TYPE_COUNTER)                      \
-            (vt) = VALUE_COUNTER(((uint64_t)(raw)*scale) + shift); \
+            (vt) = VALUE_COUNTER((uint64_t)(((double)(raw)*scale) + shift)); \
         else                                                       \
             (vt) = VALUE_GAUGE(((double)(raw)*scale) + shift);     \
     } while (0)
@@ -401,7 +401,19 @@ static int mb_read_data(mb_host_t *host, mb_slave_t *slave, mb_data_t *data)
             status = errno;
     }
 
-    if ((status == EBADF) || (status == ENOTSOCK) || (status == ENOTCONN)) {
+    if (status != 0) {
+        /* The connection is not usable anymore: drop the old context (if any)
+         * so mb_init_connection() really creates a new connection. */
+        if (host->connection != NULL) {
+#ifdef LEGACY_LIBMODBUS
+            modbus_close(&host->connection);
+#else
+            modbus_close(host->connection);
+            modbus_free(host->connection);
+#endif
+            host->connection = NULL;
+        }
+
         status = mb_init_connection(host);
         if (status != 0) {
             PLUGIN_ERROR("mb_init_connection (%s/%s) failed. ", host->host, host->node);
@@ -409,14 +421,6 @@ static int mb_read_data(mb_host_t *host, mb_slave_t *slave, mb_data_t *data)
             host->connection = NULL;
             return -1;
         }
-    } else if (status != 0) {
-#ifdef LEGACY_LIBMODBUS
-        modbus_close(&host->connection);
-#else
-        modbus_close(host->connection);
-        modbus_free(host->connection);
-#endif
-        host->connection = NULL;
     }
 
 #ifdef LEGACY_LIBMODBUS
@@ -1023,7 +1027,7 @@ static int mb_config_add_host(config_item_t *ci)
 #else
             PLUGIN_ERROR("Option 'uart-type' not supported. Please "
                           "upgrade libmodbus to at least 2.9.4");
-            return -1;
+            status = -1;
 #endif
         } else if (strcasecmp("interval", child->key) == 0) {
             status = cf_util_get_cdtime(child, &interval);

@@ -19,7 +19,7 @@ NCOLLECTD-NGINX(5) - File Formats Manual
 	        verify-host true|false
 	        ca-cert "file"
 	        ssl-ciphers "list of ciphers"
-	        timeout milliseconds
+	        timeout seconds
 	        label "key" "value"
 	        interval interval
 	        filter {

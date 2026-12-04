@@ -172,11 +172,11 @@ static int ipc_read_shm(metric_family_t *fam)
     metric_family_append(&fam[FAM_IPC_SHM_SEGMENTS],
                          VALUE_GAUGE(shm_info.used_ids), NULL, NULL);
     metric_family_append(&fam[FAM_IPC_SHM_TOTAL],
-                         VALUE_GAUGE(shm_info.shm_tot * pagesize_g), NULL, NULL);
+                         VALUE_GAUGE((double)shm_info.shm_tot * (double)pagesize_g), NULL, NULL);
     metric_family_append(&fam[FAM_IPC_SHM_RSS],
-                         VALUE_GAUGE(shm_info.shm_rss * pagesize_g), NULL, NULL);
+                         VALUE_GAUGE((double)shm_info.shm_rss * (double)pagesize_g), NULL, NULL);
     metric_family_append(&fam[FAM_IPC_SHM_SWAPPED],
-                         VALUE_GAUGE(shm_info.shm_swp * pagesize_g), NULL, NULL);
+                         VALUE_GAUGE((double)shm_info.shm_swp * (double)pagesize_g), NULL, NULL);
 
     return 0;
 }
@@ -240,6 +240,7 @@ static caddr_t ipc_get_info(cid_t cid, int cmd, int version, int stsize, int *nm
     if (size == 0) {
         free(buff);
         return NULL;
+    }
 
     if (size % stsize) {
         PLUGIN_ERROR("ipc_get_info: mismatch struct size and buffer size");

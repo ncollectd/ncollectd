@@ -131,9 +131,11 @@ static inline char *cmq_strncpy(char *dest, const char *src, size_t n)
     if (src == NULL)
         return dest;
 
+    /* MQ fields are blank padded and not null terminated,
+     * the whole field can be used. */
     size_t len = strlen(src);
-    if (len > n - 1)
-        len = n - 1;
+    if (len > n)
+        len = n;
 
     memcpy(dest, src, len);
 
@@ -229,7 +231,7 @@ static int cmq_connect(cmq_instance_t *mq)
     MQCSP mqcsp = {MQCSP_DEFAULT};
 
     if (mq->connection != NULL) {
-        cmq_strncpy(mqcd.ConnectionName, mq->qmanager, sizeof(mqcd.ConnectionName));
+        cmq_strncpy(mqcd.ConnectionName, mq->connection, sizeof(mqcd.ConnectionName));
 
         char *cchannel = mq->cchannel;
         if (cchannel == NULL)
@@ -253,20 +255,28 @@ static int cmq_connect(cmq_instance_t *mq)
 
     }
 
-#if MQCNO_CURRENT_VERSION >= 7
-    if (mq->ssl_cipher_spec != NULL) {
-        mqco.Version = MQCNO_VERSION_7;
+#if defined(MQCD_VERSION_7) && defined(MQCNO_VERSION_4)
+    /* The TLS options only apply to client connections: the cipher spec and
+     * the peer name are fields of the channel definition (MQCD version 7)
+     * and the key repository is set in the MQSCO (MQCNO version 4). */
+    MQSCO mqsco = {MQSCO_DEFAULT};
+
+    if ((mq->connection != NULL) && (mq->ssl_cipher_spec != NULL)) {
+        if (mqcd.Version < MQCD_VERSION_7)
+            mqcd.Version = MQCD_VERSION_7;
         cmq_strncpy(mqcd.SSLCipherSpec, mq->ssl_cipher_spec, sizeof(mqcd.SSLCipherSpec));
-    }
 
-    if (mq->ssl_peer_name != NULL) {
-        mqco.Version = MQCNO_VERSION_7;
-        mqco.SSLPeerNamePtr = ssl_peer_name;
-        mqco.SSLPeerNameLength = stlren(ssl_peer_name);
-    }
+        if (mq->ssl_peer_name != NULL) {
+            mqcd.SSLPeerNamePtr = mq->ssl_peer_name;
+            mqcd.SSLPeerNameLength = strlen(mq->ssl_peer_name);
+        }
 
-    if (mq->ssl_key_repository != NULL) {
-        // FIXME
+        if (mq->ssl_key_repository != NULL) {
+            sstrncpy(mqsco.KeyRepository, mq->ssl_key_repository, sizeof(mqsco.KeyRepository));
+            mqco.SSLConfigPtr = &mqsco;
+            if (mqco.Version < MQCNO_VERSION_4)
+                mqco.Version = MQCNO_VERSION_4;
+        }
     }
 #endif
 
@@ -648,16 +658,27 @@ static int cmq_config_instance(config_item_t *ci)
     }
 
     if (mq->host != NULL) {
-        mq->connection = calloc(1, MQ_Q_MGR_NAME_LENGTH);
+        if (mq->port == NULL) {
+            mq->port = strdup("1414");
+            if (mq->port == NULL) {
+                PLUGIN_ERROR("strdup failed.");
+                cmq_instance_free(mq);
+                return -1;
+            }
+        }
+        /* The connection name is "host(port)", up to MQ_CONN_NAME_LENGTH. */
+        if ((strlen(mq->host) + strlen(mq->port) + 2) > MQ_CONN_NAME_LENGTH) {
+            PLUGIN_ERROR("The connection name '%s(%s)' is too long.", mq->host, mq->port);
+            cmq_instance_free(mq);
+            return -1;
+        }
+        mq->connection = calloc(1, MQ_CONN_NAME_LENGTH + 1);
         if (mq->connection == NULL) {
             PLUGIN_ERROR("calloc failed.");
             cmq_instance_free(mq);
             return -1;
         }
-        if (mq->port == NULL) {
-            mq->port = strdup("1414");
-        }
-        snprintf(mq->connection, MQ_Q_MGR_NAME_LENGTH - 1, "%s(%s)", mq->host, mq->port);
+        snprintf(mq->connection, MQ_CONN_NAME_LENGTH + 1, "%s(%s)", mq->host, mq->port);
     }
 
     label_set_add(&mq->labels, true, "instance", mq->name);

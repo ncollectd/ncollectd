@@ -176,6 +176,9 @@ static ncmosquitto_subs_t ncmosquitto_subs[] = {
     { FAM_MOSQUITTO_CLIENTS,                    "$SYS/broker/clients/total"             },
     { FAM_MOSQUITTO_HEAP_SIZE,                  "$SYS/broker/heap/current size"         },
     { FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE,          "$SYS/broker/heap/maximum size"         },
+    /* The mosquitto broker publishes the heap topics without the " size" suffix. */
+    { FAM_MOSQUITTO_HEAP_SIZE,                  "$SYS/broker/heap/current"              },
+    { FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE,          "$SYS/broker/heap/maximum"              },
     { FAM_MOSQUITTO_MESSAGES_INFLIGHT,          "$SYS/broker/messages/inflight"         },
     { FAM_MOSQUITTO_MESSAGES_RECEIVED,          "$SYS/broker/messages/received"         },
     { FAM_MOSQUITTO_MESSAGES_SENT,              "$SYS/broker/messages/sent"             },

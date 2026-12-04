@@ -31,6 +31,7 @@
 #define MEMCACHED_DEF_PORT "11211"
 #define MEMCACHED_CONNECT_TIMEOUT 10000
 #define MEMCACHED_IO_TIMEOUT 5000
+#define MEMCACHED_BUFFER_SIZE 262144
 
 typedef struct {
     char *name;
@@ -41,6 +42,7 @@ typedef struct {
     plugin_filter_t *filter;
     metric_family_t fams[FAM_MEMCACHED_MAX];
     int fd;
+    char buf[MEMCACHED_BUFFER_SIZE];
 } memcached_t;
 
 static void memcached_free(void *arg)
@@ -239,7 +241,7 @@ static int memcached_query_daemon(char *cmd, char *buffer, size_t buffer_size, m
         }
 
         do {
-            status = recv(st->fd, buffer + buffer_fill, buffer_size - buffer_fill, 0);
+            status = recv(st->fd, buffer + buffer_fill, buffer_size - buffer_fill - 1, 0);
         } while (status < 0 && errno == EINTR);
 
         char const end_token[5] = {'E', 'N', 'D', '\r', '\n'};
@@ -266,19 +268,20 @@ static int memcached_query_daemon(char *cmd, char *buffer, size_t buffer_size, m
         }
 
         buffer_fill += status;
-        if (buffer_fill > buffer_size) {
-            buffer_fill = buffer_size;
-            PLUGIN_WARNING("Instance \"%s\": Message was truncated.", st->name);
-            shutdown(st->fd, SHUT_RDWR);
-            close(st->fd);
-            st->fd = -1;
-            break;
-        }
 
         if (buffer_fill >= sizeof(end_token)) {
             /* If buffer ends in end_token, we have all the data. */
             if (memcmp(buffer + buffer_fill - sizeof(end_token), end_token, sizeof(end_token)) == 0)
                 break;
+        }
+
+        /* The last byte is reserved for the null terminator. */
+        if (buffer_fill >= buffer_size - 1) {
+            PLUGIN_WARNING("Instance \"%s\": Message was truncated.", st->name);
+            shutdown(st->fd, SHUT_RDWR);
+            close(st->fd);
+            st->fd = -1;
+            break;
         }
     }
 
@@ -293,11 +296,11 @@ static int memcached_query_daemon(char *cmd, char *buffer, size_t buffer_size, m
 
 static int memcached_read_stats_slabs(memcached_t *st)
 {
-    char buf[4096];
+    char *buf = st->buf;
     char *fields[3];
     char *line;
 
-    if (memcached_query_daemon("stats slabs\r\n", buf, sizeof(buf), st) < 0)
+    if (memcached_query_daemon("stats slabs\r\n", buf, sizeof(st->buf), st) < 0)
         return -1;
 
     char *ptr = buf;
@@ -309,12 +312,18 @@ static int memcached_read_stats_slabs(memcached_t *st)
             continue;
 
         // 1:chunk_size 96
+        // active_slabs 1
+        // total_malloced 1048576
         char *class = fields[1];
         char *name = strchr(class, ':');
-        if (name == NULL)
-            continue;
-        *name = '\0';
-        name++;
+        if (name == NULL) {
+            /* global stats have no slab class prefix */
+            name = class;
+            class = NULL;
+        } else {
+            *name = '\0';
+            name++;
+        }
 
         char key[64] = {'s', 'l', 'a', 'b', 's', ':', '\0' };
         sstrncpy(key + strlen("slabs:"), name, sizeof(key) - strlen("slabs:"));
@@ -331,7 +340,11 @@ static int memcached_read_stats_slabs(memcached_t *st)
             } else {
                 continue;
             }
-            metric_family_append(fam, value, &st->labels, &LABEL_PAIR_CONST("class", class), NULL);
+            if (class == NULL)
+                metric_family_append(fam, value, &st->labels, NULL);
+            else
+                metric_family_append(fam, value, &st->labels,
+                                     &LABEL_PAIR_CONST("class", class), NULL);
         }
     }
 
@@ -340,11 +353,11 @@ static int memcached_read_stats_slabs(memcached_t *st)
 
 static int memcached_read_stats_items(memcached_t *st)
 {
-    char buf[4096];
+    char *buf = st->buf;
     char *fields[3];
     char *line;
 
-    if (memcached_query_daemon("stats items\r\n", buf, sizeof(buf), st) < 0)
+    if (memcached_query_daemon("stats items\r\n", buf, sizeof(st->buf), st) < 0)
         return -1;
 
     char *ptr = buf;
@@ -389,12 +402,12 @@ static int memcached_read_stats_items(memcached_t *st)
 
 static int memcached_read_stats(memcached_t *st)
 {
-    char buf[4096];
+    char *buf = st->buf;
     char *fields[3];
     char *line;
 
     /* get data from daemon */
-    if (memcached_query_daemon("stats\r\n", buf, sizeof(buf), st) < 0)
+    if (memcached_query_daemon("stats\r\n", buf, sizeof(st->buf), st) < 0)
         return -1;
 
     char *ptr = buf;
@@ -423,7 +436,7 @@ static int memcached_read_stats(memcached_t *st)
                     value = VALUE_COUNTER_FLOAT64(atof(fields[2]));
                     break;
                 case FAM_MEMCACHED_TIME_LISTEN_DISABLED_SECONDS:
-                    value = VALUE_COUNTER_FLOAT64(atof(fields[2]) * 1000000.0);
+                    value = VALUE_COUNTER_FLOAT64(atof(fields[2]) / 1000000.0);
                     break;
                 default:
                     if (fam->type == METRIC_TYPE_COUNTER) {

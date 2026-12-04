@@ -193,7 +193,7 @@ The scraper plugin collect metrics from a http endpoint.
 
 > > > The number of new connections that were created to achieve the transfer.
 
-> > **reponse\_code**
+> > **response\_code**
 
 > > > Measure response code for the request.
 

@@ -6,7 +6,7 @@ UNTITLED - LOCAL
 
 # SYNOPSIS
 
-	thermal_throttle-plugin thermal_throttle
+	load-plugin thermal_throttle
 	plugin thermal_throttle
 
 # DESCRIPTION

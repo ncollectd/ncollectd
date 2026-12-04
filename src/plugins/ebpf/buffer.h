@@ -41,3 +41,4 @@ void buffer_fill_pollset(struct buffer *buf, struct pollfd *fds);
 nfds_t buffer_get_nfds(struct buffer *buf);
 
 struct buffer *buffer_new(struct ply *ply, int mapfd);
+void buffer_free(void *data);

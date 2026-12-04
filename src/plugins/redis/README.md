@@ -97,7 +97,6 @@ instance running in an specified host and port.
 > > The **type** that's used for the metric.
 > > Must be *gauge* or *counter*.
 > > If not set is gauge.
-> > There must be exactly one **type** option inside each **Result** block.
 
 > **label** *key* *value*
 

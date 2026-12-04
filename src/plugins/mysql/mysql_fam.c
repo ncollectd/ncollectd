@@ -1377,12 +1377,12 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_INNODB_OS_LOG_PENDING_FSYNCS] = {
         .name = "mysql_innodb_os_log_pending_fsyncs",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of pending fsync write (innodb_os_log_pending_fsyncs)",
     },
     [FAM_MYSQL_INNODB_OS_LOG_PENDING_WRITES] = {
         .name = "mysql_innodb_os_log_pending_writes",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of pending log file writes (innodb_os_log_pending_writes)",
     },
     [FAM_MYSQL_INNODB_TRX_RW_COMMITS] = {
@@ -2238,13 +2238,13 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_WSREP_APPLY_OOOE] = {
         .name = "mysql_wsrep_apply_oooe",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "How often writesets have been applied out of order, "
                 "an indicators of parallelization efficiency.",
     },
     [FAM_MYSQL_WSREP_APPLY_OOOL] = {
         .name = "mysql_wsrep_apply_oool",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "How often writesets with a higher sequence number were applied "
                 "before ones with a lower sequence number, implying slow writesets." ,
     },
@@ -2286,12 +2286,12 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_WSREP_COMMIT_OOOE] = {
         .name = "mysql_wsrep_commit_oooe",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "How often a transaction was committed out of order.",
     },
     [FAM_MYSQL_WSREP_COMMIT_OOOL] = {
         .name = "mysql_wsrep_commit_oool",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_MYSQL_WSREP_COMMIT_WINDOW] = {

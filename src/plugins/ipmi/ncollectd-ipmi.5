@@ -26,7 +26,7 @@
         \fBnotify-sensor-not-present\fP \fItrue|false\fP
         \fBsel-sensor\fP \fIsensor\fP
         \fBsel-enable\fP \fItrue|false\fP
-        \fBsel-celear-event\fP \fItrue|false\fP
+        \fBsel-clear-event\fP \fItrue|false\fP
         \fBfilter\fP {
             ...
         }
@@ -90,7 +90,7 @@ and discrete events.
 When event is received the notification is sent.
 SEL event filtering can be configured using \fBsel-sensor\fP.
 Defaults to \fIfalse\fP.
-.It \fBsel-celear-event\fP \fItrue|false\fP
+.It \fBsel-clear-event\fP \fItrue|false\fP
 If SEL clear event is enabled, plugin will delete event from SEL list after
 it is received and successfully handled.
 In this case other tools that are subscribed for SEL events will receive an

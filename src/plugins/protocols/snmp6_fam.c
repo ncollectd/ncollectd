@@ -90,8 +90,8 @@ static metric_family_t fams[FAM_SNMP6_MAX] = {
     [FAM_IP6_REASSEMBLY_TIMEOUT] = {
         .name = "system_ip6_reassembly_timeout",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The maximum number of seconds that received fragments are held "
-                "while they are awaiting reassembly.",
+        .help = "The number of times the reassembly timer expired "
+                "while fragments were awaiting reassembly.",
     },
     [FAM_IP6_REASSEMBLY_REQUIRED] = {
         .name = "system_ip6_reassembly_required",
@@ -216,8 +216,8 @@ static metric_family_t fams[FAM_SNMP6_MAX] = {
         .help = "The number of ICMPv6 messages which this entity did not send "
                 "due to problems discovered within ICMP such as a lack of buffers.",
     },
-    [FAM_ICMP6_IN_CSUM_ERROR] = {
-        .name = "system_icmp6_in_csum_error",
+    [FAM_ICMP6_IN_CSUM_ERRORS] = {
+        .name = "system_icmp6_in_csum_errors",
         .type = METRIC_TYPE_COUNTER,
         .help = "The number of ICMPv6 messages which the checksum of the ICMP packet is wrong.",
     },
@@ -361,10 +361,10 @@ static metric_family_t fams[FAM_SNMP6_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "The number of ICMPv6 Neighbor Advertisement messages sent.",
     },
-    [FAM_ICMP6_OUT_OUT_REDIRECT] = {
-        .name = "system_icmp6_out_out_redirect",
+    [FAM_ICMP6_OUT_REDIRECT] = {
+        .name = "system_icmp6_out_redirect",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The number of ICMPv2 Redirect messages sent.",
+        .help = "The number of ICMPv6 Redirect messages sent.",
     },
     [FAM_ICMP6_OUT_MULTICAST_LISTENER_DISCOVERY_REPORTS] = {
         .name = "system_icmp6_out_multicast_listener_discovery_reports",
@@ -409,7 +409,7 @@ static metric_family_t fams[FAM_SNMP6_MAX] = {
         .help = "The total number of UDPv6 datagrams sent from this entity.",
     },
     [FAM_UDP6_RECV_BUFFER_ERRORS] = {
-        .name = "system_udp6_ recv_buffer_errors",
+        .name = "system_udp6_recv_buffer_errors",
         .type = METRIC_TYPE_COUNTER,
         .help = "Increased when memory cannot be allocated to process an incoming UDPv6 packet.",
     },

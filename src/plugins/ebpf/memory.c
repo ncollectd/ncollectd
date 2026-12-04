@@ -119,7 +119,7 @@ static int strcmp_type_infer(__attribute__((unused)) const struct func *func, st
 
 static struct func strcmp_func = {
     .name = "strcmp",
-    .type = &t_vargs_func,
+    .type = &t_binop_func,
     .type_infer = strcmp_type_infer,
     .ir_post = strcmp_ir_post,
 };

@@ -114,7 +114,7 @@ static metric_family_t fams[FAM_OPENLDAP_MAX] = {
         .help = NULL,
     },
     [FAM_OPENLDAP_MDB_READERS_MAX] = {
-        .name = "openldap_mdb_reader_max",
+        .name = "openldap_mdb_readers_max",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
@@ -577,7 +577,7 @@ static int openldap_read_host(user_data_t *ud)
             if (have_info)
                 metric_family_append(&st->fams[FAM_OPENLDAP_THREADS],
                                      VALUE_GAUGE(info), &st->labels,
-                                     &LABEL_PAIR_CONST("status", "stating"), NULL);
+                                     &LABEL_PAIR_CONST("status", "starting"), NULL);
         } else if (strcmp(dn, "cn=Active,cn=Threads,cn=Monitor") == 0) {
             if (have_info)
                 metric_family_append(&st->fams[FAM_OPENLDAP_THREADS],

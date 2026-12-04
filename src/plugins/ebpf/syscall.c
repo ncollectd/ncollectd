@@ -92,7 +92,12 @@ int bpf_prog_test_run(int prog_fd)
 
 static int bpf_map_op(enum bpf_cmd cmd, int fd, void *key, void *val_or_next, int flags)
 {
-    union bpf_attr attr = {0};
+    union bpf_attr attr;
+
+    /* required since the kernel checks that unused fields and pad
+     * bytes are zeroed, '= {0}' only initializes the first member of
+     * the union. */
+    memset(&attr, 0, sizeof(attr));
 
     attr.map_fd = fd;
     attr.key = ptr_to_u64(key);

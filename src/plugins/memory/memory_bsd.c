@@ -79,11 +79,12 @@ int memory_read(void)
     }
 
     metric_family_append(&memory_fams[FAM_MEMORY_ACTIVE_BYTES],
-                         VALUE_GAUGE(vmtotal.t_arm * pagesize), NULL, NULL);
+                         VALUE_GAUGE((double)vmtotal.t_arm * pagesize), NULL, NULL);
     metric_family_append(&memory_fams[FAM_MEMORY_INACTIVE_BYTES],
-                         VALUE_GAUGE((vmtotal.t_rm - vmtotal.t_arm) * pagesize), NULL, NULL);
+                         VALUE_GAUGE((double)(vmtotal.t_rm - vmtotal.t_arm) * pagesize),
+                         NULL, NULL);
     metric_family_append(&memory_fams[FAM_MEMORY_FREE_BYTES],
-                         VALUE_GAUGE(vmtotal.t_free * pagesize), NULL, NULL);
+                         VALUE_GAUGE((double)vmtotal.t_free * pagesize), NULL, NULL);
 
 #elif defined(HAVE_SYSCTLBYNAME)
     /*
@@ -123,7 +124,7 @@ int memory_read(void)
         double value = 0;
         int status = 0;
 
-        switch(type) {
+        switch(metrics[i].type) {
         case SYSCTL_TYPE_UINT: {
             unsigned int data;
             size_t data_len = sizeof(data);
@@ -131,11 +132,12 @@ int memory_read(void)
             value = data;
         }   break;
         case SYSCTL_TYPE_ULONG: {
-            unsigned lomg data;
+            unsigned long data;
             size_t data_len = sizeof(data);
             status = sysctlbyname(metrics[i].sysctl_key, (void *)&data, &data_len, NULL, 0);
             value = data;
         }   break;
+        }
 
         if (status != 0) {
             PLUGIN_ONCE_WARNING(&metrics[i].complain, "sysctlbyname('%s') failed: %s",

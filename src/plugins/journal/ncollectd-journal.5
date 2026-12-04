@@ -14,6 +14,7 @@
         \fBpath\fP \fIpath\fP
         \fBunit\fP \fIname\fP
         \fBinterval\fP \fIseconds\fP
+        \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBmatch\fP \fImatch\fP {
             ...
         }
@@ -48,6 +49,9 @@ Get messages for the specified systemd unit.
 .It \fBinterval\fP \fIseconds\fP
 Configures the interval in which to read log lines.
 Defaults to the plugin's default interval.
+.It \fBlabel\fP \fIkey\fP \fIvalue\fP
+Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+Can appear multiple times.
 .It \fBmatch\fP \fImatch\fP
 Configure the \fImatch\fP plugin to process the log lines.
 .It \fBfilter\fP

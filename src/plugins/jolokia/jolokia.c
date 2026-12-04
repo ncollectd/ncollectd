@@ -411,9 +411,11 @@ static int jlk_parse_response_value(jlk_t *jlk, jlk_mbean_t *mbean, xson_value_t
                 object_name_t on = {0};
                 int status = jlk_object_name_parse(&on, key);
                 if (status != 0) {
-                    PLUGIN_ERROR("Failed to parse objet name: '%s'.", key);
+                    /* Not an object name (e.g. a composite attribute requested
+                       without a path): skip only this key. */
+                    PLUGIN_DEBUG("Failed to parse objet name: '%s'.", key);
                     jlk_object_name_reset(&on);
-                    return -1;
+                    continue;
                 }
 
                 if (!jlk_object_name_cmp(&mbean->on, &on)) {
@@ -1419,8 +1421,17 @@ static int jlk_shutdown(void)
     return 0;
 }
 
+static int jlk_init(void)
+{
+    /* Call this while ncollectd is still single-threaded to avoid
+     * initialization issues in libgcrypt. */
+    curl_global_init(CURL_GLOBAL_SSL);
+    return 0;
+}
+
 void module_register(void)
 {
+    plugin_register_init("jolokia", jlk_init);
     plugin_register_config("jolokia", jlk_config);
     plugin_register_shutdown("jolokia", jlk_shutdown);
 }

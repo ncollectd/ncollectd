@@ -4321,7 +4321,6 @@ static struct test test[] = {
         .result = (char *[]){"1","2",NULL},
         .rcode = JSONPATH_EXEC_RESULT_OK,
     },
-#if 0
     {
         .id ="filter, and binds more tightly than or",
         .selector = "$[?@.a || @.b && @.c]",
@@ -4329,7 +4328,6 @@ static struct test test[] = {
         .result = (char *[]){"{\"a\":1}","{\"b\":2,\"c\":3}","{\"a\":1,\"b\":2,\"c\":3}",NULL},
         .rcode = JSONPATH_EXEC_RESULT_OK,
     },
-#endif
     {
         .id ="filter, left to right evaluation",
         .selector = "$[?@.a && @.b || @.c]",

@@ -19,6 +19,7 @@
         \fBverify-host\fP \fItrue|false\fP
         \fBca-cert\fP "\fIfile\fP"
         \fBssl-ciphers\fP "\fIlist of ciphers\fP"
+        \fBserver\fP \fIapache|lighttpd|ibm_http_server\fP
         \fBtimeout\fP \fIseconds\fP
         \fBlabel\fP "\fIkey\fP" "\fIvalue\fP"
         \fBinterval\fP \fIseconds\fP
@@ -111,6 +112,10 @@ The list of ciphers must specify valid ciphers.
 See
 .Lk http://www.openssl.org/docs/apps/ciphers.html
 for details.
+.It \fBserver\fP \fIapache|lighttpd|ibm_http_server\fP
+Sets the type of the server, which selects how the scoreboard is interpreted.
+By default the type is detected from the \fIServer\fP header of the response
+and, if it cannot be detected, \fIapache\fP is assumed.
 .It \fBtimeout\fP \fIseconds\fP
 The \fBtimeout\fP option sets the overall timeout for HTTP requests to
 \fBURL\fP, in seconds.

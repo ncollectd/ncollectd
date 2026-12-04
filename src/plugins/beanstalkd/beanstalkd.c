@@ -199,6 +199,7 @@ static long beanstalkd_hdr_size(char *buf, long *size)
         return -1;
 
     char *endptr = NULL;
+    errno = 0;
     *size = strtol(hdr_size, &endptr, 10);
     if ((endptr == hdr_size) || (errno != 0))
         return -1;
@@ -240,8 +241,9 @@ static int beanstalkd_read_data(int sd, strbuf_t *buf, cdtime_t *timeout, const 
         cdtime_t diff = cdtime() - start;
         *timeout = (*timeout > diff) ? *timeout - diff : 0;
         
+        /* Connection closed by the peer: tell it to the caller. */
         if (status == 0)
-            break;
+            return 1;
 
         if (strbuf_putstrn(buf, buffer, status) != 0) {
             PLUGIN_ERROR("Failed to append data to strbuf.");
@@ -296,17 +298,23 @@ static int beanstalkd_query_stats(beanstalkd_ctx_t *ctx, strbuf_t *buf)
 
     while(true) {
         status = beanstalkd_read_data(sd, buf, &timeout, "\r\n");
-        if (status != 0) {
+        if (status < 0) {
             close(sd);
             return -1;
         }
 
         hdr_len = beanstalkd_hdr_size(buf->ptr, &hdr_size);
+        if ((hdr_len >= 0) && (hdr_size > 0))
+            break;
+
+        if (status > 0) {
+            PLUGIN_ERROR("Connection closed by beanstalkd before a valid response.");
+            close(sd);
+            return -1;
+        }
+
         if (hdr_len < 0)
             continue;
-
-        if (hdr_size > 0)
-            break;
 
         if (timeout == 0) {
             PLUGIN_ERROR("Timeout reading data from beanstalkd.");
@@ -318,13 +326,19 @@ static int beanstalkd_query_stats(beanstalkd_ctx_t *ctx, strbuf_t *buf)
     if (strbuf_len(buf) < (size_t)(hdr_len + hdr_size + 2)) {
         while(true) {
             status = beanstalkd_read_data(sd, buf, &timeout, NULL);
-            if (status != 0) {
+            if (status < 0) {
                 close(sd);
                 return -1;
             }
 
             if (strbuf_len(buf) >= (size_t)(hdr_len + hdr_size + 2))
                 break;
+
+            if (status > 0) {
+                PLUGIN_ERROR("Connection closed by beanstalkd before the full response.");
+                close(sd);
+                return -1;
+            }
     
             if (timeout == 0) {
                 PLUGIN_ERROR("Timeout reading data from beanstalkd.");

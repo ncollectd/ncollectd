@@ -352,8 +352,8 @@ int luac_push_notification(lua_State *L, const notification_t *n)
 
     luaL_setmetatable(L, MT_NOTIFICATION);
 
-    char *new_name = strdup(n->name);
-    if (new_name == NULL)
+    new_n->name = strdup(n->name);
+    if (new_n->name == NULL)
         return -1;
 
     if (label_set_clone(&new_n->annotation, n->annotation) != 0)

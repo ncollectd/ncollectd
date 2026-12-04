@@ -539,7 +539,7 @@ static metric_family_t fams_haproxy_stat[FAM_HAPROXY_STAT_MAX] = {
     [FAM_HAPROXY_FRONTEND_HTTP_RESPONSES] = {
         .name = "haproxy_frontend_http_responses",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of HTTP responses with status 100-199 returned by this object.",
+        .help = "Total number of HTTP responses returned by this object, per status code class.",
     },
     [FAM_HAPROXY_FRONTEND_HTTP_REQUESTS_RATE_MAX] = {
         .name = "haproxy_frontend_http_requests_rate_max",
@@ -612,7 +612,7 @@ static metric_family_t fams_haproxy_stat[FAM_HAPROXY_STAT_MAX] = {
     [FAM_HAPROXY_FRONTEND_HTTP_CACHE_HITS] = {
         .name = "haproxy_frontend_http_cache_hits",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of HTTP requests not found in the cache on this frontend.",
+        .help = "Total number of HTTP requests found in the cache on this frontend.",
     },
     [FAM_HAPROXY_FRONTEND_INTERNAL_ERRORS] = {
         .name = "haproxy_frontend_internal_errors",
@@ -1303,7 +1303,7 @@ static metric_family_t fams_haproxy_stat[FAM_HAPROXY_STAT_MAX] = {
     [FAM_HAPROXY_BACKEND_HTTP_RESPONSES] = {
         .name = "haproxy_backend_http_responses",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of HTTP responses with status 100-199 returned by this object.",
+        .help = "Total number of HTTP responses returned by this object, per status code class.",
     },
     [FAM_HAPROXY_BACKEND_HTTP_REQUESTS] = {
         .name = "haproxy_backend_http_requests",
@@ -1393,7 +1393,7 @@ static metric_family_t fams_haproxy_stat[FAM_HAPROXY_STAT_MAX] = {
     [FAM_HAPROXY_BACKEND_HTTP_CACHE_HITS] = {
         .name = "haproxy_backend_http_cache_hits",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of HTTP requests not found in the cache on this backend.",
+        .help = "Total number of HTTP requests found in the cache on this backend.",
     },
     [FAM_HAPROXY_BACKEND_MAX_QUEUE_TIME_SECONDS] = {
         .name = "haproxy_backend_max_queue_time_seconds",
@@ -1682,7 +1682,7 @@ static metric_family_t fams_haproxy_stat[FAM_HAPROXY_STAT_MAX] = {
     [FAM_HAPROXY_SERVER_HTTP_RESPONSES] = {
         .name = "haproxy_server_http_responses",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of HTTP responses with status 100-199 returned by this object.",
+        .help = "Total number of HTTP responses returned by this object, per status code class.",
     },
     [FAM_HAPROXY_SERVER_CLIENT_ABORTS] = {
         .name = "haproxy_server_client_aborts",

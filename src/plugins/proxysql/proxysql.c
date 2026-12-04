@@ -646,7 +646,7 @@ static metric_family_t proxysql_fams[FAM_PROXYSQL_MAX] = {
     [FAM_PROXYSQL_MYSQL_FIREWALL_RULES_CONFIG_BYTES] = {
         .name = "proxysql_mysql_firewall_rules_config_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Memory used for configuration of firewall users.",
+        .help = "Memory used for configuration of firewall rules.",
     },
     [FAM_PROXYSQL_STACK_MEMORY_MYSQL_THREADS_BYTES] = {
         .name = "proxysql_stack_memory_mysql_threads_bytes",

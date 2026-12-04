@@ -193,7 +193,9 @@ static int fc_read_dir_callback(__attribute__((unused)) int dirfd, const char *d
         dir->stat_values.major.number =  major(statbuf.st_dev);
 
         expr_value_t *value = expr_eval(dir->expr);
-        if (expr_value_to_bool(value) == false)
+        bool match = expr_value_to_bool(value);
+        expr_value_free(value);
+        if (!match)
             return 0;
     }
 
@@ -449,6 +451,11 @@ static int fc_config_add_expr(fc_directory_conf_t *dir, config_item_t *ci)
         return -1;
     }
 
+    /* Release the expression of a previous 'expr' option. */
+    expr_node_free(dir->expr);
+    dir->expr = NULL;
+    expr_symtab_free(dir->symtab);
+
     dir->symtab = expr_symtab_alloc();
     if (dir->symtab == NULL)
         return -1;
@@ -537,7 +544,7 @@ static int fc_config_add_dir(config_item_t *ci)
             status = fc_config_add_dir_option(dir, option, FC_HIDDEN);
         } else if (strcasecmp("regular-only", option->key) == 0) {
             status = fc_config_add_dir_option(dir, option, FC_REGULAR);
-        } else if (strcasecmp("max-deph", option->key) == 0) {
+        } else if (strcasecmp("max-depth", option->key) == 0) {
             status = cf_util_get_unsigned_int(option, &dir->max_depth);
         } else {
             PLUGIN_ERROR("Option '%s' in %s:%d is not allowed.",

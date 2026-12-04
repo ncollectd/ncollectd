@@ -142,9 +142,11 @@ static int dns_split_txt (uint8_t *buffer, size_t size, char **fields, size_t nf
             return n;
         fields[n++] = (char *)ptr;
         ptr += len;
-        len = *ptr;
-        if (((ptr - buffer) + 1 ) > (long int)size)
+        if ((ptr - buffer) >= (long int)size) {
+            *ptr = '\0';
             return n;
+        }
+        len = *ptr;
         *(ptr++) = '\0';
         if (n >= nfields)
             return n;
@@ -250,23 +252,28 @@ static int dns_bind_query(uint8_t *buffer, size_t size, uint64_t id, char *txt_q
 static int dns_query(dnsmasq_t *dns, char *buffer, size_t buffer_size, int16_t id,
                      char *txt_query, char **fields, size_t nfields)
 {
+    /* Discard late responses to previous queries that timed out. */
+    char discard[16];
+    while (recv(dns->sd, discard, sizeof(discard), MSG_DONTWAIT) >= 0)
+        continue;
+
     int size = dns_bind_query((uint8_t *)buffer, buffer_size, id, txt_query);
     if (size < 0)
         return 0;
 
     uint8_t question[DNS_NAME_MAX_SIZE + sizeof(dns_query_t)];
-    size_t question_size = size - sizeof(dns_header_t);
+    size_t question_size = size - sizeof(dns_header_t) - DNS_OPT_RR_SIZE;
     if (question_size > sizeof(question))
         return 0;
     memcpy(question, buffer + sizeof(dns_header_t), question_size);
 
     int send_size = send(dns->sd, buffer, size, 0);
     if (size != send_size)
-        return 0;
+        return -1;
 
     int recv_size = recv(dns->sd, buffer, buffer_size, 0);
     if (recv_size < 0)
-        return 0;
+        return -1;
 
     size = dns_response((uint8_t *)buffer, recv_size, id, question, question_size);
     if (size < 0)

@@ -39,6 +39,9 @@ The following options are accepted within each **instance** block:
 
 **timeout** *seconds*
 
+> Sets the timeout waiting for the response of **openntpd**.
+> Defaults to half of the **interval**.
+
 **label** *key* *value*
 
 > Append the label *key*=*value* to the submitting metrics.

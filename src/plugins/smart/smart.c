@@ -124,7 +124,8 @@ static void handle_attribute(__attribute__((unused)) SkDisk *d,
 
         plugin_dispatch_notification(&n);
 
-        notification_reset(&n);
+        label_set_reset(&n.label);
+        label_set_reset(&n.annotation);
     }
 }
 

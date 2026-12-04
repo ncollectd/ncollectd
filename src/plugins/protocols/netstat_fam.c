@@ -179,14 +179,14 @@ static metric_family_t fams[FAM_NETSTAT_MAX] = {
                 "we were fast retransmitting, so we were able to partially undo some "
                 "of our CWND reduction.",
     },
-    [FAM_TCP_DACK_UNDO] = {
-        .name = "system_tcp_dack_undo",
+    [FAM_TCP_DSACK_UNDO] = {
+        .name = "system_tcp_dsack_undo",
         .type = METRIC_TYPE_COUNTER,
         .help = "We detected some erroneous retransmits, a D-SACK arrived and ACK'ed all "
                 "the retransmitted data, so we undid our CWND reduction."
     },
-    [FAM_TCP_LOST_UNDO] = {
-        .name = "system_tcp_lost_undo",
+    [FAM_TCP_LOSS_UNDO] = {
+        .name = "system_tcp_loss_undo",
         .type = METRIC_TYPE_COUNTER,
         .help = "We detected some erroneous retransmits, a partial ACK arrived, "
                 "so we undid our CWND reduction.",
@@ -587,8 +587,8 @@ Initial time period in second to disable Fastopen on active TCP sockets when a T
         .type = METRIC_TYPE_COUNTER,
         .help = "The ACK is skipped in Syn-Recv status.",
     },
-    [FAM_TCP_ACK_SKIPPED_PAWD] = {
-        .name = "system_tcp_ack_skipped_pawd",
+    [FAM_TCP_ACK_SKIPPED_PAWS] = {
+        .name = "system_tcp_ack_skipped_paws",
         .type = METRIC_TYPE_COUNTER,
         .help = "The ACK is skipped due to PAWS (Protect Against Wrapped Sequence numbers) "
                 "check fails.",
@@ -616,8 +616,8 @@ Initial time period in second to disable Fastopen on active TCP sockets when a T
         .type = METRIC_TYPE_COUNTER,
         .help = "The ACK is skipped if the ACK is a challenge ACK.",
     },
-    [FAM_TCP_WIN_PROBLE] = {
-        .name = "system_tcp_win_proble",
+    [FAM_TCP_WIN_PROBE] = {
+        .name = "system_tcp_win_probe",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL
     },
@@ -687,8 +687,8 @@ Initial time period in second to disable Fastopen on active TCP sockets when a T
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_TCP_SDACK_IGNORED_DUBIOUS] = {
-        .name = "system_tcp_sdack_ignored_dubious",
+    [FAM_TCP_DSACK_IGNORED_DUBIOUS] = {
+        .name = "system_tcp_dsack_ignored_dubious",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
@@ -838,8 +838,8 @@ These 4 counters calculate how many packets received per ECN status. They count 
         .type = METRIC_TYPE_COUNTER,
         .help = "Sent SYN with MP_CAPABLE.",
     },
-    [FAM_MPTCP_MP_CAPABLE_SYNC_ACK_RX] = {
-        .name = "system_mptcp_mp_capable_sync_ack_rx",
+    [FAM_MPTCP_MP_CAPABLE_SYN_ACK_RX] = {
+        .name = "system_mptcp_mp_capable_syn_ack_rx",
         .type = METRIC_TYPE_COUNTER,
         .help = "Received SYN/ACK with MP_CAPABLE.",
     },
@@ -878,8 +878,8 @@ These 4 counters calculate how many packets received per ECN status. They count 
         .type = METRIC_TYPE_COUNTER,
         .help = "Received MP_JOIN but the token was not found.",
     },
-    [FAM_MPTCP_MP_JOIN_SYNC_RX] = {
-        .name = "system_mptcp_mp_join_sync_rx",
+    [FAM_MPTCP_MP_JOIN_SYN_RX] = {
+        .name = "system_mptcp_mp_join_syn_rx",
         .type = METRIC_TYPE_COUNTER,
         .help = "Received a SYN + MP_JOIN.",
     },
@@ -918,23 +918,23 @@ These 4 counters calculate how many packets received per ECN status. They count 
         .type = METRIC_TYPE_COUNTER,
         .help = "The PM rejected the JOIN request.",
     },
-    [FAM_MPTCP_MP_SYN_TX] = {
-        .name = "system_mptcp_mp_syn_tx",
+    [FAM_MPTCP_MP_JOIN_SYN_TX] = {
+        .name = "system_mptcp_mp_join_syn_tx",
         .type = METRIC_TYPE_COUNTER,
         .help = "Sending a SYN + MP_JOIN.",
     },
-    [FAM_MPTCP_MP_SYN_TX_CREAT_SK_ERR] = {
-        .name = "system_mptcp_mp_syn_tx_creat_sk_err",
+    [FAM_MPTCP_MP_JOIN_SYN_TX_CREAT_SK_ERR] = {
+        .name = "system_mptcp_mp_join_syn_tx_creat_sk_err",
         .type = METRIC_TYPE_COUNTER,
         .help = "Not able to create a socket when sending a SYN + MP_JOIN.",
     },
-    [FAM_MPTCP_MP_SYN_TX_BIND_ERR] = {
-        .name = "system_mptcp_mp_syn_tx_bind_err",
+    [FAM_MPTCP_MP_JOIN_SYN_TX_BIND_ERR] = {
+        .name = "system_mptcp_mp_join_syn_tx_bind_err",
         .type = METRIC_TYPE_COUNTER,
         .help = "Not able to bind() the address when sending a SYN + MP_JOIN.",
     },
-    [FAM_MPTCP_MP_SYN_TX_CONNECT_ERR] = {
-        .name = "system_mptcp_mp_syn_tx_connect_err",
+    [FAM_MPTCP_MP_JOIN_SYN_TX_CONNECT_ERR] = {
+        .name = "system_mptcp_mp_join_syn_tx_connect_err",
         .type = METRIC_TYPE_COUNTER,
         .help = "Not able to connect() when sending a SYN + MP_JOIN.",
     },
@@ -954,8 +954,8 @@ These 4 counters calculate how many packets received per ECN status. They count 
         .help = "DSS corruption detected, MPJ subflow reset.",
     },
 
-    [FAM_MPTCP_INFINITE_MAX_TX] = {
-        .name = "system_mptcp_infinite_max_tx",
+    [FAM_MPTCP_INFINITE_MAP_TX] = {
+        .name = "system_mptcp_infinite_map_tx",
         .type = METRIC_TYPE_COUNTER,
         .help = "Sent an infinite mapping.",
     },
@@ -984,8 +984,8 @@ These 4 counters calculate how many packets received per ECN status. They count 
         .type = METRIC_TYPE_COUNTER,
         .help = "Segments inserted into OoO queue.",
     },
-    [FAM_MPTCP_OFO_MERGER] = {
-        .name = "system_mptcp_ofo_merger",
+    [FAM_MPTCP_OFO_MERGE] = {
+        .name = "system_mptcp_ofo_merge",
         .type = METRIC_TYPE_COUNTER,
         .help = "Segments merged in OoO queue.",
     },

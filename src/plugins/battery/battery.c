@@ -234,6 +234,7 @@ static void get_via_generic_iokit(double *ret_capacity_full, double *ret_capacit
                                                            kCFAllocatorDefault, kNilOptions);
         if (status != kIOReturnSuccess) {
             PLUGIN_DEBUG("IORegistryEntryCreateCFProperties failed.");
+            IOObjectRelease(io_obj);
             continue;
         }
 
@@ -241,6 +242,7 @@ static void get_via_generic_iokit(double *ret_capacity_full, double *ret_capacit
                                                                     CFSTR("IOBatteryInfo"));
         if (bat_info_arry == NULL) {
             CFRelease(bat_root_dict);
+            IOObjectRelease(io_obj);
             continue;
         }
 
@@ -275,6 +277,7 @@ static void get_via_generic_iokit(double *ret_capacity_full, double *ret_capacit
         }
 
         CFRelease(bat_root_dict);
+        IOObjectRelease(io_obj);
     }
 
     IOObjectRelease(iterator);
@@ -363,6 +366,10 @@ static int read_sysfs_capacity(char const *dir, char const *power_supply,
     (void)sysfs_file_to_gauge(dir, power_supply, "energy_full", &capacity_full);
     (void)sysfs_file_to_gauge(dir, power_supply, "energy_full_design", &capacity_design);
 
+    /* No energy_* files: the caller falls back to the charge_* files. */
+    if (isnan(capacity_charged) && isnan(capacity_full) && isnan(capacity_design))
+        return ENOENT;
+
     submit_capacity(device, capacity_charged * SYSFS_FACTOR,
                             capacity_full * SYSFS_FACTOR, capacity_design * SYSFS_FACTOR);
     return 0;
@@ -425,7 +432,7 @@ static int read_sysfs_callback(__attribute__((unused)) int dir_fd, char const *d
     if (strcasecmp("Discharging", buffer) == 0)
         discharging = true;
 
-    /* read_sysfs_capacity fails if energy_now is not available. */
+    /* read_sysfs_capacity fails if the energy_* files are not available. */
     if (read_sysfs_capacity(dir, power_supply, device) != 0)
         read_sysfs_capacity_from_charge(dir, power_supply, device);
 

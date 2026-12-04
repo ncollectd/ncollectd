@@ -74,8 +74,8 @@ hash_power_level,               FAM_MEMCACHED_HASH_POWER_LEVEL
 hash_bytes,                     FAM_MEMCACHED_HASH_BYTES
 hash_is_expanding,              FAM_MEMCACHED_HASH_IS_EXPANDING
 slab_reassign_rescues,          FAM_MEMCACHED_SLAB_REASSIGN_RESCUES
-slab_reassign_chunk_rescues,    FAM_MEMCACHED_SLAB_REASSIGN_EVICTIONS_NOMEM
-slab_reassign_evictions_nomem,  FAM_MEMCACHED_SLAB_REASSIGN_CHUNK_RESCUES
+slab_reassign_chunk_rescues,    FAM_MEMCACHED_SLAB_REASSIGN_CHUNK_RESCUES
+slab_reassign_evictions_nomem,  FAM_MEMCACHED_SLAB_REASSIGN_EVICTIONS_NOMEM
 slab_reassign_inline_reclaim,   FAM_MEMCACHED_SLAB_REASSIGN_INLINE_RECLAIM
 slab_reassign_busy_items,       FAM_MEMCACHED_SLAB_REASSIGN_BUSY_ITEMS
 slab_reassign_busy_deletes,     FAM_MEMCACHED_SLAB_REASSIGN_BUSY_DELETES

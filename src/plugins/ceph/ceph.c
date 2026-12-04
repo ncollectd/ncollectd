@@ -519,7 +519,7 @@ static bool ceph_data_cb_number(void *ctx, const char *number_val, size_t number
                 };
                 value_t value = (state->perf_value->type & PERF_COUNTER_TIME)
                                 ? VALUE_COUNTER_FLOAT64(atof(num))
-                                : VALUE_COUNTER(atoi(num));
+                                : VALUE_COUNTER(strtoull(num, NULL, 10));
                 metric_family_append(&fam, value, state->labels, NULL);
                 plugin_dispatch_metric_family_filtered(&fam, state->filter, state->time);
             }
@@ -655,6 +655,8 @@ static bool ceph_data_cb_map_key(void *ctx, const char *key, size_t string_len)
             int status = c_avl_get(state->perf_key->tree, name, (void *)&perf_value);
             if (status == 0)
                 state->perf_value = perf_value;
+            else
+                state->perf_value = NULL;
         }
         break;
     case 3:

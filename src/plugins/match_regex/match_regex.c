@@ -101,6 +101,9 @@ static void match_regex_metric_destroy(match_regex_metric_t *regex_metric)
     free(regex_metric->metric_prefix);
     free(regex_metric->help);
     label_set_reset(&regex_metric->labels);
+    for (size_t i = 0; i < regex_metric->labels_from_num; i++)
+        free(regex_metric->labels_from[i].key);
+    free(regex_metric->labels_from);
     free(regex_metric);
 }
 
@@ -207,8 +210,10 @@ static int match_regex_match(match_metric_family_set_t *set, char *buffer, void 
 
         if (regex_metric->labels_from_num > 0) {
             for (size_t i = 0; i < regex_metric->labels_from_num; ++i) {
-                char *lval = match_regex_substr(buffer,
-                                                &re_match[regex_metric->labels_from[i].value_from]);
+                int idx = regex_metric->labels_from[i].value_from;
+                if ((idx < 0) || ((size_t)idx >= STATIC_ARRAY_SIZE(re_match)))
+                    continue;
+                char *lval = match_regex_substr(buffer, &re_match[idx]);
                 if (lval != NULL) {
                     label_set_add(&mlabel, true, regex_metric->labels_from[i].key, lval);
                     free(lval);
@@ -254,6 +259,11 @@ static int match_regex_config_append_label(metric_label_from_t **var, size_t *le
     if ((CONFIG_TYPE_STRING != ci->values[0].type) ||
         (CONFIG_TYPE_NUMBER != ci->values[1].type)) {
         PLUGIN_ERROR("'%s' expects a string and a numerical argument.", ci->key);
+        return -1;
+    }
+
+    if ((ci->values[1].value.number < 0) || (ci->values[1].value.number > INT_MAX)) {
+        PLUGIN_ERROR("The index of '%s' must be positive (or zero).", ci->key);
         return -1;
     }
 

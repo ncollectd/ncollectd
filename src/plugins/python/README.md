@@ -33,7 +33,7 @@ Available configuration options:
 > The default encoding for Unicode objects you pass to ncollectd.
 > If you omit this option it will default to **ascii** on *Python 2*.
 > On *Python 3* it will always be **utf-8**, as this function was removed,
-> so this will be silently ignored.
+> so using this option is a configuration error.
 
 > These defaults are hardcoded in Python and will ignore everything else,
 > including your locale.
@@ -52,7 +52,7 @@ Available configuration options:
 > name of the exception and the message.
 > If you set this option to true it will also log the full stacktrace just like
 > the default output of an interactive Python interpreter.
-> This does not apply to the CollectError exception, which will never log a
+> This does not apply to the NCollectdError exception, which will never log a
 > stacktrace.
 
 > This should probably be set to false most of the time but is very useful for
@@ -394,7 +394,7 @@ and ncollectd:
 
 **MetricCounterULong**
 
-> >     class MetricCounterUlong(value\[, labels]\[, time]\[, interval])
+> >     class MetricCounterULong(value\[, labels]\[, time]\[, interval])
 
 > **value**
 
@@ -468,9 +468,9 @@ and ncollectd:
 
 > > See **class Metric**.
 
-**MetricHistorgram**
+**MetricHistogram**
 
-> >     class MetricHistorgram(sum, buckets\[, labels]\[, time]\[, interval])
+> >     class MetricHistogram(sum, buckets\[, labels]\[, time]\[, interval])
 
 > **sum**
 
@@ -488,9 +488,9 @@ and ncollectd:
 
 > > See **class Metric**.
 
-**MetricGaugeHistorgram**
+**MetricGaugeHistogram**
 
-> >     class MetricGaugeHistorgram(sum, buckets\[, labels]\[, time]\[, interval])
+> >     class MetricGaugeHistogram(sum, buckets\[, labels]\[, time]\[, interval])
 
 > **sum**
 
@@ -571,7 +571,7 @@ and ncollectd:
 
 > **time**
 
-> **label**
+> **labels**
 
 > **annotations**
 
@@ -653,7 +653,7 @@ The following functions provide the C-interface to Python-modules.
 > > The severity is an integer and small for important messages and high for less
 > > important messages.
 > > The least important level is **LOG\_DEBUG**, the most important level
-> > is **LOG\_ERR**.
+> > is **LOG\_ERROR**.
 > > In between there are (from least to most important): **LOG\_INFO**,
 > > **LOG\_NOTICE**, and **LOG\_WARNING**.
 > > *message* is simply a string **without** a newline at the end.

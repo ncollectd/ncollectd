@@ -13,7 +13,7 @@
 #ifdef HAVE_NETINET_IN_H
 #include <netinet/in.h>
 #endif
-#ifndef HAVE_ARPA_INET_H
+#ifdef HAVE_ARPA_INET_H
 #include <arpa/inet.h>
 #endif
 
@@ -61,7 +61,8 @@ static double ASN1_timestamp(const ASN1_TIME *s)
 {
     time_t t = 0;
     struct tm tm = {0};
-    ASN1_TIME_to_tm(s, &tm);
+    if (ASN1_TIME_to_tm(s, &tm) != 1)
+        return NAN;
 #ifdef HAVE_TIMEGM
     t = timegm(&tm);
     if (t == ((time_t)-1))
@@ -95,6 +96,14 @@ static void cert_free(void *data)
     free(cert_cb);
 }
 
+/* The OpenSSL error queue can be empty (e.g. on a timeout or a connection
+ * reset) and then ERR_reason_error_string() returns NULL. */
+static const char *cert_ssl_error(void)
+{
+    const char *reason = ERR_reason_error_string(ERR_get_error());
+    return (reason != NULL) ? reason : "unknown error";
+}
+
 static int cert_read(user_data_t *user_data)
 {
     SSL_CTX *ctx = NULL;
@@ -105,6 +114,7 @@ static int cert_read(user_data_t *user_data)
     char *issuer = NULL;
     BIGNUM *bn = NULL;
     char *serial = NULL;
+    int ret = -1;
 
     cert_cb_t *cert_cb = user_data->data;
     if (cert_cb == NULL)
@@ -152,7 +162,7 @@ static int cert_read(user_data_t *user_data)
     ERR_clear_error();
     if (SSL_connect(ssl) != 1) {
         PLUGIN_ERROR("Error: Could not build a SSL session: %s",
-                     ERR_reason_error_string(ERR_get_error()));
+                     cert_ssl_error());
         goto error;
     }
 
@@ -160,7 +170,7 @@ static int cert_read(user_data_t *user_data)
     cert = SSL_get_peer_certificate(ssl);
     if (cert == NULL) {
         PLUGIN_ERROR("Error: Could not get a certificate: %s",
-                     ERR_reason_error_string(ERR_get_error()));
+                     cert_ssl_error());
         goto error;
     }
 
@@ -210,6 +220,7 @@ static int cert_read(user_data_t *user_data)
     }
 
     plugin_dispatch_metric_family_array_filtered(cert_cb->fams, FAM_CERT_MAX, cert_cb->filter, 0);
+    ret = 0;
 
 error:
     if (ssl != NULL)
@@ -231,7 +242,7 @@ error:
 
     ERR_clear_error();
 
-    return 0;
+    return ret;
 }
 
 static bool is_numeric_addr(const char *src)

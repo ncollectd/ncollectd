@@ -21,7 +21,6 @@ NCOLLECTD-WRITE\_AMQP1(5) - File Formats Manual
 	        tls-ca-cert /path/to/ca
 	        allow-insecure-mechs true|false
 	        retry-delay retry-delay
-	        format FORMAT
 	        pre-settle true|false
 	        format-metric influxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote
 	        format-notification text|json|protob

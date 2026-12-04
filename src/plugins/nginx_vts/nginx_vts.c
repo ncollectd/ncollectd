@@ -1039,8 +1039,6 @@ static int nginx_vts_read(user_data_t *user_data)
         return 0;
     }
 
-    metric_family_append(&ngx->fams[FAM_NGINX_VTS_UP], VALUE_GAUGE(1), &ngx->labels, NULL);
-
     json_status_t status = json_parser_complete(&ngx->handle);
     if (status != JSON_STATUS_OK) {
         unsigned char *errmsg = json_parser_get_error(&ngx->handle, 0, NULL, 0);
@@ -1048,6 +1046,10 @@ static int nginx_vts_read(user_data_t *user_data)
         json_parser_free_error(errmsg);
     }
     json_parser_free(&ngx->handle);
+
+    /* An empty or truncated response is not a valid status document. */
+    metric_family_append(&ngx->fams[FAM_NGINX_VTS_UP],
+                         VALUE_GAUGE(status == JSON_STATUS_OK ? 1 : 0), &ngx->labels, NULL);
 
     plugin_dispatch_metric_family_array_filtered(ngx->fams, FAM_NGINX_VTS_MAX, ngx->filter, 0);
     return 0;
@@ -1139,6 +1141,13 @@ static int nginx_vts_config_instance(config_item_t *ci)
     }
 
     if (status != 0) {
+        nginx_vts_instance_free(ngx);
+        return -1;
+    }
+
+    status = label_set_add(&ngx->labels, true, "instance", ngx->instance);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add the 'instance' label.");
         nginx_vts_instance_free(ngx);
         return -1;
     }

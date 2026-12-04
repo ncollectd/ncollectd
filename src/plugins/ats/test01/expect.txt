@@ -139,17 +139,17 @@ ats_response_size_bytes_total{hostname="localhost.localdomain",protocol="http",s
 ats_response_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="user_agent"} 5390490
 ats_response_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="origin_server"} 5378030
 # TYPE ats_request_header_size_bytes counter
-ats_request_header_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="user_agent"} 31628
-ats_request_header_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="origin_server"} 14268
+ats_request_header_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="origin_server"} 31628
+ats_request_header_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="user_agent"} 14268
 # TYPE ats_reponse_header_size_bytes counter
-ats_reponse_header_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="user_agent"} 13860
-ats_reponse_header_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="origin_server"} 26320
+ats_reponse_header_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="origin_server"} 13860
+ats_reponse_header_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="user_agent"} 26320
 # TYPE ats_request_document_size_bytes counter
-ats_request_document_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="user_agent"} 2527
-ats_request_document_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="origin_server"} 116
+ats_request_document_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="origin_server"} 2527
+ats_request_document_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="user_agent"} 116
 # TYPE ats_reponse_document_size_bytes counter
-ats_reponse_document_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="user_agent"} 5364170
 ats_reponse_document_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="origin_server"} 5364170
+ats_reponse_document_size_bytes_total{hostname="localhost.localdomain",protocol="http",source="user_agent"} 5364170
 # TYPE ats_cache_volume_ram_cache_used_bytes gauge
 ats_cache_volume_ram_cache_used_bytes{hostname="localhost.localdomain",volume="1"} 1024
 # TYPE ats_cache_volume_ram_cache_total_bytes gauge

@@ -83,7 +83,7 @@ static const char* bus_error_msg(const sd_bus_error *e, int error, char *buf, si
     if ((e != NULL) && (e->message != NULL))
         return e->message;
 
-    return sstrerror(error, buf, buflen);
+    return sstrerror(error < 0 ? -error : error, buf, buflen);
 }
 
 static int get_property_bool(sd_bus *bus, const char *destination, const char *path,

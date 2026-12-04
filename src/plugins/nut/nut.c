@@ -393,8 +393,20 @@ static int nut_read(user_data_t *user_data)
                 (fam == &ups->fams[FAM_UPS_AMBIENT_HUMIDITY_RATIO]))
                 value /= 100.0;
             if (tokens_num > 2) {
+                /* Join all the middle tokens: 'input.bypass.L1.current' has
+                 * the context 'bypass.L1', not only 'bypass'. */
+                char context[1024];
+                size_t context_len = 0;
+                for (size_t i = 1; i < tokens_num - 1; i++) {
+                    size_t token_len = strlen(tokens[i]);
+                    if (i > 1)
+                        context[context_len++] = '.';
+                    memcpy(context + context_len, tokens[i], token_len);
+                    context_len += token_len;
+                }
+                context[context_len] = '\0';
                 metric_family_append(fam, VALUE_GAUGE(value), &ups->labels,
-                                     &LABEL_PAIR_CONST("context", tokens[1]),
+                                     &LABEL_PAIR_CONST("context", context),
                                      &LABEL_PAIR_CONST("instance", ups->upsname),
                                      NULL);
             } else {

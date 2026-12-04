@@ -201,7 +201,7 @@ static int net_send(apc_ctx_t *ctx, char *buff, int len, cdtime_t deadline)
 }
 
 /* Receive and parse the response to the "status" command */
-static int apcups_recv_status(apc_ctx_t *ctx, apc_detail_t *apcups_detail, double deadline)
+static int apcups_recv_status(apc_ctx_t *ctx, apc_detail_t *apcups_detail, cdtime_t deadline)
 {
     int n;
     char recvline[1024];
@@ -221,7 +221,7 @@ static int apcups_recv_status(apc_ctx_t *ctx, apc_detail_t *apcups_detail, doubl
             if (strtodouble(tokptr, &value) != 0)
                 continue;
 
-            PLUGIN_DEBUG("Found property: name = %s; value = %f", key, value)
+            PLUGIN_DEBUG("Found property: name = %s; value = %f", key, value);
 
             if (strcmp("LINEV", key) == 0) {
                 apcups_detail->linev = value;
@@ -320,7 +320,7 @@ static int apcups_query_server(apc_ctx_t *ctx, apc_detail_t *apcups_detail)
 
     if (!ctx->persistent_conn)
         net_shutdown(ctx, deadline);
-    else
+    else if (ctx->sockfd >= 0)
         socket_flush(ctx->sockfd);
 
     if (status < 0) {
@@ -370,7 +370,7 @@ static int apcups_read(user_data_t *user_data)
 
     int status = apcups_query_server(ctx, &apcups_detail);
     if (status != 0) {
-        PLUGIN_DEBUG("apc_query_server (\"%s\", \"%s\") = %d", ctx->host, ctx->service, status);
+        PLUGIN_DEBUG("apc_query_server (\"%s\", \"%d\") = %d", ctx->host, ctx->service, status);
         return status;
     }
 
@@ -426,6 +426,7 @@ static int apcups_config_instance(config_item_t *ci)
     ctx->sockfd = -1;
 
     cdtime_t interval = plugin_get_interval();
+    bool persistent_conn_set = false;
 
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
@@ -436,6 +437,7 @@ static int apcups_config_instance(config_item_t *ci)
             status = cf_util_get_port_number(child, &ctx->service);
         } else if (strcasecmp(child->key, "persistent-connection") == 0) {
             status = cf_util_get_boolean(child, &ctx->persistent_conn);
+            persistent_conn_set = true;
         } else if (strcasecmp(child->key, "label") == 0) {
             status = cf_util_get_label(child, &ctx->labels);
         } else if (strcasecmp(child->key, "interval") == 0) {
@@ -459,7 +461,7 @@ static int apcups_config_instance(config_item_t *ci)
         return -1;
     }
 
-    if (ctx->persistent_conn) {
+    if (ctx->persistent_conn && !persistent_conn_set) {
         if (CDTIME_T_TO_DOUBLE(interval) > APCUPS_SERVER_TIMEOUT) {
             PLUGIN_NOTICE("Plugin poll interval set to %.3f seconds. "
                           "Apcupsd NIS socket timeout is %.3f seconds, "

@@ -6,6 +6,7 @@
 // from librouteros - src/system_health.c
 
 #include <stdlib.h>
+#include <stdbool.h>
 #include <math.h>
 #include <errno.h>
 #include <string.h>
@@ -26,15 +27,37 @@ typedef struct
 
 static int rt_reply_to_system_health (const ros_reply_t *r, ros_system_health_t *ret)
 {
-    while ((r != NULL) && (strcmp ("re", ros_reply_status (r)) != 0))
-        r = ros_reply_next (r);
+    bool found = false;
+
+    ret->voltage = NAN;
+    ret->temperature = NAN;
+
+    for (; r != NULL; r = ros_reply_next (r)) {
+        if (strcmp ("re", ros_reply_status (r)) != 0)
+            continue;
+
+        found = true;
+
+        /* RouterOS 7 returns one sentence per sensor: =name=voltage =value=24.1 =type=V */
+        const char *name = ros_reply_param_val_by_key (r, "name");
+        if (name != NULL) {
+            if (strcmp (name, "voltage") == 0)
+                ret->voltage = ros_sstrtod (ros_reply_param_val_by_key (r, "value"));
+            else if (strcmp (name, "temperature") == 0)
+                ret->temperature = ros_sstrtod (ros_reply_param_val_by_key (r, "value"));
+            continue;
+        }
+
+        /* RouterOS 6 returns a single sentence: =voltage=24.1 =temperature=39 */
+        if (ros_reply_param_val_by_key (r, "voltage") != NULL)
+            ret->voltage = ros_sstrtod (ros_reply_param_val_by_key (r, "voltage"));
+        if (ros_reply_param_val_by_key (r, "temperature") != NULL)
+            ret->temperature = ros_sstrtod (ros_reply_param_val_by_key (r, "temperature"));
+    }
 
     /* no !re sentence */
-    if (r == NULL)
+    if (!found)
         return (ENOENT);
-
-    ret->voltage = ros_sstrtod (ros_reply_param_val_by_key (r, "voltage"));
-    ret->temperature = ros_sstrtod (ros_reply_param_val_by_key (r, "temperature"));
 
     return (0);
 }

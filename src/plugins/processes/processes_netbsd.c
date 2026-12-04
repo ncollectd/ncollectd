@@ -116,11 +116,11 @@ int ps_read(void)
             pse.num_proc = 1;
             pse.num_lwp = procs[i].p_nlwps;
 
-            pse.vmem_size = procs[i].p_vm_vsize * pagesize;
-            pse.vmem_rss = procs[i].p_vm_rssize * pagesize;
-            pse.vmem_data = procs[i].p_vm_dsize * pagesize;
-            pse.vmem_code = procs[i].p_vm_tsize * pagesize;
-            pse.stack_size = procs[i].p_vm_ssize * pagesize;
+            pse.vmem_size = (unsigned long)procs[i].p_vm_vsize * pagesize;
+            pse.vmem_rss = (unsigned long)procs[i].p_vm_rssize * pagesize;
+            pse.vmem_data = (unsigned long)procs[i].p_vm_dsize * pagesize;
+            pse.vmem_code = (unsigned long)procs[i].p_vm_tsize * pagesize;
+            pse.stack_size = (unsigned long)procs[i].p_vm_ssize * pagesize;
             pse.vmem_minflt_counter = procs[i].p_uru_minflt;
             pse.vmem_majflt_counter = procs[i].p_uru_majflt;
 

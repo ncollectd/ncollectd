@@ -357,16 +357,7 @@ static int dcpmm_device_stats(const NVM_UID device_uid, device_stats_t *stats)
             stats->controller_temp = tmp_controller_temp;
         }   break;
         case 11:
-            if (stats->vendor_data_size > 0) {
-                double tmp_media_temp = (media_temp & TEMP_VALUE_MASK) * CELCIUS_CONV_VAL;
-                if ((media_temp >> TEMP_SIGN_BIT_INDEX) & 0x1)
-                    tmp_media_temp = -tmp_media_temp;
-                stats->media_temp = tmp_media_temp;
-                double tmp_controller_temp = (controller_temp & TEMP_VALUE_MASK) * CELCIUS_CONV_VAL;
-                if ((controller_temp >> TEMP_SIGN_BIT_INDEX) & 0x1)
-                    tmp_controller_temp = -tmp_controller_temp;
-                stats->controller_temp = tmp_controller_temp;
-            } else {
+            if (stats->vendor_data_size == 0) {
                 stats->power_on_time = 0;
                 stats->uptime = 0;
                 stats->last_shutdown_time = 0;
@@ -551,6 +542,7 @@ static int dcpmm_init(void)
     if (devices == NULL) {
         PLUGIN_ERROR("calloc failed.");
         free(devices_io_stats);
+        devices_io_stats = NULL;
         return -1;
     }
 
@@ -558,7 +550,9 @@ static int dcpmm_init(void)
     if (status != NVM_SUCCESS) {
         PLUGIN_ERROR("nvm_get_devices failed");
         free(devices_io_stats);
+        devices_io_stats = NULL;
         free(devices);
+        devices = NULL;
         return -1;
     }
 

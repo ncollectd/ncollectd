@@ -357,8 +357,9 @@ static bool notify_exec_output_read(int fd, notify_exec_output_t *out, const cha
 }
 
 /* Log the stdout (as info) and stderr (as warnings) of the child until both
- * are closed, so the child does not get a SIGPIPE when writing to them. */
-static void notify_exec_read_output(const char *cmd, int fd_out, int fd_err)
+ * are closed, so the child does not get a SIGPIPE when writing to them,
+ * or until the deadline (0 means no deadline). */
+static void notify_exec_read_output(const char *cmd, int fd_out, int fd_err, cdtime_t deadline)
 {
     notify_exec_output_t out[2] = {{.level = LOG_INFO}, {.level = LOG_WARNING}};
     struct pollfd pfd[2] = {{.fd = fd_out, .events = POLLIN},
@@ -366,7 +367,15 @@ static void notify_exec_read_output(const char *cmd, int fd_out, int fd_err)
     int open_fds = 2;
 
     while (open_fds > 0) {
-        int status = poll(pfd, 2, -1);
+        int timeout = -1;
+        if (deadline != 0) {
+            cdtime_t now = cdtime();
+            if (now >= deadline)
+                break;
+            timeout = (int)CDTIME_T_TO_MS(deadline - now) + 1;
+        }
+
+        int status = poll(pfd, 2, timeout);
         if (status < 0) {
             if (errno == EINTR)
                 continue;
@@ -407,9 +416,11 @@ static void *notify_exec_notification_one(void *arg)
         if (envp == NULL) {
             /* Do not run the program without the notification. */
             PLUGIN_ERROR("Failed to build the environment for notification '%s'.", n->name);
+            notify_exec_set_pid(pl, 0);
             notification_free(n);
             free(arg);
             strbuf_destroy(&buf);
+            notify_exec_thread_done();
             pthread_exit((void *)1);
         }
         break;
@@ -423,6 +434,9 @@ static void *notify_exec_notification_one(void *arg)
     int fd_out = -1;
     int fd_err = -1;
     int pid = exec_fork_child(&pl->exec, false, &fd, &fd_out, &fd_err);
+    /* The environment is owned by pl->envp or by this thread:
+     * do not leave it in pl->exec, exec_reset() would free it again. */
+    pl->exec.envp = NULL;
     if (pid < 0) {
         notify_exec_set_pid(pl, 0);
         notification_free(n);
@@ -458,7 +472,8 @@ static void *notify_exec_notification_one(void *arg)
 
     close(fd);
 
-    notify_exec_read_output(pl->exec.exec != NULL ? pl->exec.exec : "", fd_out, fd_err);
+    notify_exec_read_output(pl->exec.exec != NULL ? pl->exec.exec : "", fd_out, fd_err,
+                            deadline);
     close(fd_out);
     close(fd_err);
 

@@ -17,13 +17,15 @@ struct nfconntrack_map {
 };
 %%
 entries,        FAM_NF_CONNTRACK_ENTRIES
-clashres,       FAM_NF_CONNTRACK_SEARCHED
+searched,       FAM_NF_CONNTRACK_SEARCHED
+clashres,       FAM_NF_CONNTRACK_CLASH_RESOLVE
 found,          FAM_NF_CONNTRACK_FOUND
 new,            FAM_NF_CONNTRACK_NEW
 invalid,        FAM_NF_CONNTRACK_INVALID
 ignore,         FAM_NF_CONNTRACK_IGNORE
 delete,         FAM_NF_CONNTRACK_DELETE
-chainlength,    FAM_NF_CONNTRACK_DELETE_LIST
+delete_list,    FAM_NF_CONNTRACK_DELETE_LIST
+chainlength,    FAM_NF_CONNTRACK_CHAIN_TOOLONG
 insert,         FAM_NF_CONNTRACK_INSERT
 insert_failed,  FAM_NF_CONNTRACK_INSERT_FAILED
 drop,           FAM_NF_CONNTRACK_DROP

@@ -184,7 +184,7 @@ static int rfc1035_name_unpack(const char *buf, size_t sz, off_t *off, char *nam
     off_t no = 0;
     unsigned char c;
     size_t len;
-    static int loop_detect;
+    static _Thread_local int loop_detect;
 
     if (loop_detect > 2)
         return 4; /* compression loop */
@@ -300,6 +300,10 @@ int handle_dns(nc_dns_ctx_t *ctx, const char *buf, size_t len)
         *t = ' ';
     for (t = qh.qname; *t; t++)
         *t = tolower((int)*t);
+
+    /* The question must also hold the QTYPE and QCLASS fields */
+    if ((offset < 0) || (((size_t)offset + 4) > len))
+        return 0;
 
     memcpy(&us, buf + offset, 2);
     qh.qtype = ntohs(us);

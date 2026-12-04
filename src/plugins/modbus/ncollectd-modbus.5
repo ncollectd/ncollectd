@@ -11,7 +11,7 @@
 \fBplugin\fP modbus {
     \fBdata\fP \fIdata-name\fP {
         \fBregister-base\fP \fIbase\fP
-        \fBregister-type\fP \fIint16|int32|int64|uint16|uint32|uint64|float|int32le|int32le|floatle\fP
+        \fBregister-type\fP \fIint16|int32|int64|uint16|uint32|uint64|float|int32le|uint32le|floatle\fP
         \fBregister-cmd\fP \fIread-holding|read-input\fP
         \fBmetric\fP \fImetric\fP
         \fBhelp\fP \fIhelp\fP
@@ -24,7 +24,7 @@
         \fBaddress\fP \fIaddress\fP
         \fBport\fP \fIport\fP
         \fBdevice\fP \fIdevicenode\fP
-        \fBbaudrate\fP \fIbaudrate\fP
+        \fBbaud-rate\fP \fIbaudrate\fP
         \fBparity\fP \fInone|even|odd\fP
         \fBdata-bit\fP \fI5|6|7|8\fP
         \fBstop-bit\fP \fI1|2\fP
@@ -58,10 +58,10 @@ Configures the base register to read from the device.
 If the option \fBregister-type\fP has been set to \fBuint32\fP or \fBfloat\fP,
 this and the next register will be read
 (the register number is increased by one).
-.It \fBregister-type\fP \fIint16|int32|int64|uint16|uint32|uint64|float|int32le|int32le|floatle\fP
+.It \fBregister-type\fP \fIint16|int32|int64|uint16|uint32|uint64|float|int32le|uint32le|floatle\fP
 Specifies what kind of data is returned by the device.
 This defaults to \fBuint16\fP.
-If the type is \fBint32\fP, \fBint32le\fP, \fBuint32\fP, \fBint32le\fP,
+If the type is \fBint32\fP, \fBint32le\fP, \fBuint32\fP, \fBuint32le\fP,
 \fBfloat\fP or \fBfloatle\fP, two 16 bit registers
 at \fBregister-base\fP and \fBregister-rase+1\fP will be read and the data is
 combined into one 32 value.
@@ -122,7 +122,7 @@ are given in their numerical form.
 Defaults to "502".
 .It \fBdevice\fP \fIdevicenode\fP
 For Modbus/RTU, specifies the path to the serial device being used.
-.It \fBbaudrate\fP \fIbaudrate\fP
+.It \fBbaud-rate\fP \fIbaudrate\fP
 For Modbus/RTU, specifies the baud rate of the serial device.
 Note, connections currently support only 8/N/1.
 .It \fBparity\fP \fInone|even|odd\fP

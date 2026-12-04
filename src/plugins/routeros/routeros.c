@@ -9,6 +9,8 @@
 
 #include "ros_api.h"
 
+#include <math.h>
+
 enum {
     FAM_ROUTEROS_UP,
     FAM_ROUTEROS_IF_RX_PACKETS,
@@ -387,10 +389,12 @@ static int handle_system_health(__attribute__((unused)) ros_connection_t *c,
 
     cr_data_t *rd = user_data;
 
-    metric_family_append(&rd->fams[FAM_ROUTEROS_SYSTEM_VOLTAGE],
-                         VALUE_GAUGE(r->voltage), &rd->labels, NULL);
-    metric_family_append(&rd->fams[FAM_ROUTEROS_SYSTEM_TEMPERATURE],
-                         VALUE_GAUGE(r->temperature), &rd->labels, NULL);
+    if (!isnan(r->voltage))
+        metric_family_append(&rd->fams[FAM_ROUTEROS_SYSTEM_VOLTAGE],
+                             VALUE_GAUGE(r->voltage), &rd->labels, NULL);
+    if (!isnan(r->temperature))
+        metric_family_append(&rd->fams[FAM_ROUTEROS_SYSTEM_TEMPERATURE],
+                             VALUE_GAUGE(r->temperature), &rd->labels, NULL);
     return 0;
 }
 
@@ -489,6 +493,7 @@ static void cr_free_data(void *ptr)
     free(rd->ca_cert);
 
     label_set_reset(&rd->labels);
+    plugin_filter_free(rd->filter);
 
     free(rd);
 }

@@ -217,7 +217,7 @@ static metric_family_t fams[FAM_MEMCACHED_MAX] = {
     },
     [FAM_MEMCACHED_CONNECTION_STRUCTURES] = {
         .name = "memcached_connection_structures",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of connection structures allocated by the server.",
     },
     [FAM_MEMCACHED_RESPONSE_OBJECTS_OOM] = {
@@ -227,27 +227,27 @@ static metric_family_t fams[FAM_MEMCACHED_MAX] = {
     },
     [FAM_MEMCACHED_RESPONSE_OBJECTS] = {
         .name = "memcached_response_objects",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Total response objects in use.",
     },
     [FAM_MEMCACHED_RESPONSE_OBJECTS_BYTES] = {
         .name = "memcached_response_objects_bytes",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Total bytes used for resp. objects. is a subset of bytes from read_buf_bytes.",
     },
     [FAM_MEMCACHED_READ_BUFFERS] = {
         .name = "memcached_read_buffers",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Total read/resp buffers allocated.",
     },
     [FAM_MEMCACHED_READ_BUFFERS_BYTES] = {
         .name = "memcached_read_buffers_bytes",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Total read/resp buffer bytes allocated.",
     },
     [FAM_MEMCACHED_READ_BUFFERS_FREE_BYTES] = {
         .name = "memcached_read_buffers_free_bytes",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Total read/resp buffer bytes cached.",
     },
     [FAM_MEMCACHED_READ_BUFFERS_OOM] = {
@@ -257,7 +257,7 @@ static metric_family_t fams[FAM_MEMCACHED_MAX] = {
     },
     [FAM_MEMCACHED_RESERVED_FDS] = {
         .name = "memcached_reserved_fds",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of misc fds used internally.",
     },
     [FAM_MEMCACHED_CMD_GET] = {
@@ -552,7 +552,7 @@ static metric_family_t fams[FAM_MEMCACHED_MAX] = {
         .help = "Time of the last server certificate refresh.",
     },
     [FAM_MEMCACHED_UNEXECTED_NAPI_IDS] = {
-        .name = "memcached_unexected_napi_ids",
+        .name = "memcached_unexpected_napi_ids",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of times an unexpected napi id is is received. See doc/napi_ids.txt.",
     },
@@ -752,33 +752,33 @@ static metric_family_t fams[FAM_MEMCACHED_MAX] = {
     [FAM_MEMCACHED_ITEMS_CRAWLER_ITEMS_CHECKED] = {
         .name = "memcached_items_crawler_items_checked",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of items found to be refcount locked in the LRU tail.",
+        .help = "Number of items examined by the LRU Crawler.",
     },
     [FAM_MEMCACHED_ITEMS_LRUTAIL_REFLOCKED] = {
         .name = "memcached_items_lrutail_reflocked",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of items moved from HOT or WARM into COLD.",
+        .help = "Number of items found to be refcount locked in the LRU tail.",
     },
     [FAM_MEMCACHED_ITEMS_MOVES_TO_COLD] = {
         .name = "memcached_items_moves_to_cold",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of items moved from COLD to WARM.",
+        .help = "Number of items moved from HOT or WARM into COLD.",
     },
     [FAM_MEMCACHED_ITEMS_MOVES_TO_WARM] = {
         .name = "memcached_items_moves_to_warm",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of times active items were bumped within HOT or WARM.",
+        .help = "Number of items moved from COLD to WARM.",
     },
     [FAM_MEMCACHED_ITEMS_MOVES_WITHIN_LRU] = {
         .name = "memcached_items_moves_within_lru",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of times worker threads had to directly pull LRU tails "
-                "to find memory for a new item.",
+        .help = "Number of times active items were bumped within HOT or WARM.",
     },
     [FAM_MEMCACHED_ITEMS_DIRECT_RECLAIMS] = {
         .name = "memcached_items_direct_reclaims",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Times worker threads had to directly reclaim or evict items.",
+        .help = "Number of times worker threads had to directly pull LRU tails "
+                "to find memory for a new item.",
     },
     [FAM_MEMCACHED_ITEMS_HITS_TO_HOT] = {
         .name = "memcached_items_hits_to_hot",
@@ -920,7 +920,7 @@ static metric_family_t fams[FAM_MEMCACHED_MAX] = {
     },
     [FAM_MEMCACHED_EXTSTORE_PAGES_FREE] = {
         .name = "memcached_extstore_pages_free",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of extstore pages not yet containing any items.",
     },
     [FAM_MEMCACHED_EXTSTORE_PAGES_USED] = {
@@ -965,7 +965,7 @@ static metric_family_t fams[FAM_MEMCACHED_MAX] = {
     },
     [FAM_MEMCACHED_EXTSTORE_BYTES_USED] = {
         .name = "memcached_extstore_bytes_used",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Current number of bytes used to store items in extstore.",
     },
     [FAM_MEMCACHED_EXTSTORE_BYTES_FRAGMENTED] = {

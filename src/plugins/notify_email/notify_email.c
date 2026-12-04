@@ -130,11 +130,24 @@ static smtp_session_t notify_email_session_create(void)
         return NULL;
     }
 
+    if (smtp_timeout > 0) {
+        long timeout = (long)CDTIME_T_TO_MS(smtp_timeout);
+        for (int which = Timeout_GREETING; which <= Timeout_DATA2; which++)
+            smtp_set_timeout(session, which | Timeout_OVERRIDE_RFC2822_MINIMUM, timeout);
+    }
+
 #ifdef NCOLLECTD_DEBUG
     smtp_set_monitorcb(session, monitor_cb, NULL, 1);
 #endif
     smtp_set_hostname(session, plugin_get_hostname());
     smtp_set_server(session, server);
+
+    if ((smtp_starttls != Starttls_DISABLED) &&
+        !smtp_starttls_enable(session, smtp_starttls)) {
+        PLUGIN_ERROR("cannot enable STARTTLS in the SMTP session");
+        smtp_destroy_session(session);
+        return NULL;
+    }
 
     if (!smtp_auth_set_context(session, authctx)) {
         PLUGIN_ERROR("cannot set SMTP auth context");

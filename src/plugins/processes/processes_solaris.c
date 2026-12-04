@@ -61,7 +61,7 @@ static char *ps_get_cmdline(long pid, char *name __attribute__((unused)),
     status = read_file_contents(path, (void *)&info, sizeof(info));
     if ((status < 0) || (((size_t)status) != sizeof(info))) {
         PLUGIN_ERROR("Unexpected return value while reading \"%s\": "
-                     "Returned %zd but expected %" PRIsz ".", path, status, buffer_size);
+                     "Returned %zd but expected %" PRIsz ".", path, status, sizeof(info));
         return NULL;
     }
 
@@ -178,8 +178,9 @@ static int ps_read_process(long pid, process_entry_t *ps, char *state)
         chars_per_block = tot_chars / tot_blocks;
     ps->io_rchar = myUsage->pr_inblk * chars_per_block;
     ps->io_wchar = myUsage->pr_oublk * chars_per_block;
-    ps->io_syscr = myUsage->pr_sysc;
-    ps->io_syscw = myUsage->pr_sysc;
+    /* pr_sysc counts all the system calls, not only the read/write ones */
+    ps->io_syscr = -1;
+    ps->io_syscw = -1;
     ps->io_diskr = -1;
     ps->io_diskw = -1;
     ps->io_cancelled_diskw = -1;

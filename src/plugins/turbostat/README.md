@@ -57,6 +57,10 @@ Intel processors by using *Model Specific Registers*.
 
 **package-thermal-management** *true|false*
 
+> Boolean enabling the collection of the temperature of each package.
+> This option should only be used if the automated detection fails or
+> if you want to disable this feature.
+
 **running-average-power-limit** *bitmask*
 
 > Bit mask of the list of elements to be thermally monitored.

@@ -610,23 +610,29 @@ static int cmysql_read_query_response_time(cmysql_database_t *db, MYSQL *con,
         return -1;
     }
     double sum = 0.0;
+    uint64_t overflow = 0;
 
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(res))) {
         if ((row[0] == NULL) || (row[1] == NULL) || (row[2] == NULL))
             continue;
 
-        if (strncmp("TOO LONG", row[0], strlen("TOO LONG")) == 0)
-            continue;
+        /* The last row holds the queries slower than the largest bucket. */
+        bool too_long = strncmp("TOO LONG", row[0], strlen("TOO LONG")) == 0;
 
         double maximum = 0;
         uint64_t counter = 0;
         double total = 0;
-        if ((cmysql_strtogauge(row[0], &maximum) != 0) ||
+        if ((!too_long && (cmysql_strtogauge(row[0], &maximum) != 0)) ||
             (cmysql_strtocounter(row[1], &counter) != 0) ||
             (cmysql_strtogauge(row[2], &total) != 0))
             continue;
         sum += total;
+
+        if (too_long) {
+            overflow += counter;
+            continue;
+        }
 
         /* On failure histogram_bucket_append returns the unchanged histogram. */
         size_t num = histogram_buckets(h);
@@ -640,6 +646,15 @@ static int cmysql_read_query_response_time(cmysql_database_t *db, MYSQL *con,
     }
 
     if (h != NULL) {
+        /* The table has the number of queries of each interval, but the
+         * histogram buckets are cumulative. The buckets are sorted from the
+         * largest to the smallest and the first one is +Inf. */
+        uint64_t count = 0;
+        for (size_t i = histogram_buckets(h); i > 1; i--) {
+            count += h->buckets[i - 1].counter;
+            h->buckets[i - 1].counter = count;
+        }
+        h->buckets[0].counter = count + overflow;
         h->sum = sum;
         metric_family_append(&db->fams[fam], VALUE_HISTOGRAM(h),  &db->labels, NULL);
         histogram_destroy(h);
@@ -1004,7 +1019,7 @@ static int cmysql_read_innodb_tablespace(cmysql_database_t *db, MYSQL *con)
     const char *query;
 
     if (((db->mysql_server == SERVER_MYSQL) || (db->mysql_server == SERVER_PERCONA)) &&
-        (db->mysql_version >= 80030)) {
+        (db->mysql_version >= 80003)) {
         query = "SELECT name, file_size, allocated_size"
                 "  FROM information_schema.innodb_tablespaces";
     } else {

@@ -65,8 +65,6 @@ The configuration consists of one or more **instance** blocks:
 > Timeout for the send and receive operations with the server.
 > By default half of the **interval** is used.
 
-**server-name** *servername*
-
 **label** *key* *value*
 
 > Append the label *key*=*value* to the submitting metrics.

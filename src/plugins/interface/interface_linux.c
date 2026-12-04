@@ -84,12 +84,11 @@ struct ir_link_stats_storage_s {
     uint64_t tx_compressed;
 };
 
-union ir_link_stats_u {
-    struct rtnl_link_stats *stats32;
-#ifdef HAVE_RTNL_LINK_STATS64
-    struct rtnl_link_stats64 *stats64;
-#endif
-};
+/* The kernel appends new fields at the end of these structures, a kernel older
+ * than the headers used to build sends a shorter one: only the fields up to
+ * tx_compressed, present in every version, are required. */
+#define IR_LINK_STATS_MIN_SIZE(type) \
+    (offsetof(type, tx_compressed) + sizeof(((type *)0)->tx_compressed))
 
 #ifdef HAVE_IFLA_VF_STATS
 typedef struct vf_stats_s {
@@ -454,7 +453,6 @@ static int link_filter_cb(const struct nlmsghdr *nlh, void *args __attribute__((
 {
     struct ifinfomsg *ifm = mnl_nlmsg_get_payload(nlh);
     struct nlattr *attr;
-    union ir_link_stats_u stats;
 
     if (nlh->nlmsg_type != RTM_NEWLINK) {
         PLUGIN_ERROR("Don't know how to handle type %i.", nlh->nlmsg_type);
@@ -543,18 +541,19 @@ static int link_filter_cb(const struct nlmsghdr *nlh, void *args __attribute__((
         if (mnl_attr_get_type(attr) != IFLA_STATS64)
             continue;
 
-        uint16_t attr_len = mnl_attr_get_payload_len(attr);
-        if (attr_len < sizeof(*stats.stats64)) {
+        size_t attr_len = mnl_attr_get_payload_len(attr);
+        if (attr_len < IR_LINK_STATS_MIN_SIZE(struct rtnl_link_stats64)) {
             PLUGIN_ERROR("IFLA_STATS64 attribute has insufficient data.");
             return MNL_CB_ERROR;
         }
-        stats.stats64 = mnl_attr_get_payload(attr);
+        struct rtnl_link_stats64 stats64 = {0};
+        memcpy(&stats64, mnl_attr_get_payload(attr),
+               attr_len < sizeof(stats64) ? attr_len : sizeof(stats64));
 
-        if (!report_inactive && (stats.stats64->rx_packets == 0) &&
-            (stats.stats64->tx_packets == 0))
+        if (!report_inactive && (stats64.rx_packets == 0) && (stats64.tx_packets == 0))
             return MNL_CB_OK;
 
-        check_ignorelist_and_submit64(dev, stats.stats64);
+        check_ignorelist_and_submit64(dev, &stats64);
 
         stats_done = true;
         break;
@@ -566,18 +565,19 @@ static int link_filter_cb(const struct nlmsghdr *nlh, void *args __attribute__((
             if (mnl_attr_get_type(attr) != IFLA_STATS)
                 continue;
 
-            uint16_t attr_len = mnl_attr_get_payload_len(attr);
-            if (attr_len < sizeof(*stats.stats32)) {
+            size_t attr_len = mnl_attr_get_payload_len(attr);
+            if (attr_len < IR_LINK_STATS_MIN_SIZE(struct rtnl_link_stats)) {
                 PLUGIN_ERROR("IFLA_STATS attribute has insufficient data.");
                 return MNL_CB_ERROR;
             }
-            stats.stats32 = mnl_attr_get_payload(attr);
+            struct rtnl_link_stats stats32 = {0};
+            memcpy(&stats32, mnl_attr_get_payload(attr),
+                   attr_len < sizeof(stats32) ? attr_len : sizeof(stats32));
 
-            if (!report_inactive && (stats.stats32->rx_packets == 0) &&
-                (stats.stats32->tx_packets == 0))
+            if (!report_inactive && (stats32.rx_packets == 0) && (stats32.tx_packets == 0))
                 return MNL_CB_OK;
 
-            check_ignorelist_and_submit32(dev, stats.stats32);
+            check_ignorelist_and_submit32(dev, &stats32);
 
 #ifdef NCOLLECTD_DEBUG
             stats_done = true;
@@ -690,7 +690,11 @@ static int interface_read_netlink(void)
     }
 
     if (ret < 0) {
-        PLUGIN_ERROR("mnl_socket_recvfrom failed: %s", STRERRNO);
+        PLUGIN_ERROR("Failed to read the netlink dump: %s", STRERRNO);
+        /* Discard the rest of the dump, otherwise the next read
+         * would get the stale messages of this request. */
+        while (recv(mnl_socket_get_fd(nl), buf, nl_socket_buffer_size, MSG_DONTWAIT) > 0) {
+        }
         free(buf);
         return -1;
     }

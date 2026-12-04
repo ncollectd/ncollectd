@@ -1,4 +1,4 @@
-NCOLLECTD-INTERL\_RDT(5) - File Formats Manual
+NCOLLECTD-INTEL\_RDT(5) - File Formats Manual
 
 # NAME
 

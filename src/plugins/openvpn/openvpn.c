@@ -393,8 +393,6 @@ static int multi1_read(openvpn_instance_t *oi, FILE *fh)
             metric_family_append(&oi->fams[FAM_OPENVPN_USER_CONNECTED_SINCE],
                                  VALUE_GAUGE(since), &oi->labels,
                                  &LABEL_PAIR_CONST("common_name", fields[0]), NULL);
-
-        sum_users += 1;
     }
 
     if (ferror(fh))
@@ -438,6 +436,9 @@ static int multi2_read(openvpn_instance_t *oi, FILE *fh, const char *delim)
             continue;
 
         int fields_num = 0;
+
+        /* Remove the end of line, it must not be part of the last field. */
+        buffer[strcspn(buffer, "\r\n")] = '\0';
 
         char *field = fields[fields_num++] = buffer;
 

@@ -22,7 +22,7 @@
             \fBmetric-prefix\fP \fIprefix\fP
             \fBmetric-from\fP \fIcolumn\fP
             \fBlabel\fP \fIkey\fP \fIvalue\fP
-            \fBlabel-from\fP \fIcolumn\fP
+            \fBlabel-from\fP \fIkey\fP \fIcolumn\fP
             \fBvalue-from\fP \fIcolumn\fP
             \fBshift\fP \fIvalue\fP
             \fBscale\fP \fIvalue\fP
@@ -70,8 +70,9 @@ If this is not set, the global \fBinterval\fP will be used.
 .It \fBmetric-prefix\fP \fIprefix\fP
 .It \fBmetric-from\fP \fIcolumn\fP
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-.It \fBlabel-from\fP \fIcolumn\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+.It \fBlabel-from\fP \fIkey\fP \fIcolumn\fP
+Append the label \fIkey\fP to the submitting metrics, with the content of the
+column number \fIcolumn\fP as value.
 .It \fBvalue-from\fP \fIcolumn\fP
 .It \fBshift\fP \fIvalue\fP
 Value is added to gauge metrics values.

@@ -312,6 +312,9 @@ static void connection_handler(struct connection_handler_args args)
 
             long int count = ca_element_count(pv->id);
 
+            /* A previous connection may have failed to create the subscription. */
+            free(pv->vl.ptr);
+            pv->vl.num = 0;
             pv->vl.ptr = calloc(count, sizeof(*pv->vl.ptr));
             if (pv->vl.ptr == NULL) {
                 PLUGIN_ERROR("Cannot allocate memory for %ld values or channel '%s'",

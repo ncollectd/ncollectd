@@ -337,6 +337,7 @@ static int scaper_read_url(scraper_instance_t *target)
         PLUGIN_ERROR("Instance '%s': response size exceeds the configured 'max-size' of %" PRIu64 " bytes.",
                      target->instance, target->max_size);
         metric_parser_reset(target->mp);
+        target->parse_errors = 0;
         scaper_curl_cleanup(target);
         return 0;
     }
@@ -392,6 +393,8 @@ static int scaper_read_file(scraper_instance_t *target)
         return -1;
     }
 
+    target->read_size = 0;
+
     char buffer[8192];
     while (true) {
         ssize_t len = read(fd, buffer, sizeof(buffer));
@@ -405,6 +408,17 @@ static int scaper_read_file(scraper_instance_t *target)
         }
         if (len == 0)
             break;
+
+        target->read_size += (uint64_t)len;
+        if ((target->max_size > 0) && (target->read_size > target->max_size)) {
+            PLUGIN_ERROR("Instance '%s': size of '%s' exceeds the configured 'max-size' "
+                         "of %" PRIu64 " bytes.",
+                         target->instance, target->file_path, target->max_size);
+            close(fd);
+            metric_parser_reset(target->mp);
+            target->parse_errors = 0;
+            return -1;
+        }
 
         scraper_parse_buffer(target, buffer, len);
     }
@@ -437,6 +451,8 @@ static int scaper_read_socket(scraper_instance_t *target)
     if (fd < 0)
         return -1;
 
+    target->read_size = 0;
+
     char buffer[8192];
     while (true) {
         ssize_t len = read(fd, buffer, sizeof(buffer));
@@ -450,6 +466,17 @@ static int scaper_read_socket(scraper_instance_t *target)
         }
         if (len == 0)
             break;
+
+        target->read_size += (uint64_t)len;
+        if ((target->max_size > 0) && (target->read_size > target->max_size)) {
+            PLUGIN_ERROR("Instance '%s': data read from '%s' exceeds the configured 'max-size' "
+                         "of %" PRIu64 " bytes.",
+                         target->instance, target->socket_path, target->max_size);
+            close(fd);
+            metric_parser_reset(target->mp);
+            target->parse_errors = 0;
+            return -1;
+        }
 
         scraper_parse_buffer(target, buffer, len);
     }

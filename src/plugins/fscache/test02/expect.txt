@@ -1,6 +1,3 @@
-# TYPE system_fscache_cookie_data counter
-# HELP system_fscache_cookie_data Total number of data storage cookies allocated.
-system_fscache_cookie_data_total{hostname="localhost.localdomain"} 101
 # TYPE system_fscache_acquires counter
 # HELP system_fscache_acquires Total number of acquire cookie requests seen.
 system_fscache_acquires_total{hostname="localhost.localdomain"} 201
@@ -22,9 +19,12 @@ system_fscache_relinquishes_total{hostname="localhost.localdomain"} 601
 # TYPE system_fscache_relinquishes_retire counter
 # HELP system_fscache_relinquishes_retire Total number of relinquish retries.
 system_fscache_relinquishes_retire_total{hostname="localhost.localdomain"} 602
-# TYPE system_fscache_cookie_volume counter
-# HELP system_fscache_cookie_volume Number of volume index cookies allocated.
-system_fscache_cookie_volume_total{hostname="localhost.localdomain"} 102
+# TYPE system_fscache_cookies gauge
+# HELP system_fscache_cookies Number of data storage cookies currently allocated.
+system_fscache_cookies{hostname="localhost.localdomain"} 101
+# TYPE system_fscache_cookie_volume gauge
+# HELP system_fscache_cookie_volume Number of volume index cookies currently allocated.
+system_fscache_cookie_volume{hostname="localhost.localdomain"} 102
 # TYPE system_fscache_cookie_volume_collisions counter
 # HELP system_fscache_cookie_volume_collisions Number of volume index key collisions.
 system_fscache_cookie_volume_collisions_total{hostname="localhost.localdomain"} 103

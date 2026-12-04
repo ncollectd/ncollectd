@@ -219,7 +219,7 @@ Within each **instance** block, the following options are available:
 > introducing additional delay until they are available on the server side.
 > *Bytes* must be at least 1024 and cannot exceed the size of an
 > int, i.e. 2 GByte.
-> Defaults to 4096.
+> Defaults to 65536.
 
 **low-speed-limit** *limit*
 

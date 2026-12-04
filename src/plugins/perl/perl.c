@@ -1176,6 +1176,9 @@ static int cpl_interpreter_create(void)
     PerlInterpreter *perl = perl_alloc();
     if (perl == NULL) {
         PLUGIN_ERROR("perl_alloc failed.");
+        free(cpl_argv);
+        cpl_argv = NULL;
+        cpl_argc = 0;
         return -1;
     }
 
@@ -1190,6 +1193,9 @@ static int cpl_interpreter_create(void)
         PLUGIN_ERROR("Unable to bootstrap the perl interpreter: %s", SvPV_nolen(ERRSV));
         perl_destruct(perl);
         perl_free(perl);
+        free(cpl_argv);
+        cpl_argv = NULL;
+        cpl_argc = 0;
         return -1;
     }
 
@@ -1200,6 +1206,9 @@ static int cpl_interpreter_create(void)
         PLUGIN_ERROR("Unable to run the perl interpreter: %s", SvPV_nolen(ERRSV));
         perl_destruct(perl);
         perl_free(perl);
+        free(cpl_argv);
+        cpl_argv = NULL;
+        cpl_argc = 0;
         return -1;
     }
 

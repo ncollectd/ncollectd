@@ -664,7 +664,7 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
     },
     [FAM_ZFS_ARC_L2_LOG_BLK_COUNT] = {
         .name = "system_zfs_arc_l2_log_blk_count",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of L2ARC log blocks present on L2ARC devices.",
     },
     [FAM_ZFS_ARC_L2_DATA_TO_META_RATIO] = {

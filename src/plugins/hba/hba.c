@@ -312,20 +312,14 @@ static int hba_get_stats (char *adapter, char *device)
 
 static int hba_read (void)
 {
-    if ((cnt_read_loop >= refresh) || (hba_list == NULL)) {
-        /* Only the fscsi devices (FCP protocol) support SCIOLCHBA, the other
-         * children of the fcs adapters (fcnet, sfwcomm) do not. */
-        hba_odm_list("name LIKE fscsi* AND status=1");
-        cnt_read_loop = 0;
-    }
-
     cdtime_t now = cdtime();
     if ((hba_list == NULL) ||
         ((refresh_interval != 0) && ((now - last_refresh) >= refresh_interval))) {
-        hba_odm_list("parent LIKE fcs* AND status=1");
+        /* Only the fscsi devices (FCP protocol) support SCIOLCHBA, the other
+         * children of the fcs adapters (fcnet, sfwcomm) do not. */
+        hba_odm_list("name LIKE fscsi* AND status=1");
         last_refresh = now;
     }
-
 
     if (hba_list == NULL)
         return 0;

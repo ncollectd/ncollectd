@@ -468,6 +468,7 @@ static int slurm_read(void)
         slurm_free_job_info_msg(job_buffer_ptr);
         slurm_free_node_info_msg(node_buffer_ptr);
         slurm_free_partition_info_msg(part_buffer_ptr);
+        slurm_free_stats_response_msg(stats_resp);
         PLUGIN_ERROR("alloc_partition_states");
         return -1;
     }

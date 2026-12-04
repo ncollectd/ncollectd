@@ -147,7 +147,13 @@ static int match_table_match(match_metric_family_set_t *set, char *buffer, void 
     if (buffer_size == 0)
         return 0;
 
-    char *fields[tbl->max_colnum + 1];
+    /* max_colnum comes from the configuration: do not use the stack. */
+    size_t fields_size = (size_t)tbl->max_colnum + 1;
+    char **fields = malloc(fields_size * sizeof(*fields));
+    if (fields == NULL) {
+        PLUGIN_ERROR("malloc failed.");
+        return -1;
+    }
     int i = 0;
 
     char *ptr = buffer;
@@ -156,22 +162,24 @@ static int match_table_match(match_metric_family_set_t *set, char *buffer, void 
         ptr = NULL;
         i++;
 
-        if (i > tbl->max_colnum)
+        if ((size_t)i >= fields_size)
             break;
     }
 
-    if (i <= tbl->max_colnum) {
-        PLUGIN_WARNING("Not enough columns in line (expected at least %d, got %d).",
-                       tbl->max_colnum + 1, i);
+    if ((size_t)i < fields_size) {
+        PLUGIN_WARNING("Not enough columns in line (expected at least %zu, got %d).",
+                       fields_size, i);
+        free(fields);
         return -1;
     }
 
     match_table_metric_t *tbl_metric = tbl->metrics;
     while (tbl_metric != NULL) {
-        match_table_read_metric(tbl, tbl_metric, set, fields, STATIC_ARRAY_SIZE(fields));
+        match_table_read_metric(tbl, tbl_metric, set, fields, i);
         tbl_metric = tbl_metric->next;
     }
 
+    free(fields);
     return 0;
 }
 

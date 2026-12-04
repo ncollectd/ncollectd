@@ -260,7 +260,8 @@ static void kafka_topic_context_free(void *p)
     free(ctx);
 }
 
-static int kafka_config_property(config_item_t *ci, rd_kafka_conf_t *conf)
+static int kafka_config_property(config_item_t *ci, rd_kafka_conf_t *conf,
+                                 rd_kafka_topic_conf_t *topic_conf)
 {
     if (ci->values_num != 2) {
         PLUGIN_WARNING("kafka properties need both a key and a value.");
@@ -276,7 +277,13 @@ static int kafka_config_property(config_item_t *ci, rd_kafka_conf_t *conf)
     const char *val = ci->values[1].value.string;
 
     char errbuf[1024];
-    rd_kafka_conf_res_t ret = rd_kafka_conf_set(conf, key, val, errbuf, sizeof(errbuf));
+    /* Topic level properties must be set in the topic configuration: the
+     * default topic configuration of the handle is not used by
+     * rd_kafka_topic_new() when it is called with an explicit one. */
+    rd_kafka_conf_res_t ret = rd_kafka_topic_conf_set(topic_conf, key, val,
+                                                      errbuf, sizeof(errbuf));
+    if (ret == RD_KAFKA_CONF_UNKNOWN)
+        ret = rd_kafka_conf_set(conf, key, val, errbuf, sizeof(errbuf));
     if (ret != RD_KAFKA_CONF_OK) {
         PLUGIN_WARNING("cannot set kafka property %s: %s.", key, errbuf);
         return 1;
@@ -333,7 +340,7 @@ static int kafka_config_instance(config_item_t *ci)
         if  (strcasecmp("topic", child->key) == 0) {
             status = cf_util_get_string(child, &tctx->topic_name);
         } else if (strcasecmp("property", child->key) == 0) {
-            status = kafka_config_property(child, tctx->kafka_conf);
+            status = kafka_config_property(child, tctx->kafka_conf, tctx->conf);
         } else if (strcasecmp("key", child->key) == 0) {
             status = cf_util_get_string(child, &tctx->key);
             if ((status == 0) && (strcasecmp("random", tctx->key) == 0)) {

@@ -48,18 +48,18 @@ The configuration consists of one or more **instance** blocks:
 **server-cert** *file*
 
 > File with the server certificate used to verify the server in TLS connections.
-> For remote hosts the default is `/etc/unbound/unbound_server.pem`.
+> There is no default, for remote hosts this option is mandatory.
 
 **control-key** *file*
 
 > File with the client private key for TLS connections.
 > If given for a local host the connection uses TLS.
-> For remote hosts the default is `/etc/unbound/unbound_control.key`.
+> There is no default, for remote hosts this option is mandatory.
 
 **control-cert** *file*
 
 > File with the client certificate for TLS connections.
-> For remote hosts the default is `/etc/unbound/unbound_control.pem`.
+> There is no default, for remote hosts this option is mandatory.
 
 **timeout** *seconds*
 

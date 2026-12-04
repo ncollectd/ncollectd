@@ -192,8 +192,9 @@ static void *cgps_thread(void *data)
             cdtime_t until = cdtime() + cgps->pause_connect;
 
             pthread_mutex_lock(&cgps->thread_lock);
-            pthread_cond_timedwait(&cgps->thread_cond,
-                                   &cgps->thread_lock, &CDTIME_T_TO_TIMESPEC(until));
+            if (!cgps->thread_shutdown)
+                pthread_cond_timedwait(&cgps->thread_cond,
+                                       &cgps->thread_lock, &CDTIME_T_TO_TIMESPEC(until));
             if (cgps->thread_shutdown)
                 goto quit;
             pthread_mutex_unlock(&cgps->thread_lock);
@@ -223,6 +224,16 @@ static void *cgps_thread(void *data)
             status = gps_read(&cgps->gpsdata);
 #endif
             if (status == -1) {
+                /* Do not keep reporting the last known fix while disconnected. */
+                pthread_mutex_lock(&cgps->data_lock);
+                cgps->cgps_data = (cgps_data_t){
+                    .hdop = NAN, .vdop = NAN, .pdop = NAN,
+                    .latitude = NAN, .epy = NAN, .longitude = NAN, .epx = NAN,
+                    .altitude = NAN, .epv = NAN, .track = NAN, .epd = NAN,
+                    .speed = NAN, .eps = NAN, .climb = NAN, .epc = NAN,
+                };
+                pthread_mutex_unlock(&cgps->data_lock);
+
                 /* The connection was closed or failed: reconnect after a pause
                  * instead of spinning on a socket that is always readable. */
                 PLUGIN_WARNING("reading from gpsd at %s:%s failed, reconnecting.",
@@ -231,8 +242,9 @@ static void *cgps_thread(void *data)
 
                 cdtime_t until = cdtime() + cgps->pause_connect;
                 pthread_mutex_lock(&cgps->thread_lock);
-                pthread_cond_timedwait(&cgps->thread_cond,
-                                       &cgps->thread_lock, &CDTIME_T_TO_TIMESPEC(until));
+                if (!cgps->thread_shutdown)
+                    pthread_cond_timedwait(&cgps->thread_cond, &cgps->thread_lock,
+                                           &CDTIME_T_TO_TIMESPEC(until));
                 if (cgps->thread_shutdown)
                     goto quit;
                 pthread_mutex_unlock(&cgps->thread_lock);
@@ -406,8 +418,10 @@ static void cgps_free(void *data)
     cgps_instance_t *cgps = data;
 
     if (cgps->thread_created) {
+        pthread_mutex_lock(&cgps->thread_lock);
         cgps->thread_shutdown = true;
         pthread_cond_broadcast(&cgps->thread_cond);
+        pthread_mutex_unlock(&cgps->thread_lock);
         void *res;
         pthread_join(cgps->thread_id, &res);
         free(res);

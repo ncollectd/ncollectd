@@ -84,7 +84,8 @@ void jsonpath_yyerror(JSONPATH_YYLTYPE *loc, void *scanner, jsonpath_parse_resul
 
 %type    <integer>  integer
 
-%left    OR_P AND_P
+%left    OR_P
+%left    AND_P
 %left    EQUAL_P NOTEQUAL_P LESS_P GREATER_P LESSEQUAL_P GREATEREQUAL_P REGEXOP_P
 %right   NOT_P
 %left    '+' '-'

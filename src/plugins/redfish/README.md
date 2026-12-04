@@ -117,8 +117,8 @@ Redfish interface, which implements a structured REST API specified by the
 > > > **type** *counter|gauge*
 
 > > > > The **type** that's used for each metric returned.
-> > > > Must be *gauge*, *counter*, *info* or *unknown*.
-> > > > If not set is unknown.
+> > > > Must be *gauge* or *counter*.
+> > > > If not set is *gauge*.
 > > > > There must be exactly one **type** option inside each **property** block.
 
 > > > **help** *help*
@@ -192,8 +192,8 @@ Redfish interface, which implements a structured REST API specified by the
 > > **type** *counter|gauge*
 
 > > > The **type** that's used for each metric returned.
-> > > Must be *gauge*, *counter*, *info* or *unknown*.
-> > > If not set is unknown.
+> > > Must be *gauge* or *counter*.
+> > > If not set is *gauge*.
 > > > There must be exactly one **type** option inside each **attribute** block.
 
 > > **help** *help*

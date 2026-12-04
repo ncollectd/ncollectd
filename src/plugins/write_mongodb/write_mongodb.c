@@ -109,6 +109,16 @@ static int write_mongodb_initialize(write_mongodb_t *db, char *collection)
             mongoc_uri_destroy(uri);
             return -1;
         }
+    } else {
+        const char *uri_database = mongoc_uri_get_database(uri);
+        if ((uri_database == NULL) || (uri_database[0] == '\0'))
+            uri_database = "ncollectd";
+        db->database_name = strdup(uri_database);
+        if (db->database_name == NULL) {
+            PLUGIN_ERROR("strdup failed");
+            mongoc_uri_destroy(uri);
+            return -1;
+        }
     }
 
     db->client = mongoc_client_new_from_uri(uri);
@@ -159,9 +169,9 @@ static int write_mongodb_initialize(write_mongodb_t *db, char *collection)
             BSON_APPEND_UTF8(&ts, "timeField", db->metric_timestamp_field);
             BSON_APPEND_UTF8(&ts, "metaField", db->metric_metadata_field);
             BSON_APPEND_UTF8(&ts, "granularity", "seconds");
-            if (db->ttl > 0)
-                BSON_APPEND_INT64(&ts, "expireAfterSeconds", db->ttl);
             bson_append_document_end(b, &ts);
+            if (db->ttl > 0)
+                BSON_APPEND_INT64(b, "expireAfterSeconds", db->ttl);
 
             bson_error_t error;
             db->collection = mongoc_database_create_collection(db->database, collection, b, &error);
@@ -711,7 +721,7 @@ static int write_mongodb_config_database(config_item_t *ci)
                        "Authentication will NOT be " "used.");
     }
 
-    if (db->database_name == NULL) {
+    if ((db->database_name == NULL) && (db->uri == NULL)) {
         db->database_name = strdup("ncollectd");
         if (db->database_name == NULL) {
             PLUGIN_ERROR("strdup failed");

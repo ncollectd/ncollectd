@@ -36,6 +36,8 @@ The following options are accepted within each \fBinstance\fP block:
 .It \fBsocket-path\fP \fIpath\fP
 Path to the \f(CWntpd.sock\fP file. The default value is \f(CW/var/run/ntpd.sock\fP.
 .It \fBtimeout\fP \fIseconds\fP
+Sets the timeout waiting for the response of \fBopenntpd\fP.
+Defaults to half of the \fBinterval\fP.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 .It \fBinterval\fP \fIseconds\fP

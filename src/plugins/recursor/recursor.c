@@ -187,7 +187,7 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
         .help = "Count of RCodes returned by authoritative servers",
     },
     [FAM_RECURSOR_AUTH_ZONE_QUERIES] = {
-        .name = "recursor_auth-zone-queries",
+        .name = "recursor_auth_zone_queries",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of queries to locally hosted authoritative zones "
                 "('setting-auth-zones') since starting.",
@@ -734,7 +734,7 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
                 "in units of USER_HZ.",
     },
     [FAM_RECURSOR_PROXY_PROTOCOL_INVALID] = {
-        .name = "recursor_proxy-protocol_invalid",
+        .name = "recursor_proxy_protocol_invalid",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of invalid proxy-protocol headers received.",
     },
@@ -785,7 +785,7 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
     },
     [FAM_RECURSOR_AGGRESSIVE_NSEC_CACHE_ENTRIES] = {
         .name = "recursor_aggressive_nsec_cache_entries",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of entries in the aggressive NSEC cache.",
     },
     [FAM_RECURSOR_AGGRESSIVE_NSEC_CACHE_NSEC_HITS] = {
@@ -1069,7 +1069,8 @@ static int recursor_read(user_data_t *user_data)
     if (response == NULL) {
         metric_family_append(&recursor->fams[FAM_RECURSOR_UP], VALUE_GAUGE(0),
                              &recursor->labels, NULL);
-        plugin_dispatch_metric_family(&recursor->fams[FAM_RECURSOR_UP], 0);
+        plugin_dispatch_metric_family_filtered(&recursor->fams[FAM_RECURSOR_UP],
+                                               recursor->filter, 0);
         return 0;
     }
 

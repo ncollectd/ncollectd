@@ -1,12 +1,5 @@
-# TYPE system_rt_cache_entries counter
-system_rt_cache_entries_total{cpu="0",hostname="localhost.localdomain"} 21
-system_rt_cache_entries_total{cpu="1",hostname="localhost.localdomain"} 21
-system_rt_cache_entries_total{cpu="2",hostname="localhost.localdomain"} 21
-system_rt_cache_entries_total{cpu="3",hostname="localhost.localdomain"} 21
-system_rt_cache_entries_total{cpu="4",hostname="localhost.localdomain"} 21
-system_rt_cache_entries_total{cpu="5",hostname="localhost.localdomain"} 21
-system_rt_cache_entries_total{cpu="6",hostname="localhost.localdomain"} 21
-system_rt_cache_entries_total{cpu="7",hostname="localhost.localdomain"} 21
+# TYPE system_rt_cache_entries gauge
+system_rt_cache_entries{hostname="localhost.localdomain"} 21
 # TYPE system_rt_cache_in_slow_mc counter
 system_rt_cache_in_slow_mc_total{cpu="0",hostname="localhost.localdomain"} 0
 system_rt_cache_in_slow_mc_total{cpu="1",hostname="localhost.localdomain"} 0

@@ -386,7 +386,7 @@ static int openntpd_read(user_data_t *user_data)
     int fd = socket_connect_unix_stream(ctx->path, ctx->timeout);
     if (fd < 0) {
         metric_family_append(&ctx->fams[FAM_OPENNTPD_UP], VALUE_GAUGE(0), &ctx->labels, NULL);
-        plugin_dispatch_metric_family(&ctx->fams[FAM_OPENNTPD_UP], 0);
+        plugin_dispatch_metric_family_filtered(&ctx->fams[FAM_OPENNTPD_UP], ctx->filter, 0);
         return 0;
     }
 
@@ -397,7 +397,7 @@ static int openntpd_read(user_data_t *user_data)
         PLUGIN_ERROR("imsg_compose failed.");
         close(fd);
         metric_family_append(&ctx->fams[FAM_OPENNTPD_UP], VALUE_GAUGE(0), &ctx->labels, NULL);
-        plugin_dispatch_metric_family(&ctx->fams[FAM_OPENNTPD_UP], 0);
+        plugin_dispatch_metric_family_filtered(&ctx->fams[FAM_OPENNTPD_UP], ctx->filter, 0);
         return 0;
     }
 
@@ -407,7 +407,7 @@ static int openntpd_read(user_data_t *user_data)
             imsg_clear(&ibuf_ctl);
             close(fd);
             metric_family_append(&ctx->fams[FAM_OPENNTPD_UP], VALUE_GAUGE(0), &ctx->labels, NULL);
-            plugin_dispatch_metric_family(&ctx->fams[FAM_OPENNTPD_UP], 0);
+            plugin_dispatch_metric_family_filtered(&ctx->fams[FAM_OPENNTPD_UP], ctx->filter, 0);
             return 0;
         }
     }
@@ -468,8 +468,10 @@ static int openntpd_read(user_data_t *user_data)
 
             imsg_free(&imsg);
 
+            /* Abort the read: waiting for more data would block until the
+             * timeout and the pending messages would never be processed. */
             if (status != 0)
-                break;
+                done = true;
         }
     }
 

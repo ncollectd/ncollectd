@@ -807,6 +807,14 @@ static docker_stats_t *docker_stats_add(docker_instance_t *docker, char *id, cdt
         return NULL;
     }
 
+    rcode = curl_easy_setopt(docker_stats->curl, CURLOPT_FAILONERROR, 1L);
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_setopt CURLOPT_FAILONERROR failed: %s",
+                     curl_easy_strerror(rcode));
+        docker_stats_free(docker_stats);
+        return NULL;
+    }
+
 #ifdef HAVE_CURLOPT_TIMEOUT_MS
     rcode = curl_easy_setopt(docker_stats->curl, CURLOPT_TIMEOUT_MS, 0L);
     if (rcode != CURLE_OK) {
@@ -1226,6 +1234,13 @@ static int docker_curl_init(docker_instance_t *docker)
     rcode = curl_easy_setopt(docker->curl, CURLOPT_MAXREDIRS, 50L);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_MAXREDIRS failed: %s",
+                     curl_easy_strerror(rcode));
+        return -1;
+    }
+
+    rcode = curl_easy_setopt(docker->curl, CURLOPT_FAILONERROR, 1L);
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_setopt CURLOPT_FAILONERROR failed: %s",
                      curl_easy_strerror(rcode));
         return -1;
     }

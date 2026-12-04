@@ -46,8 +46,6 @@ static void *kea_thread(void *data)
 
         if (read_command(fd, base_path) < 0)
             break;
-
-        close(fd);
     }
 
     pthread_exit(NULL);

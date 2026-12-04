@@ -212,8 +212,19 @@ unary
 : basic
 | func
 | map
-| basic '.'   IDENT { $$ = node_expr(&@$,  ".", $1, node_string(&@3, $3->expr.func), NULL); }
-| basic DEREF IDENT { $$ = node_expr(&@$, "->", $1, node_string(&@3, $3->expr.func), NULL); }
+| basic '.'   IDENT {
+    /* node_string() takes the ownership of the name, release the node */
+    char *member = $3->expr.func;
+    $3->expr.func = NULL;
+    node_free($3);
+    $$ = node_expr(&@$,  ".", $1, node_string(&@3, member), NULL);
+ }
+| basic DEREF IDENT {
+    char *member = $3->expr.func;
+    $3->expr.func = NULL;
+    node_free($3);
+    $$ = node_expr(&@$, "->", $1, node_string(&@3, member), NULL);
+ }
 /* | '&' unary { $$ = node_expr(&@$, "u&", $2, NULL); } */
 | '*' unary { $$ = node_expr(&@$, "u*", $2, NULL); }
 | '-' unary { $$ = node_expr(&@$, "u-", $2, NULL); }

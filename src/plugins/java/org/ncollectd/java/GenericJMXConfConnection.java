@@ -145,7 +145,9 @@ class GenericJMXConfConnection
                 if (tmp != null)
                     this._metric_prefix = tmp;
             } else if (child.getKey().equalsIgnoreCase("ssl")) {
-                this._ssl = GenericJMX.getConfigBoolean(child);
+                Boolean tmp = GenericJMX.getConfigBoolean(child);
+                if (tmp != null)
+                    this._ssl = tmp.booleanValue();
             } else if (child.getKey().equalsIgnoreCase("label")) {
                 GenericJMX.getConfigLabel(child, this._labels);
             } else if (child.getKey().equalsIgnoreCase("collect")) {

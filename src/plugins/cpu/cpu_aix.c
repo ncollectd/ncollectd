@@ -116,3 +116,12 @@ int cpu_init(void)
 
     return 0;
 }
+
+int cpu_shutdown(void)
+{
+    free(perfcpu);
+    perfcpu = NULL;
+    pnumcpu = 0;
+
+    return 0;
+}

@@ -15,7 +15,7 @@
         \fBfilter\fP \fIfilter\fP
         \fBattrs\fP \fIattribute\fP [\fIattribute\fP ...]
         \fBlabel\fP \fIkey\fP \fIvalue\fP
-        \fBlabel-from\fP \fIattribute\fP
+        \fBlabel-from\fP \fIkey\fP \fIattribute\fP
         \fBmetric-prefix\fP \fIprefix\fP
         \fBmetric\fP {
             \fBdn\fP \fIDN\fP
@@ -151,8 +151,9 @@ Set the list of attributes that will be returned.
 If no attributes are set, all user attributes are returned.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-.It \fBlabel-from\fP \fIattribute\fP
-Specifies the attribute whose values will be used to create the labels.
+.It \fBlabel-from\fP \fIkey\fP \fIattribute\fP
+Append a label named \fIkey\fP whose value is read from the attribute
+\fIattribute\fP of the entry.
 .It \fBmetric-prefix\fP \fIprefix\fP
 Prepends \fIprefix\fP to the metric name.
 .It \fBmetric\fP

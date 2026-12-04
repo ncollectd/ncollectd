@@ -8,12 +8,14 @@
 enum {
     FAM_NF_CONNTRACK_ENTRIES,
     FAM_NF_CONNTRACK_SEARCHED,
+    FAM_NF_CONNTRACK_CLASH_RESOLVE,
     FAM_NF_CONNTRACK_FOUND,
     FAM_NF_CONNTRACK_NEW,
     FAM_NF_CONNTRACK_INVALID,
     FAM_NF_CONNTRACK_IGNORE,
     FAM_NF_CONNTRACK_DELETE,
     FAM_NF_CONNTRACK_DELETE_LIST,
+    FAM_NF_CONNTRACK_CHAIN_TOOLONG,
     FAM_NF_CONNTRACK_INSERT,
     FAM_NF_CONNTRACK_INSERT_FAILED,
     FAM_NF_CONNTRACK_DROP,
@@ -29,13 +31,18 @@ enum {
 static metric_family_t fams_nf_conntrack[FAM_NF_CONNTRACK_MAX] = {
     [FAM_NF_CONNTRACK_ENTRIES] = {
         .name = "system_nf_conntrack_entries",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of entries in conntrack table.",
     },
     [FAM_NF_CONNTRACK_SEARCHED] = {
         .name = "system_nf_conntrack_searched",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of conntrack table lookups performed.",
+    },
+    [FAM_NF_CONNTRACK_CLASH_RESOLVE] = {
+        .name = "system_nf_conntrack_clash_resolve",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Number of insertion clashes resolved without dropping the packet.",
     },
     [FAM_NF_CONNTRACK_FOUND] = {
         .name = "system_nf_conntrack_found",
@@ -66,6 +73,11 @@ static metric_family_t fams_nf_conntrack[FAM_NF_CONNTRACK_MAX] = {
         .name = "system_nf_conntrack_delete_list",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of conntrack entries which were put to dying list.",
+    },
+    [FAM_NF_CONNTRACK_CHAIN_TOOLONG] = {
+        .name = "system_nf_conntrack_chain_toolong",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Number of insertions or lookups aborted because the hash chain was too long.",
     },
     [FAM_NF_CONNTRACK_INSERT] = {
         .name = "system_nf_conntrack_insert",
@@ -184,9 +196,14 @@ static int nf_conntrack_read(void)
     fclose(fh);
 
     for (size_t i = 0 ; i < STATIC_ARRAY_SIZE(field2fam); i++) {
-        if (field2fam[i].fam >= 0)
-            metric_family_append(&fams_nf_conntrack[field2fam[i].fam],
-                                 VALUE_COUNTER(field2fam[i].count), NULL, NULL);
+        if (field2fam[i].fam < 0)
+            continue;
+
+        metric_family_t *fam = &fams_nf_conntrack[field2fam[i].fam];
+        if (fam->type == METRIC_TYPE_GAUGE)
+            metric_family_append(fam, VALUE_GAUGE((double)field2fam[i].count), NULL, NULL);
+        else
+            metric_family_append(fam, VALUE_COUNTER(field2fam[i].count), NULL, NULL);
     }
 
     plugin_dispatch_metric_family_array(fams_nf_conntrack, FAM_NF_CONNTRACK_MAX, 0);

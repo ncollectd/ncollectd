@@ -237,7 +237,7 @@ The following options are valid within **instance** blocks:
 
 > > The number of new connections that were created to achieve the transfer.
 
-> **reponse\_code**
+> **response\_code**
 
 > > Measure response code for the request.
 

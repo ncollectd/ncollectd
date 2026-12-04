@@ -348,6 +348,7 @@ static void squid_free(void *arg)
     label_set_reset(&sq->labels);
     plugin_filter_free(sq->filter);
 
+    free(sq->instance);
     free(sq->url);
     free(sq->furl);
     free(sq->user);

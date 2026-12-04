@@ -260,7 +260,7 @@ u32 kpid
 char\[N] mem(void \*address \[, int size])
 
 > Copy *size* bytes from *address*.
-> If *size* is omitted, 64 bytes will be copied.
+> If *size* is omitted, 128 bytes will be copied.
 
 char\[N] str(void \*address \[, int size])
 

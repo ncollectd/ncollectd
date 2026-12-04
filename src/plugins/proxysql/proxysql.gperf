@@ -46,7 +46,7 @@ mysql_unexpected_frontend_com_quit,           0.0, FAM_PROXYSQL_MYSQL_UNEXPECTED
 mysql_unexpected_frontend_packets,            0.0, FAM_PROXYSQL_MYSQL_UNEXPECTED_FRONTEND_PACKETS, NULL, NULL
 client_host_error_killed_connections,         0.0, FAM_PROXYSQL_CLIENT_HOST_ERROR_KILLED_CONNECTIONS,  NULL, NULL
 hostgroup_locked_queries,                     0.0, FAM_PROXYSQL_HOSTGROUP_LOCKED_QUERIES, NULL, NULL
-hostgroup_locked_set_commands,                0.0, FAM_PROXYSQL_HOSTGROUP_LOCKED_SET_CMDS, NULL, NULL
+hostgroup_locked_set_cmds,                    0.0, FAM_PROXYSQL_HOSTGROUP_LOCKED_SET_CMDS, NULL, NULL
 max_connect_timeouts,                         0.0, FAM_PROXYSQL_MAX_CONNECT_TIMEOUTS, NULL, NULL
 new_req_conns_count,                          0.0, -1, NULL, NULL
 automatic_detected_sql_injection,             0.0, FAM_PROXYSQL_AUTOMATIC_DETECTED_SQL_INJECTION, NULL, NULL
@@ -93,7 +93,7 @@ Slow_queries,                                 0.0, FAM_PROXYSQL_SLOW_QUERIES, NU
 GTID_consistent_queries,                      0.0, FAM_PROXYSQL_GTID_CONSISTENT_QUERIES, NULL, NULL
 GTID_session_collected,                       0.0, FAM_PROXYSQL_GTID_SESSION_COLLECTED, NULL, NULL
 Mirror_concurrency,                           0.0, FAM_PROXYSQL_MIRROR_CONCURRENCY, NULL, NULL
-Mirror_que_length,                            0.0, FAM_PROXYSQL_MIRROR_QUEUE_LENGTH, NULL, NULL
+Mirror_queue_length,                          0.0, FAM_PROXYSQL_MIRROR_QUEUE_LENGTH, NULL, NULL
 queries_with_max_lag_ms,                      0.0, FAM_PROXYSQL_QUERIES_WITH_MAX_LAG, NULL, NULL
 queries_with_max_lag_ms__delayed,             0.0, FAM_PROXYSQL_QUERIES_WITH_MAX_LAG_DELAYED, NULL, NULL
 queries_with_max_lag_ms__total_wait_time_us, 1e-6, FAM_PROXYSQL_QUERIES_WITH_MAX_LAG_WAIT_TIME_SECONDS, NULL, NULL

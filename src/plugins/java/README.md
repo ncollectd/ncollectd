@@ -538,7 +538,7 @@ in case you know it.
 	            object-name "pattern"
 	            label key value
 	            label-from key property
-	            metrix-prefix "prefix"
+	            metric-prefix "prefix"
 	            metric name {
 	                label key value
 	                label-from key property
@@ -588,7 +588,7 @@ in case you know it.
 > > If the given object name is not unique and multiple MBeans are returned,
 > > the values of those properties usually differ.
 
-> **metrix-prefix** *prefix*
+> **metric-prefix** *prefix*
 
 > **metric** *name*
 
@@ -625,7 +625,7 @@ in case you know it.
 
 > **label** *key* *value*
 
-> **metrix-prefix** *prefix*
+> **metric-prefix** *prefix*
 
 > **collect** *mbean*
 

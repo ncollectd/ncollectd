@@ -375,10 +375,11 @@ static int quota_read(void)
             sstrncpy(disk_name, mnt_ptr->dir,  sizeof(disk_name));
         }
 
-        if ((mnt_ptr->device == NULL) || (mnt_ptr->device[0] != '/'))
+        /* Only block devices have quotas. */
+        if ((dev == NULL) || (dev[0] != '/'))
             continue;
 
-        quota_report_disk(disk_name, mnt_ptr->device, BLOCKSIZE(statbuf));
+        quota_report_disk(disk_name, dev, BLOCKSIZE(statbuf));
     }
 
     plugin_dispatch_metric_family_array(fams, FAM_QUOTA_MAX, 0);

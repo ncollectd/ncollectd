@@ -336,6 +336,10 @@ static int nsd_read_ssl(nsd_t *nsd)
     SSL *ssl = NULL;
     int rc = -1;
 
+    /* The error queue of the thread must be empty for SSL_get_error()
+     * and ERR_peek_error() to be reliable. */
+    ERR_clear_error();
+
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L
     const SSL_METHOD *method = TLS_client_method();
 #else
@@ -427,8 +431,8 @@ static int nsd_read_ssl(nsd_t *nsd)
 
     status = SSL_write(ssl, command, command_len);
     if (status <= 0) {
-        unsigned long  err = ERR_peek_error();
-        PLUGIN_ERROR("could not SSL_write %s", ERR_reason_error_string(err) );
+        const char *reason = ERR_reason_error_string(ERR_peek_error());
+        PLUGIN_ERROR("could not SSL_write %s", reason == NULL ? "" : reason);
         goto error;
     }
 
@@ -461,6 +465,11 @@ static int nsd_read_ssl(nsd_t *nsd)
         char *line;
         while ((line = strtok_r(ptr, "\n\r", &saveptr)) != NULL) {
             ptr = NULL;
+            if (strncmp(line, "error", strlen("error")) == 0) {
+                PLUGIN_ERROR("The server returned: '%s'.", line);
+                rc = -1;
+                continue;
+            }
             nsd_parse_metric(nsd, line);
         }
     }
@@ -506,15 +515,22 @@ static int nsd_read_stream(nsd_t *nsd)
 
     char buffer[1024];
     size_t lines = 0;
+    bool failed = false;
     while (fgets(buffer, sizeof(buffer), fh) != NULL) {
-        nsd_parse_metric(nsd, buffer);
         lines++;
+        if (strncmp(buffer, "error", strlen("error")) == 0) {
+            strstripnewline(buffer);
+            PLUGIN_ERROR("The server returned: '%s'.", buffer);
+            failed = true;
+            continue;
+        }
+        nsd_parse_metric(nsd, buffer);
     }
 
     fclose(fh);
 
     /* An empty response means that the server could not be queried. */
-    if (lines == 0)
+    if ((lines == 0) || failed)
         return -1;
 
     return 0;

@@ -18,6 +18,7 @@ NCOLLECTD-APACHE(5) - File Formats Manual
 	        verify-host true|false
 	        ca-cert "file"
 	        ssl-ciphers "list of ciphers"
+	        server apache|lighttpd|ibm_http_server
 	        timeout seconds
 	        label "key" "value"
 	        interval seconds
@@ -126,6 +127,12 @@ The following options are accepted within each **instance** block:
 > See
 > [http://www.openssl.org/docs/apps/ciphers.html](http://www.openssl.org/docs/apps/ciphers.html)
 > for details.
+
+**server** *apache|lighttpd|ibm_http_server*
+
+> Sets the type of the server, which selects how the scoreboard is interpreted.
+> By default the type is detected from the *Server* header of the response
+> and, if it cannot be detected, *apache* is assumed.
 
 **timeout** *seconds*
 

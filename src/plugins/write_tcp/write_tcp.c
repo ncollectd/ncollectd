@@ -25,6 +25,7 @@
 
 #include <fcntl.h>
 #include <netdb.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 
 #ifndef DEFAULT_NODE
@@ -320,6 +321,11 @@ static void write_tcp_callback_free(void *data)
         cb->sock_fd = -1;
     }
 
+    if (cb->ai != NULL) {
+        freeaddrinfo(cb->ai);
+        cb->ai = NULL;
+    }
+
     strbuf_destroy(&cb->buf);
 
     free(cb->instance);
@@ -364,15 +370,15 @@ static int write_tcp_write(metric_family_t const *fam, user_data_t *user_data)
         }
 
         status = write_tcp_send(cb, cb->buf.ptr, strbuf_len(&cb->buf));
-        if (status != 0) {
-            PLUGIN_ERROR("send failed: %s", STRERRNO);
-            close(cb->sock_fd);
-            cb->sock_fd = -1;
-            return -1;
-        }
+        if (status == 0)
+            return 0;
+
+        PLUGIN_ERROR("send failed: %s", STRERRNO);
+        close(cb->sock_fd);
+        cb->sock_fd = -1;
     }
 
-    return 0;
+    return -1;
 }
 
 static int write_tcp_config_instance(config_item_t *ci)
@@ -407,7 +413,8 @@ static int write_tcp_config_instance(config_item_t *ci)
             status = cf_util_get_cdtime(child, &cb->resolve_jitter);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &cb->timeout);
-        } else if (strcasecmp("format", child->key) == 0) {
+        } else if ((strcasecmp("format-metric", child->key) == 0) ||
+                   (strcasecmp("format", child->key) == 0)) {
             status = config_format_stream_metric(child, &cb->format);
         } else {
             PLUGIN_ERROR("Invalid configuration option: %s.", child->key);

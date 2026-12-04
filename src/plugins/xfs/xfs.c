@@ -67,7 +67,7 @@ static cf_flags_t xfs_flags_list[] = {
     {"RcBagBt"    , COLLECT_XFS_RCBAGBT      },
     {"RtrMapBt"   , COLLECT_XFS_RTRMAPBT     },
     {"RtrMapBtMem", COLLECT_XFS_RTRMAPBT_MEM },
-    {"RtRedCntBt" , COLLECT_XFS_RTREFCNTBT   },
+    {"RtRefCntBt" , COLLECT_XFS_RTREFCNTBT   },
     {"Qm"         , COLLECT_XFS_QM           },
     {"Zoned"      , COLLECT_XFS_ZONED        },
     {"MetaFile"   , COLLECT_XFS_METAFILE     },

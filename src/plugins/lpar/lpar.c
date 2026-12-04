@@ -62,7 +62,7 @@ static metric_family_t fams[FAM_LPAR_MAX] = {
     [FAM_LPAR_WAIT] = {
         .name = "system_lpar_wait",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The physical processors consumed 
+        .help = "The physical processors consumed "
                 "while the partition was idle and had outstanding disk I/O request(s)."
     },
     [FAM_LPAR_IDLE] = {

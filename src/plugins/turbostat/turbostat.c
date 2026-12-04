@@ -295,6 +295,7 @@ static unsigned int do_rapl;
 static unsigned int config_rapl;
 static bool apply_config_rapl;
 static double rapl_energy_units;
+static double rapl_dram_energy_units;
 static double rapl_power_units;
 
 #define RAPL_PKG (1 << 0)
@@ -858,7 +859,7 @@ static int submit_counters(struct thread_data *t, struct core_data *c,
             metric_family_metric_append(&fams[FAM_TURBOSTAT_PKG_GFX_POWER_WATTS], m);
         }
         if (do_rapl & RAPL_DRAM) {
-            m.value = VALUE_GAUGE(p->energy_dram * rapl_energy_units / interval_float);
+            m.value = VALUE_GAUGE(p->energy_dram * rapl_dram_energy_units / interval_float);
             metric_family_metric_append(&fams[FAM_TURBOSTAT_PKG_DRAM_POWER_WATTS], m);
         }
     }
@@ -875,8 +876,11 @@ static int submit_counters(struct thread_data *t, struct core_data *c,
         m.value = VALUE_GAUGE(p->uncore);
         metric_family_metric_append(&fams[FAM_TURBOSTAT_PKG_UNCORE_RATIO], m);
     }
-    m.value = VALUE_GAUGE(p->tcc_activation_temp);
-    metric_family_metric_append(&fams[FAM_TURBOSTAT_PKG_TCC_ACTIVATION_CELSIUS], m);
+    /* tcc_activation_temp is only set when dts or ptm are enabled */
+    if (do_dts || do_ptm) {
+        m.value = VALUE_GAUGE(p->tcc_activation_temp);
+        metric_family_metric_append(&fams[FAM_TURBOSTAT_PKG_TCC_ACTIVATION_CELSIUS], m);
+    }
 
 done:
     metric_reset(&m, METRIC_TYPE_GAUGE);
@@ -1296,6 +1300,20 @@ static int __attribute__((warn_unused_result)) probe_cpu(void)
             rapl_energy_units = 1.0 * (1 << (msr >> 8 & 0x1F)) / 1000000;
         else
             rapl_energy_units = 1.0 / (1 << (msr >> 8 & 0x1F));
+
+        /* On these server models the DRAM energy unit is fixed to 15.3 uJ
+         * and does not follow MSR_RAPL_POWER_UNIT */
+        switch (model) {
+        case 0x3F: /* HSX */
+        case 0x4F: /* BDX */
+        case 0x55: /* SKX,CLX Xeon */
+        case 0x6A: /* ICX Xeon */
+            rapl_dram_energy_units = 15.3 / 1000000;
+            break;
+        default:
+            rapl_dram_energy_units = rapl_energy_units;
+            break;
+        }
     }
 
     return 0;
@@ -1641,6 +1659,7 @@ static int allocate_counters(struct thread_data **threads,
     if (*cores == NULL) {
         PLUGIN_ERROR("calloc failed");
         free(*threads);
+        *threads = NULL;
         return -1;
     }
 
@@ -1648,7 +1667,9 @@ static int allocate_counters(struct thread_data **threads,
     if (*packages == NULL) {
         PLUGIN_ERROR("calloc failed");
         free(*cores);
+        *cores = NULL;
         free(*threads);
+        *threads = NULL;
         return -1;
     }
 

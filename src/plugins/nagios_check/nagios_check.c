@@ -369,8 +369,15 @@ static void *nagios_check_read_one(void *arg)
             /* not completely read ? */
             if (pbuffer_err - buffer_err < len) {
                 len -= pbuffer_err - buffer_err;
-                memmove(buffer_err, pbuffer_err, len);
-                pbuffer_err = buffer_err + len;
+                if ((size_t)len >= (sizeof(buffer_err) - 1)) {
+                    /* The buffer is full and has no newline: flush it, otherwise
+                     * the next read() would have no room and return 0. */
+                    PLUGIN_WARNING("Instance '%s': stderr: %s", pm->instance, pbuffer_err);
+                    pbuffer_err = buffer_err;
+                } else {
+                    memmove(buffer_err, pbuffer_err, len);
+                    pbuffer_err = buffer_err + len;
+                }
             } else {
                 pbuffer_err = buffer_err;
             }

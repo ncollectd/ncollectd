@@ -238,9 +238,17 @@ static int check_ignorelist(const char *dev, const char *type, const char *type_
         if ((strcasecmp(i->type, "interface") != 0) && (strcasecmp(i->type, type) != 0))
             continue;
 
-        if ((i->inst != NULL) && (type_instance != NULL) &&
-                (strcasecmp(i->inst, type_instance) != 0))
-            continue;
+        if (i->inst != NULL) {
+            if (type_instance == NULL) {
+                /* Check done before knowing the instance: when ignoring the
+                 * selected entries, an entry with an instance must not
+                 * ignore all the instances of the device. */
+                if (!ir_ignorelist_invert)
+                    continue;
+            } else if (strcasecmp(i->inst, type_instance) != 0) {
+                continue;
+            }
+        }
 
 #ifdef NCOLLECTD_DEBUG
         const char *device = i->device == NULL
@@ -478,6 +486,7 @@ static int qos_filter_cb(const struct nlmsghdr *nlh, void *args)
         mnl_attr_parse_nested(attr, qos_attr_cb, &q_stats);
 
         if (q_stats.bs != NULL || q_stats.qs != NULL) {
+            stats_submitted = true;
             if (q_stats.bs != NULL) {
                 metric_family_append(fam_tc_bytes, VALUE_COUNTER(q_stats.bs->bytes), NULL,
                                      &LABEL_PAIR_CONST("device", dev),
@@ -644,7 +653,6 @@ static int tc_read(void)
             failed = "mnl_cb_run";
             break;
         }
-            break;
         ret = mnl_socket_recvfrom(nl, buf, sizeof(buf));
     }
     if (ret < 0) {
@@ -692,6 +700,7 @@ static int tc_read(void)
                     continue;
                 }
 
+                ret = mnl_socket_recvfrom(nl, buf, sizeof(buf));
                 while (ret > 0) {
                     ret = mnl_cb_run(buf, ret, seq, portid, qos_filter_cb, &wanted_ifindex);
                     if (ret <= MNL_CB_STOP)
@@ -700,7 +709,12 @@ static int tc_read(void)
                 }
                 if (ret < 0) {
                     PLUGIN_ERROR("mnl_socket_recvfrom failed: %s", STRERRNO);
-                    continue;
+                    /* The rest of the dump is still queued in the socket:
+                     * discard it and the partial metrics. */
+                    tc_socket_reset();
+                    for (size_t i = 0; i < FAM_TC_MAX; i++)
+                        metric_family_metric_reset(&fams[i]);
+                    return -1;
                 }
             }
         }

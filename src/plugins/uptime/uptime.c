@@ -61,7 +61,7 @@ static time_t uptime_get_sys(void)
         return -1;
     }
 
-    result = time(NULL) - (time_t)knp->value.ui32;
+    result = time(NULL) - (time_t)boot_time;
 
 #elif defined(HAVE_SYS_SYSCTL_H)
     int mib[] = {CTL_KERN, KERN_BOOTTIME};

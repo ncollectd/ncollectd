@@ -328,7 +328,11 @@ static int pgpool_connect(pgpool_instance_t *db)
         return -1;
 
     char timeout[ITOA_MAX];
-    itoa(CDTIME_T_TO_MS(db->timeout), timeout);
+    /* connect_timeout is expressed in seconds, and zero means wait forever. */
+    time_t timeout_secs = CDTIME_T_TO_TIME_T(db->timeout);
+    if (timeout_secs < 1)
+        timeout_secs = 1;
+    itoa((int64_t)timeout_secs, timeout);
 
     const char *keywords[] = {
         "dbname",
@@ -516,23 +520,13 @@ static double pgpool_timestamp_append(const PGresult *res, int row, const char *
             PLUGIN_ERROR("strptime failed.");
             return -1;
         }
-#ifdef HAVE_TIMEGM
-        ts = timegm(&tm);
-        if (ts == ((time_t)-1)) {
-            PLUGIN_ERROR("timegm() failed: %s", STRERRNO);
-            return -1;
-        }
-#else
+        /* pgpool formats these timestamps with localtime(), without time zone. */
+        tm.tm_isdst = -1;
         ts = mktime(&tm);
         if (ts == ((time_t)-1)) {
             PLUGIN_ERROR("mktime() failed: %s", STRERRNO);
             return -1;
         }
-        /* mktime assumes that tm is local time. Luckily, it also sets timezone to
-         * the offset used for the conversion, and we undo the conversion to convert
-         * back to UTC. */
-        ts = ts - timezone;
-#endif
     }
 
     va_list ap;
@@ -887,11 +881,16 @@ static int pgpool_show_pool_nodes(PGconn *conn, metric_family_t *fams, label_set
             continue;
 
         if (strendswith(value, " seconds") || strendswith(value, " second")) {
-            pgpool_metric_append(res, i, "replication_delay",
-                                 &fams[FAM_PGPOOL_NODE_REPLICATION_DELAY_SECONDS], 1.0, labels,
-                                 &LABEL_PAIR_CONST("hostname", hostname),
-                                 &LABEL_PAIR_CONST("port", port),
-                                 &LABEL_PAIR_CONST("role", role), NULL);
+            /* The value has a unit suffix that strtodouble() does not accept. */
+            errno = 0;
+            char *endptr = NULL;
+            double delay = strtod(value, &endptr);
+            if ((errno == 0) && (endptr != value))
+                metric_family_append(&fams[FAM_PGPOOL_NODE_REPLICATION_DELAY_SECONDS],
+                                     VALUE_GAUGE(delay), labels,
+                                     &LABEL_PAIR_CONST("hostname", hostname),
+                                     &LABEL_PAIR_CONST("port", port),
+                                     &LABEL_PAIR_CONST("role", role), NULL);
         } else {
             pgpool_metric_append(res, i, "replication_delay",
                                  &fams[FAM_PGPOOL_NODE_REPLICATION_DELAY_BYTES], 1.0, labels,
@@ -1103,6 +1102,8 @@ static int pgpool_config_instance(config_item_t *ci)
             status = cf_util_get_label(child, &db->labels);
         } else if (strcasecmp(child->key, "interval") == 0) {
             status = cf_util_get_cdtime(child, &interval);
+        } else if (strcasecmp(child->key, "timeout") == 0) {
+            status = cf_util_get_cdtime(child, &db->timeout);
         } else if (strcasecmp(child->key, "filter") == 0) {
             status = plugin_filter_configure(child, &db->filter);
         } else {

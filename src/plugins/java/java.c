@@ -981,9 +981,18 @@ static void cjni_log(const log_msg_t *msg, user_data_t *ud)
     if ((ud == NULL) || (ud->data == NULL))
         return;
 
-    JNIEnv *jvm_env = cjni_thread_attach();
-    if (jvm_env == NULL)
+    /* The errors logged below (failed attach, exception thrown by the Java
+     * log callback) are dispatched to this callback again: do not recurse. */
+    static _Thread_local bool in_log;
+    if (in_log)
         return;
+    in_log = true;
+
+    JNIEnv *jvm_env = cjni_thread_attach();
+    if (jvm_env == NULL) {
+        in_log = false;
+        return;
+    }
 
     /* We may be called from native code with a pending exception, e.g. when an
      * error is logged inside a native method: keep it for the caller. */
@@ -1008,6 +1017,8 @@ static void cjni_log(const log_msg_t *msg, user_data_t *ud)
         (*jvm_env)->Throw(jvm_env, o_pending);
         (*jvm_env)->DeleteLocalRef(jvm_env, o_pending);
     }
+
+    in_log = false;
 }
 
 /* Call the CB_TYPE_NOTIFICATION callback pointed to by the `user_data_t'
@@ -1036,6 +1047,7 @@ static int cjni_notification(const notification_t *n, user_data_t *ud)
     jobject o_notification = ctoj_notification(jvm_env, n);
     if (o_notification == NULL) {
         cjni_exception_check(jvm_env, "notification callback", cbi->name);
+        (*jvm_env)->PopLocalFrame(jvm_env, NULL);
         PLUGIN_ERROR("ctoj_notification failed.");
         return -1;
     }

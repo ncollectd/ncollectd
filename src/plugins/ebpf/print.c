@@ -132,6 +132,14 @@ int printf_xfprintxf(__attribute__((unused)) struct printxf *pxf,
     if (!pd->f->type)
         return fputs(spec, fp);
 
+    /* A width or precision taken from the arguments ('*') and wide strings
+     * ('%ls') can not be handled: there is only one value per conversion
+     * and it is not a wchar_t string. */
+    if (strchr(spec, '*') || ((spec[strlen(spec) - 1] == 's') && strchr(spec, 'l'))) {
+        pd->f++;
+        return fputs(spec, fp);
+    }
+
     /* We copy the value to ensure aligned access for all widths,
      * not all CPUs handle unaligned accesses gracefully. Always
      * allocate at least enough space to fit a long long, in case
@@ -141,7 +149,8 @@ int printf_xfprintxf(__attribute__((unused)) struct printxf *pxf,
     /* Allocate an extra NUL byte to ensure that any value can
      * safely be interpreted as string. */
     val = xcalloc(1, size + 1);
-    memcpy(val, (uint8_t *)pd->data + type_offsetof(pd->t, pd->f->name), size);
+    memcpy(val, (uint8_t *)pd->data + type_offsetof(pd->t, pd->f->name),
+           (size_t)type_sizeof(pd->f->type));
 
     for (type = spec; *(type + 1); type++);
 
@@ -389,6 +398,11 @@ static int print_type_infer(__attribute__((unused))const struct func *func, stru
 
     if (n->sym->type)
         return 0;
+
+    if (!n->expr.args) {
+        PLUGIN_ERROR("%s: '%s' requires at least one argument.", STRNODELOC(n), STRNODE(n));
+        return -EINVAL;
+    }
 
     evh = xcalloc(1, sizeof(*evh));
 

@@ -125,6 +125,7 @@ enum {
     FAM_FSCACHE_CACHE_STALE_OBJECTS,
     FAM_FSCACHE_CACHE_RETIRED_OBJECTS,
     FAM_FSCACHE_CACHE_CULLED_OBJECTS,
+    FAM_FSCACHE_COOKIES,
     FAM_FSCACHE_COOKIE_VOLUME,
     FAM_FSCACHE_COOKIE_VOLUME_COLLISIONS,
     FAM_FSCACHE_COOKIE_VOLUME_OOM,
@@ -651,10 +652,15 @@ static metric_family_t fams[FAM_FSCACHE_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of objects culled.",
     },
+    [FAM_FSCACHE_COOKIES] = {
+        .name = "system_fscache_cookies",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "Number of data storage cookies currently allocated.",
+    },
     [FAM_FSCACHE_COOKIE_VOLUME] = {
         .name = "system_fscache_cookie_volume",
-        .type = METRIC_TYPE_COUNTER,
-        .help = "Number of volume index cookies allocated.",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "Number of volume index cookies currently allocated.",
     },
     [FAM_FSCACHE_COOKIE_VOLUME_COLLISIONS] = {
         .name = "system_fscache_cookie_volume_collisions",
@@ -816,6 +822,9 @@ static int fscache_read(void)
         }
         if (section_len == 0)
             continue;
+        /* Need room for the colon, at least one character and the null byte. */
+        if (section_len + 2 >= sizeof(section))
+            continue;
         section[section_len] = ':';
         section_len++;
         section[section_len] = '\0';
@@ -838,6 +847,9 @@ static int fscache_read(void)
             *field_value_str = 0;
             size_t field_name_len = field_value_str - field_name;
             field_value_str++;
+
+            if (section_len + field_name_len >= sizeof(section))
+                continue;
 
             sstrncpy(section + section_len, field_name, sizeof(section) - section_len);
 

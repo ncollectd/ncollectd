@@ -1030,7 +1030,7 @@ static bool gpu_mems(gpu_device_t *gpu, unsigned int cache_idx)
         char sub_dev_buf[ITOA_MAX];
 
         /* process samples */
-        ret = get_mem_labels(mems[i], &type, &location, &sub_dev, sub_dev_buf);
+        ret = get_mem_labels(mems[i], &location, &type, &sub_dev, sub_dev_buf);
         if (ret != ZE_RESULT_SUCCESS) {
             PLUGIN_ERROR("failed to get memory module %u properties => 0x%x", i, ret);
             ok = false;
@@ -1090,12 +1090,14 @@ static bool gpu_mems(gpu_device_t *gpu, unsigned int cache_idx)
             if (config.output & OUTPUT_BASE)
                 metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_USED_BYTES],
                                      VALUE_GAUGE(mem_used),  &gpu->labels,
+                                     &LABEL_PAIR_CONST("function", "min"),
                                      &LABEL_PAIR_CONST("type", type),
                                      &LABEL_PAIR_CONST("location", location),
                                      &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
             if (config.output & OUTPUT_RATIO)
                 metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_USAGE_RATIO],
                                      VALUE_GAUGE(mem_used / mem_size),  &gpu->labels,
+                                     &LABEL_PAIR_CONST("function", "min"),
                                      &LABEL_PAIR_CONST("type", type),
                                      &LABEL_PAIR_CONST("location", location),
                                      &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
@@ -1173,7 +1175,7 @@ static bool gpu_mems_bw(gpu_device_t *gpu)
         const char *location = NULL;
         const char *sub_dev = NULL;
         char sub_dev_buf[ITOA_MAX];
-        ret = get_mem_labels(mems[i], &type, &location, &sub_dev, sub_dev_buf);
+        ret = get_mem_labels(mems[i], &location, &type, &sub_dev, sub_dev_buf);
         if (ret != ZE_RESULT_SUCCESS) {
             PLUGIN_ERROR("failed to get memory module %u properties => 0x%x", i, ret);
             ok = false;
@@ -1491,7 +1493,7 @@ static bool gpu_freqs(gpu_device_t *gpu, unsigned int cache_idx)
                                          &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
                 if ((config.output & OUTPUT_RATIO) && maxfreq > 0)
                     metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_RATIO],
-                                         VALUE_GAUGE(act_min / maxfreq), &gpu->labels,
+                                         VALUE_GAUGE(act_max / maxfreq), &gpu->labels,
                                          &LABEL_PAIR_CONST("type", "actual"),
                                          &LABEL_PAIR_CONST("function", "max"),
                                          &LABEL_PAIR_CONST("location", type),
@@ -1672,12 +1674,12 @@ static bool gpu_temps(gpu_device_t *gpu)
 
         if (config.output & OUTPUT_BASE)
             metric_family_append(&gpu->fams[FAM_GPU_INTEL_TEMPERATURE_CELSIUS],
-                                 VALUE_COUNTER(value), &gpu->labels,
+                                 VALUE_GAUGE(value), &gpu->labels,
                                  &LABEL_PAIR_CONST("location", type),
                                  &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
         if (props.maxTemperature > 0 && (config.output & OUTPUT_RATIO))
             metric_family_append(&gpu->fams[FAM_GPU_INTEL_TEMPERATURE_RATIO],
-                                 VALUE_COUNTER(value / props.maxTemperature), &gpu->labels,
+                                 VALUE_GAUGE(value / props.maxTemperature), &gpu->labels,
                                  &LABEL_PAIR_CONST("location", type),
                                  &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
         ok = true;
@@ -2189,7 +2191,7 @@ static bool gpu_engines(gpu_device_t *gpu)
         const char *sub_dev = NULL;
         if (props.onSubdevice) {
             ssnprintf(sub_dev_buf, sizeof(sub_dev_buf), "%u", props.subdeviceId);
-            sub_dev = buf;
+            sub_dev = sub_dev_buf;
         }
 
         if (config.output & OUTPUT_BASE)

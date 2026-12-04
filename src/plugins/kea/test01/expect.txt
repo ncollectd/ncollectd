@@ -42,3 +42,7 @@ kea_dhcp4_addresses{hostname="localhost.localdomain",id="1",instance="local",sub
 # TYPE kea_dhcp4_cumulative_addresses_assigned counter
 kea_dhcp4_cumulative_addresses_assigned_total{hostname="localhost.localdomain",id="1",instance="local",subnet="192.0.2.0/24"} 0
 kea_dhcp4_cumulative_addresses_assigned_total{hostname="localhost.localdomain",id="1",instance="local",pool="192.0.2.1-192.0.2.200",subnet="192.0.2.0/24"} 0
+# TYPE kea_dhcp4_reservation_conflicts counter
+kea_dhcp4_reservation_conflicts_total{hostname="localhost.localdomain",id="1",instance="local",subnet="192.0.2.0/24"} 0
+# TYPE kea_dhcp4_leases_reused counter
+kea_dhcp4_leases_reused_total{hostname="localhost.localdomain",id="1",instance="local",subnet="192.0.2.0/24"} 0

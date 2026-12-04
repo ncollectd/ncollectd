@@ -85,13 +85,13 @@ metric_family_t fams_mongodb[FAM_MONGODB_MAX] = {
     },
     [FAM_MONGODB_CONNECTIONS_EXHAUST_IS_MASTER] = {
         .name = "mongodb_connections_exhaust_is_master",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "The number of connections whose last request was "
                 "an isMaster request with exhaustAllowed.",
     },
     [FAM_MONGODB_CONNECTIONS_EXHAUST_HELLO] = {
         .name = "mongodb_connections_exhaust_hello",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "The number of connections whose last request was "
                 "a hello request with exhaustAllowed.",
     },

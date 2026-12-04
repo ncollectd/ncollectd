@@ -862,24 +862,24 @@ static int read_cpu_max(int dir_fd, const char *cgroup_name)
     if (numfields != 2)
         return -1;
 
-    double max_cpu = 0;
+    /* "max" means no limit: do not report a value. */
+    if (strcmp(fields[0], "max") == 0)
+        return 0;
 
-    if (strcmp(fields[0], "max") != 0)  {
-        double max = 0;
-        int status = strtodouble(fields[0], &max);
-        if (status != 0)
-            return -1;
+    double max = 0;
+    int status = strtodouble(fields[0], &max);
+    if (status != 0)
+        return -1;
 
-        double period = 0;
-        status = strtodouble(fields[1], &period);
-        if (status != 0)
-            return -1;
+    double period = 0;
+    status = strtodouble(fields[1], &period);
+    if (status != 0)
+        return -1;
 
-        if ((max == 0) || (period == 0))
-            return -1;
+    if ((max == 0) || (period == 0))
+        return -1;
 
-        max_cpu = max / period;
-    }
+    double max_cpu = max / period;
 
     metric_family_append(&fams[FAM_CGROUPS_CPU_MAX_SECONDS],
                          VALUE_GAUGE(max_cpu), NULL,

@@ -121,16 +121,16 @@ static int thermal_throttle_cpu(int dir_fd, __attribute__((unused)) const char *
             if (status != 0)
                 return 0;
 
-            thermal_throttle_cores[core_id].found = true;
-            thermal_throttle_cores[core_id].count = core_throttle_count;
+            thermal_throttle_cores[core_idx].found = true;
+            thermal_throttle_cores[core_idx].count = core_throttle_count;
 
             /* core_throttle_total_time_ms is only available since Linux 5.7 */
             ssnprintf(path, sizeof(path), "%s/thermal_throttle/core_throttle_total_time_ms", filename);
             uint64_t core_throttle_time = 0;
             status = filetouint_at(dir_fd, path, &core_throttle_time);
             if (status == 0) {
-                thermal_throttle_cores[core_id].found_time = true;
-                thermal_throttle_cores[core_id].time = core_throttle_time;
+                thermal_throttle_cores[core_idx].found_time = true;
+                thermal_throttle_cores[core_idx].time = core_throttle_time;
             }
         }
     }

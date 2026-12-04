@@ -321,6 +321,7 @@ only the callbacks of the same script can be unregistered.
 Write and notification callbacks cannot be unregistered from a write or
 notification callback, and while they are being unregistered other callbacks
 of the script can run.
+An init, config or shutdown callback cannot unregister itself while it is running.
 .It \fBerror, warning, notice, info, debug\fP(\fImessage\fP[, ...])
 Log a message with the specified severity, the arguments are separated
 by spaces.

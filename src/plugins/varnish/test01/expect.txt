@@ -94,8 +94,8 @@ varnish_fetch_204_total{hostname="localhost.localdomain",instance="local"} 14735
 varnish_fetch_304_total{hostname="localhost.localdomain",instance="local"} 5775572
 # TYPE varnish_fetch_failed counter
 varnish_fetch_failed_total{hostname="localhost.localdomain",instance="local"} 13671898
-# TYPE varnish_fetch_no_thread counter
-varnish_fetch_no_thread_total{hostname="localhost.localdomain",instance="local"} 11058635
+# TYPE varnish_bgfetch_no_thread counter
+varnish_bgfetch_no_thread_total{hostname="localhost.localdomain",instance="local"} 11058635
 # TYPE varnish_thread_pools gauge
 varnish_thread_pools{hostname="localhost.localdomain",instance="local"} 609472
 # TYPE varnish_threads gauge

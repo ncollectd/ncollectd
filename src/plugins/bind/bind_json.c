@@ -220,9 +220,11 @@ static bool bind_json_map_key(void * ctx, const char *ukey, size_t key_len)
                 sctx->stack[0] = BIND_JSON_NONE;
             }
             break;
-        case 9: // sockstatsa boot-time
+        case 9: // sockstats zonestats boot-time
             if (strncmp("sockstats", key, key_len) == 0) {
                 sctx->stack[0] = BIND_JSON_SOCKSTATS;
+            } else if (strncmp("zonestats", key, key_len) == 0) {
+                sctx->stack[0] = BIND_JSON_ZONESTATS;
             } else if (strncmp("boot-time", key, key_len) == 0) {
                 sctx->stack[0] = BIND_JSON_BOOT_TIME;
             } else {
@@ -255,6 +257,7 @@ static bool bind_json_map_key(void * ctx, const char *ukey, size_t key_len)
         case BIND_JSON_QTYPES:
         case BIND_JSON_NSSTATS:
         case BIND_JSON_SOCKSTATS:
+        case BIND_JSON_ZONESTATS:
         case BIND_JSON_MEMORY:
         case BIND_JSON_VIEWS:
             sstrnncpy(sctx->value1, sizeof(sctx->value1), key, key_len);

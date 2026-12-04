@@ -75,13 +75,15 @@ static int counter_cb(const struct nlmsghdr *nlh, void *data)
     struct nftnl_obj *nlo = nftnl_obj_alloc();
     if (nlo == NULL) {
         PLUGIN_ERROR("nftnl_obj_alloc failed.");
-        return MNL_CB_STOP;
+        errno = ENOMEM;
+        return MNL_CB_ERROR;
     }
 
     if (nftnl_obj_nlmsg_parse(nlh, nlo) < 0) {
         PLUGIN_ERROR("nftnl_obj_nlmsg_parse failed.");
         nftnl_obj_free(nlo);
-        return MNL_CB_STOP;
+        errno = EPROTO;
+        return MNL_CB_ERROR;
     }
 
     uint32_t family = nftnl_obj_get_u32(nlo, NFTNL_OBJ_FAMILY);
