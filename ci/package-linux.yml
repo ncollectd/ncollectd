@@ -143,6 +143,22 @@ steps:
       - dpkg-buildpackage
       - cd ..
       - rm -rf ncollectd-$${PKGVERSION}
+  package-ubuntu-resolute:
+    image: ncollectd/ci-ubuntu:resolute
+    commands:
+      - . ./package-dist/envvars
+      - export GIT_DIR=.do-not-find-it
+      - PKGVERSION=`echo $${VERSION} | sed -r 's/-rc/~pre/;s/\+([0-9]+)\.g([a-f0-9]+)$/+git\1.\2/'`
+      - mkdir -p package-ubuntu-resolute
+      - tar -C package-ubuntu-resolute -xJf package-dist/ncollectd-$${VERSION}.tar.xz
+      - mv package-ubuntu-resolute/ncollectd-$${VERSION} package-ubuntu-resolute/ncollectd-$${PKGVERSION}
+      - cp package-dist/ncollectd-$${VERSION}.tar.xz package-ubuntu-resolute/ncollectd_$${PKGVERSION}.orig.tar.xz
+      - cp -r packaging/debian package-ubuntu-resolute/ncollectd-$${PKGVERSION}/
+      - cd package-ubuntu-resolute/ncollectd-$${PKGVERSION}
+      - sed -i '1s/^ncollectd (0.0.0-1)/ncollectd ('$${PKGVERSION}'-1)/' debian/changelog
+      - dpkg-buildpackage
+      - cd ..
+      - rm -rf ncollectd-$${PKGVERSION}
   package-ubuntu-devel:
     image: ncollectd/ci-ubuntu:devel
     commands:
