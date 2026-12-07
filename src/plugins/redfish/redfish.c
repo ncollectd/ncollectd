@@ -95,6 +95,7 @@ struct redfish_instance_s {
     plugin_filter_t *filter;
     CURLM *curl_multi;
     redfish_request_t *requests;
+    struct curl_slist *headers;
     size_t requests_num;
 };
 
@@ -148,6 +149,7 @@ static void redfish_instance_free(void *data)
         redfish_request_reset(&instance->requests[i]);
     }
     free(instance->requests);
+    curl_slist_free_all(instance->headers);
 
     if (instance->curl_multi != NULL)
         curl_multi_cleanup(instance->curl_multi);
@@ -580,11 +582,22 @@ static size_t redfish_request_callback(void *buf, size_t size, size_t nmemb, voi
 
 static int redfish_add_header(struct curl_slist **list, const char *key, const char *value)
 {
-    size_t size = strlen(key) + strlen(value) + 3;
+    size_t key_len = strlen(key);
+
+    struct curl_slist *entry = *list;
+    while (entry != NULL) {
+        if (entry->data != NULL) {
+            if (strncasecmp(key, entry->data, key_len) == 0)
+                return 0;
+        }
+        entry = entry->next;
+    }
+
+    size_t size = key_len + strlen(value) + 2;
     char *header = malloc(size);
     if (header == NULL)
         return -1;
-    ssnprintf(header, size, "%s: %s", key, value);
+    ssnprintf(header, size, "%s %s", key, value);
 
     struct curl_slist *temp = curl_slist_append(*list, header);
     free(header);
@@ -696,24 +709,35 @@ static int redfish_request_init(redfish_request_t *request)
         return -1;
     }
 
-    redfish_add_header(&request->headers, "Accept", "application/json");
-    redfish_add_header(&request->headers, "OData-Version", "4.0");
+    struct curl_slist *hentry = request->instance->headers;
+    while (hentry != NULL) {
+        if (hentry->data != NULL) {
+            struct curl_slist *temp = curl_slist_append(request->headers, hentry->data);
+            if (temp != NULL)
+                request->headers = temp;
+        }
+        hentry = hentry->next;
+    }
+
+    redfish_add_header(&request->headers, "Accept:", "application/json");
+    redfish_add_header(&request->headers, "OData-Version:", "4.0");
     if (request->instance->token != NULL) {
         /* Redfish session tokens are sent in the X-Auth-Token header (DSP0266). */
-        if (redfish_add_header(&request->headers, "X-Auth-Token",
+        if (redfish_add_header(&request->headers, "X-Auth-Token:",
                                request->instance->token) != 0) {
             PLUGIN_ERROR("Failed to add the X-Auth-Token header.");
             return -1;
         }
     }
 
-    rcode = curl_easy_setopt(request->curl, CURLOPT_HTTPHEADER, request->headers);
-    if (rcode != CURLE_OK) {
-        PLUGIN_ERROR("curl_easy_setopt CURLOPT_HTTPHEADER failed: %s",
-                     curl_easy_strerror(rcode));
-        return -1;
+    if (request->headers != NULL) {
+        rcode = curl_easy_setopt(request->curl, CURLOPT_HTTPHEADER, request->headers);
+        if (rcode != CURLE_OK) {
+            PLUGIN_ERROR("curl_easy_setopt CURLOPT_HTTPHEADER failed: %s",
+                         curl_easy_strerror(rcode));
+            return -1;
+        }
     }
-
 
     if (request->instance->user != NULL) {
         rcode = curl_easy_setopt(request->curl, CURLOPT_USERNAME, request->instance->user);
@@ -813,9 +837,9 @@ static int redfish_request_end(redfish_request_t *request)
 {
     if (request == NULL)
         return -1;
-    
+
     long code = 0;
-    CURLcode rcode = curl_easy_getinfo(request->curl, CURLINFO_RESPONSE_CODE, &code);  
+    CURLcode rcode = curl_easy_getinfo(request->curl, CURLINFO_RESPONSE_CODE, &code);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_getinfo CURLINFO_RESPONSE_CODE failed: %s",
                      curl_easy_strerror(rcode));
@@ -1369,6 +1393,23 @@ static int redfish_config_request(config_item_t *ci, redfish_instance_t *instanc
     return 0;
 }
 
+static int redfish_config_header(config_item_t *ci, struct curl_slist **dest)
+{
+    if ((ci->values_num != 1) || (ci->values[0].type != CONFIG_TYPE_STRING)) {
+        PLUGIN_ERROR("The '%s' option in %s:%d requires one string argument.",
+                     ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    struct curl_slist *temp = curl_slist_append(*dest, ci->values[0].value.string);
+    if (temp == NULL)
+        return -1;
+
+    *dest = temp;
+
+    return 0;
+}
+
 static int redfish_config_instance(config_item_t *ci)
 {
     redfish_instance_t *instance = calloc(1, sizeof(*instance));
@@ -1405,6 +1446,8 @@ static int redfish_config_instance(config_item_t *ci)
             status = cf_util_get_string_env(child, &instance->pass);
         } else if (strcasecmp("token", child->key) == 0) {
             status = cf_util_get_string(child, &instance->token);
+        } else if (strcasecmp("header", child->key) == 0) {
+            status = redfish_config_header(child, &instance->headers);
         } else if (strcasecmp("version", child->key) == 0) {
             status = cf_util_get_string(child, &instance->version);
         } else if (strcasecmp("query", child->key) == 0) {
