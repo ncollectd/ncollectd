@@ -37,7 +37,7 @@ static metric_family_t fams[FAM_MULTIPATHD_MAX] = {
     },
     [FAM_MULTIPATHD_MAP_STATE] = {
         .name = "multipathd_map_state",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_STATE_SET,
         .help = "Multipath map state",
     },
     [FAM_MULTIPATHD_MAP_PATHS] = {
@@ -52,22 +52,22 @@ static metric_family_t fams[FAM_MULTIPATHD_MAX] = {
     },
     [FAM_MULTIPATHD_PATH_GROUP_STATE] = {
         .name = "multipathd_path_group_state",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_STATE_SET,
         .help = "Multipath path group state",
     },
     [FAM_MULTIPATHD_PATH_STATE] = {
         .name = "multipathd_path_state",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_STATE_SET,
         .help = "Multipath path state",
     },
     [FAM_MULTIPATHD_PATH_DEVICE_STATE] = {
         .name = "multipathd_path_device_state",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_STATE_SET,
         .help = "Multipath path device state",
     },
     [FAM_MULTIPATHD_PATH_CHECK_STATE] = {
         .name = "multipathd_path_check_state",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_STATE_SET,
         .help = "Multipath path check state",
     }
 };
