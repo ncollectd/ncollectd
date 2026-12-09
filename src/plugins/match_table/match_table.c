@@ -140,12 +140,23 @@ static int match_table_match(match_metric_family_set_t *set, char *str, void *us
         return -1;
     }
 
-    size_t buffer_size = strlen(buffer);
+    /* Skip the first lines of the data. */
+    char *data = buffer;
+    for (int n = 0; n < tbl->skip_lines; n++) {
+        char *eol = strchr(data, '\n');
+        if (eol == NULL) {
+            free(buffer);
+            return 0;
+        }
+        data = eol + 1;
+    }
+
+    size_t buffer_size = strlen(data);
 
     /* Remove newlines at the end of line. */
     while (buffer_size > 0) {
-        if ((buffer[buffer_size - 1] == '\n') || (buffer[buffer_size - 1] == '\r')) {
-            buffer[buffer_size - 1] = '\0';
+        if ((data[buffer_size - 1] == '\n') || (data[buffer_size - 1] == '\r')) {
+            data[buffer_size - 1] = '\0';
             buffer_size--;
         } else {
             break;
@@ -167,7 +178,7 @@ static int match_table_match(match_metric_family_set_t *set, char *str, void *us
     }
     int i = 0;
 
-    char *ptr = buffer;
+    char *ptr = data;
     char *saveptr = NULL;
     while ((fields[i] = strtok_r(ptr, tbl->sep, &saveptr)) != NULL) {
         ptr = NULL;
@@ -351,7 +362,7 @@ static int match_table_config(const config_item_t *ci, void **user_data)
         } else if (strcasecmp(option->key, "skip-lines") == 0) {
             status = cf_util_get_int(option, &tbl->skip_lines);
             if ((status == 0) && (tbl->skip_lines < 0)) {
-                PLUGIN_ERROR("'tbl->skip_line' expects a non-negative number.");
+                PLUGIN_ERROR("'skip-lines' expects a non-negative number.");
                 status = -1;
             }
         } else if (strcasecmp(option->key, "metric-prefix") == 0) {

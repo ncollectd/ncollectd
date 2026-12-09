@@ -8,6 +8,7 @@ NCOLLECTD-MATCH\_TABLE(5) - File Formats Manual
 
 	match table {
 	    separator string
+	    skip-lines lines
 	    metric-prefix prefix
 	    label key value
 	    metric {
@@ -47,6 +48,15 @@ The following options are available inside a **match** block:
 > &#92;n and &#92;r respectively.
 > Please note that the double backslashes are required because of ncollectd's
 > config parsing.
+
+**skip-lines** *lines*
+
+> Skip the number of *lines* at the beginning of the data handed to the
+> match.
+> This is the whole document for the plugins that match a complete response,
+> like **http** or **fcgi**.
+> Do not set it with plugins that match line by line, like **tail**:
+> every line would be skipped.
 
 **metric-prefix** *prefix*
 

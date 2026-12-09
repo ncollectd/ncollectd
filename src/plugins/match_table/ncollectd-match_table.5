@@ -48,7 +48,12 @@ A horizontal tab, newline and carriage return may be specified by \f(CW\\t\fP,
 Please note that the double backslashes are required because of ncollectd's
 config parsing.
 .It \fBskip-lines\fP \fIlines\fP
-Skip the number of \fIlines\fP at the beginning of the file.
+Skip the number of \fIlines\fP at the beginning of the data handed to the
+match.
+This is the whole document for the plugins that match a complete response,
+like \fBhttp\fP or \fBfcgi\fP.
+Do not set it with plugins that match line by line, like \fBtail\fP:
+every line would be skipped.
 .It \fBmetric-prefix\fP \fIprefix\fP
 Prepends the \fIprefix\fP to the metric name in the block \fBresult\fP.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
