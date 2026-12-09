@@ -71,8 +71,8 @@ static int write_file(write_file_t *wf, void *data, size_t len)
         }
     }
 
-    if (!wf->do_close)
-        fflush(wf->fh);
+    if (fflush(wf->fh) != 0)
+        PLUGIN_WARNING("fflush failed: %s", STRERRNO);
 
     return 0;
 }
