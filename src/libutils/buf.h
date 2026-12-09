@@ -57,11 +57,7 @@ static inline int buf2strbuf (strbuf_t *dst, buf_t *src)
             return ENOMEM;
     }
 
-    if (src->size > 0)
-        src->pos = src->size - 1;
-
-    if (src->ptr != NULL)
-        src->ptr[src->pos] = '\0';
+    src->ptr[src->pos] = '\0';
 
     dst->ptr = (char *)src->ptr;
     dst->pos = src->pos;
