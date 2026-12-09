@@ -348,13 +348,15 @@ static int jtoc_metric_histogram(JNIEnv *jvm_env, metric_t *m, jobject o_metric)
         return -1;
     }
 
-    m->value.histogram = calloc(1, sizeof(histogram_t) + sizeof(histogram_bucket_t)*(size_t)size);
+    /* The first bucket of an histogram is always +Inf and the rest are sorted
+     * by maximum in descending order: histogram_bucket_append() keeps it so
+     * whatever the order of the list is. */
+    m->value.histogram = histogram_new();
     if (m->value.histogram == NULL) {
-        PLUGIN_ERROR("calloc failed.");
+        PLUGIN_ERROR("histogram_new failed.");
         goto error;
     }
 
-    m->value.histogram->num = size;
     m->value.histogram->sum = sum;
 
     for (jsize i = 0; i < size; i++) {
@@ -383,8 +385,8 @@ static int jtoc_metric_histogram(JNIEnv *jvm_env, metric_t *m, jobject o_metric)
         if ((*jvm_env)->ExceptionCheck(jvm_env))
             goto error;
 
-        m->value.histogram->buckets[i].counter = counter;
-        m->value.histogram->buckets[i].maximum = maximum;
+        m->value.histogram = histogram_bucket_append(m->value.histogram, (double)maximum,
+                                                     (uint64_t)counter);
     }
 
     if (o_buckets != NULL)
