@@ -739,7 +739,7 @@ static int bind_read(user_data_t *user_data)
 
     if (bind_curl_init(bi) != 0) {
         metric_family_append(&bi->fams[FAM_BIND_UP], VALUE_GAUGE(0), &bi->labels, NULL);
-        plugin_dispatch_metric_family(&bi->fams[FAM_BIND_UP], 0);
+        plugin_dispatch_metric_family_filtered(&bi->fams[FAM_BIND_UP], bi->filter, 0);
         bind_curl_cleanup(bi);
         return 0;
     }
@@ -769,7 +769,7 @@ static int bind_read(user_data_t *user_data)
         for (size_t i = 0; i < FAM_BIND_MAX; i++)
             metric_family_metric_reset(&bi->fams[i]);
         metric_family_append(&bi->fams[FAM_BIND_UP], VALUE_GAUGE(0), &bi->labels, NULL);
-        plugin_dispatch_metric_family(&bi->fams[FAM_BIND_UP], 0);
+        plugin_dispatch_metric_family_filtered(&bi->fams[FAM_BIND_UP], bi->filter, 0);
         bind_curl_cleanup(bi);
         return 0;
     }
