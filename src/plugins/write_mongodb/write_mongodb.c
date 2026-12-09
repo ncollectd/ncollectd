@@ -28,6 +28,7 @@ typedef struct {
     char *host;
     int port;
     char *database_name;
+    bool database_from_uri;
     char *user;
     char *passwd;
 
@@ -103,13 +104,17 @@ static int write_mongodb_initialize(write_mongodb_t *db, char *collection)
         }
     }
 
-    if (db->database_name != NULL) {
+    if ((db->database_name != NULL) && !db->database_from_uri) {
         if (!mongoc_uri_set_database(uri, db->database_name)) {
             PLUGIN_ERROR("Failed to set database in URI.");
             mongoc_uri_destroy(uri);
             return -1;
         }
-    } else {
+    } else if (db->database_name == NULL) {
+        /* The name is derived from the URI, which must not be modified:
+         * setting its database changes the default authentication source.
+         * Remember it for the next connection attempts. */
+        db->database_from_uri = true;
         const char *uri_database = mongoc_uri_get_database(uri);
         if ((uri_database == NULL) || (uri_database[0] == '\0'))
             uri_database = "ncollectd";
