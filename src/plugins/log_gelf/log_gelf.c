@@ -78,9 +78,12 @@ static int log_gelf_send_chunked (log_gelf_t *ctx, uint8_t *msg, size_t msg_size
 static int log_gelf_send(log_gelf_t *ctx, char *msg, size_t msg_size)
 {
     if (ctx->compress) {
-        /* Worst case: gzip header (10) + stored blocks overhead (5 + 2) +
-         * pending bits, crc and length written by slz_finish (12). */
-        size_t zdata_size = msg_size + 32;
+        /* slz does not bound its writes, the caller must provide the worst
+         * case documented in slz.h: the input length plus SLZ_MAX_OVERHEAD()
+         * for the slz_encode() call, the gzip header (10), the trailer written
+         * by slz_finish() (7 + 4 + 4) and the bytes that may be written past
+         * the end by the direct enqueue optimization (7). */
+        size_t zdata_size = msg_size + SLZ_MAX_OVERHEAD(msg_size) + 10 + 15 + 7;
         uint8_t *zdata = malloc(zdata_size);
         if (zdata == NULL) {
             PLUGIN_ERROR("malloc failed.");
