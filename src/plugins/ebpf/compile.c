@@ -142,15 +142,19 @@ static int pass_ir_post(struct node *n, void *_pb)
 static int run_walk(struct ply *ply, nwalk_fn pre, nwalk_fn post)
 {
     struct ply_probe *pb;
-    int err;
+    int sum = 0;
 
+    /* Like node_walk(): stop on errors, but visit all the probes and
+     * accumulate the positive results (number of rewrites), otherwise
+     * only one probe would be rewritten in every pass of ply_compile(). */
     ply_probe_foreach(ply, pb) {
-        err = node_walk(pb->ast, pre, post, pb);
-        if (err)
+        int err = node_walk(pb->ast, pre, post, pb);
+        if (err < 0)
             return err;
+        sum += err;
     }
 
-    return 0;
+    return sum;
 }
 
 static int run_ir(struct ply *ply)
