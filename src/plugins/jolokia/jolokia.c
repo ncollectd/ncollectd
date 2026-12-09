@@ -1370,6 +1370,8 @@ static int jlk_config_add_instance(config_item_t *ci)
     }
     strbuf_destroy(&buf);
 
+    label_set_add(&jlk->labels, true, "instance", jlk->instance);
+
     return plugin_register_complex_read("jolokia", jlk->instance, jlk_read, interval,
                                         &(user_data_t){.data=jlk, .free_func=jlk_free});
 }
