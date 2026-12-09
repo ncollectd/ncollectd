@@ -1306,6 +1306,7 @@ static int __attribute__((warn_unused_result)) probe_cpu(void)
         switch (model) {
         case 0x3F: /* HSX */
         case 0x4F: /* BDX */
+        case 0x56: /* BDX-DE */
         case 0x55: /* SKX,CLX Xeon */
         case 0x6A: /* ICX Xeon */
             rapl_dram_energy_units = 15.3 / 1000000;
