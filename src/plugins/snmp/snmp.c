@@ -688,6 +688,12 @@ static int csnmp_dispatch_table(host_definition_t *host, data_definition_t *data
     for (size_t i = 0; i < data->labels_from.num; i++)
         label_cell_ptr[i] = label_from_cells[i];
 
+    /* The rows without a value in the filter column are skipped: tell it when
+     * that discards the whole table, it usually is a wrong filter OID. */
+    if ((data->filter_oid.len > 0) && (filter_cells == NULL) && (value_cells != NULL))
+        PLUGIN_INFO("host %s: data %s: the filter OID returned no rows, "
+                    "all the rows of the table are skipped.", host->name, data->name);
+
     bool have_more = 1;
     while (have_more) {
         bool suffix_skipped = 0;
