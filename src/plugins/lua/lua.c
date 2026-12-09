@@ -47,6 +47,8 @@ struct clua_cb_data_s {
     char *source;
     int line;
     clua_script_t *script;
+    /* Unregistered while the list was being walked: freed after the walk. */
+    bool removed;
     clua_cb_data_t *next;
 };
 
@@ -56,6 +58,8 @@ struct clua_script_s {
     clua_cb_data_t *init_callbacks;
     clua_cb_data_t *shutdown_callbacks;
     clua_cb_data_t *config_callbacks;
+    /* The lists of callbacks are being walked: entries cannot be freed. */
+    int walking;
     clua_script_t *next;
 };
 
@@ -100,6 +104,42 @@ static void clua_cb_data_list_free(clua_cb_data_t *cb)
         clua_cb_data_free(cb);
         cb = next;
     }
+}
+
+/* Free the callbacks that were unregistered while the list was walked. */
+static void clua_cb_data_list_sweep(clua_cb_data_t **head)
+{
+    clua_cb_data_t *prev = NULL;
+    clua_cb_data_t *cb = *head;
+    while (cb != NULL) {
+        clua_cb_data_t *next = cb->next;
+        if (cb->removed) {
+            if (prev == NULL)
+                *head = next;
+            else
+                prev->next = next;
+            clua_cb_data_free(cb);
+        } else {
+            prev = cb;
+        }
+        cb = next;
+    }
+}
+
+static void clua_script_walk_begin(clua_script_t *script)
+{
+    script->walking++;
+}
+
+static void clua_script_walk_end(clua_script_t *script)
+{
+    script->walking--;
+    if (script->walking > 0)
+        return;
+
+    clua_cb_data_list_sweep(&script->init_callbacks);
+    clua_cb_data_list_sweep(&script->shutdown_callbacks);
+    clua_cb_data_list_sweep(&script->config_callbacks);
 }
 
 static int clua_store_callback(lua_State *L, int idx)
@@ -453,7 +493,7 @@ static int clua_cb_unregister_generic(lua_State *L, clua_cb_data_t **head)
     clua_cb_data_t *cb = *head;
     clua_cb_data_t *prev = NULL;
     while (cb != NULL) {
-        if (strcmp(cb->plugin_name, name) == 0)
+        if (!cb->removed && (strcmp(cb->plugin_name, name) == 0))
             break;
         prev = cb;
         cb = cb->next;
@@ -462,6 +502,13 @@ static int clua_cb_unregister_generic(lua_State *L, clua_cb_data_t **head)
     if (cb == NULL)
         return luaL_error(L, "Callback not found.");
 
+    /* A running init, config or shutdown callback can unregister itself or
+     * any other callback of the list that is being walked: only mark it, it
+     * is unlinked and freed when the walk ends. */
+    if (cb->script->walking > 0) {
+        cb->removed = true;
+        return 0;
+    }
 
     if (prev == NULL)
         *head = cb->next;
@@ -919,12 +966,14 @@ static int clua_init(void)
 
         clua_cb_data_t *cb = NULL;
 
+        /* The callbacks can unregister themselves or other callbacks:
+         * nothing is freed until the walk ends. */
+        clua_script_walk_begin(script);
+
         if (config_block != NULL) {
             cb = script->config_callbacks;
             while (cb != NULL) {
-                /* The callback can unregister itself. */
-                clua_cb_data_t *cb_next = cb->next;
-                for (int i = 0; i < config_block->children_num; i++) {
+                for (int i = 0; (i < config_block->children_num) && !cb->removed; i++) {
                     config_item_t *child = config_block->children + i;
                     if (cb->name != NULL) {
                         if (strcmp(cb->name, child->values[0].value.string) == 0) {
@@ -933,16 +982,18 @@ static int clua_init(void)
                         }
                     }
                 }
-                cb = cb_next;
+                cb = cb->next;
             }
         }
 
         cb = script->init_callbacks;
         while (cb != NULL) {
-            clua_cb_data_t *cb_next = cb->next;
-            clua_cb_call(cb, "init");
-            cb = cb_next;
+            if (!cb->removed)
+                clua_cb_call(cb, "init");
+            cb = cb->next;
         }
+
+        clua_script_walk_end(script);
 
         script = next;
     }
@@ -956,12 +1007,14 @@ static int clua_shutdown(void)
 
     while (script != NULL) {
         clua_script_t *next = script->next;
+        clua_script_walk_begin(script);
         clua_cb_data_t *cb = script->shutdown_callbacks;
         while (cb != NULL) {
-            clua_cb_data_t *cb_next = cb->next;
-            clua_cb_call(cb, "shutdown");
-            cb = cb_next;
+            if (!cb->removed)
+                clua_cb_call(cb, "shutdown");
+            cb = cb->next;
         }
+        clua_script_walk_end(script);
         clua_script_free(script);
         script = next;
     }
