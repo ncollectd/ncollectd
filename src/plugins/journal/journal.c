@@ -90,9 +90,8 @@ static int journal_open(journal_t *ctx)
     }
 
     status = sd_journal_seek_tail(ctx->journal);
-    if (status != 0) {
-        PLUGIN_ERROR("Failed to seek to the tail of the journal.");
-    }
+    if (status != 0)
+        PLUGIN_WARNING("Failed to seek to the tail of the journal.");
 
     sd_journal_previous(ctx->journal);
 
@@ -116,8 +115,14 @@ static void *journal_thread_read(void *data)
         int status = sd_journal_next(ctx->journal);
         if (status == 0) {
             status = sd_journal_wait(ctx->journal, (uint64_t) 1000000);
-            if (status < 0)
-                PLUGIN_ERROR("Failed to wait for changes: %s", STRERROR(-status));
+            if (status < 0) {
+                PLUGIN_ERROR("Failed to wait for changes: %s, reopening the journal.",
+                             STRERROR(-status));
+                sd_journal_close(ctx->journal);
+                ctx->journal = NULL;
+                for (int i = 0; (i < JOURNAL_REOPEN_DELAY) && ctx->thread_running; i++)
+                    sleep(1);
+            }
             continue;
         }
 
@@ -126,6 +131,8 @@ static void *journal_thread_read(void *data)
                          STRERROR(-status));
             sd_journal_close(ctx->journal);
             ctx->journal = NULL;
+            for (int i = 0; (i < JOURNAL_REOPEN_DELAY) && ctx->thread_running; i++)
+                sleep(1);
             continue;
         }
 
