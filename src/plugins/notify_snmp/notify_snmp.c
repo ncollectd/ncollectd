@@ -473,10 +473,9 @@ static int notify_snmp_config(config_item_t *ci)
     return 0;
 }
 
-static void notify_snmp_exit_session(notify_snmp_target_t *target)
+static void notify_snmp_close_session(notify_snmp_target_t *target)
 {
-
-    if (target->sess_handle != NULL && !target->sess_reuse) {
+    if (target->sess_handle != NULL) {
         /* The session handle is freed by snmp_sess_close, do not use it after. */
         int status = snmp_sess_close(target->sess_handle);
         if (status == 0)
@@ -485,12 +484,18 @@ static void notify_snmp_exit_session(notify_snmp_target_t *target)
     }
 }
 
+static void notify_snmp_exit_session(notify_snmp_target_t *target)
+{
+    if (!target->sess_reuse)
+        notify_snmp_close_session(target);
+}
+
 static int notify_snmp_init_session(notify_snmp_target_t *target)
 {
     netsnmp_session session;
 
     if (target->sess_handle != NULL)
-        notify_snmp_exit_session(target);
+        notify_snmp_close_session(target);
 
     snmp_sess_init(&session);
     session.version = target->version == 1 ? SNMP_VERSION_1 : SNMP_VERSION_2c;
@@ -684,7 +689,10 @@ static int notify_snmp_sendsnmp(notify_snmp_target_t *target, const notification
                       target->name, (errstr == NULL) ? "Unknown problem" : errstr);
         free(errstr);
         snmp_free_pdu(pdu);
-        notify_snmp_exit_session(target);
+        /* Close the failed session even if it is reused: a broken session
+         * (i.e. a closed TCP connection) would fail forever, the next
+         * notification opens a new one. */
+        notify_snmp_close_session(target);
         return -1;
     }
 
