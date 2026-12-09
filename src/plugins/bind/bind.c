@@ -633,6 +633,14 @@ static int bind_curl_init(bind_instance_t *bi)
         return -1;
     }
 
+    /* An HTTP error page (status >= 400) is not a valid status response. */
+    rcode = curl_easy_setopt(bi->curl, CURLOPT_FAILONERROR, 1L);
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_setopt CURLOPT_FAILONERROR failed: %s",
+                     curl_easy_strerror(rcode));
+        return -1;
+    }
+
     rcode = curl_easy_setopt(bi->curl, CURLOPT_WRITEFUNCTION, bind_curl_callback);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_WRITEFUNCTION failed: %s",
@@ -763,6 +771,18 @@ static int bind_read(user_data_t *user_data)
         metric_family_append(&bi->fams[FAM_BIND_UP], VALUE_GAUGE(0), &bi->labels, NULL);
         plugin_dispatch_metric_family(&bi->fams[FAM_BIND_UP], 0);
         bind_curl_cleanup(bi);
+        return 0;
+    }
+
+    if (bi->fmt == BIND_FORMAT_NONE) {
+        /* No parser was created: the response has no supported Content-Type
+         * and its body was discarded. */
+        PLUGIN_ERROR("The response has no supported Content-Type "
+                     "(text/xml or application/json).");
+        for (size_t i = 0; i < FAM_BIND_MAX; i++)
+            metric_family_metric_reset(&bi->fams[i]);
+        metric_family_append(&bi->fams[FAM_BIND_UP], VALUE_GAUGE(0), &bi->labels, NULL);
+        plugin_dispatch_metric_family_filtered(&bi->fams[FAM_BIND_UP], bi->filter, 0);
         return 0;
     }
 
