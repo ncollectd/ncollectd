@@ -125,9 +125,9 @@ static void cpufreq_read_stats(int cpu, char *cpunum)
         unsigned long long time;
 
         /*
-         * State time units is 10ms. To get rate of seconds per second
-         * we have to divide by 100. To get percents we have to multiply it
-         * by 100 back. So, just use parsed value directly.
+         * State time units is 10ms. To get the rate of seconds per second,
+         * the ratio of time spent in the state, the rate has to be divided
+         * by 100.
          */
         if (sscanf(buffer, "%u%llu", &frequency, &time) != 2) {
             PLUGIN_ERROR("Reading \"%s\" failed.", filename);
@@ -146,12 +146,13 @@ static void cpufreq_read_stats(int cpu, char *cpunum)
 
         double g;
         if (counter_to_rate(&g, time, now, &(cpu_data[cpu].time_state[state_index])) == 0) {
+            g /= 100.0;
             /*
-             * Due to some inaccuracy reported value can be a bit greatrer than 100.1.
-             * That produces gaps on charts.
+             * Due to some inaccuracy the reported value can be a bit
+             * greater than 1. That produces gaps on charts.
              */
-            if (g > 100.1)
-                g = 100.1;
+            if (g > 1.0)
+                g = 1.0;
 
             metric_family_append(&fams[FAM_CPU_FREQUENCY_STATE_RATIO], VALUE_GAUGE(g), NULL,
                                  &LABEL_PAIR_CONST("cpu", cpunum),
