@@ -77,8 +77,10 @@ int test_slow_dump_file(char *base_path, char *file, int fdw)
         return -1;
     }
 
+#if defined(SOL_TCP)
     int val = 1;
 	setsockopt(fdw, SOL_TCP, TCP_NODELAY, &val, sizeof(val));
+#endif
 
     char buffer[8192];
     ssize_t size = 0;
