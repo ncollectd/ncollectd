@@ -878,10 +878,13 @@ static int unbound_read_stream(unbound_t *unbound)
 {
     int fd = -1;
 
-    if (unbound->socketpath != NULL)
-        fd = socket_connect_unix_stream(unbound->socketpath, unbound->timeout);
-    else
+    if (unbound->socketpath != NULL) {
+        /* Avoid blocking the read thread forever on a hung server. */
+        cdtime_t timeout = unbound->timeout > 0 ? unbound->timeout : plugin_get_interval();
+        fd = socket_connect_unix_stream(unbound->socketpath, timeout);
+    } else {
         fd = unbound_connect_tcp(unbound);
+    }
 
     if (fd < 0)
         return -1;
@@ -900,11 +903,26 @@ static int unbound_read_stream(unbound_t *unbound)
         return -1;
     }
 
+    size_t lines = 0;
     char buffer[1024];
-    while (fgets(buffer, sizeof(buffer), fh) != NULL)
+    while (fgets(buffer, sizeof(buffer), fh) != NULL) {
         unbound_parse_metric(unbound, buffer);
+        lines++;
+    }
+
+    bool failed = ferror(fh) != 0;
 
     fclose(fh);
+
+    if (failed) {
+        PLUGIN_ERROR("Failed to read the response from unbound.");
+        return -1;
+    }
+
+    if (lines == 0) {
+        PLUGIN_ERROR("Empty response from unbound.");
+        return -1;
+    }
 
     return 0;
 }
@@ -922,6 +940,12 @@ static int unbound_read(user_data_t *user_data)
         status = unbound_read_stream(unbound);
     else
         status = unbound_read_ssl(unbound);
+
+    if (status != 0) {
+        /* Discard the metrics of a partial response. */
+        for (size_t i = 0; i < FAM_UNBOUND_MAX; i++)
+            metric_family_metric_reset(&unbound->fams[i]);
+    }
 
     metric_family_append(&unbound->fams[FAM_UNBOUND_UP], VALUE_GAUGE(status == 0 ? 1 : 0),
                          &unbound->labels, NULL);
