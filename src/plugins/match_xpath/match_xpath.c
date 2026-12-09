@@ -263,10 +263,12 @@ static int match_xpath_match_metric(match_xpath_t *xpath, match_xpath_metric_t *
         return -1;
     }
 
+    xmlNodePtr ctx_node = xpath_ctx->node;
     for (int i = 0; i < total_nodes; i++) {
         xpath_ctx->node = base_nodes->nodeTab[i];
         match_xpath_match_node(xpath, xpath_metric, set, xpath_ctx);
     }
+    xpath_ctx->node = ctx_node;
 
     xmlXPathFreeObject(base_node_obj);
     return 0;
