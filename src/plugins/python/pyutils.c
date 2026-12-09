@@ -328,14 +328,14 @@ histogram_t *cpy_build_histogram(PyObject *list)
         return NULL;
     }
 
-    histogram_t *h = calloc(1, sizeof(histogram_t)+sizeof(histogram_bucket_t)*size);
+    /* The first bucket of an histogram is always +Inf and the rest are sorted
+     * by maximum in descending order: histogram_bucket_append() keeps it so
+     * whatever the order of the list is. */
+    histogram_t *h = histogram_new();
     if (h == NULL) {
         Py_DECREF(seq_list);
         return NULL;
     }
-
-    h->sum = 0;
-    h->num = size;
 
     PyObject **items = PySequence_Fast_ITEMS(seq_list);
 
@@ -368,12 +368,16 @@ histogram_t *cpy_build_histogram(PyObject *list)
             return NULL;
         }
 
-        if ((cpy_number_as_uint64(counter, &h->buckets[i].counter) != 0) ||
-            (cpy_number_as_double(maximum, &h->buckets[i].maximum) != 0)) {
+        uint64_t bucket_counter = 0;
+        double bucket_maximum = 0;
+        if ((cpy_number_as_uint64(counter, &bucket_counter) != 0) ||
+            (cpy_number_as_double(maximum, &bucket_maximum) != 0)) {
             free(h);
             Py_DECREF(seq_list);
             return NULL;
         }
+
+        h = histogram_bucket_append(h, bucket_maximum, bucket_counter);
     }
 
     Py_DECREF(seq_list);
