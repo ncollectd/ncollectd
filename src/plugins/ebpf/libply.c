@@ -95,7 +95,7 @@ void ply_maps_print(struct ply *ply)
     symtab_foreach(&ply->globals, symp) {
         sym = *symp;
 
-        if ((sym->type->ttype == T_MAP)
+        if ((sym->type != NULL) && (sym->type->ttype == T_MAP)
             && (sym->type->map.mtype != BPF_MAP_TYPE_PERF_EVENT_ARRAY)
             && (sym->type->map.mtype != BPF_MAP_TYPE_STACK_TRACE))
             ply_map_print(ply, sym, stdout);
@@ -315,7 +315,10 @@ static int ply_load_map(struct ply *ply)
         sym = *symp;
         t = sym->type;
 
-        if (t->ttype != T_MAP)
+        /* The symbol of a node that was replaced by a rewrite before its
+         * type was inferred, like exit() with an argument that is typed
+         * later, stays in the table without a type: it is not a map. */
+        if ((t == NULL) || (t->ttype != T_MAP))
             continue;
 
         sym->mapfd = bpf_map_create(t->map.mtype,
