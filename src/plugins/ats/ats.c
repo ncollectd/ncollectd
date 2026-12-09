@@ -749,6 +749,8 @@ static int ats_config_instance(config_item_t *ci)
         return -1;
     }
 
+    label_set_add(&ats->labels, true, "instance", ats->instance);
+
     return plugin_register_complex_read("ats", ats->instance, ats_read, interval,
                     &(user_data_t){ .data = ats, .free_func = ats_instance_free});
 }
