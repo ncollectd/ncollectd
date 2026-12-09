@@ -420,8 +420,11 @@ int pg_stat_user_functions(PGconn *conn, int version, metric_family_t *fams, lab
     int param_lengths[2] = {0, 0};
     int param_formats[2] = {0, 0};
 
-    int status = strbuf_putstr(&buf, "SELECT current_database() dbname, schemaname, funcname, calls,"
-                                     "       total_time, self_time"
+    /* The view has a row per function oid: the overloads of a function share
+     * the schema and the name, and they must be added to have a single
+     * series for every set of labels. */
+    int status = strbuf_putstr(&buf, "SELECT current_database() dbname, schemaname, funcname,"
+                                     "       sum(calls), sum(total_time), sum(self_time)"
                                      "  FROM pg_stat_user_functions");
 
     if ((schema == NULL) && (function == NULL)) {
@@ -441,6 +444,8 @@ int pg_stat_user_functions(PGconn *conn, int version, metric_family_t *fams, lab
     } else {
         return 0;
     }
+
+    status |= strbuf_putstr(&buf, " GROUP BY schemaname, funcname");
 
     if (status != 0) {
         PLUGIN_ERROR("Failed to create statement.");
