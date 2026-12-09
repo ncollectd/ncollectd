@@ -1038,7 +1038,7 @@ static int pgpool_read(user_data_t *ud)
 
     if (pgpool_check_connection(db) != 0) {
         metric_family_append(&db->fams[FAM_PGPOOL_UP], VALUE_GAUGE(0), &db->labels, NULL);
-        plugin_dispatch_metric_family(&db->fams[FAM_PGPOOL_UP], 0);
+        plugin_dispatch_metric_family_filtered(&db->fams[FAM_PGPOOL_UP], db->filter, 0);
         return 0;
     }
 
