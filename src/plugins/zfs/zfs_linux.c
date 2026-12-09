@@ -171,17 +171,34 @@ static int zfs_append_metric(char *buffer, size_t prefix_len, size_t buffer_len,
     metric_family_t *fam = &fams_zfs[zfss->fam];
     value_t value = {0};
 
+    /* KSTAT_DATA_INT32 and KSTAT_DATA_INT64 are signed values */
+    bool is_signed = (data == '1') || (data == '3');
+
     uint64_t num = 0;
-    int status = parse_uinteger(sval, &num);
-    if (status != 0)
-        return -1;
+    int64_t snum = 0;
+    if (is_signed) {
+        /* parse_uinteger() rejects negative numbers. */
+        char *endptr = NULL;
+        errno = 0;
+        snum = strtoll(sval, &endptr, 10);
+        if ((endptr == sval) || (errno != 0))
+            return -1;
+    } else {
+        int status = parse_uinteger(sval, &num);
+        if (status != 0)
+            return -1;
+    }
 
     if (fam->type == METRIC_TYPE_COUNTER) {
+        if (is_signed) {
+            if (snum < 0)
+                return -1;
+            num = (uint64_t)snum;
+        }
         value = VALUE_COUNTER(num);
     } else if (fam->type == METRIC_TYPE_GAUGE) {
-        /* KSTAT_DATA_INT32 and KSTAT_DATA_INT64 are signed values */
-        if ((data == '1') || (data == '3'))
-            value = VALUE_GAUGE((double)(int64_t)num);
+        if (is_signed)
+            value = VALUE_GAUGE((double)snum);
         else
             value = VALUE_GAUGE(num);
     } else {
