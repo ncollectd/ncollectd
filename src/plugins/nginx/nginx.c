@@ -150,6 +150,14 @@ static int nginx_curl_init(nginx_t *st)
         return -1;
     }
 
+    /* An HTTP error page (status >= 400) is not a valid status response. */
+    rcode = curl_easy_setopt(st->curl, CURLOPT_FAILONERROR, 1L);
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_setopt CURLOPT_FAILONERROR failed: %s",
+                     curl_easy_strerror(rcode));
+        return -1;
+    }
+
     rcode = curl_easy_setopt(st->curl, CURLOPT_WRITEFUNCTION, nginx_curl_callback);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_WRITEFUNCTION failed: %s",
