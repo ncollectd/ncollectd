@@ -126,11 +126,19 @@ static int match_table_read_metric(match_table_t *tbl, match_table_metric_t *tbl
     return 0;
 }
 
-static int match_table_match(match_metric_family_set_t *set, char *buffer, void *user_data)
+static int match_table_match(match_metric_family_set_t *set, char *str, void *user_data)
 {
     match_table_t *tbl = user_data;
     if (tbl == NULL)
         return -1;
+
+    /* The same string is handed to all the matches of the list:
+     * it cannot be modified, tokenize a private copy. */
+    char *buffer = strdup(str);
+    if (buffer == NULL) {
+        PLUGIN_ERROR("strdup failed.");
+        return -1;
+    }
 
     size_t buffer_size = strlen(buffer);
 
@@ -144,14 +152,17 @@ static int match_table_match(match_metric_family_set_t *set, char *buffer, void 
         }
     }
 
-    if (buffer_size == 0)
+    if (buffer_size == 0) {
+        free(buffer);
         return 0;
+    }
 
     /* max_colnum comes from the configuration: do not use the stack. */
     size_t fields_size = (size_t)tbl->max_colnum + 1;
     char **fields = malloc(fields_size * sizeof(*fields));
     if (fields == NULL) {
         PLUGIN_ERROR("malloc failed.");
+        free(buffer);
         return -1;
     }
     int i = 0;
@@ -170,6 +181,7 @@ static int match_table_match(match_metric_family_set_t *set, char *buffer, void 
         PLUGIN_WARNING("Not enough columns in line (expected at least %zu, got %d).",
                        fields_size, i);
         free(fields);
+        free(buffer);
         return -1;
     }
 
@@ -180,6 +192,7 @@ static int match_table_match(match_metric_family_set_t *set, char *buffer, void 
     }
 
     free(fields);
+    free(buffer);
     return 0;
 }
 
