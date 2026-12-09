@@ -23,7 +23,7 @@ installed and an "cpu governor" (that's a kernel module) is loaded.
 
 On Linux, if the system has the *cpufreq-stats* kernel module loaded, this
 plugin reports the rate of p-state (cpu frequency) transitions and the
-percentage of time spent in each p-state.
+ratio (0 to 1) of time spent in each p-state.
 
 On FreeBSD it does a sysctl dev.cpu.0.freq and submits this as instance 0.
 At this time FreeBSD only has one frequency setting for all cores.
