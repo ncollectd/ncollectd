@@ -867,9 +867,11 @@ XS_INTERNAL(cpl_xs_unregister)
     /* The thread that calls the callback can be waiting for the interpreter,
      * which is owned by this thread: plugin_unregister_write would wait for
      * it forever. */
+    cpl_callback_t *cancelled = NULL;
     for (cpl_callback_t *c = cpl_daemon_callbacks; c != NULL; c = c->next) {
         if ((c->type == type) && (strcmp(c->name, name) == 0)) {
             cpl_callback_cancel(c);
+            cancelled = c;
             break;
         }
     }
@@ -894,9 +896,17 @@ XS_INTERNAL(cpl_xs_unregister)
         break;
     }
 
-    if (status != 0)
+    if (status != 0) {
+        /* A write or notification callback cannot unregister itself: it is
+         * still registered in the daemon, keep it working. */
+        if ((status == EDEADLK) && (cancelled != NULL)) {
+            pthread_mutex_lock(&cpl_lock);
+            cancelled->cancelled = false;
+            pthread_mutex_unlock(&cpl_lock);
+        }
         croak("Unable to unregister the %s callback '%s'.", cpl_callback_type_name(type),
               identifier);
+    }
 
     XSRETURN_EMPTY;
 }
