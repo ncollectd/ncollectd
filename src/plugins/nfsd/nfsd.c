@@ -254,6 +254,7 @@ static int nfsd_read(void)
         } else if (strncmp(fields[0], "proc", strlen("proc")) == 0) {
             const char **procedures_names;
             int procedures_names_num = 0;
+            int first = 0;
             char *proto = NULL;
             switch (*(fields[0] + strlen("proc"))) {
             case '2':
@@ -271,13 +272,22 @@ static int nfsd_read(void)
                 procedures_names_num = nfs3_procedures_names_num;
                 break;
             case '4':
-                if (strcmp(fields[0], "proc4ops") != 0)
-                    continue;
                 if (!(flags & COLLECT_NFS_V4))
                     continue;
                 proto = "4";
                 procedures_names = nfs4_procedures_names;
-                procedures_names_num = nfs4_procedures_names_num;
+                if (strcmp(fields[0], "proc4") == 0) {
+                    /* "proc4 2 <null> <compound>": the two NFSv4 procedures. */
+                    procedures_names_num = 2;
+                } else if (strcmp(fields[0], "proc4ops") == 0) {
+                    /* The operations are indexed by their number: the slots
+                     * 0 and 1 are not operations and are always 0, null and
+                     * compound are reported in the "proc4" line. */
+                    procedures_names_num = nfs4_procedures_names_num;
+                    first = 2;
+                } else {
+                    continue;
+                }
                 break;
             default:
                 continue;
@@ -288,7 +298,7 @@ static int nfsd_read(void)
             if (fields_num > procedures_names_num)
                 fields_num = procedures_names_num;
 
-            for (int i = 0; i < fields_num; i++) {
+            for (int i = first; i < fields_num; i++) {
                 uint64_t value;
                 if (strtouint(fields[2+i], &value) == 0) {
                      metric_family_append(&fams[FAM_NFSD_REQUESTS], VALUE_COUNTER(value), NULL,
