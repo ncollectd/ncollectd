@@ -578,6 +578,7 @@ static int nl80211_cmd_get_scan(wireless_dev_t *wdev)
         if (status < 0) {
             status = errno;
             PLUGIN_ERROR("mnl_socket_recvfrom failed: %s", STRERROR(status));
+            mnl_socket_flush(nl);
             return -1;
         } else if (status == 0) {
             break;
@@ -910,6 +911,7 @@ static int nl80211_cmd_get_station(wireless_dev_t *wdev)
         if (status < 0) {
             status = errno;
             PLUGIN_ERROR("mnl_socket_recvfrom failed: %s", STRERROR(status));
+            mnl_socket_flush(nl);
             return -1;
         } else if (status == 0) {
             break;
