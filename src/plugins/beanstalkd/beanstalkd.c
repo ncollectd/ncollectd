@@ -253,6 +253,10 @@ static int beanstalkd_read_data(int sd, strbuf_t *buf, cdtime_t *timeout, const 
         if (until != NULL) {
             if (strstr(buf->ptr, until) !=NULL)
                 break;
+        } else {
+            /* Without a terminator the caller checks after every read if it
+             * already has all the data: do not wait for the timeout. */
+            break;
         }
 
         if (*timeout == 0)
