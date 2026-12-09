@@ -627,6 +627,8 @@ static int mssql_config_add_database(config_item_t *ci)
 
     databases_num++;
 
+    label_set_add(&db->labels, true, "instance", db->name);
+
     return plugin_register_complex_read("mssql", db->name, mssql_read_database, interval,
                                         &(user_data_t){.data=db, .free_func=mssql_database_free });
 }
