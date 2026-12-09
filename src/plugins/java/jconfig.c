@@ -29,7 +29,8 @@ jobject ctoj_config_value(JNIEnv *jvm_env, config_value_t ocvalue)
         m_ocvalue_constructor = gref.config_value.constructor_bool;
         return (*jvm_env)->NewObject(jvm_env, gref.config_value.class, m_ocvalue_constructor,
                                               tmp_boolean);
-    } else if (ocvalue.type == CONFIG_TYPE_STRING) {
+    } else if ((ocvalue.type == CONFIG_TYPE_STRING) || (ocvalue.type == CONFIG_TYPE_REGEX)) {
+        /* A regex is passed as a string, like the other language bindings do. */
         m_ocvalue_constructor = gref.config_value.constructor_string;
         o_argument = (*jvm_env)->NewStringUTF(jvm_env, ocvalue.value.string);
         if (o_argument == NULL) {
