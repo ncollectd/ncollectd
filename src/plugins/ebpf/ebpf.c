@@ -629,7 +629,7 @@ static int ebpf_read(user_data_t *user_data)
     symtab_foreach(&ctx->ply->globals, symp) {
         sym = *symp;
 
-        if ((sym->type->ttype == T_MAP) &&
+        if ((sym->type != NULL) && (sym->type->ttype == T_MAP) &&
             (sym->type->map.mtype != BPF_MAP_TYPE_PERF_EVENT_ARRAY) &&
             (sym->type->map.mtype != BPF_MAP_TYPE_STACK_TRACE)) {
 
