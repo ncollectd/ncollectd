@@ -194,7 +194,6 @@ static int fc_read_dir_callback(__attribute__((unused)) int dirfd, const char *d
 
         expr_value_t *value = expr_eval(dir->expr);
         bool match = expr_value_to_bool(value);
-        expr_value_free(value);
         if (!match)
             return 0;
     }
