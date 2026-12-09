@@ -366,11 +366,19 @@ int queue_thread_stop(queue_t *queue, const char *name)
      * relevant thread and to_keep will contain all remaining threads. */
     queue_thread_t *to_stop = NULL;
     queue_thread_t *to_keep = NULL;
+    bool self = false;
 
     for (queue_thread_t *piv = queue->threads; piv != NULL;) {
         queue_thread_t *next = piv->next;
 
-        if ((name == NULL) || (strcasecmp(name, piv->name) == 0)) {
+        if ((name != NULL) && (strcasecmp(name, piv->name) == 0) &&
+            pthread_equal(piv->thread, pthread_self())) {
+            /* A callback is trying to unregister itself: the thread cannot
+             * join itself and it must not be freed while it is running. */
+            self = true;
+            piv->next = to_keep;
+            to_keep = piv;
+        } else if ((name == NULL) || (strcasecmp(name, piv->name) == 0)) {
             piv->loop = false;
             piv->next = to_stop;
             to_stop = piv;
@@ -386,6 +394,11 @@ int queue_thread_stop(queue_t *queue, const char *name)
 
     pthread_cond_broadcast(&queue->cond);
     pthread_mutex_unlock(&queue->lock);
+
+    if (self) {
+        ERROR("The thread '%s' cannot be stopped from itself.", name);
+        return EDEADLK;
+    }
 
     /* Return error if the requested thread was not found */
     if ((to_stop == NULL) && (name != NULL))
