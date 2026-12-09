@@ -605,7 +605,7 @@ static int nc_pcap_loop(nc_pcap_ctx_t *ctx)
                                       pcap_error);
     if (ctx->pcap_obj == NULL) {
         PLUGIN_ERROR("Opening interface `%s' failed: %s", ctx->interface, pcap_error);
-        return PCAP_ERROR;
+        return PCAP_ERROR_IFACE_NOT_UP;
     }
 
     struct bpf_program fp = {0};
