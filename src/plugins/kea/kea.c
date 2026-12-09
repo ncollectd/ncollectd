@@ -374,34 +374,30 @@ static int kea_subnet_add_pd_pool(kea_subnet_t *subnet, const char *prefix, int 
     return 0;
 }
 
-static char *kea_subnet_get_pd_pool(kea_subnet_t *subnet, const char *pool_id)
+/* The number in the name of a pool statistic is the "pool-id" set in the
+ * configuration of the pool (0 if not set, the pools of a subnet that share
+ * the id are accounted together), it is not the position of the pool in the
+ * subnet. The range can only be told when the subnet has a single pool. */
+static char *kea_subnet_get_pd_pool(kea_subnet_t *subnet)
 {
     if (subnet == NULL)
         return NULL;
 
-    if (subnet->pd_pools == NULL)
+    if ((subnet->pd_pools == NULL) || (subnet->pd_pool_size != 1))
         return NULL;
 
-    size_t n = atoi(pool_id);
-    if (n >= subnet->pd_pool_size)
-        return NULL;
-
-    return subnet->pd_pools[n];
+    return subnet->pd_pools[0];
 }
 
-static char *kea_subnet_get_pool(kea_subnet_t *subnet, const char *pool_id)
+static char *kea_subnet_get_pool(kea_subnet_t *subnet)
 {
     if (subnet == NULL)
         return NULL;
 
-    if (subnet->pools == NULL)
+    if ((subnet->pools == NULL) || (subnet->pool_size != 1))
         return NULL;
 
-    size_t n = atoi(pool_id);
-    if (n >= subnet->pool_size)
-        return NULL;
-
-    return subnet->pools[n];
+    return subnet->pools[0];
 }
 
 static int kea_config_add_subnet(kea_t *kea, kea_subnet_t *subnet)
@@ -690,11 +686,12 @@ static bool kea_json_stats_number(void *ctx, const char *num, size_t num_len)
     }
 
     size_t n = 0;
-    label_pair_t labels[4] = {0};
+    label_pair_t labels[5] = {0};
     label_pair_t *label0 = NULL;
     label_pair_t *label1 = NULL;
     label_pair_t *label2 = NULL;
     label_pair_t *label3 = NULL;
+    label_pair_t *label4 = NULL;
 
     if (subnet_id != NULL) {
         /* Always add the subnet id to avoid series with identical labels
@@ -702,17 +699,24 @@ static bool kea_json_stats_number(void *ctx, const char *num, size_t num_len)
         labels[n].name = "id";
         labels[n].value = subnet_id;
         n++;
+        /* Always add the pool id: the statistics of a pool must not have
+         * the same labels than the statistics of its subnet. */
+        if ((pool_id != NULL) || (pd_pool_id != NULL)) {
+            labels[n].name = "pool_id";
+            labels[n].value = pool_id != NULL ? pool_id : pd_pool_id;
+            n++;
+        }
         kea_subnet_t *subnet = kea_config_get_subnet(sctx->kea, subnet_id);
         if (subnet != NULL) {
             if (pool_id != NULL) {
-                char *pool = kea_subnet_get_pool(subnet, pool_id);
+                char *pool = kea_subnet_get_pool(subnet);
                 if (pool != NULL) {
                     labels[n].name = "pool";
                     labels[n].value = pool;
                     n++;
                 }
             } else if (pd_pool_id != NULL) {
-                char *pd_pool = kea_subnet_get_pd_pool(subnet, pd_pool_id);
+                char *pd_pool = kea_subnet_get_pd_pool(subnet);
                 if (pd_pool != NULL) {
                     labels[n].name = "pool";
                     labels[n].value = pd_pool;
@@ -739,8 +743,11 @@ static bool kea_json_stats_number(void *ctx, const char *num, size_t num_len)
         label2 = &labels[2];
     if (n > 3)
         label3 = &labels[3];
+    if (n > 4)
+        label4 = &labels[4];
 
-    metric_family_append(fam, value, &sctx->kea->labels, label0, label1, label2, label3, NULL);
+    metric_family_append(fam, value, &sctx->kea->labels, label0, label1, label2, label3,
+                         label4, NULL);
 
     return true;
 }
