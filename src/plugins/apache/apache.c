@@ -194,6 +194,14 @@ static int apache_curl_init(apache_ctx_t *ctx)
         return -1;
     }
 
+    /* An HTTP error page (status >= 400) is not a valid status response. */
+    rcode = curl_easy_setopt(ctx->curl, CURLOPT_FAILONERROR, 1L);
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_setopt CURLOPT_FAILONERROR failed: %s",
+                     curl_easy_strerror(rcode));
+        return -1;
+    }
+
     rcode = curl_easy_setopt(ctx->curl, CURLOPT_WRITEFUNCTION, apache_curl_callback);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_WRITEFUNCTION failed: %s",
