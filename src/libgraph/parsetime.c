@@ -17,8 +17,8 @@
  * (# marks the beginning of comment that extends to the end of line)
  *
  * TIME-SPECIFICATION ::= TIME-REFERENCE [ OFFSET-SPEC ] |
- *                               OFFSET-SPEC   |
- *               ( START | END ) OFFSET-SPEC
+ *                        OFFSET-SPEC   |
+ *                        ( START | END ) OFFSET-SPEC
  *
  * TIME-REFERENCE ::= NOW | TIME-OF-DAY-SPEC [ DAY-SPEC-1 ] |
  *                        [ TIME-OF-DAY-SPEC ] DAY-SPEC-2
@@ -34,7 +34,6 @@
  * DAY-SPEC-2 ::= MONTH-NAME NUMBER [NUMBER] |    # Month DD [YY]YY
  *                'yesterday' | 'today' | 'tomorrow' |
  *                DAY-OF-WEEK
- *
  *
  * OFFSET-SPEC ::= '+'|'-' NUMBER TIME-UNIT { ['+'|'-'] NUMBER TIME-UNIT }
  *
@@ -57,7 +56,7 @@
  * MONTH-NAME ::= 'jan' | 'january' | 'feb' | 'february' | 'mar' | 'march' |
  *                'apr' | 'april' | 'may' | 'jun' | 'june' | 'jul' | 'july' |
  *                'aug' | 'august' | 'sep' | 'september' | 'oct' | 'october' |
- *          'nov' | 'november' | 'dec' | 'december'
+ *                'nov' | 'november' | 'dec' | 'december'
  *
  * DAY-OF-WEEK ::= 'sunday' | 'sun' | 'monday' | 'mon' | 'tuesday' | 'tue' |
  *                 'wednesday' | 'wed' | 'thursday' | 'thu' | 'friday' | 'fri' |
@@ -530,9 +529,8 @@ static char *tod(pase_time_ctx_t *ctx, rrd_time_value_t * ptv)
     tlen = strlen(ctx->sc_token);
 
     /* first pick out the time of day - we assume a HH (COLON|DOT) MM time */
-    if (tlen > 2) {
+    if (tlen > 2)
         return TIME_OK;
-    }
 
     hour = atoi(ctx->sc_token);
 
@@ -786,8 +784,8 @@ char *rrd_parsetime(pase_time_ctx_t *ctx, const char *tspec, rrd_time_value_t * 
         long hour_sv = ptv->tm.tm_hour;
         long year_sv = ptv->tm.tm_year;
 
-        ptv->tm.  tm_hour = 30;
-        ptv->tm.  tm_year = 30000;
+        ptv->tm.tm_hour = 30;
+        ptv->tm.tm_year = 30000;
 
         try(ctx, tod(ctx, ptv))
         try(ctx, day(ctx, ptv))
@@ -795,10 +793,10 @@ char *rrd_parsetime(pase_time_ctx_t *ctx, const char *tspec, rrd_time_value_t * 
             try(ctx, tod(ctx, ptv))
         }
         if (ptv->tm.tm_hour == 30) {
-            ptv->tm.  tm_hour = hour_sv;
+            ptv->tm.tm_hour = hour_sv;
         }
         if (ptv->tm.tm_year == 30000) {
-            ptv->tm.  tm_year = year_sv;
+            ptv->tm.tm_year = year_sv;
         }
     }   break;
         /* fix month parsing */
@@ -880,7 +878,6 @@ char *rrd_parsetime(pase_time_ctx_t *ctx, const char *tspec, rrd_time_value_t * 
 
     return TIME_OK;
 }
-
 
 int rrd_proc_start_end(rrd_time_value_t *start_tv, rrd_time_value_t *end_tv, time_t *start, time_t *end)
 {

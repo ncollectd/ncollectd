@@ -6,6 +6,8 @@
 #define MAX_VNAME_LEN 64
 #define DS_NAM_SIZE   64
 
+#include "libxvg/xvg.h"
+
 typedef double rrd_value_t;
 
 typedef enum {
@@ -34,6 +36,7 @@ typedef enum {
         /* new entries must come last !!! */
 } cf_t;
 
+
 typedef union rrd_infoval {
     unsigned long u_cnt;
     rrd_value_t u_val;
@@ -43,7 +46,7 @@ typedef union rrd_infoval {
 
 ///////////
 
-#define ALTYGRID             0x01    /* use alternative y grid algorithm */
+#define ALTYGRID           0x01    /* use alternative y grid algorithm */
 #define ALTAUTOSCALE       0x02    /* use alternative algorithm to find lower and upper bounds */
 #define ALTAUTOSCALE_MIN   0x04    /* use alternative algorithm to find lower bounds */
 #define ALTAUTOSCALE_MAX   0x08    /* use alternative algorithm to find upper bounds */
@@ -141,6 +144,20 @@ enum text_prop_en {
     TEXT_PROP_MAX
 };
 
+typedef enum {
+    GFX_H_NULL = 0,
+    GFX_H_LEFT,
+    GFX_H_RIGHT,
+    GFX_H_CENTER
+} gfx_h_align_t;
+
+typedef enum {
+    GFX_V_NULL = 0,
+    GFX_V_TOP,
+    GFX_V_BOTTOM,
+    GFX_V_CENTER
+} gfx_v_align_t;
+
 enum legend_pos {
     NORTH = 0,
     WEST,
@@ -179,31 +196,10 @@ enum gfx_type_en {
     GTYPE_XY=1
 };
 
-
-typedef struct {
-  char* key;
-  char* value;
-  char* keyvalue;
-  int pos;
-  int flag;
-} keyvalue_t;
-
-typedef struct {
-  char*key;
-  int value;
-} keyint_t;
-
-typedef struct parsedargs_t {
-  char *arg;            /* copy of the parsed string - rewritten*/
-  const char *arg_orig; /* original argument */
-  int kv_cnt;           /* number of key/value arguments */
-  keyvalue_t *kv_args;  /* key value arguments */
-} parsedargs_t;
-
 typedef struct text_prop_t {
-    double    size;
-    char      font[1024];
-    char      *font_desc;
+    float size;
+    char  **font;
+    char  *font_desc;
 //    PangoFontDescription *font_desc;
 } text_prop_t;
 
@@ -276,7 +272,7 @@ typedef struct {
     cf_t cf;      /* consolidation function */
     cf_t cf_reduce;   /* consolidation function for rrd_reduce_data() */
     int        cf_reduce_set; /* is the cf_reduce option set */
-    gfx_color_t col, col2; /* graph color */
+    xvg_color_t col, col2; /* graph color */
     double    gradheight;
     char      format[FMT_LEG_LEN + 5];  /* format for PRINT AND GPRINT */
     char      legend[FMT_LEG_LEN + 5];  /* legend */
@@ -305,10 +301,10 @@ typedef struct {
     double    linewidth;    /* linewidth */
 
     /* dashed line stuff */
-    int       dash;     /* boolean, draw dashed line? */
-    double   *p_dashes; /* pointer do dash array which keeps the lengths of dashes */
-    int       ndash;    /* number of dash segments */
-    double    offset;   /* dash offset along the line */
+    int      dash;     /* boolean, draw dashed line? */
+    float   *p_dashes; /* pointer do dash array which keeps the lengths of dashes */
+    int      ndash;    /* number of dash segments */
+    float    offset;   /* dash offset along the line */
 
 
     txa_t  txtalign;   /* change default alignment strategy for text */
@@ -324,7 +320,7 @@ typedef struct image_desc_t {
     char      *graphfile;   /* filename for graphic */
     enum      gfx_type_en graph_type; /* type of the graph */
     long      xsize, ysize; /* graph area size in pixels */
-    gfx_color_t graph_col[GRC_MAX];  /* real colors for the graph */
+    xvg_color_t graph_col[GRC_MAX];  /* real colors for the graph */
     text_prop_t text_prop[TEXT_PROP_MAX];  /* text properties */
     char      *ylegend; /* legend along the yaxis */
     char      *title;   /* title for graph */
@@ -334,7 +330,7 @@ typedef struct image_desc_t {
     int       draw_y_grid;  /* no y-grid at all */
     unsigned int draw_3d_border; /* size of border in pixels, 0 for off */
     unsigned int dynamic_labels; /* pick the label shape according to the line drawn */
-    double    grid_dash[2];
+    float     grid_dash[2];
     xlab_t    xlab_user;    /* user defined labeling for xaxis */
     char      *xlab_form;   /* format for the label on the xaxis */
     double    second_axis_scale; /* relative to the first axis (0 to disable) */
@@ -350,14 +346,12 @@ typedef struct image_desc_t {
     time_t    start, end;   /* what time does the graph cover */
     unsigned long step; /* any preference for the default step ? */
     rrd_value_t minval, maxval; /* extreme values in the data */
-    int       rigid;    /* do not expand range even with
-                           values outside */
+    int       rigid;    /* do not expand range even with values outside */
     int       allow_shrink; /* less "rigid" --rigid */
     ygrid_scale_t ygrid_scale;  /* calculated y axis grid info */
     int       gridfit;  /* adjust y-axis range etc so all
                            grindlines falls in integer pixel values */
-    char     *imginfo;  /* construct an <IMG ... tag and return
-                           as first retval */
+    char     *imginfo;  /* construct an <IMG ... tag and return as first retval */
     enum gfx_if_en imgformat;   /* image format */
     char     *daemon_addr;  /* rrdcached connection string */
     int       lazy;     /* only update the image if there is
@@ -416,9 +410,11 @@ typedef struct image_title_t
     int count;
 } image_title_t;
 
-
 void graph_init(image_desc_t *im);
 void graph_free(image_desc_t *im);
 int gdes_alloc(image_desc_t *im);
-int graph_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx);
+
+
+int graph_size_location(image_desc_t *im, xvg_font_face_cache_t *font_face_cache, int elements);
+int graph_paint(image_desc_t *im, xvg_canvas_t *canvas);
 
