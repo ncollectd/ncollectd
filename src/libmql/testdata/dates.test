@@ -1,0 +1,260 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the functions of dates: they take every value as a time in seconds
+# since the epoch and return a part of its date, in UTC.
+
+load 1m
+  stamp{what="epoch"} 0 0 0 0 0 0 0 0 0 0 0
+  stamp{what="one_second_before"} -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+  stamp{what="leap_day_2000"} 951827400 951827400 951827400 951827400 951827400 951827400 951827400 951827400 951827400 951827400 951827400
+  stamp{what="end_of_leap_day"} 1709251199 1709251199 1709251199 1709251199 1709251199 1709251199 1709251199 1709251199 1709251199 1709251199 1709251199
+  stamp{what="new_year"} 1735689600 1735689600 1735689600 1735689600 1735689600 1735689600 1735689600 1735689600 1735689600 1735689600 1735689600
+  stamp{what="end_of_year"} 1767225599 1767225599 1767225599 1767225599 1767225599 1767225599 1767225599 1767225599 1767225599 1767225599 1767225599
+  stamp{what="not_leap_2100"} 4107564300 4107564300 4107564300 4107564300 4107564300 4107564300 4107564300 4107564300 4107564300 4107564300 4107564300
+  stamp{what="leap_year_end"} 1861898400 1861898400 1861898400 1861898400 1861898400 1861898400 1861898400 1861898400 1861898400 1861898400 1861898400
+  stamp{what="a_sunday"} 1797154890 1797154890 1797154890 1797154890 1797154890 1797154890 1797154890 1797154890 1797154890 1797154890 1797154890
+  stamp{what="half_second"} 946684799.5 946684799.5 946684799.5 946684799.5 946684799.5 946684799.5 946684799.5 946684799.5 946684799.5 946684799.5 946684799.5
+  stamp{what="before_epoch"} -275248380 -275248380 -275248380 -275248380 -275248380 -275248380 -275248380 -275248380 -275248380 -275248380 -275248380
+  stamp_odd{what="nan"} NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN
+  stamp_odd{what="inf"} Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf
+  stamp_odd{what="huge"} 1e+300 1e+300 1e+300 1e+300 1e+300 1e+300 1e+300 1e+300 1e+300 1e+300 1e+300
+  stamp_odd{what="neginf"} -Inf -Inf -Inf -Inf -Inf -Inf -Inf -Inf -Inf -Inf -Inf
+
+eval instant at 300s year(stamp)
+  stamp{what="epoch"} 1970
+  stamp{what="one_second_before"} 1969
+  stamp{what="leap_day_2000"} 2000
+  stamp{what="end_of_leap_day"} 2024
+  stamp{what="new_year"} 2025
+  stamp{what="end_of_year"} 2025
+  stamp{what="not_leap_2100"} 2100
+  stamp{what="leap_year_end"} 2028
+  stamp{what="a_sunday"} 2026
+  stamp{what="half_second"} 1999
+  stamp{what="before_epoch"} 1961
+
+eval instant at 300s month(stamp)
+  stamp{what="epoch"} 1
+  stamp{what="one_second_before"} 12
+  stamp{what="leap_day_2000"} 2
+  stamp{what="end_of_leap_day"} 2
+  stamp{what="new_year"} 1
+  stamp{what="end_of_year"} 12
+  stamp{what="not_leap_2100"} 3
+  stamp{what="leap_year_end"} 12
+  stamp{what="a_sunday"} 12
+  stamp{what="half_second"} 12
+  stamp{what="before_epoch"} 4
+
+eval instant at 300s day_of_month(stamp)
+  stamp{what="epoch"} 1
+  stamp{what="one_second_before"} 31
+  stamp{what="leap_day_2000"} 29
+  stamp{what="end_of_leap_day"} 29
+  stamp{what="new_year"} 1
+  stamp{what="end_of_year"} 31
+  stamp{what="not_leap_2100"} 1
+  stamp{what="leap_year_end"} 31
+  stamp{what="a_sunday"} 13
+  stamp{what="half_second"} 31
+  stamp{what="before_epoch"} 12
+
+eval instant at 300s day_of_week(stamp)
+  stamp{what="epoch"} 4
+  stamp{what="one_second_before"} 3
+  stamp{what="leap_day_2000"} 2
+  stamp{what="end_of_leap_day"} 4
+  stamp{what="new_year"} 3
+  stamp{what="end_of_year"} 3
+  stamp{what="not_leap_2100"} 1
+  stamp{what="leap_year_end"} 0
+  stamp{what="a_sunday"} 0
+  stamp{what="half_second"} 5
+  stamp{what="before_epoch"} 3
+
+eval instant at 300s day_of_year(stamp)
+  stamp{what="epoch"} 1
+  stamp{what="one_second_before"} 365
+  stamp{what="leap_day_2000"} 60
+  stamp{what="end_of_leap_day"} 60
+  stamp{what="new_year"} 1
+  stamp{what="end_of_year"} 365
+  stamp{what="not_leap_2100"} 60
+  stamp{what="leap_year_end"} 366
+  stamp{what="a_sunday"} 347
+  stamp{what="half_second"} 365
+  stamp{what="before_epoch"} 102
+
+eval instant at 300s days_in_month(stamp)
+  stamp{what="epoch"} 31
+  stamp{what="one_second_before"} 31
+  stamp{what="leap_day_2000"} 29
+  stamp{what="end_of_leap_day"} 29
+  stamp{what="new_year"} 31
+  stamp{what="end_of_year"} 31
+  stamp{what="not_leap_2100"} 31
+  stamp{what="leap_year_end"} 31
+  stamp{what="a_sunday"} 31
+  stamp{what="half_second"} 31
+  stamp{what="before_epoch"} 30
+
+eval instant at 300s hour(stamp)
+  stamp{what="epoch"} 0
+  stamp{what="one_second_before"} 23
+  stamp{what="leap_day_2000"} 12
+  stamp{what="end_of_leap_day"} 23
+  stamp{what="new_year"} 0
+  stamp{what="end_of_year"} 23
+  stamp{what="not_leap_2100"} 6
+  stamp{what="leap_year_end"} 18
+  stamp{what="a_sunday"} 9
+  stamp{what="half_second"} 23
+  stamp{what="before_epoch"} 6
+
+eval instant at 300s minute(stamp)
+  stamp{what="epoch"} 0
+  stamp{what="one_second_before"} 59
+  stamp{what="leap_day_2000"} 30
+  stamp{what="end_of_leap_day"} 59
+  stamp{what="new_year"} 0
+  stamp{what="end_of_year"} 59
+  stamp{what="not_leap_2100"} 5
+  stamp{what="leap_year_end"} 0
+  stamp{what="a_sunday"} 41
+  stamp{what="half_second"} 59
+  stamp{what="before_epoch"} 7
+
+# A value that is not a time: NaN, an infinite, or a number too far from the epoch.
+eval instant at 300s year(stamp_odd)
+  stamp_odd{what="nan"} NaN
+  stamp_odd{what="inf"} NaN
+  stamp_odd{what="huge"} NaN
+  stamp_odd{what="neginf"} NaN
+
+eval instant at 300s month(stamp_odd)
+  stamp_odd{what="nan"} NaN
+  stamp_odd{what="inf"} NaN
+  stamp_odd{what="huge"} NaN
+  stamp_odd{what="neginf"} NaN
+
+eval instant at 300s day_of_month(stamp_odd)
+  stamp_odd{what="nan"} NaN
+  stamp_odd{what="inf"} NaN
+  stamp_odd{what="huge"} NaN
+  stamp_odd{what="neginf"} NaN
+
+eval instant at 300s day_of_week(stamp_odd)
+  stamp_odd{what="nan"} NaN
+  stamp_odd{what="inf"} NaN
+  stamp_odd{what="huge"} NaN
+  stamp_odd{what="neginf"} NaN
+
+eval instant at 300s day_of_year(stamp_odd)
+  stamp_odd{what="nan"} NaN
+  stamp_odd{what="inf"} NaN
+  stamp_odd{what="huge"} NaN
+  stamp_odd{what="neginf"} NaN
+
+eval instant at 300s days_in_month(stamp_odd)
+  stamp_odd{what="nan"} NaN
+  stamp_odd{what="inf"} NaN
+  stamp_odd{what="huge"} NaN
+  stamp_odd{what="neginf"} NaN
+
+eval instant at 300s hour(stamp_odd)
+  stamp_odd{what="nan"} NaN
+  stamp_odd{what="inf"} NaN
+  stamp_odd{what="huge"} NaN
+  stamp_odd{what="neginf"} NaN
+
+eval instant at 300s minute(stamp_odd)
+  stamp_odd{what="nan"} NaN
+  stamp_odd{what="inf"} NaN
+  stamp_odd{what="huge"} NaN
+  stamp_odd{what="neginf"} NaN
+
+# The time of the steps is time(): there is no default argument.
+eval instant at 1797104820s year(time())
+  {} 2026
+
+eval instant at 1797104820s month(time())
+  {} 12
+
+eval instant at 1797104820s day_of_month(time())
+  {} 12
+
+eval instant at 1797104820s day_of_week(time())
+  {} 6
+
+eval instant at 1797104820s day_of_year(time())
+  {} 346
+
+eval instant at 1797104820s days_in_month(time())
+  {} 31
+
+eval instant at 1797104820s hour(time())
+  {} 19
+
+eval instant at 1797104820s minute(time())
+  {} 47
+
+eval range from 1797104820s to 1797110220s step 1800s hour(time())
+  {} 19 20 20 21
+
+eval range from 1797104820s to 1797110220s step 1800s minute(time())
+  {} 47 17 47 17
+
+eval range from 1797104820s to 1797169620s step 21600s day_of_week(time())
+  {} 6 0 0 0
+
+eval range from 1797104820s to 1797169620s step 21600s day_of_month(time() + 20 * 86400)
+  {} 1 2 2 2
+
+eval instant at 300s year(0)
+  {} 1970
+
+eval instant at 300s month(86400 * 31)
+  {} 2
+
+eval instant at 300s day_of_week(86400 * 3)
+  {} 0
+
+eval instant at 300s days_in_month(1d * 40)
+  {} 28
+
+eval instant at 300s hour(3h + 59m)
+  {} 3
+
+eval instant at 300s minute(3h + 59m + 59)
+  {} 59
+
+eval instant at 300s day_of_year(365d)
+  {} 1
+
+eval instant at 300s year(-1)
+  {} 1969
+
+eval instant at 300s hour(-1)
+  {} 23
+
+eval instant at 300s year(NaN)
+  {} NaN
+
+# The condition of an alert that is only checked in some hours of some days.
+eval instant at 1797104820s 1 and hour(time()) >= 8 and hour(time()) < 20 and day_of_week(time()) > 0
+  {} 1
+
+eval instant at 1797191220s 1 and hour(time()) >= 8 and hour(time()) < 20 and day_of_week(time()) > 0
+
+eval instant at 1797108420s 1 and hour(time()) >= 8 and hour(time()) < 20 and day_of_week(time()) > 0
+
+eval_fail instant at 300s hour()
+  error wrong number of arguments for function 'hour'
+
+eval_fail instant at 300s year(stamp, 1)
+  error wrong number of arguments for function 'year'
+
+eval_fail instant at 300s day_of_week("monday")
+  error expected vector, got string

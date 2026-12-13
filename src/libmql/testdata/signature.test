@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the series that are grouped and matched by the values of their
+# labels: the value of a label can have any character, and two different sets
+# of labels are never taken as the same one, whatever their values are.
+
+load 1m
+  pairs{left="a,b",right="c"} 1 1 1 1 1 1 1 1 1 1 1
+  pairs{left="a",right="b,c"} 2 2 2 2 2 2 2 2 2 2 2
+  pairs{left="a=b",right="c"} 4 4 4 4 4 4 4 4 4 4 4
+  pairs{left="a",right="b=c"} 8 8 8 8 8 8 8 8 8 8 8
+  pairs{left="ab",right="c"} 16 16 16 16 16 16 16 16 16 16 16
+  pairs{left="a",right="bc"} 32 32 32 32 32 32 32 32 32 32 32
+  pairs{left="a b",right="c"} 64 64 64 64 64 64 64 64 64 64 64
+  pairs{left="a",right="b c"} 128 128 128 128 128 128 128 128 128 128 128
+  pairs{left="abc"} 256 256 256 256 256 256 256 256 256 256 256
+  pairs{right="abc"} 512 512 512 512 512 512 512 512 512 512 512
+  pairs{left="a}{b",right="|"} 1024 1024 1024 1024 1024 1024 1024 1024 1024 1024 1024
+  weight{left="a",right="b,c"} 10 10 10 10 10 10 10 10 10 10 10
+  weight{left="a,b",right="c"} 100 100 100 100 100 100 100 100 100 100 100
+  merged{tag="ab"} 1 1 1 1 1 1 1 1 1 1 1
+  merged{g="a",ta="b"} 2 2 2 2 2 2 2 2 2 2 2
+  merged{ag="b",t="a"} 4 4 4 4 4 4 4 4 4 4 4
+
+eval instant at 300s count(pairs)
+  {} 11
+
+eval instant at 300s count(sum on (left, right) (pairs))
+  {} 11
+
+eval instant at 300s sum on (left, right) (pairs)
+  {left="a,b",right="c"} 1
+  {left="a",right="b,c"} 2
+  {left="a=b",right="c"} 4
+  {left="a",right="b=c"} 8
+  {left="ab",right="c"} 16
+  {left="a",right="bc"} 32
+  {left="a b",right="c"} 64
+  {left="a",right="b c"} 128
+  {left="abc"} 256
+  {right="abc"} 512
+  {left="a}{b",right="|"} 1024
+
+eval instant at 300s count(count on (left) (pairs))
+  {} 8
+
+eval instant at 300s count(count on (right) (pairs))
+  {} 8
+
+eval instant at 300s sum on (left) (pairs{left="a"})
+  {left="a"} 170
+
+eval instant at 300s count_values on (left, right) (pairs{left=~"a.b"}, "v")
+  {left="a,b",right="c",v="1"} 1
+  {left="a=b",right="c",v="4"} 1
+  {left="a b",right="c",v="64"} 1
+
+# The matching of two vectors.
+eval instant at 300s pairs * weight
+  {left="a,b",right="c"} 100
+  {left="a",right="b,c"} 20
+
+eval instant at 300s pairs * on (left, right) weight
+  {left="a,b",right="c"} 100
+  {left="a",right="b,c"} 20
+
+eval instant at 300s pairs and on (left, right) weight
+  pairs{left="a,b",right="c"} 1
+  pairs{left="a",right="b,c"} 2
+
+eval instant at 300s pairs unless on (left, right) weight
+  pairs{left="a=b",right="c"} 4
+  pairs{left="a",right="b=c"} 8
+  pairs{left="ab",right="c"} 16
+  pairs{left="a",right="bc"} 32
+  pairs{left="a b",right="c"} 64
+  pairs{left="a",right="b c"} 128
+  pairs{left="abc"} 256
+  pairs{right="abc"} 512
+  pairs{left="a}{b",right="|"} 1024
+
+eval instant at 300s count(pairs or on (left, right) weight)
+  {} 11
+
+eval instant at 300s label_copy on (left) (weight, labels on (left, right) (pairs{right="c", left="a,b"}))
+  weight{left="a",right="b,c"} 10
+  weight{left="a,b",right="c"} 100
+
+# The same characters in labels with different names.
+eval instant at 300s count(count on (tag, ta, g, t, ag) (merged))
+  {} 3
+
+eval instant at 300s sum ignoring () (merged)
+  merged{tag="ab"} 1
+  merged{g="a",ta="b"} 2
+  merged{ag="b",t="a"} 4
+
+eval instant at 300s merged + on (tag, ta, g, t, ag) merged
+  {tag="ab"} 2
+  {g="a",ta="b"} 4
+  {ag="b",t="a"} 8
+
+# Values with control characters, that are not the end of anything.
+clear
+
+load 1m
+  ctl{a="1",b="2"} 1 1 1 1 1 1 1 1 1 1 1
+  ctl{a="1b2"} 2 2 2 2 2 2 2 2 2 2 2
+  ctl{a="1",b="2"} 4 4 4 4 4 4 4 4 4 4 4
+  ctl_w{a="1b2"} 10 10 10 10 10 10 10 10 10 10 10
+
+eval instant at 300s count(count on (a, b) (ctl))
+  {} 3
+
+eval instant at 300s count(sum ignoring () (ctl))
+  {} 3
+
+eval instant at 300s ctl * on (a, b) ctl_w
+  {a="1b2"} 20
+
+eval instant at 300s sum(ctl and on (a, b) ctl_w)
+  {} 2
+
+clear
+
+load 1m
+  pairs{left="a,b",right="c"} 1 1 1 1 1 1 1 1 1 1 1
+  pairs{left="a",right="b,c"} 2 2 2 2 2 2 2 2 2 2 2
+
+# Labels set by the query with the values that are in other labels.
+eval instant at 300s count(count on (left, right) (label_set(pairs{left="a", right="b,c"}, "left", "a,b") or label_set(pairs{left="a,b"}, "right", "c,c")))
+  {} 2
+
+eval instant at 300s label_join(pairs{left="a", right="b,c"}, "both", ",", "left", "right") + on (both) label_join(pairs{left="a,b", right="c"}, "both", ",", "left", "right")
+  {both="a,b,c",left="a",right="b,c"} 3
+
+eval_fail instant at 300s labels on (both) (label_join(pairs{right=~"b,c|c", left=~"a|a,b"}, "both", ",", "left", "right"))
+  error same labelset
+
+eval instant at 300s sum on (both) (label_join(pairs{right=~"b,c|c", left=~"a|a,b"}, "both", ",", "left", "right"))
+  {both="a,b,c"} 3

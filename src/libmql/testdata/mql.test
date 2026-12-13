@@ -1,0 +1,942 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the behaviour of the query language that differs from PromQL:
+# the queries are evaluated with vectors, every series has one value per step
+# and a bitmap with the steps that have a sample. In the results '_' is a step
+# without sample and NaN is a value like any other.
+
+# Without range a selector uses the step of the query, or the interval of the
+# series if it is bigger.
+lookback 1m
+
+load 1m
+  cpu{host="a",mode="user"} 0+10x10
+  cpu{host="a",mode="sys"}  0+5x10
+  cpu{host="b",mode="user"} 0+20x10
+  mem{host="a"} 1 2 3 _ _ 6 7 8 9 10 11
+  mem{host="b"} 10x10
+  info{host="a",version="1"} 1x5
+  info{host="a",version="2"} _x6 1x4
+  info{host="b",version="1"} 1x10
+
+# Without range a selector returns the last sample of every step.
+eval range from 0 to 4m step 1m mem
+  mem{host="a"} 1 2 3 _ _
+  mem{host="b"} 10 10 10 10 10
+
+eval range from 0 to 6m step 2m mem{host="a"}
+  mem{host="a"} 1 3 _ 7
+
+eval range from 3m to 3m step 1m mem
+  mem{host="b"} 10
+
+# The instant queries of these tests have a step of 5 minutes.
+eval instant at 3m mem
+  mem{host="a"} 3
+  mem{host="b"} 10
+
+# The series without samples in any step are not returned.
+eval range from 3m to 4m step 1m mem
+  mem{host="b"} 10 10
+
+# The consolidation functions without range use the step of the query, with only
+# one sample in the range the last sample before the range is the reference.
+eval range from 0 to 3m step 1m cpu{host="a",mode="user"}[rate]
+  cpu{host="a",mode="user"} _ 0.16666666666666666 0.16666666666666666 0.16666666666666666
+
+eval range from 0 to 3m step 1m cpu{mode="user"}[increase]
+  cpu{host="a",mode="user"} _ 10 10 10
+  cpu{host="b",mode="user"} _ 20 20 20
+
+# With a range the last sample before the range is the base of the increase,
+# the result is the increase of the last two minutes: 50 - 30.
+eval instant at 5m cpu{host="a",mode="user"}[increase(2m)]
+  cpu{host="a",mode="user"} 20
+
+eval instant at 5m cpu{host="a",mode="user"}[delta(2m)]
+  cpu{host="a",mode="user"} 20
+
+eval instant at 5m cpu{host="a",mode="user"}[rate(2m)]
+  cpu{host="a",mode="user"} 0.16666666666666666
+
+eval instant at 5m cpu{host="a",mode="user"}[irate(4m)]
+  cpu{host="a",mode="user"} 0.16666666666666666
+
+# Without a sample before the range the first sample in the range is the base.
+eval instant at 2m cpu{host="a",mode="user"}[increase(5m)]
+  cpu{host="a",mode="user"} 20
+
+eval instant at 0 cpu{host="a",mode="user"}[increase(5m)]
+
+eval instant at 6m mem{host="a"}[count(5m)]
+  mem{host="a"} 3
+
+eval instant at 6m mem{host="a"}[sum(5m)]
+  mem{host="a"} 16
+
+eval instant at 6m mem{host="a"}[quantile(0.5)(5m)]
+  mem{host="a"} 6
+
+# The range can be a number of seconds.
+eval instant at 6m mem{host="a"}[count(300)]
+  mem{host="a"} 3
+
+# The operations are done step by step, only with the samples that exist.
+eval range from 0 to 5m step 1m mem{host="a"} * 2
+  mem{host="a"} 2 4 6 _ _ 12
+
+eval range from 0 to 5m step 1m mem{host="a"} + ignoring(host) mem{host="b"}
+  {host="a"} 11 12 13 _ _ 16
+
+eval range from 0 to 5m step 1m mem{host="a"} > 2
+  mem{host="a"} _ _ 3 _ _ 6
+
+eval range from 0 to 5m step 1m mem{host="a"} > bool 2
+  {host="a"} 0 0 1 _ _ 1
+
+eval range from 0 to 5m step 1m -mem{host="a"}
+  mem{host="a"} -1 -2 -3 _ _ -6
+
+# The fill modifiers give a value to the missing samples of one side.
+eval range from 0 to 5m step 1m fill(mem{host="a"}, 100) + ignoring(host) mem{host="b"}
+  {host="a"} 11 12 13 110 110 16
+
+eval range from 0 to 5m step 1m fill(mem, 0) + on(host) fill(cpu{mode="sys"}, mem * 0)
+  {host="a"} 1 7 13 15 20 31
+  {host="b"} 10 10 10 10 10 10
+
+eval range from 0 to 5m step 1m mem + on(host) fill(cpu{mode="sys"}, mem * 0 + 1000)
+  {host="a"} 1 7 13 _ _ 31
+  {host="b"} 1010 1010 1010 1010 1010 1010
+
+eval range from 0 to 5m step 1m mem + on(host) cpu{mode="sys"}
+  {host="a"} 1 7 13 _ _ 31
+
+# Set operators.
+eval range from 2m to 5m step 1m mem{host="b"} and on() mem{host="a"}
+  mem{host="b"} 10 _ _ 10
+
+eval range from 2m to 5m step 1m mem{host="b"} unless on() mem{host="a"}
+  mem{host="b"} _ 10 10 _
+
+eval range from 2m to 5m step 1m mem{host="a"} or on() mem{host="b"}
+  mem{host="a"} 3 _ _ 6
+  mem{host="b"} _ 10 10 _
+
+# The labels copied with label_copy can change with the time: the series
+# with the same matching labels cannot have samples in the same step.
+eval range from 4m to 7m step 1m label_copy on (host) (mem, info)
+  mem{host="a",version="1"} _ 6 _ _
+  mem{host="a",version="2"} _ _ 7 8
+  mem{host="b",version="1"} 10 10 10 10
+
+eval range from 4m to 7m step 1m mem * on(host) info
+  {host="a"} _ 6 7 8
+  {host="b"} 10 10 10 10
+
+eval range from 4m to 7m step 1m label_copy(mem, info)
+  mem{host="a",version="1"} _ 6 _ _
+  mem{host="a",version="2"} _ _ 7 8
+  mem{host="b",version="1"} 10 10 10 10
+
+# One-to-one matching with series that don't overlap in the "one" side.
+eval range from 4m to 7m step 1m mem * on(host) info
+  {host="a"} _ 6 7 8
+  {host="b"} 10 10 10 10
+
+eval_fail instant at 5m mem * on(host) cpu
+
+eval instant at 5m cpu * on(host) mem
+  {host="a",mode="sys"} 150
+  {host="a",mode="user"} 300
+  {host="b",mode="user"} 1000
+
+# Aggregations.
+eval range from 2m to 5m step 1m count(mem)
+  {} 2 1 1 2
+
+eval range from 2m to 5m step 1m sum on (host) (mem)
+  {host="a"} 3 _ _ 6
+  {host="b"} 10 10 10 10
+
+eval range from 2m to 5m step 1m avg(mem)
+  {} 6.5 10 10 8
+
+eval range from 2m to 5m step 1m sum ignoring (host) (mem)
+  mem{} 13 10 10 16
+
+eval range from 2m to 5m step 1m quantile(mem, 0.5)
+  {} 6.5 10 10 8
+
+eval instant at 5m sum on (host) (mem)
+  {host="a"} 6
+  {host="b"} 10
+
+# topk and bottomk select the series in every step.
+eval range from 0 to 4m step 1m bottomk(mem, 1)
+  mem{host="a"} 1 2 3 _ _
+  mem{host="b"} _ _ _ 10 10
+
+eval range from 0 to 4m step 1m topk(mem, 1)
+  mem{host="b"} 10 10 10 10 10
+
+eval range from 0 to 1m step 1m count_values(mem, "value")
+  {value="1"} 1 _
+  {value="2"} _ 1
+  {value="10"} 1 1
+
+# The function absent has a value for the steps without samples.
+eval range from 2m to 5m step 1m absent(mem{host="a"})
+  {host="a"} _ 1 1 _
+
+eval range from 2m to 5m step 1m absent(mem{host="a"}[2m])
+  {host="a"} _ _ 1 _
+
+eval range from 2m to 5m step 1m mem{host="a"}[present(2m)]
+  mem{host="a"} 1 1 _ 1
+
+# The time is a series without labels with the time of every step.
+eval instant at 90 time()
+  90
+
+eval range from 0 to 2m step 1m time()
+  {} 0 60 120
+
+eval range from 0 to 2m step 1m mem{host="b"} + time()
+  mem{host="b"} 10 70 130
+
+eval range from 0 to 2m step 1m time() - mem{host="b"}
+  mem{host="b"} -10 50 110
+
+eval range from 0 to 2m step 1m mem{host="b"}[timestamp]
+  mem{host="b"} 0 60 120
+
+eval range from 0 to 2m step 1m minute(time())
+  {} 0 1 2
+
+eval instant at 5m 2 * 3
+  6
+
+eval instant at 5m 1m + 30s
+  90
+
+# Modifiers.
+eval range from 0 to 3m step 1m mem{host="b"} offset 2m
+  mem{host="b"} _ _ 10 10
+
+eval range from 0 to 2m step 1m mem{host="a"} offset -1m
+  mem{host="a"} 2 3 _
+
+eval range from 0 to 2m step 1m mem{host="a"} at end()
+  mem{host="a"} 3 3 3
+
+eval range from 0 to 2m step 1m mem{host="a"} at start()
+  mem{host="a"} 1 1 1
+
+eval range from 0 to 2m step 1m mem{host="a"} at 300
+  mem{host="a"} 6 6 6
+
+eval range from 0 to 2m step 1m mem{host="a"}[sum(3m)] at 120 offset 1m
+  mem{host="a"} 3 3 3
+
+# Labels.
+eval instant at 0 label_replace(mem{host="a"}, "name", "host-$1", "host", "(.*)")
+  mem{host="a",name="host-a"} 1
+
+eval instant at 0 label_replace(mem{host="a"}, "host", "", "host", ".*")
+  mem 1
+
+eval instant at 0 label_join(mem{host="a"}, "id", "/", "__name__", "host")
+  mem{host="a",id="mem/a"} 1
+
+eval instant at 0 {__name__=~"me.", host!="a"}
+  mem{host="b"} 10
+
+eval instant at 0 mem{missing=""}
+  mem{host="a"} 1
+  mem{host="b"} 10
+
+eval instant at 0 mem{missing!=""}
+
+eval instant at 0 mem{host=~"a|c"}
+  mem{host="a"} 1
+
+eval instant at 0 mem{host!~"a|c"}
+  mem{host="b"} 10
+
+# Errors.
+eval_fail instant at 5m mem +
+
+eval_fail instant at 5m unknown_function(mem)
+
+eval_fail instant at 5m rate(sum(mem))
+
+eval_fail instant at 5m sum(mem)[rate(1m)]
+
+eval_fail instant at 5m mem{host=~"("}
+
+eval_fail instant at 5m mem + bool 2
+
+eval_fail instant at 5m sum(mem)[5m]
+
+eval_fail instant at 5m count_values(mem, "a b")
+
+eval_fail instant at 5m label_replace(mem, "1x", "", "host", "")
+
+eval_fail instant at 5m {}
+
+eval_fail instant at 5m mem at foo()
+
+eval_fail instant at 5m sum(mem, mem)
+
+eval_fail instant at 5m topk(mem)
+
+eval_fail instant at 5m "foo" + 1
+
+eval_fail instant at 5m mem[quantile(mem)(5m)]
+
+clear
+
+# The selectors without range return the last sample of the step, or of the
+# interval of the series if it is bigger. The lookback is not used.
+load 1m
+  gaps 1 _ _ _ _ _ _ 8 _ 10
+
+lookback 5m
+
+eval range from 0 to 9m step 1m gaps
+  gaps 1 _ _ _ _ _ _ 8 _ 10
+
+lookback 30s
+
+eval range from 0 to 9m step 1m gaps
+  gaps 1 _ _ _ _ _ _ 8 _ 10
+
+# An older sample is returned with a range.
+eval range from 0 to 9m step 1m gaps[5m]
+  gaps 1 1 1 1 1 _ _ 8 8 10
+
+eval range from 0 to 9m step 1m gaps[last(2m)]
+  gaps 1 1 _ _ _ _ _ 8 8 10
+
+# With a bigger step the range is the step.
+eval range from 0 to 9m step 3m gaps
+  gaps 1 _ _ 10
+
+eval range from 0 to 8m step 2m gaps
+  gaps 1 _ _ _ 8
+
+# With a step smaller than the interval of the series the range is the
+# interval: the sample is returned in all the steps of its interval.
+eval range from 30s to 90s step 20s gaps
+  gaps 1 1 _ _
+
+eval range from 7m to 8m step 15s gaps
+  gaps 8 8 8 8 _
+
+# The instant queries of these tests have a step of 5 minutes.
+eval instant at 2m gaps
+  gaps 1
+
+eval instant at 6m gaps
+
+# All the consolidation functions use the same range.
+eval range from 0 to 9m step 1m gaps[count]
+  gaps{} 1 _ _ _ _ _ _ 1 _ 1
+
+eval range from 0 to 9m step 3m gaps[count]
+  gaps{} 1 _ _ 2
+
+eval range from 0 to 9m step 1m gaps[count(4m)]
+  gaps{} 1 1 1 1 _ _ _ 1 1 2
+
+# The same with offset and at.
+eval range from 7m to 9m step 1m gaps offset 1m
+  gaps _ 8 _
+
+eval range from 0 to 2m step 1m gaps at 420
+  gaps 8 8 8
+
+eval range from 0 to 2m step 1m 1 unless (gaps at 300)
+  {} 1 1 1
+
+# The lookback is how old the sample before the range can be to be the base
+# of delta, rate and increase. A lookback of 0 is the default one, 5 minutes.
+lookback 2m
+
+eval range from 7m to 7m step 1m gaps[delta(3m)]
+
+lookback 0
+
+eval range from 7m to 7m step 1m gaps[delta(3m)]
+  gaps{} 7
+
+clear
+
+# A NaN is a value, not a missing sample.
+lookback 1m
+
+load 1m
+  val{k="a"} 1 NaN 3 _
+  val{k="b"} 4 5 _ _
+
+eval range from 0 to 3m step 1m val
+  val{k="a"} 1 NaN 3 _
+  val{k="b"} 4 5 _ _
+
+eval range from 0 to 3m step 1m val * 2
+  val{k="a"} 2 NaN 6 _
+  val{k="b"} 8 10 _ _
+
+eval range from 0 to 3m step 1m sum(val)
+  {} 5 NaN 3 _
+
+eval range from 0 to 3m step 1m avg(val)
+  {} 2.5 NaN 3 _
+
+eval range from 0 to 3m step 1m count(val)
+  {} 2 2 1 _
+
+# max and min only return NaN if all the samples are NaN.
+eval range from 0 to 3m step 1m max(val)
+  {} 4 5 3 _
+
+eval range from 0 to 3m step 1m min(val)
+  {} 1 5 3 _
+
+eval range from 0 to 3m step 1m max(val{k="a"})
+  {} 1 NaN 3 _
+
+eval range from 0 to 3m step 1m topk(val, 1)
+  val{k="a"} _ _ 3 _
+  val{k="b"} 4 5 _ _
+
+eval range from 0 to 3m step 1m absent(val{k="a"})
+  {k="a"} _ _ _ 1
+
+eval range from 0 to 3m step 1m val{k="a"}[present(1m)]
+  val{k="a"} 1 1 1 _
+
+# A NaN is never equal to another value.
+eval range from 0 to 3m step 1m val == val
+  val{k="a"} 1 _ 3 _
+  val{k="b"} 4 5 _ _
+
+eval range from 0 to 3m step 1m val != val
+  val{k="a"} _ NaN _ _
+
+eval range from 0 to 3m step 1m val == bool val
+  {k="a"} 1 0 1 _
+  {k="b"} 1 1 _ _
+
+eval range from 0 to 3m step 1m val{k="a"} + ignoring(k) val{k="b"}
+  {k="a"} 5 NaN _ _
+
+eval range from 0 to 3m step 1m val{k="a"} + ignoring(k) fill(val{k="b"}, 0)
+  {k="a"} 5 NaN 3 _
+
+eval range from 0 to 3m step 1m val{k="b"} unless ignoring(k) val{k="a"}
+
+eval range from 0 to 1m step 1m 0 / 0
+  {} NaN NaN
+
+eval range from 0 to 1m step 1m count_values(val{k="a"}, "value")
+  {value="1"} 1 _
+  {value="NaN"} _ 1
+
+eval instant at 3m val{k="a"}[count(4m)]
+  val{k="a"} 3
+
+eval instant at 3m val{k="a"}[sum(4m)]
+  val{k="a"} NaN
+
+eval instant at 3m val{k="a"}[max(4m)]
+  val{k="a"} 3
+
+eval instant at 3m val{k="a"}[last(2m)]
+  val{k="a"} 3
+
+eval instant at 1m val{k="a"}[last(2m)]
+  val{k="a"} NaN
+
+eval instant at 3m val{k="a"}[changes(4m)]
+  val{k="a"} 2
+
+eval instant at 3m 0 / 0
+  NaN
+
+clear
+
+# The last sample before the range is the base of rate(), increase(), delta(),
+# irate() and idelta() only if a selector at the start of the range still
+# returns it: when it is less old than the lookback. After a gap in the
+# series the increase of the time without samples is not counted.
+lookback 2m
+
+load 1m
+  cnt 0 10 20 _ _ _ _ 70 80 90
+
+# The range starts at 5m, the last sample before is at 2m: too old.
+eval instant at 7m cnt[increase(2m)]
+
+eval instant at 7m cnt[idelta(2m)]
+
+# The first sample in the range is the base.
+eval instant at 8m cnt[increase(2m)]
+  cnt{} 10
+
+eval instant at 8m cnt[rate(2m)]
+  cnt{} 0.16666666666666666
+
+eval range from 6m to 9m step 1m cnt[increase]
+  cnt{} _ _ 10 10
+
+eval range from 6m to 9m step 1m cnt[delta]
+  cnt{} _ _ 10 10
+
+# With a lookback that covers the gap the sample at 2m is the base.
+lookback 5m
+
+eval instant at 7m cnt[increase(2m)]
+  cnt{} 50
+
+eval instant at 7m cnt[rate(2m)]
+  cnt{} 0.16666666666666666
+
+eval instant at 7m cnt[idelta(2m)]
+  cnt{} 50
+
+eval instant at 8m cnt[increase(2m)]
+  cnt{} 60
+
+eval range from 6m to 9m step 1m cnt[increase]
+  cnt{} _ 50 10 10
+
+# Strings: between double or single quotes the backslash is an escape
+# character, an unknown escape keeps the backslash.
+clear
+
+load 1m
+  esc{host="a.b"} 1
+  esc{host="axb"} 2
+
+eval instant at 0 esc{host=~"a\.b"}
+  esc{host="a.b"} 1
+
+eval instant at 0 esc{host=~'a\.b'}
+  esc{host="a.b"} 1
+
+eval instant at 0 esc{host=~"a\\.b"}
+  esc{host="a.b"} 1
+
+eval instant at 0 esc{host=~`a\.b`}
+  esc{host="a.b"} 1
+
+eval instant at 0 label_replace(esc{host="a.b"}, "x", "$1", "host", "(a)\.b")
+  esc{host="a.b",x="a"} 1
+
+eval instant at 0 label_set(esc{host="a.b"}, "x", 'it\'s')
+  esc{host="a.b",x="it's"} 1
+
+# Durations: a fraction is not truncated, the result is rounded to milliseconds.
+eval instant at 0 1.5h
+	5400
+
+eval instant at 0 0.3333333d
+	28799.997
+
+eval instant at 0 1.123456789h
+	4044.444
+
+eval instant at 0 1h30m15s500ms
+	5415.5
+
+eval instant at 0 1.5h30m
+	7200
+
+# The units go from the biggest to the smallest, every one only once.
+eval_fail instant at 0 1s2m
+  error invalid duration: the units must go from the biggest to the smallest
+  at 1:1-1:4
+
+eval_fail instant at 0 1h1h
+  error invalid duration: the units must go from the biggest to the smallest
+
+eval_fail instant at 0 1ms1s
+  error invalid duration: the units must go from the biggest to the smallest
+
+eval_fail instant at 0 esc[5m1h]
+  error invalid duration: the units must go from the biggest to the smallest
+  at 1:5-1:8
+
+# A duration cannot be longer than 2^53 milliseconds.
+eval instant at 0 285000y
+	8987760000000
+
+eval_fail instant at 0 esc offset 99999999999999999999y
+  error invalid duration: it is too long
+  at 1:12-1:32
+
+eval_fail instant at 0 286000y
+  error invalid duration: it is too long
+
+# The literals out of range are errors.
+eval_fail instant at 0 1e999
+  error invalid number: it is out of range
+  at 1:1-1:5
+
+eval instant at 0 1e-999
+	0
+
+eval instant at 0 0xFFFFFFFFFFFFFFFF
+	18446744073709551615
+
+eval_fail instant at 0 0xFFFFFFFFFFFFFFFFFFFF
+  error invalid number: it is out of range
+  at 1:1-1:22
+
+eval_fail instant at 0 esc at 1e300
+  error invalid time for at: it is out of range
+  at 1:8-1:12
+
+eval_fail instant at 0 esc at -1e300
+  error invalid time for at: it cannot be negative
+
+eval_fail instant at 0 esc at Inf
+  error invalid time for at
+
+eval_fail instant at 0 esc[1e300]
+  error invalid range: it is too long
+  at 1:5-1:9
+
+eval_fail instant at 0 esc[rate(1e300)]
+  error invalid range: it is too long
+
+eval_fail instant at 0 esc offset 1e300
+  error invalid duration: it is too long
+  at 1:12-1:16
+
+eval_fail instant at 0 esc offset -1e300
+  error invalid duration: it is too long
+
+eval_fail instant at 0 esc[avg(1e300):]
+  error invalid range of the steps: it is too long
+
+# A series is identified by its name and labels: the series of the right side
+# of "or" with the name and the labels of a series of the left side is the
+# same series, not another one with the same labels.
+clear
+
+load 1m
+  gap{host="a"} 1 2 3 _ _ 6 7
+  one{host="a"} 1x6
+  other{host="a"} _ _ _ 4 5 _ _
+
+eval range from 0 to 6m step 1m gap or gap offset 2m
+  gap{host="a"} 1 2 3 2 3 6 7
+
+eval range from 0 to 6m step 1m one + (gap or gap offset 2m)
+  {host="a"} 2 3 4 3 4 7 8
+
+eval range from 0 to 6m step 1m (gap or gap offset 2m) + one
+  {host="a"} 2 3 4 3 4 7 8
+
+eval range from 0 to 6m step 1m one + (gap or on (host) gap offset 2m)
+  {host="a"} 2 3 4 3 4 7 8
+
+eval range from 0 to 6m step 1m (gap or gap offset 2m)[sum(2m):]
+  gap{host="a"} 1 3 5 5 5 9 13
+
+eval range from 0 to 6m step 1m fill(one > 5, gap or gap offset 2m)
+  gap{host="a"} 1 2 3 2 3 6 7
+
+eval range from 0 to 6m step 1m fill(one, gap or gap offset 2m)
+  one{host="a"} 1 1 1 1 1 1 1
+
+# The name is part of the identity of a series.
+eval range from 0 to 6m step 1m gap or other
+  gap{host="a"} 1 2 3 _ _ 6 7
+  other{host="a"} _ _ _ 4 5 _ _
+
+# The functions that change labels: two series that get the same name and
+# labels are one series if they do not have samples in the same step.
+eval range from 0 to 6m step 1m one + label_set(gap or other, "__name__", "x")
+  {host="a"} 2 3 4 5 6 7 8
+
+eval range from 0 to 6m step 1m label_replace(gap or other, "__name__", "x", "host", ".*")[last(2m):]
+  x{host="a"} 1 2 3 4 5 6 7
+
+# With samples in the same step they are two series with the same labels.
+eval_fail range from 0 to 6m step 1m label_set({__name__=~"gap|one"}, "__name__", "x")
+  error vector cannot contain metrics with the same labelset
+
+# changes and resets count from the last sample before the range, like
+# increase: with the default range, one sample in every step, they count the
+# change from the sample of the step before, and the result of consecutive
+# ranges can be added.
+clear
+
+lookback 1m
+
+load 1m
+  flap 1 2 1 2 1 2 1
+  cnt 100 110 105 120 5 10 15
+
+eval range from 0 to 6m step 1m flap[changes]
+  flap _ 1 1 1 1 1 1
+
+eval range from 0 to 6m step 1m flap[changes(2m)]
+  flap _ 1 2 2 2 2 2
+
+eval range from 0 to 6m step 2m flap[changes]
+  flap _ 2 2 2
+
+eval instant at 6m flap[changes(10m)]
+  flap 6
+
+eval range from 0 to 6m step 1m flap[changes][sum(10m):]
+  flap _ 1 2 3 4 5 6
+
+# Without a sample before there is no value with only one sample.
+eval instant at 0 flap[changes(5m)]
+
+eval instant at 0 flap[resets(5m)]
+
+# A reset for resets is a reset for increase: the small decrease from 110 to
+# 105 is not one.
+eval range from 0 to 6m step 1m cnt[resets]
+  cnt _ 0 0 0 1 0 0
+
+eval range from 0 to 6m step 1m cnt[increase]
+  cnt _ 10 0 15 5 5 5
+
+eval instant at 6m cnt[resets(10m)]
+  cnt 1
+
+eval range from 0 to 6m step 1m cnt[resets(2m):]
+  cnt _ 0 0 0 1 1 0
+
+# A partial reset, a decrease of less than an eighth of the value, is not
+# counted and the counter continues from the lower value.
+load 1m
+  partial 100 99 101
+
+eval instant at 2m partial[increase(5m)]
+  partial 2
+
+eval instant at 2m partial[resets(5m)]
+  partial 0
+
+eval range from 0 to 2m step 1m partial[increase]
+  partial _ 0 2
+
+# NaN and Inf are reserved words like the other ones: written only like this,
+# they are not names of metrics but they are valid names of labels.
+clear
+
+load 1m
+  inf{host="a"} 2x5
+  nan{Inf="x",NaN="y",inf="z"} 3x5
+  Inf{host="a"} 4x5
+
+eval instant at 1m Inf
+	+Inf
+
+eval instant at 1m NaN
+	NaN
+
+eval instant at 1m 1 - Inf
+	-Inf
+
+eval instant at 1m inf
+  inf{host="a"} 2
+
+eval instant at 1m inf{host="a"} < Inf
+  inf{host="a"} 2
+
+eval instant at 1m nan
+  nan{Inf="x",NaN="y",inf="z"} 3
+
+eval instant at 1m nan{Inf="x",NaN="y",inf="z"}
+  nan{Inf="x",NaN="y",inf="z"} 3
+
+eval instant at 1m sum on (Inf, NaN) (nan)
+  {Inf="x",NaN="y"} 3
+
+eval instant at 1m labels on (inf) (nan)
+  {inf="z"} 3
+
+eval instant at 1m nan + on (NaN) nan
+  {Inf="x",NaN="y",inf="z"} 6
+
+eval instant at 1m {__name__="Inf"}
+  Inf{host="a"} 4
+
+eval_fail instant at 1m Inf{host="a"}
+  error syntax error
+
+eval_fail instant at 1m inf[Inf]
+  error invalid range: it is too long
+
+eval_fail instant at 1m inf at Inf
+  error invalid time for at
+
+eval_fail instant at 1m inf[quantile(NaN)]
+  error the parameter of a consolidation function cannot be NaN
+
+clear
+
+# rate is the increase divided by the time between the base and the last
+# sample of the range, not by the range: a series that stops keeps the rate
+# of its last samples until the last one leaves the range, while its increase
+# goes down. With only one sample in the range it is the same that irate.
+load 1m
+  stopped{host="a"} 0 60 120 _ _ _ _ _ _
+
+eval range from 0 to 8m step 1m stopped[rate(5m)]
+  stopped{host="a"} _ 1 1 1 1 1 1 _ _
+
+eval range from 0 to 8m step 1m stopped[increase(5m)] / 5m
+  stopped{host="a"} _ 0.2 0.4 0.4 0.4 0.4 0.2 _ _
+
+eval range from 0 to 8m step 1m stopped[irate(5m)]
+  stopped{host="a"} _ 1 1 1 1 1 1 _ _
+
+clear
+
+# The sample is the base when a selector with a range of the lookback returns
+# it at the start of the range, in (start - lookback, start]: like the first
+# limit of a range, a sample that is exactly the lookback old is not used.
+lookback 5m
+
+load 1m
+  edge 10 _ _ _ _ _ 25
+
+# The range starts at 5m, the sample at 0 is 5 minutes old: it is not the base.
+eval instant at 6m edge[increase(1m)]
+
+eval instant at 6m edge[last(5m)] at 5m
+
+# The range starts one second before: the sample is the base.
+eval instant at 6m edge[increase(61s)]
+  edge{} 15
+
+eval instant at 6m edge[last(5m)] at 299
+  edge{} 10
+
+# The same in a range of steps.
+eval instant at 6m edge[increase(1m):1m]
+
+eval instant at 6m edge[increase(61s):1m]
+  edge{} 15
+
+clear
+
+# Two series with the same name and labels that do not have a value in the
+# same step are pieces of one series, like the ones of a label that changes
+# its value with the time: they are joined when the label is removed, with
+# label_set and with the projection of labels the same way.
+lookback 5m
+
+load 1m
+  alt{host="a",dev="x"} 1 2 3 _ _ _ _
+  alt{host="a",dev="y"} _ _ _ 4 5 6 _
+  ovl{host="a",dev="x"} 1 2 3 4 _ _ _
+  ovl{host="a",dev="y"} _ _ _ 4 5 6 _
+
+eval range from 0 to 5m step 1m label_set(alt, "dev", "")
+  alt{host="a"} 1 2 3 4 5 6
+
+eval range from 0 to 5m step 1m labels ignoring (dev) (alt)
+  alt{host="a"} 1 2 3 4 5 6
+
+eval range from 0 to 5m step 1m labels on (host) (alt)
+  {host="a"} 1 2 3 4 5 6
+
+# The pieces are joined before the expression is used: a range of steps sees
+# one series.
+eval range from 0 to 5m step 1m label_set(alt, "dev", "")[delta(3m):]
+  alt{host="a"} _ 1 2 3 3 3
+
+eval range from 0 to 5m step 1m (labels ignoring (dev) (alt))[delta(3m):]
+  alt{host="a"} _ 1 2 3 3 3
+
+eval range from 0 to 5m step 1m (labels ignoring (dev) (alt))[count(3m):]
+  alt{host="a"} 1 2 3 3 3 3
+
+# With a value in the same step they are two series with the same labels: an
+# error in the result, that says the series and the time of the first step.
+eval_fail range from 0 to 5m step 1m label_set(ovl, "dev", "")
+  error vector cannot contain metrics with the same labelset: two series have a value in the step of the time 180, ovl{host="a"}
+
+eval_fail range from 0 to 5m step 1m labels on (host) (ovl)
+  error vector cannot contain metrics with the same labelset: two series have a value in the step of the time 180, {host="a"}
+
+# It depends on the data: the same query is valid in the steps where only one
+# of them has a value.
+eval range from 0 to 2m step 1m label_set(ovl, "dev", "")
+  ovl{host="a"} 1 2 3
+
+# They are valid as the argument of a function that groups them.
+eval range from 0 to 5m step 1m sum on (host) (labels ignoring (dev) (ovl))
+  {host="a"} 1 2 3 8 5 6
+
+clear
+
+# The range of a selector without range is the step, or the interval of the
+# series if it is bigger: with a step smaller than the interval the series
+# has a value in all the steps, and a sample is in the range of several of
+# them. It is the value of every step for the functions of a level or a rate.
+lookback 5m
+
+load 1m
+  per_min 0+60x20
+  level 1x20
+
+load 15s
+  per_15s 1x80
+
+eval range from 5m to 7m step 30s level
+  level{} 1 1 1 1 1
+
+eval range from 5m to 7m step 30s per_min[rate]
+  per_min{} 1 1 1 1 1
+
+# The functions that count or add what is in the range return the one of the
+# interval in every step: the increase of a minute every 30 seconds.
+eval range from 5m to 7m step 30s per_min[increase]
+  per_min{} 60 60 60 60 60
+
+eval range from 5m to 7m step 30s level[count]
+  level{} 1 1 1 1 1
+
+# With the range written it is the one of every step.
+eval range from 5m to 7m step 30s per_min[increase(30s)]
+  per_min{} 60 _ 60 _ 60
+
+eval range from 5m to 7m step 30s level[count(30s)]
+  level{} 1 _ 1 _ 1
+
+# The interval is of every series.
+eval range from 5m to 7m step 30s {__name__=~"level|per_15s"}[count]
+  level{} 1 1 1 1 1
+  per_15s{} 2 2 2 2 2
+
+# The same with the resolution of a range of steps: the samples are in two
+# steps, and the sum of the steps is two times the real one.
+eval instant at 10m level[count(10m):30s]
+  level{} 20
+
+eval instant at 10m level[count(10m):1m]
+  level{} 10
+
+eval instant at 10m per_min[increase][sum(2m):30s]
+  per_min{} 240
+
+eval instant at 10m per_min[increase][sum(2m):1m]
+  per_min{} 120
+
+eval instant at 10m per_min[increase(2m)]
+  per_min{} 120

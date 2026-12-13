@@ -1,0 +1,191 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the series that stop and for the series that are not there.
+#
+# A selector has a value in a step if there is a sample in its range: nothing
+# keeps the last value of a series after that. A series that stops has no value
+# when its last sample leaves the range, and the range says how old the sample
+# can be.
+
+load 1m
+  beacon{unit="u1"} 5 6 7 8
+  beacon{unit="u2"} 1 1 1 1 1 1 1 1 1 1 1
+  pulse_total 0 4 _ _ _ _ 20 24 28
+
+# The instant queries of these tests have a step of 5 minutes, the range of a
+# selector without one: the last sample of the unit u1 is the one of the minute 3.
+eval instant at 180s beacon
+  beacon{unit="u1"} 8
+  beacon{unit="u2"} 1
+
+eval instant at 450s beacon
+  beacon{unit="u1"} 8
+  beacon{unit="u2"} 1
+
+eval instant at 479s beacon
+  beacon{unit="u1"} 8
+  beacon{unit="u2"} 1
+
+# Five minutes after the sample it is not in the range, that does not have its start.
+eval instant at 480s beacon
+  beacon{unit="u2"} 1
+
+eval instant at 600s beacon
+  beacon{unit="u2"} 1
+
+eval instant at 600s beacon[10m]
+  beacon{unit="u1"} 8
+  beacon{unit="u2"} 1
+
+eval instant at 600s beacon[7m]
+  beacon{unit="u2"} 1
+
+eval instant at 600s beacon[7m1s]
+  beacon{unit="u1"} 8
+  beacon{unit="u2"} 1
+
+eval instant at 3600s beacon
+
+eval instant at 3600s beacon[1h]
+  beacon{unit="u1"} 8
+  beacon{unit="u2"} 1
+
+eval instant at 3780s beacon[1h]
+  beacon{unit="u2"} 1
+
+# The functions count the samples that are in the range.
+eval instant at 360s beacon[count(5m)]
+  beacon{unit="u1"} 2
+  beacon{unit="u2"} 5
+
+eval instant at 360s beacon[sum(5m)]
+  beacon{unit="u1"} 15
+  beacon{unit="u2"} 5
+
+eval instant at 600s beacon[count(10m)]
+  beacon{unit="u1"} 3
+  beacon{unit="u2"} 10
+
+eval instant at 600s beacon[present(5m)]
+  beacon{unit="u2"} 1
+
+eval instant at 600s beacon[timestamp(10m)]
+  beacon{unit="u1"} 180
+  beacon{unit="u2"} 600
+
+eval instant at 600s time() - beacon[timestamp(10m)]
+  beacon{unit="u1"} 420
+  beacon{unit="u2"} 0
+
+eval instant at 600s time() - beacon[timestamp(10m)] > 2m
+  beacon{unit="u1"} 420
+
+# In a query with several steps of one minute the series stops with its last sample.
+eval range from 120s to 360s step 60s beacon
+  beacon{unit="u1"} 7 8 _ _ _
+  beacon{unit="u2"} 1 1 1 1 1
+
+eval range from 120s to 360s step 60s beacon[2m]
+  beacon{unit="u1"} 7 8 8 _ _
+  beacon{unit="u2"} 1 1 1 1 1
+
+eval range from 120s to 360s step 60s count(beacon)
+  {} 2 2 1 1 1
+
+eval range from 120s to 360s step 60s sum(beacon)
+  {} 8 9 1 1 1
+
+eval range from 120s to 360s step 60s beacon{unit="u1"} + on () beacon{unit="u2"}
+  {unit="u1"} 8 9 _ _ _
+
+# absent(vector) is 1 in the steps where the vector has no series with a value.
+# With a selector it has the labels of its equal matchers.
+eval instant at 600s absent(beacon)
+
+eval instant at 600s absent(beacon{unit="u1"})
+  {unit="u1"} 1
+
+eval instant at 600s absent(beacon{unit="u1"}[10m])
+
+eval instant at 600s absent(beacon{unit=~"u[13]"})
+  {} 1
+
+eval instant at 600s absent(beacon{unit="u3", zone="z", unit!="u4"})
+  {zone="z"} 1
+
+eval instant at 600s absent(nothing_here)
+  {} 1
+
+eval instant at 600s absent(beacon > 5)
+  {} 1
+
+eval instant at 600s absent(sum(beacon{unit="u1"}))
+  {} 1
+
+eval instant at 600s absent(absent(beacon))
+  {} 1
+
+eval range from 120s to 360s step 60s absent(beacon{unit="u1"})
+  {unit="u1"} _ _ 1 1 1
+
+eval range from 120s to 360s step 60s absent(beacon{unit="u1"}[2m])
+  {unit="u1"} _ _ _ 1 1
+
+eval range from 120s to 360s step 60s count(beacon) or absent(beacon{unit="u1"}) * 0
+  {} 2 2 1 1 1
+
+eval_fail instant at 600s absent()
+  error wrong number of arguments for function 'absent'
+
+# A counter with a gap of five minutes. The increase of a range starts from the
+# last sample before it when that sample is less old than the lookback at the
+# start of the range: five minutes if it is not changed.
+eval instant at 480s pulse_total[increase(3m)]
+  pulse_total 24
+
+eval instant at 480s pulse_total[rate(3m)]
+  pulse_total 0.05714285714285714
+
+eval instant at 480s pulse_total[delta(3m)]
+  pulse_total 24
+
+eval instant at 480s pulse_total[count(3m)]
+  pulse_total 3
+
+eval instant at 360s pulse_total[increase(1m)]
+  pulse_total 16
+
+eval instant at 420s pulse_total[increase(1m)]
+  pulse_total 4
+
+lookback 2m
+
+# With a lookback of two minutes the sample before the gap is too old: the
+# first sample of the range is the start, and the change during the gap is not
+# counted.
+eval instant at 480s pulse_total[increase(3m)]
+  pulse_total 8
+
+eval instant at 480s pulse_total[rate(3m)]
+  pulse_total 0.06666666666666667
+
+eval instant at 480s pulse_total[delta(3m)]
+  pulse_total 8
+
+eval instant at 480s pulse_total[count(3m)]
+  pulse_total 3
+
+eval instant at 360s pulse_total[increase(1m)]
+
+eval instant at 420s pulse_total[increase(1m)]
+  pulse_total 4
+
+# The lookback is not the range of the selectors: it only says how old that sample can be.
+eval instant at 480s beacon
+  beacon{unit="u2"} 1
+
+eval instant at 479s beacon
+  beacon{unit="u1"} 8
+  beacon{unit="u2"} 1

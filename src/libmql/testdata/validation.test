@@ -1,0 +1,960 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the checks done when a query is parsed, with the position of the
+# error in the query, and for the limits of the resources of a query.
+
+load 1m
+  mem{host="a"} 1+1x10
+  mem{host="b"} 10x10
+  cpu{host="a",mode="user"} 0+10x10
+  cpu{host="a",mode="sys"} 0+5x10
+
+# Syntax errors are reported at the token that is not expected.
+eval_fail instant at 5m mem +
+  error syntax error
+  at 1:6-1:6
+
+eval_fail instant at 5m sum(mem))
+  error syntax error
+  at 1:9-1:9
+
+eval_fail instant at 5m unknown_function(mem)
+  error unknown function 'unknown_function'
+  at 1:1-1:16
+
+# Number of arguments: the position is the call.
+eval_fail instant at 5m 1 + clamp(mem, 1)
+  error wrong number of arguments for function 'clamp': expected 3, got 2
+  at 1:5-1:17
+
+eval_fail instant at 5m time(1)
+  error wrong number of arguments for function 'time': expected 0, got 1
+  at 1:1-1:7
+
+eval_fail instant at 5m round(mem, 1, 2)
+  error expected from 1 to 2, got 3
+
+eval_fail instant at 5m label_join(mem, "dst")
+  error expected at least 4, got 2
+
+eval_fail instant at 5m hour(mem, mem)
+  error wrong number of arguments for function 'hour': expected 1, got 2
+
+eval_fail instant at 5m sum(mem, mem)
+  error wrong number of arguments for function 'sum': expected 1, got 2
+  at 1:1-1:13
+
+eval_fail instant at 5m topk(mem)
+  error wrong number of arguments for function 'topk': expected 2, got 1
+
+# Type of the arguments: the position is the argument. There are only two
+# types: the vectors, that include the numbers, and the strings.
+eval_fail instant at 5m abs("a")
+  error invalid type for the argument 1 of function 'abs': expected vector, got string
+  at 1:5-1:7
+
+eval_fail instant at 5m clamp_max(mem, "a")
+  error invalid type for the argument 2 of function 'clamp_max': expected vector, got string
+  at 1:16-1:18
+
+eval_fail instant at 5m label_replace(mem, "dst", 1, "host", "")
+  error invalid type for the argument 3 of function 'label_replace': expected string, got vector
+  at 1:27-1:27
+
+eval_fail instant at 5m atan2(mem, "a")
+  error invalid type for the argument 2 of function 'atan2': expected vector, got string
+
+eval_fail instant at 5m topk(mem, "a")
+  error invalid type for the argument 2 of function 'topk': expected vector, got string
+  at 1:11-1:13
+
+eval_fail instant at 5m count_values(mem, 1)
+  error expected string, got vector
+
+eval_fail instant at 5m count_values(mem, "a b")
+  error invalid label name 'a b' for 'count_values'
+  at 1:19-1:23
+
+# The name of the metric is not a label where a value can be written.
+eval_fail instant at 5m count_values(mem, "__name__")
+  error the label of 'count_values' cannot be __name__
+  at 1:19-1:28
+
+eval_fail instant at 5m count_values ignoring () (mem, "__name__")
+  error the label of 'count_values' cannot be __name__
+
+eval_fail instant at 5m label_set(count_values(mem, "__name__"), "__name__", "x")
+  error the label of 'count_values' cannot be __name__
+  at 1:29-1:38
+
+# The parameters of the functions are constants: a number or an operation
+# between numbers. The position of the error is the parameter.
+# The limits of clamp, clamp_min and clamp_max are not parameters: they are
+# vectors (see vectors.test).
+eval_fail instant at 5m round(mem, mem)
+  error the argument 2 of function 'round' must be a constant
+
+eval_fail instant at 5m topk(mem, mem)
+  error the argument 2 of function 'topk' must be a constant
+  at 1:11-1:13
+
+eval_fail instant at 5m bottomk on (host) (cpu, sum(mem))
+  error the argument 2 of function 'bottomk' must be a constant
+
+eval_fail instant at 5m quantile(mem, mem{host="a"} / 10)
+  error the argument 2 of function 'quantile' must be a constant
+
+# The arguments in the wrong order: the vector is always the first one, and
+# the error says it instead of the type or the value of the wrong argument.
+eval_fail instant at 5m topk(1, mem)
+  error the vector is the first argument of function 'topk': topk(<vector>, <k>)
+  at 1:1-1:12
+
+eval_fail instant at 5m bottomk on (host) (2 + 1, cpu)
+  error the vector is the first argument of function 'bottomk': bottomk(<vector>, <k>)
+
+eval_fail instant at 5m quantile(0.5, mem)
+  error the vector is the first argument of function 'quantile': quantile(<vector>, <quantile>)
+
+eval_fail instant at 5m histogram_quantile(0.9, mem)
+  error the vector is the first argument of function 'histogram_quantile': histogram_quantile(<vector>, <quantile>)
+  at 1:1-1:28
+
+eval_fail instant at 5m histogram_quantile(0.9, sum on (le) (mem))
+  error the vector is the first argument of function 'histogram_quantile': histogram_quantile(<vector>, <quantile>)
+
+eval_fail instant at 5m count_values("value", mem)
+  error the vector is the first argument of function 'count_values': count_values(<vector>, <label>)
+
+# Two constants are in their order: a number is a vector.
+eval instant at 5m topk(1, 2)
+  1
+
+# Other mistakes have their own error.
+eval_fail instant at 5m topk(mem, "k")
+  error invalid type for the argument 2 of function 'topk': expected vector, got string
+
+eval_fail instant at 5m topk(1, "k")
+  error invalid type for the argument 2 of function 'topk': expected vector, got string
+
+eval_fail instant at 5m count_values("a", "b")
+  error invalid type for the argument 1 of function 'count_values': expected vector, got string
+
+eval instant at 5m abs(time() - 1000)
+  {} 700
+
+eval instant at 5m clamp_max(mem, 2 * 3 + 1)
+  mem{host="a"} 6
+  mem{host="b"} 7
+
+eval instant at 5m clamp(mem, 1m / 10, -(-8))
+  mem{host="a"} 6
+  mem{host="b"} 8
+
+eval instant at 5m topk(mem, 4 / 4)
+  mem{host="b"} 10
+
+eval instant at 5m quantile(mem, 1 / 2)
+  {} 8
+
+eval instant at 5m round(mem / 4, .5)
+  mem{host="a"} 1.5
+  mem{host="b"} 2.5
+
+# Operators.
+eval_fail instant at 5m "foo" + 1
+  error invalid type for the left operand of '+': expected vector, got string
+  at 1:1-1:5
+
+eval_fail instant at 5m mem + "foo"
+  error invalid type for the right operand of '+'
+  at 1:7-1:11
+
+eval_fail instant at 5m -"foo"
+  error invalid type for the operand of unary '-'
+  at 1:2-1:6
+
+eval instant at 5m mem + (1 > bool 2)
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval_fail instant at 5m mem + bool 2
+  error bool modifier can only be used on comparison operators
+
+eval_fail instant at 5m mem and on (host) group_right cpu
+  error group_right is not allowed for 'and' operation
+
+eval_fail instant at 5m cpu and on (host) group_left mem
+  error group_left is not allowed for 'and' operation
+
+eval_fail instant at 5m clamp_max on (host) group_left (cpu, mem)
+  error syntax error
+
+# A selector must have a matcher that does not match the empty string,
+# otherwise it selects all the series.
+eval_fail instant at 5m {}
+  error vector selector must contain at least one matcher
+
+eval_fail instant at 5m {host=~".*"}
+  error vector selector must contain at least one matcher that does not match the empty string
+  at 1:1-1:12
+
+eval_fail instant at 5m sum({__name__=~".*"})
+  error vector selector must contain at least one matcher that does not match the empty string
+  at 1:5-1:20
+
+# The name of the metric and a matcher of __name__ cannot be used together.
+eval_fail instant at 5m mem{__name__="cpu"}
+  error the name of the metric 'mem' cannot be used with a matcher of the label __name__
+  at 1:1-1:19
+
+eval_fail instant at 5m mem{__name__="mem"}
+  error the name of the metric 'mem' cannot be used with a matcher of the label __name__
+
+eval_fail instant at 5m sum(mem{host="a", __name__=~"m.*"}[avg(5m)])
+  error the name of the metric 'mem' cannot be used with a matcher of the label __name__
+
+# Without the name there can be several matchers of __name__.
+eval instant at 5m {__name__=~"mem|cpu", __name__!="cpu", host="a"}
+  mem{host="a"} 6
+
+eval_fail instant at 5m {host=""}
+  error vector selector must contain at least one matcher that does not match the empty string
+
+eval_fail instant at 5m {host!="a"}
+  error vector selector must contain at least one matcher that does not match the empty string
+
+eval_fail instant at 5m {host!~"a|b", mode=~"user|"}
+  error vector selector must contain at least one matcher that does not match the empty string
+
+eval_fail instant at 5m {mode=~"x*"}[rate(5m)]
+  error vector selector must contain at least one matcher that does not match the empty string
+
+eval instant at 5m {host=~".+", mode=""}
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m {mode!=""}
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+
+eval instant at 5m {__name__=~"m.*", host!="a"}
+  mem{host="b"} 10
+
+eval instant at 5m mem{host=~".*"}
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+# The errors of syntax say the tokens as they are written in a query.
+eval_fail instant at 5m sum mem
+  error syntax error, unexpected name, expecting end of the query
+  at 1:5-1:7
+
+eval_fail instant at 5m mem{host="a" mode="b"}
+  error syntax error, unexpected name, expecting '}' or ','
+
+eval_fail instant at 5m mem{host,}
+  error syntax error, unexpected ',', expecting '!=' or '=~' or '!~' or '='
+
+eval_fail instant at 5m mem 5m
+  error syntax error, unexpected duration, expecting end of the query
+
+eval_fail instant at 5m mem offset "a"
+  error syntax error, unexpected string
+
+eval_fail instant at 5m (mem
+  error syntax error, unexpected end of the query
+
+eval_fail instant at 5m mem)
+  error syntax error, unexpected ')', expecting end of the query
+
+eval_fail instant at 5m mem + offset
+  error syntax error, unexpected 'offset'
+
+# The scanner says why a token is not valid.
+eval_fail instant at 5m mem + "abc
+  error the string is not closed in its line
+  at 1:7-1:10
+
+eval_fail instant at 5m label_set(mem, 'abc\', "a")
+  error the string is not closed in its line
+
+eval_fail instant at 5m label_set(mem, `abc, "a")
+  error the string is not closed: it has no final `
+
+eval_fail instant at 5m mem $ 1
+  error unexpected character '$'
+  at 1:5-1:5
+
+eval_fail instant at 5m mem + año
+  error unexpected character 'ñ'
+
+eval_fail instant at 5m mem + 1e999
+  error invalid number: it is out of range
+
+# Limit of the depth of an expression.
+eval_fail instant at 5m ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------1
+  error the expression has more than 256 nested levels
+
+eval instant at 5m ------1
+  1
+
+# A chain of left associative operators is one level, however long it is.
+eval instant at 5m 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
+  300
+
+eval instant at 5m 1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1
+  2000
+
+eval instant at 5m 1 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2 - 1 + 2
+  401
+
+# An error in the middle of a chain is found.
+eval_fail instant at 5m 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + "a" + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
+  error invalid type for the right operand of '+': expected vector, got string
+
+# The parentheses do not add levels by themselves.
+eval instant at 5m ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  1
+
+# The power is right associative, its chain is nested.
+eval_fail instant at 5m 1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1^1
+  error the expression has more than 256 nested levels
+
+eval instant at 5m 2^3^2
+  512
+
+# The operands of a chain are nested as before.
+eval_fail instant at 5m 1 + ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------1
+  error the expression has more than 256 nested levels
+
+# Limit of the length of a query.
+eval_fail instant at 5m "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  error the query is longer than 4096 bytes
+
+# Limit of the number of steps of a range query.
+eval_fail range from 0 to 1001 step 1ms mem
+  error the query has more than 1000000 steps
+
+# Limit of the samples in memory: the series times the steps of all the
+# values that the query has in memory at the same time.
+max_samples 20
+
+eval range from 1m to 5m step 1m mem
+  mem{host="a"} 2 3 4 5 6
+  mem{host="b"} 10 10 10 10 10
+
+eval_fail range from 1m to 6m step 1m {__name__=~"mem|cpu"}
+  error the query needs more than 20 samples in memory
+
+eval_fail range from 1m to 5m step 1m mem + on(host) sum on (host) (cpu)
+  error the query needs more than 20 samples in memory
+
+eval_fail range from 1m to 21m step 1m mem{host="a"}
+  error the query needs more than 20 samples in memory
+
+# The state of an aggregation is also in the budget: the count of every
+# group in every step and the auxiliary value of its operation, one sample
+# each, and a mark that fits in an eighth of one. sum(mem) has the 10 samples
+# of mem, the 5 of the result and 5 + 5 + 1 of its state.
+max_samples 25
+
+eval_fail range from 1m to 5m step 1m sum(mem)
+  error the query needs more than 25 samples in memory
+
+max_samples 26
+
+eval range from 1m to 5m step 1m sum(mem)
+  {} 12 13 14 15 16
+
+# With two groups: 10 of mem, 10 of the result and 10 + 10 + 2 of the state.
+max_samples 41
+
+eval_fail range from 1m to 5m step 1m sum on (host) (mem)
+  error the query needs more than 41 samples in memory
+
+max_samples 42
+
+eval range from 1m to 5m step 1m sum on (host) (mem)
+  {host="a"} 2 3 4 5 6
+  {host="b"} 10 10 10 10 10
+
+# The samples of the values that are freed are returned to the budget, and
+# the state of an aggregation when it ends: every sum needs 26 samples, with
+# the 5 of the result of the ones before.
+max_samples 30
+
+eval_fail range from 1m to 5m step 1m sum(mem) + sum(mem) + sum(mem) + sum(mem)
+  error the query needs more than 30 samples in memory
+
+max_samples 31
+
+eval range from 1m to 5m step 1m sum(mem) + sum(mem) + sum(mem) + sum(mem)
+  {} 48 52 56 60 64
+
+# The points of a range of steps too, the values and their times: the
+# expression is evaluated in 6 steps, from 0 to 5m, there are the 6 samples
+# of the series, 6 + 6 of its points and the 5 of the result.
+max_samples 22
+
+eval_fail range from 1m to 5m step 1m mem{host="a"}[max(2m):1m]
+  error the query needs more than 22 samples in memory
+
+max_samples 23
+
+eval range from 1m to 5m step 1m mem{host="a"}[max(2m):1m]
+  mem{host="a"} 2 3 4 5 6
+
+# The functions that sort the points of a range, quantile and mad, work in
+# an array with room for them, allocated once for all the steps: 6 more.
+max_samples 28
+
+eval_fail range from 1m to 5m step 1m mem{host="a"}[quantile(1)(2m):1m]
+  error the query needs more than 28 samples in memory
+
+eval_fail range from 1m to 5m step 1m mem{host="a"}[mad(2m):1m]
+  error the query needs more than 28 samples in memory
+
+max_samples 29
+
+eval range from 1m to 5m step 1m mem{host="a"}[quantile(1)(2m):1m]
+  mem{host="a"} 2 3 4 5 6
+
+eval range from 1m to 5m step 1m mem{host="a"}[mad(2m):1m]
+  mem{host="a"} 0.5 0.5 0.5 0.5 0.5
+
+# The memory of an operator that is not a series is also in the budget, as
+# the samples that fit in its bytes: here the two operands have 20 samples
+# and the marks of their steps 2 more for every side.
+max_samples 23
+
+eval_fail range from 1m to 5m step 1m mem and mem
+  error the query needs more than 23 samples in memory
+
+max_samples 24
+
+eval range from 1m to 5m step 1m mem and mem
+  mem{host="a"} 2 3 4 5 6
+  mem{host="b"} 10 10 10 10 10
+
+max_samples 0
+
+eval range from 1m to 5m step 1m sum({__name__=~"mem|cpu"})
+  {} 27 43 59 75 91
+
+# on and ignoring go before the arguments of the function, not after them.
+eval instant at 5m sum on (host) (cpu)
+  {host="a"} 75
+
+eval_fail instant at 5m sum(cpu) on (host)
+  error syntax error
+  at 1:10-1:11
+
+eval_fail instant at 5m topk(cpu, 1) ignoring (mode)
+  error syntax error
+  at 1:14-1:21
+
+# The labels to group the series are said with on and ignoring, like the
+# labels to match the series in the operators. by and without are not
+# reserved words.
+eval instant at 5m count ignoring (mode) (cpu)
+  cpu{host="a"} 2
+
+eval_fail instant at 5m sum by (host) (cpu)
+  error syntax error
+
+eval_fail instant at 5m sum without (mode) (cpu)
+  error syntax error
+
+eval instant at 5m sum on (by, without) (cpu)
+  {} 75
+
+# The modifiers are only for the aggregations and the functions of two vectors.
+eval_fail instant at 5m abs on (host) (cpu)
+  error function 'abs' does not group or match series: the modifiers on and ignoring are not allowed
+  at 1:1-1:3
+
+eval_fail instant at 5m sqrt ignoring (host) (cpu)
+  error function 'sqrt' does not group or match series
+
+eval_fail instant at 5m unknown on (host) (cpu)
+  error unknown function 'unknown'
+
+# The vector is the first argument of the functions.
+eval instant at 5m topk(cpu, 1)
+  cpu{host="a",mode="user"} 50
+
+eval instant at 5m bottomk on (host) (cpu, 1)
+  cpu{host="a",mode="sys"} 25
+
+eval instant at 5m quantile(cpu, 0.5)
+  {} 37.5
+
+eval instant at 5m count_values(mem, "value")
+  {value="6"} 1
+  {value="10"} 1
+
+# The names of the functions are in lower case, like the other identifiers.
+eval_fail instant at 5m SUM(cpu)
+  error unknown function 'SUM'
+
+eval_fail instant at 5m Sum on (host) (cpu)
+  error unknown function 'Sum'
+
+# The names of the aggregations are not reserved words: this is the selector
+# of a metric with the name sum, that does not exist.
+eval instant at 5m sum
+
+eval_fail instant at 5m mem[AVG(5m)]
+  error unknown consolidation function 'AVG'
+
+eval instant at 5m sum(sum(cpu)) + count(count(cpu))
+  {} 76
+
+# The reserved words are only in lower case, like the names of the functions.
+eval instant at 5m sum on (host) (cpu) and on (host) mem offset 1m
+  {host="a"} 75
+
+eval_fail instant at 5m sum ON (host) (cpu)
+  error syntax error
+
+eval_fail instant at 5m cpu AND mem
+  error syntax error
+
+eval_fail instant at 5m mem OFFSET 1m
+  error syntax error
+
+eval_fail instant at 5m mem > Bool 1
+  error syntax error
+
+eval_fail instant at 5m cpu * ON (host) GROUP_LEFT mem
+  error unknown function 'ON'
+
+# In upper case they are names of metrics or labels like any other.
+eval instant at 5m sum on (ON) (cpu)
+  {} 75
+
+# The functions of dates need their argument: the time of the steps is time().
+eval instant at 5m hour(time())
+  0
+
+eval instant at 5m minute(time())
+  5
+
+eval_fail instant at 5m hour()
+  error wrong number of arguments for function 'hour': expected 1, got 0
+  at 1:1-1:6
+
+eval_fail instant at 5m day_of_week()
+  error wrong number of arguments for function 'day_of_week': expected 1, got 0
+
+# The result of a query is a vector: the strings are only arguments of functions.
+eval_fail instant at 5m "foo"
+  error the result of a query must be a vector, not a string
+  at 1:1-1:5
+
+eval_fail instant at 5m ("foo")
+  error the result of a query must be a vector, not a string
+
+eval_fail instant at 5m `foo`
+  error the result of a query must be a vector, not a string
+
+# The reserved words are not names of metrics: the same for all of them.
+eval_fail instant at 5m offset
+  error syntax error
+
+eval_fail instant at 5m and
+  error syntax error
+
+eval_fail instant at 5m or + 1
+  error syntax error
+
+eval_fail instant at 5m unless{host="a"}
+  error syntax error
+
+eval_fail instant at 5m bool
+  error syntax error
+
+eval_fail instant at 5m on
+  error syntax error
+
+eval_fail instant at 5m sum(ignoring)
+  error syntax error
+
+eval_fail instant at 5m group_right[5m]
+  error syntax error
+
+eval_fail instant at 5m group_left
+  error syntax error
+
+# A metric with one of these names is selected by the label __name__.
+eval instant at 5m {__name__="offset"}
+
+eval instant at 5m {__name__="on", host="a"}
+
+# They are valid names of labels.
+eval instant at 5m sum on (offset, and, or, unless, bool, on, ignoring, group_right, group_left) (mem)
+  {} 16
+
+eval instant at 5m mem{on="", bool="", offset="", and="", ignoring=""}
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m label_set(mem{host="a"}, "on", "x")
+  mem{host="a",on="x"} 6
+
+# There are no commas after the last argument of a function.
+eval_fail instant at 5m sum(mem,)
+  error syntax error
+  at 1:9-1:9
+
+eval_fail instant at 5m clamp(mem, 1, 2,)
+  error syntax error
+
+# A comma after the last one is valid in the matchers and in the lists of
+# labels, not in the arguments of a function: the queries that are generated
+# add the matchers and the labels with their comma.
+eval instant at 5m sum on (host,) (mem)
+  {host="a"} 6
+  {host="b"} 10
+
+eval instant at 5m mem{host="a",}
+  mem{host="a"} 6
+
+eval instant at 5m mem{host=~"a|b", host!="b",}
+  mem{host="a"} 6
+
+eval instant at 5m {__name__="mem", host="a",}
+  mem{host="a"} 6
+
+eval instant at 5m labels ignoring (host,) (mem{host="a"})
+  mem 6
+
+eval instant at 5m cpu{mode="user"} + on (host,) mem
+  {host="a",mode="user"} 56
+
+eval instant at 5m cpu{mode="user"} + ignoring (mode,) group_left mem
+  {host="a",mode="user"} 56
+
+eval instant at 5m clamp_max on (host,) (cpu{mode="user"}, mem)
+  cpu{host="a",mode="user"} 6
+
+# Only one comma, and after something.
+eval_fail instant at 5m mem{,}
+  error syntax error
+  at 1:5-1:5
+
+eval_fail instant at 5m mem{host="a",,}
+  error syntax error
+
+eval_fail instant at 5m sum on (,) (mem)
+  error syntax error
+
+eval_fail instant at 5m sum on (host,,) (mem)
+  error syntax error
+
+# An empty list of matchers after the name is the name alone.
+eval instant at 5m mem{}
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval_fail instant at 5m {}
+  error vector selector must contain at least one matcher
+
+# The names of labels with characters that are not ASCII are not valid.
+eval_fail instant at 5m label_set(mem, "añadido", "x")
+  error invalid label name 'añadido' for 'label_set'
+
+eval_fail instant at 5m count_values(mem, "número")
+  error invalid label name 'número' for 'count_values'
+
+eval_fail instant at 5m label_replace(mem, "é", "x", "host", ".*")
+  error invalid label name 'é' for 'label_replace'
+
+# label_replace: the regular expression and the references of the replacement
+# to its groups are checked when the query is parsed.
+eval_fail instant at 5m label_replace(mem, "dst", "x", "host", "(a")
+  error invalid regular expression '(a' for 'label_replace'
+  at 1:40-1:43
+
+eval_fail instant at 5m label_replace(mem, "dst", "$2", "host", "(.*)")
+  error invalid reference '$2' in the replacement of 'label_replace': the regular expression has 1 group
+  at 1:27-1:30
+
+eval_fail instant at 5m label_replace(mem, "dst", "$1", "host", ".*")
+  error invalid reference '$1' in the replacement of 'label_replace': the regular expression has 0 groups
+
+eval_fail instant at 5m label_replace(mem, "dst", "${3}", "host", "(.)(.*)")
+  error invalid reference '${3}' in the replacement of 'label_replace': the regular expression has 2 groups
+
+eval_fail instant at 5m label_replace(mem, "dst", "$1_x", "host", "(.*)")
+  error invalid reference '$1_x' in the replacement of 'label_replace': a group is a number
+
+eval_fail instant at 5m label_replace(mem, "dst", "$name", "host", "(.*)")
+  error invalid reference '$name' in the replacement of 'label_replace': a group is a number
+
+eval instant at 5m label_replace(mem{host="a"}, "dst", "${1}_x $$1 $ $0", "host", "(.*)")
+  mem{host="a",dst="a_x $1 $ a"} 6
+
+# The names of the labels that are read must be valid names, a label that the
+# series do not have is an empty value.
+eval_fail instant at 5m label_replace(mem, "dst", "x", "ho-st", ".*")
+  error invalid label name 'ho-st' for 'label_replace'
+  at 1:32-1:38
+
+eval_fail instant at 5m label_replace(mem, "dst", "x", "", ".*")
+  error invalid label name '' for 'label_replace'
+
+eval_fail instant at 5m label_join(mem, "dst", "-", "host", "no label")
+  error invalid label name 'no label' for 'label_join'
+  at 1:37-1:46
+
+eval instant at 5m label_join(mem{host="a"}, "dst", "-", "host", "nolabel")
+  mem{host="a",dst="a-"} 6
+
+# The functions cannot have more than 64 arguments.
+eval_fail instant at 5m label_join(mem, "dst", "-", "a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a","a")
+  error too many arguments for function 'label_join': the maximum is 64, got 65
+
+# The parameters of the functions that are constants are checked: a value
+# that is not valid is a mistake in the query, not a result.
+eval_fail instant at 5m quantile(mem, 2)
+  error the argument 2 of function 'quantile' must be a number from 0 to 1, it is 2
+  at 1:15-1:15
+
+eval_fail instant at 5m quantile(mem, -0.1)
+  error the argument 2 of function 'quantile' must be a number from 0 to 1
+
+eval_fail instant at 5m quantile(mem, 1 + 1)
+  error the argument 2 of function 'quantile' must be a number from 0 to 1, it is 2
+
+eval_fail instant at 5m quantile(mem, NaN)
+  error the argument 2 of function 'quantile' must be a number from 0 to 1
+
+eval instant at 5m quantile(mem, 0)
+  {} 6
+
+eval instant at 5m quantile(mem, 1)
+  {} 10
+
+eval instant at 5m quantile(mem, 1/2)
+  {} 8
+
+eval_fail instant at 5m histogram_quantile(mem, 2)
+  error the argument 2 of function 'histogram_quantile' must be a number from 0 to 1
+
+eval_fail instant at 5m mem[quantile(2)(5m)]
+  error the parameter of consolidation function 'quantile' must be a number from 0 to 1, it is 2
+
+eval_fail instant at 5m mem[quantile(-1/2)]
+  error the parameter of consolidation function 'quantile' must be a number from 0 to 1
+
+eval_fail instant at 5m mem[predict_linear(Inf)(5m)]
+  error the parameter of consolidation function 'predict_linear' must be a number of seconds
+
+eval_fail instant at 5m topk(mem, 0)
+  error the argument 2 of function 'topk' must be an integer greater than zero, it is 0
+  at 1:11-1:11
+
+eval_fail instant at 5m topk(mem, -1)
+  error the argument 2 of function 'topk' must be an integer greater than zero
+
+eval_fail instant at 5m topk(mem, 1.9)
+  error the argument 2 of function 'topk' must be an integer greater than zero, it is 1.9
+
+eval_fail instant at 5m topk(mem, Inf)
+  error the argument 2 of function 'topk' must be an integer greater than zero
+
+eval_fail instant at 5m bottomk(mem, NaN)
+  error the argument 2 of function 'bottomk' must be an integer greater than zero
+
+eval instant at 5m topk(mem, 4 / 2)
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m bottomk(mem, 1)
+  mem{host="a"} 6
+
+eval_fail instant at 5m round(mem, 0)
+  error the argument 2 of function 'round' must be a number greater than zero, it is 0
+
+eval_fail instant at 5m round(mem, -2)
+  error the argument 2 of function 'round' must be a number greater than zero
+
+eval_fail instant at 5m round(mem, Inf)
+  error the argument 2 of function 'round' must be a number greater than zero
+
+eval instant at 5m round(mem, 4)
+  mem{host="a"} 8
+  mem{host="b"} 12
+
+# The brackets of a selector go right after it: not after an offset, an at
+# or a parenthesis, whatever the way they are written.
+eval_fail instant at 5m mem offset 1m [2m]
+  error the brackets of a selector go right after it
+  at 1:16-1:17
+
+eval_fail instant at 5m mem offset (2 * 30) [max(2m)]
+  error the brackets of a selector go right after it
+
+eval_fail instant at 5m mem offset (end() - start()) [2m]
+  error the brackets of a selector go right after it
+
+eval_fail instant at 5m mem at 120 [2m]
+  error the brackets of a selector go right after it
+
+eval_fail instant at 5m mem at start() [2m]
+  error the brackets of a selector go right after it
+
+eval_fail instant at 5m mem at (start()) [2m]
+  error the brackets of a selector go right after it
+
+eval_fail instant at 5m mem at (60 + 60) [max]
+  error the brackets of a selector go right after it
+
+eval_fail instant at 5m mem at 120 at 180 [2m]
+  error the brackets of a selector go right after it
+
+eval_fail instant at 5m (mem)[2m]
+  error the brackets of a selector go right after it
+
+eval_fail instant at 5m ((mem))[max]
+  error the brackets of a selector go right after it
+
+eval_fail instant at 5m (mem offset 1m)[2m]
+  error the brackets of a selector go right after it
+
+# An expression that is not a selector has no samples.
+eval_fail instant at 5m (mem + 1)[2m]
+  error only a selector has samples
+
+eval_fail instant at 5m sum(mem) at 120 [2m]
+  error only a selector has samples
+
+# Right after the selector they are valid with all of them.
+eval instant at 5m mem[max(2m)] offset 1m
+  mem{host="a"} 5
+  mem{host="b"} 10
+
+eval instant at 5m mem[max(2m)] offset (end() - start() + 60)
+  mem{host="a"} 5
+  mem{host="b"} 10
+
+eval instant at 5m mem[max(2m)] at 120
+  mem{host="a"} 3
+  mem{host="b"} 10
+
+eval instant at 5m mem[max(2m)] at (start() - 180)
+  mem{host="a"} 3
+  mem{host="b"} 10
+
+eval instant at 5m (mem[max(2m)]) offset 1m
+  mem{host="a"} 5
+  mem{host="b"} 10
+
+# The brackets of the steps follow any expression.
+eval instant at 5m mem offset 1m [max(2m):1m]
+  mem{host="a"} 5
+  mem{host="b"} 10
+
+eval instant at 5m (mem)[max(2m):1m]
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+# The offset and the time of at with start() or end() are kept in the
+# selector like the fixed ones: the selector is the same one.
+eval instant at 5m absent(mem{host="c"} at 120)
+  {host="c"} 1
+
+eval instant at 5m absent(mem{host="c"} at start())
+  {host="c"} 1
+
+eval instant at 5m absent(mem{host="c"} at (start()))
+  {host="c"} 1
+
+eval instant at 5m absent(mem{host="c"} at (end() - 60))
+  {host="c"} 1
+
+eval instant at 5m absent(mem{host="c"} offset (end() - start() + 60))
+  {host="c"} 1
+
+eval instant at 5m absent(mem{host="c"}[2m] offset (end() - start()) at (start()))
+  {host="c"} 1
+
+eval instant at 5m mem at (start() - 60) offset (end() - start() + 60) offset 1m
+  mem{host="a"} 3
+  mem{host="b"} 10
+
+eval_fail instant at 5m mem at (end() / 0)
+  error invalid time for at
+
+eval_fail instant at 5m mem offset (end() * 1e300)
+  error invalid offset
+
+# The names of the labels written as identifiers are checked like the ones
+# given as strings: a colon is only valid in the name of a metric, no series
+# has a label with it.
+eval_fail instant at 5m mem{a:b="1"}
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+  at 1:5-1:7
+
+eval_fail instant at 5m mem{a:b=""}
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m mem{host:="a"}
+  error invalid label name 'host:': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m mem{host="a", a:b=~"x.*"}
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+  at 1:15-1:17
+
+eval_fail instant at 5m {__name__="mem", a:b!="1"}
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m sum on (a:b) (mem)
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+  at 1:9-1:11
+
+eval_fail instant at 5m sum on (host, host:) (mem)
+  error invalid label name 'host:': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m sum ignoring (a:b) (mem)
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m labels on (a:b, host) (mem)
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m labels ignoring (a:b) (mem)
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m mem + on (a:b) cpu
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m mem + ignoring (mode, a:b) group_right cpu
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m mem and on (a:b) cpu
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m clamp_max on (a:b) (mem, cpu)
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+eval_fail instant at 5m absent(nonexistent{a:b="1", host="c"})
+  error invalid label name 'a:b': the name of a label has letters, digits and underscores
+
+# The colon is valid in the name of a metric, also with matchers.
+eval instant at 5m absent(job:mem:sum{host="c"})
+  {host="c"} 1
+
+eval instant at 5m absent({__name__="job:mem:sum", host="c"})
+  {host="c"} 1
+
+# The reserved words and the names with underscores and digits are labels.
+eval instant at 5m absent(nonexistent{on="a", bool="b", NaN="c", _x1="d", __y__="e"})
+  {NaN="c",__y__="e",_x1="d",bool="b",on="a"} 1
+
+eval instant at 5m sum on (host, offset, at, _x1) (mem)
+  {host="a"} 6
+  {host="b"} 10

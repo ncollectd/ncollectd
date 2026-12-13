@@ -1,0 +1,296 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the consolidation functions with the samples of a range: the
+# functions of the brackets of a selector, metric[function(range)].
+#
+# The functions that measure a change (increase, rate, delta, irate, idelta,
+# changes and resets) start from the last sample before the range, when it is
+# not older than the lookback at the start of the range.
+
+load 1m
+  served_total{svc="steady"} 0 10 20 30 40 50 60 70 80 90 100
+  served_total{svc="restarted"} 0 5 10 15 2 7 12 17 22 27 32
+  tank_level{tank="x"} 3 1 4 1 5 9 2 6 5 3 5
+  odometer 100 99 101
+  flat 8 8 8 8 8 8 8 8 8 8 8
+
+# The samples of a gauge in the range (5m, 10m]: 2 6 5 3 5.
+eval instant at 600s tank_level[sum(5m)]
+  tank_level{tank="x"} 21
+
+eval instant at 600s tank_level[avg(5m)]
+  tank_level{tank="x"} 4.2
+
+eval instant at 600s tank_level[min(5m)]
+  tank_level{tank="x"} 2
+
+eval instant at 600s tank_level[max(5m)]
+  tank_level{tank="x"} 6
+
+eval instant at 600s tank_level[count(5m)]
+  tank_level{tank="x"} 5
+
+eval instant at 600s tank_level[last(5m)]
+  tank_level{tank="x"} 5
+
+eval instant at 600s tank_level[present(5m)]
+  tank_level{tank="x"} 1
+
+eval instant at 600s tank_level[stddev(5m)]
+  tank_level{tank="x"} 1.469693845669907
+
+eval instant at 600s tank_level[stdvar(5m)]
+  tank_level{tank="x"} 2.16
+
+eval instant at 600s tank_level[mad(5m)]
+  tank_level{tank="x"} 1
+
+eval instant at 600s tank_level[timestamp(5m)]
+  tank_level{tank="x"} 600
+
+eval instant at 600s tank_level[quantile(0.5)(5m)]
+  tank_level{tank="x"} 5
+
+eval instant at 600s tank_level[quantile(0.9)(5m)]
+  tank_level{tank="x"} 5.6
+
+eval instant at 600s tank_level[deriv(5m)]
+  tank_level{tank="x"} 0.004999999999999999
+
+# The same with a range of 2 minutes and a half: the samples of the minutes 8, 9 and 10.
+eval instant at 600s tank_level[sum(2m30s)]
+  tank_level{tank="x"} 13
+
+eval instant at 600s tank_level[avg(2m30s)]
+  tank_level{tank="x"} 4.333333333333333
+
+eval instant at 600s tank_level[max(2m30s)]
+  tank_level{tank="x"} 5
+
+eval instant at 600s tank_level[count(2m30s)]
+  tank_level{tank="x"} 3
+
+eval instant at 600s tank_level[stddev(2m30s)]
+  tank_level{tank="x"} 0.9428090415820634
+
+eval instant at 600s tank_level[timestamp(2m30s)]
+  tank_level{tank="x"} 600
+
+# A counter: the increase is counted from the sample before the range, that is
+# the value of the counter when the range starts.
+eval instant at 600s served_total[increase(5m)]
+  served_total{svc="steady"} 50
+  served_total{svc="restarted"} 25
+
+eval instant at 600s served_total[rate(5m)]
+  served_total{svc="steady"} 0.16666666666666666
+  served_total{svc="restarted"} 0.08333333333333333
+
+eval instant at 600s served_total[delta(5m)]
+  served_total{svc="steady"} 50
+  served_total{svc="restarted"} 25
+
+eval instant at 600s served_total[idelta(5m)]
+  served_total{svc="steady"} 10
+  served_total{svc="restarted"} 5
+
+eval instant at 600s served_total[irate(5m)]
+  served_total{svc="steady"} 0.16666666666666666
+  served_total{svc="restarted"} 0.08333333333333333
+
+eval instant at 600s served_total[changes(5m)]
+  served_total{svc="steady"} 5
+  served_total{svc="restarted"} 5
+
+eval instant at 600s served_total[resets(5m)]
+  served_total{svc="steady"} 0
+  served_total{svc="restarted"} 0
+
+# The counter that starts again from zero in the minute 4: the decrease from 15
+# to 2 is a reset, and the 2 is counted as an increase from zero.
+eval instant at 360s served_total{svc="restarted"}[increase(5m)]
+  served_total{svc="restarted"} 22
+
+eval instant at 360s served_total{svc="restarted"}[rate(5m)]
+  served_total{svc="restarted"} 0.07333333333333333
+
+eval instant at 360s served_total{svc="restarted"}[resets(5m)]
+  served_total{svc="restarted"} 1
+
+eval instant at 360s served_total{svc="restarted"}[changes(5m)]
+  served_total{svc="restarted"} 5
+
+eval instant at 360s served_total{svc="restarted"}[delta(5m)]
+  served_total{svc="restarted"} 7
+
+# The range with only one sample uses the sample before it.
+eval instant at 600s served_total{svc="steady"}[increase(1m)]
+  served_total{svc="steady"} 10
+
+eval instant at 600s served_total{svc="steady"}[rate(1m)]
+  served_total{svc="steady"} 0.16666666666666666
+
+eval instant at 600s served_total{svc="steady"}[delta(1m)]
+  served_total{svc="steady"} 10
+
+eval instant at 600s served_total{svc="steady"}[idelta(1m)]
+  served_total{svc="steady"} 10
+
+eval instant at 600s served_total{svc="steady"}[irate(1m)]
+  served_total{svc="steady"} 0.16666666666666666
+
+eval instant at 600s served_total{svc="steady"}[changes(1m)]
+  served_total{svc="steady"} 1
+
+# At the start of the series there is no sample before the range: the first
+# sample of the range is the start, and with only that sample there is no value.
+eval instant at 120s served_total{svc="steady"}[increase(5m)]
+  served_total{svc="steady"} 20
+
+eval instant at 120s served_total{svc="steady"}[rate(5m)]
+  served_total{svc="steady"} 0.16666666666666666
+
+eval instant at 0s served_total{svc="steady"}[increase(5m)]
+
+eval instant at 0s served_total{svc="steady"}[rate(5m)]
+
+eval instant at 0s served_total{svc="steady"}[last(5m)]
+  served_total{svc="steady"} 0
+
+eval instant at 0s served_total{svc="steady"}[count(5m)]
+  served_total{svc="steady"} 1
+
+# A decrease of less than an eighth of the value is not a reset: the counter
+# lost a part of its value, and it continues from the lower one.
+eval instant at 120s odometer[increase(5m)]
+  odometer 2
+
+eval instant at 120s odometer[resets(5m)]
+  odometer 0
+
+eval instant at 120s odometer[changes(5m)]
+  odometer 2
+
+eval instant at 120s odometer[delta(5m)]
+  odometer 1
+
+# A series that does not change.
+eval instant at 600s flat[increase(5m)]
+  flat 0
+
+eval instant at 600s flat[rate(5m)]
+  flat 0
+
+eval instant at 600s flat[delta(5m)]
+  flat 0
+
+eval instant at 600s flat[changes(5m)]
+  flat 0
+
+eval instant at 600s flat[resets(5m)]
+  flat 0
+
+eval instant at 600s flat[deriv(5m)]
+  flat 0
+
+eval instant at 600s flat[stddev(5m)]
+  flat 0
+
+eval instant at 600s flat[mad(5m)]
+  flat 0
+
+# deriv is the slope of the regression line of the samples of the range, and
+# predict_linear(seconds) the value of that line the seconds after the step.
+eval instant at 600s served_total{svc="steady"}[deriv(5m)]
+  served_total{svc="steady"} 0.16666666666666666
+
+eval instant at 600s served_total{svc="steady"}[predict_linear(0)(5m)]
+  served_total{svc="steady"} 100
+
+eval instant at 600s served_total{svc="steady"}[predict_linear(600)(5m)]
+  served_total{svc="steady"} 200
+
+eval instant at 600s served_total{svc="steady"}[predict_linear(10m)(5m)]
+  served_total{svc="steady"} 200
+
+eval instant at 600s served_total{svc="steady"}[predict_linear(-5m)(5m)]
+  served_total{svc="steady"} 50
+
+eval instant at 600s served_total{svc="steady"}[predict_linear(1h)(5m)]
+  served_total{svc="steady"} 700
+
+eval instant at 600s tank_level[predict_linear(0)(5m)]
+  tank_level{tank="x"} 4.8
+
+eval instant at 600s tank_level[predict_linear(300)(5m)]
+  tank_level{tank="x"} 6.3
+
+# The parameter of quantile is a constant from 0 to 1.
+eval instant at 600s tank_level[quantile(0)(5m)]
+  tank_level{tank="x"} 2
+
+eval instant at 600s tank_level[quantile(1)(5m)]
+  tank_level{tank="x"} 6
+
+eval instant at 600s tank_level[quantile(1/4)(5m)]
+  tank_level{tank="x"} 3
+
+eval_fail instant at 600s tank_level[quantile(2)(5m)]
+  error must be a number from 0 to 1
+
+eval_fail instant at 600s tank_level[quantile(5m)]
+  error must be a number from 0 to 1
+
+eval_fail instant at 600s tank_level[quantile]
+  error needs a parameter
+
+eval_fail instant at 600s tank_level[max(1)(5m)]
+  error has no parameters
+
+eval_fail instant at 600s tank_level[median(5m)]
+  error unknown consolidation function 'median'
+
+eval_fail instant at 600s tank_level[max(0)]
+  error must be greater than zero
+
+# The result of a consolidation is a vector like any other, with the name of the metric.
+eval instant at 600s sum(served_total[rate(5m)])
+  {} 0.25
+
+eval instant at 600s tank_level[max(5m)] - tank_level[min(5m)]
+  {tank="x"} 4
+
+eval instant at 600s served_total[increase(5m)] > 30
+  served_total{svc="steady"} 50
+
+eval instant at 600s served_total[rate(5m)] * 60
+  served_total{svc="steady"} 10
+  served_total{svc="restarted"} 5
+
+# In a query with several steps: the increase of every two minutes.
+eval range from 120s to 600s step 120s served_total[increase(2m)]
+  served_total{svc="steady"} 20 20 20 20 20
+  served_total{svc="restarted"} 10 7 10 10 10
+
+eval range from 120s to 600s step 120s served_total[resets(2m)]
+  served_total{svc="steady"} 0 0 0 0 0
+  served_total{svc="restarted"} 0 1 0 0 0
+
+eval range from 120s to 600s step 120s tank_level[max(2m)]
+  tank_level{tank="x"} 4 5 9 6 5
+
+eval range from 120s to 600s step 120s tank_level[sum(2m)]
+  tank_level{tank="x"} 5 6 11 11 8
+
+# Without range the range is the step of the query.
+eval range from 120s to 600s step 120s tank_level[sum]
+  tank_level{tank="x"} 5 6 11 11 8
+
+eval range from 120s to 600s step 120s tank_level[count]
+  tank_level{tank="x"} 2 2 2 2 2
+
+eval range from 120s to 600s step 120s served_total[increase]
+  served_total{svc="steady"} 20 20 20 20 20
+  served_total{svc="restarted"} 10 7 10 10 10

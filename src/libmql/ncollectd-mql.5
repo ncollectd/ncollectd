@@ -1,0 +1,2284 @@
+.\" SPDX-License-Identifier: GPL-2.0-only
+.Dd @NCOLLECTD_DATE@
+.Dt NCOLLECTD-MQL 5
+.Os ncollectd @NCOLLECTD_VERSION@
+.Sh NAME
+.Nm ncollectd-mql
+.Nd the metric query language of ncollectd
+.Sh SYNOPSIS
+.Bd -literal
+\fIquery\fP         = \fIexpr\fP ;
+
+\fIexpr\fP          = \fInumber\fP | \fIduration\fP | \fIstring\fP
+              | \fIselector\fP
+              | \fIcall\fP
+              | \fIprojection\fP
+              | \(dq\f(CW(\fP\(dq \fIexpr\fP \(dq\f(CW)\fP\(dq
+              | ( \(dq\f(CW+\fP\(dq | \(dq\f(CW\-\fP\(dq ) \fIexpr\fP
+              | \fIexpr\fP \fIoperator\fP [ \fImodifiers\fP ] \fIexpr\fP
+              | \fIexpr\fP ( \(dq\fBoffset\fP\(dq | \(dq\fBat\fP\(dq ) \fIshift\fP
+              | \fIexpr\fP \(dq\f(CW[\fP\(dq \fIsteps\fP \(dq\f(CW]\fP\(dq ;
+
+\fIoperator\fP      = \(dq\f(CW\(ha\fP\(dq | \(dq\f(CW*\fP\(dq | \(dq\f(CW/\fP\(dq | \(dq\f(CW%\fP\(dq | \(dq\f(CW+\fP\(dq | \(dq\f(CW\-\fP\(dq
+              | \(dq\f(CW==\fP\(dq | \(dq\f(CW!=\fP\(dq | \(dq\f(CW<\fP\(dq | \(dq\f(CW<=\fP\(dq | \(dq\f(CW>\fP\(dq | \(dq\f(CW>=\fP\(dq
+              | \(dq\fBand\fP\(dq | \(dq\fBunless\fP\(dq | \(dq\fBor\fP\(dq ;
+
+\fImodifiers\fP     = [ \(dq\fBbool\fP\(dq ] [ \fImatching\fP [ \(dq\fBgroup_left\fP\(dq | \(dq\fBgroup_right\fP\(dq ] ] ;
+\fImatching\fP      = ( \(dq\fBon\fP\(dq | \(dq\fBignoring\fP\(dq ) \fIlabels\fP ;
+\fIlabels\fP        = \(dq\f(CW(\fP\(dq [ \fIlabel\fP { \(dq\f(CW,\fP\(dq \fIlabel\fP } [ \(dq\f(CW,\fP\(dq ] ] \(dq\f(CW)\fP\(dq ;
+
+\fIselector\fP      = ( \fImetric\fP [ \fImatchers\fP ] | \fImatchers\fP )
+                [ \(dq\f(CW[\fP\(dq \fIconsolidation\fP \(dq\f(CW]\fP\(dq ] ;
+\fImatchers\fP      = \(dq\f(CW{\fP\(dq [ \fImatcher\fP { \(dq\f(CW,\fP\(dq \fImatcher\fP } [ \(dq\f(CW,\fP\(dq ] ] \(dq\f(CW}\fP\(dq ;
+\fImatcher\fP       = \fIlabel\fP ( \(dq\f(CW=\fP\(dq | \(dq\f(CW!=\fP\(dq | \(dq\f(CW=\(ti\fP\(dq | \(dq\f(CW!\(ti\fP\(dq ) ( \fIstring\fP | \fIvalues\fP ) ;
+\fIvalues\fP        = \(dq\f(CW(\fP\(dq \fIstring\fP { \(dq\f(CW,\fP\(dq \fIstring\fP } [ \(dq\f(CW,\fP\(dq ] \(dq\f(CW)\fP\(dq ;
+\fIconsolidation\fP = \fIconstant\fP
+              | \fIfunction\fP [ \(dq\f(CW(\fP\(dq \fIconstant\fP \(dq\f(CW)\fP\(dq ] [ \(dq\f(CW(\fP\(dq \fIconstant\fP \(dq\f(CW)\fP\(dq ] ;
+\fIsteps\fP         = ( \fIconstant\fP
+                | \fIfunction\fP [ \(dq\f(CW(\fP\(dq \fIconstant\fP \(dq\f(CW)\fP\(dq ] \(dq\f(CW(\fP\(dq \fIconstant\fP \(dq\f(CW)\fP\(dq )
+                \(dq\f(CW:\fP\(dq [ \fIconstant\fP ] ;
+
+\fIcall\fP          = \fIfunction\fP [ \fImatching\fP ] \(dq\f(CW(\fP\(dq [ \fIexpr\fP { \(dq\f(CW,\fP\(dq \fIexpr\fP } ] \(dq\f(CW)\fP\(dq ;
+\fIprojection\fP    = \(dq\fBlabels\fP\(dq \fImatching\fP \(dq\f(CW(\fP\(dq \fIexpr\fP \(dq\f(CW)\fP\(dq ;
+
+\fIshift\fP         = [ \(dq\f(CW+\fP\(dq | \(dq\f(CW\-\fP\(dq ] \fIterm\fP ;
+
+\fIconstant\fP      = \fIterm\fP
+              | ( \(dq\f(CW+\fP\(dq | \(dq\f(CW\-\fP\(dq ) \fIconstant\fP
+              | \fIconstant\fP ( \(dq\f(CW\(ha\fP\(dq | \(dq\f(CW*\fP\(dq | \(dq\f(CW/\fP\(dq | \(dq\f(CW%\fP\(dq | \(dq\f(CW+\fP\(dq | \(dq\f(CW\-\fP\(dq ) \fIconstant\fP ;
+
+\fIterm\fP          = \fInumber\fP | \fIduration\fP | \fIconstcall\fP | \(dq\f(CW(\fP\(dq \fIconstant\fP \(dq\f(CW)\fP\(dq ;
+\fIconstcall\fP     = ( \(dq\fBstart\fP\(dq | \(dq\fBend\fP\(dq | \(dq\fBstep\fP\(dq | \(dq\fBrange\fP\(dq | \(dq\fBpi\fP\(dq ) \(dq\f(CW(\fP\(dq \(dq\f(CW)\fP\(dq
+              | ( \(dq\fBmax_of\fP\(dq | \(dq\fBmin_of\fP\(dq ) \(dq\f(CW(\fP\(dq \fIconstant\fP \(dq\f(CW,\fP\(dq \fIconstant\fP \(dq\f(CW)\fP\(dq ;
+
+\fImetric\fP        = \fIidentifier\fP ;
+\fIfunction\fP      = \fIidentifier\fP ;
+\fIlabel\fP         = ( \fIletter\fP | \(dq\f(CW_\fP\(dq ) { \fIletter\fP | \fIdigit\fP | \(dq\f(CW_\fP\(dq } | \fIreserved\fP ;
+\fIreserved\fP      = \(dq\fBand\fP\(dq | \(dq\fBat\fP\(dq | \(dq\fBbool\fP\(dq | \(dq\fBgroup_left\fP\(dq | \(dq\fBgroup_right\fP\(dq
+              | \(dq\fBignoring\fP\(dq | \(dq\fBoffset\fP\(dq | \(dq\fBon\fP\(dq | \(dq\fBor\fP\(dq | \(dq\fBunless\fP\(dq
+              | \(dq\fBNaN\fP\(dq | \(dq\fBInf\fP\(dq ;
+
+\fIidentifier\fP    = ( \fIletter\fP | \(dq\f(CW_\fP\(dq ) { \fIletter\fP | \fIdigit\fP | \(dq\f(CW_\fP\(dq | \(dq\f(CW:\fP\(dq } ;
+\fInumber\fP        = \fIdecimal\fP | \fIhexadecimal\fP | \(dq\fBNaN\fP\(dq | \(dq\fBInf\fP\(dq ;
+\fIdecimal\fP       = \fIreal\fP [ ( \(dq\fBe\fP\(dq | \(dq\fBE\fP\(dq ) [ \(dq\f(CW+\fP\(dq | \(dq\f(CW\-\fP\(dq ] \fIdigits\fP ] ;
+\fIhexadecimal\fP   = \(dq\f(CW0\fP\(dq ( \(dq\fBx\fP\(dq | \(dq\fBX\fP\(dq ) \fIhexdigit\fP { \fIhexdigit\fP } ;
+\fIduration\fP      = \fIreal\fP \fIunit\fP { \fIreal\fP \fIunit\fP } ;
+\fIunit\fP          = \(dq\fBms\fP\(dq | \(dq\fBs\fP\(dq | \(dq\fBm\fP\(dq | \(dq\fBh\fP\(dq | \(dq\fBd\fP\(dq | \(dq\fBw\fP\(dq | \(dq\fBy\fP\(dq ;
+\fIreal\fP          = \fIdigits\fP [ \(dq\f(CW.\fP\(dq { \fIdigit\fP } ] | \(dq\f(CW.\fP\(dq \fIdigits\fP ;
+\fIdigits\fP        = \fIdigit\fP { \fIdigit\fP } ;
+\fIstring\fP        = \(aq\f(CW\(dq\fP\(aq { \fIcharacter\fP } \(aq\f(CW\(dq\fP\(aq
+              | \(dq\f(CW\(aq\fP\(dq { \fIcharacter\fP } \(dq\f(CW\(aq\fP\(dq
+              | \(dq\f(CW\(ga\fP\(dq { \fIcharacter\fP } \(dq\f(CW\(ga\fP\(dq ;
+
+\fIletter\fP        = ? a letter from A to Z or from a to z ? ;
+\fIdigit\fP         = ? a digit from 0 to 9 ? ;
+\fIhexdigit\fP      = ? a digit, or a letter from A to F or from a to f ? ;
+\fIcharacter\fP     = ? any character, see Lexical elements ? ;
+.Ed
+.Sh DESCRIPTION
+.Nm MQL
+is the language used to query the metrics stored by
+.Xr ncollectd 1 .
+A query selects series of metrics, consolidates their samples in the steps
+of the query, and combines them with operators and functions.
+.Pp
+The section
+.Sx Introduction
+presents the language with examples and without the details, for the reader
+who has never used a query language for metrics.
+The sections after it are the reference: they have the exact rules, and they
+can be read in any order.
+The grammar of the
+.Sx SYNOPSIS
+is only needed to check how something is written.
+.Ss Introduction
+.Xr ncollectd 1
+reads values from the system and from the applications every few seconds,
+and stores every value with the time when it was read: a
+.Em sample .
+The samples of the same thing along the time are a
+.Em series .
+A series is identified by the name of a
+.Em metric ,
+that says what is measured, and by a set of
+.Em labels ,
+pairs of a name and a value that say where it is measured:
+.Bd -literal
+system_load_1m{hostname="web1"}
+system_load_1m{hostname="db1"}
+system_cpu_usage_seconds_total{hostname="web1",cpu="0",state="user"}
+system_cpu_usage_seconds_total{hostname="web1",cpu="0",state="idle"}
+.Ed
+.Pp
+A metric has one series for every combination of the values of its labels:
+here the load of every host, and the time used by every CPU of every host in
+every state.
+.Pp
+The metrics are of several kinds.
+The language does not know the kind of a metric, for it a series is only
+numbers: it is the query that uses the functions that make sense for it.
+.Bl -tag -width "histogram"
+.It gauge
+A level that goes up and down, like the load, the used memory or a
+temperature.
+Its value says something by itself, and so do its average, its minimum or
+its maximum in some time.
+.It counter
+A total that only grows while the program that counts is running, like the
+bytes received by an interface or the seconds of CPU used.
+The name of a counter usually ends in
+.Ql _total .
+Its value says little, it depends on when the program started: what matters
+is how much it grows, its
+.Ic increase
+in some time or its
+.Ic rate
+per second.
+When the program starts again the counter starts again from zero, a
+.Em reset ,
+and these functions take it into account.
+.It histogram
+The distribution of some observations, like the durations of the requests of
+a server, stored as a group of counters: see
+.Sx Histograms .
+.It info
+A series whose value is always 1 and whose labels are the information, like
+the version of the kernel in
+.Ql system_uname_info .
+Its labels are added to the series of other metrics with the function
+.Fn label_copy .
+.El
+.Pp
+A query is an expression.
+It is evaluated at one time or, to draw a graph, in a sequence of times from
+a start to an end, the
+.Em steps
+of the query: the result has, for every series, one value in every step.
+The results of the examples of this section are the ones of a query at one
+time.
+The simplest query is the name of a metric, that returns all its series:
+.Bd -literal -offset indent
+system_load_1m
+
+system_load_1m{hostname="db1"}    9
+system_load_1m{hostname="web1"}   1
+.Ed
+.Pp
+The series are chosen by their labels with
+.Em matchers ,
+written between braces:
+.Ql system_load_1m{hostname="web1"}
+is only the series of that host, and
+.Ql system_load_1m{hostname=~"web.*"}
+the ones of the hosts whose name matches a regular expression.
+The name with its matchers is a
+.Em selector ,
+see
+.Sx Selectors .
+.Pp
+The database can have many samples of a series between a step and the next
+one, or none, and the query needs one value in every step.
+The selector reduces the samples to that value, it
+.Em consolidates
+them, and if nothing else is said the value is the last sample.
+The brackets after a selector say how it is done, with a
+.Em consolidation function
+and a
+.Em range ,
+the time before every step whose samples are used:
+.Bd -literal -offset indent
+samples    x   x   x   x   x   x   x   x   x   x   x
+                 (------ range ------]
+time     --------+-------------------+-------------->
+               step                 step
+.Ed
+.Pp
+.Ql system_load_1m[max(5m)]
+is, in every step, the maximum of the samples of the 5 minutes before it,
+and
+.Ql system_load_1m[avg(1h)]
+the average of the last hour.
+This is also how a counter is used:
+.Ql system_interface_rx_bytes_total
+is the number of bytes received since the system started, and with the
+function
+.Ic rate
+it is the number of bytes received per second during the range.
+.Bd -literal
+system_interface_rx_bytes_total[rate(5m)]
+
+system_interface_rx_bytes_total{hostname="db1",interface="eth0"}   1000
+system_interface_rx_bytes_total{hostname="web1",interface="eth0"}   100
+system_interface_rx_bytes_total{hostname="web1",interface="eth1"}    10
+.Ed
+.Pp
+The value of an expression is a set of series, a
+.Em vector ,
+that can be the argument of a function.
+The
+.Em aggregation functions
+reduce the series of a vector to fewer series: all of them to one, or with
+.Ic on
+one for every group of series that have the same values in some labels, see
+.Sx Aggregation functions .
+The result of the sum of the interfaces of every host has only the label of
+the host, and it has no name: it is not that metric any more.
+.Bd -literal -offset indent
+sum on (hostname) (system_interface_rx_bytes_total[rate(5m)])
+
+{hostname="db1"}    1000
+{hostname="web1"}    110
+.Ed
+.Pp
+The operators do arithmetic with the vectors.
+With a number the operation is done with every value:
+.Ql system_memory_free_bytes / 1024 ^ 2
+is the free memory in megabytes.
+Between two vectors it is done between the series of both sides that have
+the same labels, the ones that
+.Em match ,
+see
+.Sx Matching of series :
+.Bd -literal -offset indent
+system_load_1m / system_cpu_count
+
+{hostname="db1"}    1.125
+{hostname="web1"}   0.5
+.Ed
+.Pp
+A comparison is not true or false, it is a filter: the result has only the
+values for which the comparison is true.
+This is how the condition of an alert is written, a query whose result is
+empty when nothing is wrong:
+.Bd -literal -offset indent
+system_load_1m / system_cpu_count > 1
+
+{hostname="db1"}    1.125
+.Ed
+.Pp
+A series does not have a value in every step: there can be no samples in the
+range, the comparison can be false, or the series of the other side of an
+operator can be missing.
+The language never gives a value to these steps, they are not a zero, see
+.Sx Steps without value .
+.Pp
+The section
+.Sx EXAMPLES
+has more queries, from the simple ones to the ones that use all the above.
+.Ss Data model
+A
+.Em series
+is a sequence of samples identified by the name of a metric and a set of
+labels, for example
+.Ql system_cpu_usage_seconds_total{hostname="web1",cpu="0",state="user"} .
+The name of the metric is also a label, with the name
+.Ql __name__ .
+.Pp
+A query is evaluated in a sequence of
+.Em steps :
+the times from the start to the end of the query, one every step interval.
+A query for only one time has one step.
+.Pp
+A time is a timestamp: the time since the epoch, the start of the year 1970
+in UTC, with a precision of milliseconds.
+In the language it is written as a number of seconds, that can have a
+fraction.
+The times are positive: there is nothing before the epoch, and the elements
+of an expression have no value when they are evaluated before it, for example
+with a big
+.Ic offset ,
+see
+.Sx Expressions in another time .
+.Pp
+The value of every expression is a
+.Em vector :
+a set of series that have, for every step, one value or no value.
+There is no other numeric type: a number is a vector with one series without
+labels that has that number in all the steps.
+The strings are only used as arguments of some functions, the result of a
+query is always a vector.
+.Pp
+A step without value is not a zero.
+The operations do not have a result in the steps where one of their operands
+has no value, and a series without values in any step is not part of a
+vector.
+See
+.Sx Steps without value .
+.Pp
+A series is its name and its labels: a vector cannot have two series with the
+same ones.
+An expression that changes the labels, like
+.Fn label_set
+or a projection of labels, can leave two series with the same name and
+labels:
+.Bl -bullet
+.It
+If they do not have a value in the same step they are pieces of one series,
+and they are joined in it.
+It is the case of a label that changes its value with the time, like a
+version: without that label there is only one series, with the values of
+both.
+.It
+If they have a value in the same step they are two series.
+They are valid as the argument of a function that groups them, like an
+aggregation, and an error in the result of the query: the message says the
+series and the time of the first step where both have a value.
+.El
+.Pp
+Then this error depends on the data: the same query is valid for the times
+where only one of the series has a value, and it fails for the ones where
+both have it, for example the step where the old and the new version of a
+program were running at the same time.
+An aggregation that says what to do with both values, like
+.Ql max on (hostname) (vector) ,
+is always valid.
+.Ss Lexical elements
+The spaces and the new lines between the elements of a query are ignored.
+A comment starts with
+.Ql #
+and ends at the end of the line.
+.Pp
+The language is case sensitive.
+The reserved words, the names of the functions and the names of the
+consolidation functions are written in lower case, except the numbers
+.Ic NaN
+(not a number, see
+.Sx The value NaN )
+and
+.Ic Inf
+(infinite).
+.Pp
+An identifier is a letter or an underscore followed by letters, digits,
+underscores and colons.
+The reserved words are
+.Ic and , at , bool , group_left , group_right , ignoring , offset , on , or ,
+.Ic unless , NaN
+and
+.Ic Inf .
+They cannot be used as the name of a metric, a metric with one of these
+names is selected with a matcher of the label
+.Ql __name__ ,
+but they are valid names of labels.
+The name of a label has no colons: they are only valid in the name of a
+metric.
+The words
+.Ic start
+and
+.Ic end
+are not reserved: the start and the end of the query are the functions
+.Fn start
+and
+.Fn end .
+.Pp
+A number is a decimal number with an optional fraction and exponent
+.Pq Ql 10 , Ql 0.5 , Ql .5 , Ql 2.5e3 ,
+a hexadecimal integer
+.Pq Ql 0x1f ,
+or one of the reserved words
+.Ic NaN
+and
+.Ic Inf ,
+written only like this:
+.Ql inf
+and
+.Ql nan
+are names of metrics.
+The negative infinite is
+.Ql -Inf .
+.Pp
+A duration is a sequence of numbers followed by a unit, from the biggest
+unit to the smallest one and with every unit only once:
+.Ql 30s , Ql 5m , Ql 1h30m , Ql 1.5h , Ql .5m .
+The units are
+.Ql ms
+(milliseconds),
+.Ql s
+(seconds),
+.Ql m
+(minutes),
+.Ql h
+(hours),
+.Ql d
+(days),
+.Ql w
+(weeks of 7 days) and
+.Ql y
+(years of 365 days).
+Used as an expression a duration is its number of seconds:
+.Ql 5m
+is the number 300, and
+.Ql 0.4ms
+the number 0.0004, the same as is written without the unit.
+In the places where a duration is expected, a number is a duration in
+seconds.
+The times of the database have a precision of milliseconds: a range, an
+.Ic offset ,
+the time of
+.Ic at
+and a resolution are rounded to them, after their constant is calculated.
+.Ql metric[3 * 0.5ms]
+has a range of 2 milliseconds, and a range of
+.Ql 0.4ms
+is an error: it is zero.
+A duration that is a number in an expression is not rounded:
+.Ql seconds_metric < 0.4ms
+compares with 0.0004.
+.Pp
+A string is written between double quotes, single quotes or backticks.
+Between double or single quotes the backslash is an escape character
+(\en, \et, \e\e, \e" ...),
+between backticks there are no escape characters.
+A backslash followed by another character is kept as it is:
+.Ql \&"web\e.example\&"
+is a regular expression with an escaped dot.
+.Ss Parameters of a query
+Besides its text, a query has the following parameters, that are not part of
+the language.
+They are given by the interface used to send the query.
+.Bl -tag -width "consolidation"
+.It time
+The time of a query for only one time, or the start, the end and the step of
+a query with several steps.
+.It consolidation
+The consolidation function of the selectors that do not have one, see
+.Sx Selectors .
+The default is
+.Ic last .
+The functions with a parameter,
+.Ic quantile
+and
+.Ic predict_linear ,
+cannot be used here.
+.It lookback
+The consolidation functions that measure a change, like
+.Ic increase
+and
+.Ic rate ,
+need the value that the series had when their range starts: the last sample
+before the range.
+The lookback is how old that sample can be, at the start of the range, to be
+used, see
+.Sx Selectors .
+The default is the one configured in the database, 5 minutes if it was not
+changed.
+.It sort
+The order of the series of the result.
+The value of an expression is a set of series, without order, and the
+language has no functions to sort.
+The order is
+.Ql value ,
+the value of the series in the last step of the query with the series
+without value in that step at the end, or
+.Ql on(label, ...) ,
+the values of these labels.
+Both can be followed by
+.Ql :desc
+for the reverse order.
+.El
+.Ss Selectors
+A selector reads from the database the series that match, and reduces the
+samples of every series to one value per step.
+.Bd -literal -offset indent
+metric{label="value", ...}[function(range)]
+.Ed
+.Pp
+The name of the metric, the matchers and the brackets are optional, but a
+selector must have a name or at least one matcher:
+.Ql metric{}
+is the same as
+.Ql metric .
+A comma after the last matcher is valid, as in
+.Ql metric{label="value",} ,
+and after the last label of the lists of
+.Ic on
+and
+.Ic ignoring .
+The brackets are part of the selector and they are written right after it:
+before
+.Ic offset
+and
+.Ic at ,
+and inside the parentheses if the selector is between them.
+.Ql metric[5m] offset 1h
+is valid,
+.Ql metric offset 1h [5m]
+and
+.Ql (metric)[5m]
+are errors.
+.Pp
+A matcher compares the value of a label with a string:
+.Bl -tag -width "!~" -compact -offset indent
+.It Ic =
+the value is equal to the string.
+.It Ic !=
+the value is not equal to the string.
+.It Ic =~
+the value matches the regular expression.
+.It Ic !~
+the value does not match the regular expression.
+.El
+.Pp
+The regular expressions are POSIX extended regular expressions that must
+match all the value:
+.Ql state=~"user|system"
+matches
+.Ql user
+but not
+.Ql superuser .
+A label that a series does not have is the same as a label with an empty
+value:
+.Ql device=""
+matches the series without the label
+.Ql device ,
+and
+.Ql device!=""
+the series that have it.
+.Pp
+A matcher can have a list of values between parentheses instead of one:
+.Ql state=("user","system")
+matches the series whose label is any of them.
+With
+.Ic =
+and
+.Ic =~
+the matcher is true when any of the values matches, and with
+.Ic !=
+and
+.Ic !~
+when none of them does, they are their negation:
+.Ql state!=("idle","iowait")
+is the same as
+.Ql state!="idle",state!="iowait" .
+The values of
+.Ic =
+and
+.Ic !=
+are not regular expressions: the characters that are special in them, like
+the dot of the name of a host, are not escaped, and the series are found
+with the index of the database, without comparing the label of every one.
+A list with one value is the matcher of that value, a comma after the last
+value is valid, and an empty list is an error.
+An empty string in the list is the series without the label:
+.Ql device=("","sda")
+matches the ones that do not have it and the ones of that device.
+.Pp
+The matchers of a selector must all be true, also the ones of the same label:
+there is no other way to say that any of several matchers is enough than the
+list of values of one label.
+.Pp
+A selector must have at least one matcher that does not match the empty
+string, to not select by mistake all the series of the database.
+A list of values matches it like one value does: with
+.Ic =
+or
+.Ic =~
+if any of the values matches it, and with
+.Ic !=
+or
+.Ic !~
+if none of them does.
+The name of the metric before the braces is a matcher of the label
+.Ql __name__ :
+a selector with the name cannot also have matchers of this label, the
+selector without the name can have several ones, as in
+.Ql {__name__=~"system_.*",__name__!~".*_total"} ,
+or one with the names of several metrics:
+.Ql {__name__=("system_load_1m","system_load_5m")} .
+.Pp
+The brackets say how the samples of a series are consolidated in one value
+for every step: the samples of the range
+.Pq time - range, time ,
+without the first limit and with the last one, are the arguments of the
+consolidation function.
+The range is a duration, like
+.Ql 5m ,
+or a number of seconds.
+It can also be calculated, for example from the step of the query: it is a
+constant, see
+.Sx Constants .
+.Bl -bullet
+.It
+Without function the consolidation function is the one given as parameter
+of the query, that is
+.Ic last
+if it was not changed.
+.It
+Without range the range is the time between two evaluations of the selector:
+the step of the query, or the resolution inside a range of steps that has
+one, see
+.Sx Ranges of steps .
+Then every sample is used once.
+If the interval with which the samples of the series are stored is bigger,
+the range is that interval, to have a value in all the steps: the ranges of
+two steps are not one after the other, and a sample is used in several steps,
+see below.
+.It
+Only a name is a function:
+.Ql metric[max]
+is the function
+.Ic max
+without range.
+.It
+The range of a function is written between parentheses after it, like the
+argument of a call:
+.Ql metric[max(5m)] .
+.It
+The functions
+.Ic quantile
+and
+.Ic predict_linear
+have a parameter, that is part of the function and is always written, between
+parentheses after the name:
+.Ql metric[quantile(0.9)]
+is the quantile without range, and
+.Ql metric[quantile(0.9)(5m)]
+with a range of 5 minutes.
+The parentheses after the name of the other functions are their range.
+.El
+.Pp
+Then, with the default parameters and a step of one minute,
+.Ql system_load_1m
+is the same as
+.Ql system_load_1m[last(1m)] :
+the last sample of every step.
+All the samples are used by a query, whatever its step is, and a series
+that is stored every minute has a value in all the steps of a query with a
+step of 10 seconds.
+A series has no value in the steps where no sample was stored in the range:
+to use an older sample the range must be given, like in
+.Ql system_load_1m[5m] .
+.Pp
+In that query with a step of 10 seconds the range of the selector is the
+minute of the series, and every sample is in the range of six steps.
+It is what the functions whose result is a level or a rate need, like
+.Ic last , avg , min , max
+or
+.Ic rate :
+the value of the series in every step.
+The result of the functions that count or add what is in the range,
+.Ic count , sum , increase , delta , changes
+and
+.Ic resets ,
+is the one of the interval of the series, a minute, in every step, not the
+one of the step: the same samples are counted in several steps, and the sum
+of the steps is bigger than the real one.
+.Ql metric[increase]
+with a step of 30 seconds is the increase of a minute every 30 seconds.
+With the range written the selector uses it, whatever the interval of the
+series is:
+.Ql metric[increase(30s)]
+is the increase of every step, with a value only in the steps that have a
+sample.
+The interval is of every series: the series of a vector that are stored with
+different intervals have different ranges.
+.Pp
+The consolidation functions are:
+.Bl -tag -width "predict_linear(s)"
+.It Ic last
+The last sample.
+.It Ic avg , min , max , sum
+The average, the minimum, the maximum and the sum of the samples.
+The minimum and the maximum are the ones of the samples that are not
+.Ql NaN ,
+that is only their result if all the samples are.
+.It Ic count
+The number of samples.
+.It Ic stddev , stdvar
+The population standard deviation and variance of the samples.
+.It Ic mad
+The median absolute deviation of the samples.
+The samples that are
+.Ql NaN
+are not used, like in
+.Ic quantile .
+.It Ic quantile Ns Pq Ar q
+The quantile
+.Ar q ,
+a constant from 0 to 1, of the samples: the value that the fraction
+.Ar q
+of the samples does not exceed.
+The quantile 0.5 is the median, and 90% of the samples are less than or
+equal to the quantile 0.9.
+It is calculated with linear interpolation between the two nearest samples.
+The samples that are
+.Ql NaN
+are not used, like in
+.Ic min
+and
+.Ic max :
+the quantile 0 is the minimum and the quantile 1 the maximum, and the result
+is only
+.Ql NaN
+if all the samples are.
+.It Ic present
+The value 1 if there is some sample.
+.It Ic changes
+The number of times that the value changes.
+.It Ic resets
+The number of resets of a counter: the times that
+.Ic increase
+takes a decrease of the value as a start from zero.
+.It Ic increase
+The increase of a counter in the range.
+.It Ic rate
+The increase of a counter per second: the increase divided by the time
+between the samples where it was measured, not by the range.
+.It Ic irate
+The increase per second between the last two samples.
+.It Ic delta
+The difference between the last sample and the value at the start of the
+range.
+.It Ic idelta
+The difference between the last two samples.
+.It Ic deriv
+The slope per second of the samples, calculated with a linear regression.
+.It Ic predict_linear Ns Pq Ar seconds
+The value expected
+.Ar seconds
+later, calculated with a linear regression.
+The parameter can be a duration.
+.It Ic timestamp
+The time of the last sample, in seconds.
+.El
+.Pp
+The functions
+.Ic increase , rate , delta , irate , idelta , changes
+and
+.Ic resets
+compare the samples of the range with the value that the series had when the
+range starts: the last sample before the range, if at the start of the range
+it is less old than the lookback of the query.
+It is the sample that a selector with a range of the lookback returns at that
+time: like the first limit of a range, a sample that is exactly the lookback
+old is not used.
+The results are then exact: the increase of two consecutive ranges is the
+increase of both, and a range with only one sample has a result.
+After a gap in the series of the lookback or longer the first sample of the
+range is used instead, and the change during the gap is not counted: a range
+with only that sample has no value.
+With a counter, a decrease of the value is a reset and the counter is
+supposed to start again from zero.
+A small decrease, of less than an eighth of the previous value, is a partial
+reset: the counter lost a part of its value, like the sum of the counters of
+several processes when one of them starts again, and it continues from the
+new value.
+The decrease is not counted, it is not a reset for
+.Ic resets ,
+and the increase after it is counted from the lower value: the increase of
+the samples 100, 99, 101 is 2.
+The samples that are stored out of order are not the reason of a decrease:
+a sample older than the last one of its series is not stored, and of two
+samples with the same time the last one is kept.
+.Pp
+The time of
+.Ic rate
+is the one from the sample used as the value at the start of the range to
+the last sample of the range, the time where the increase happened: it is
+the slope between samples that exist, nothing is extrapolated to the limits
+of the range.
+When the samples cover all the range it is the same as the increase
+divided by the range, but
+.Ql metric[rate(5m)]
+is not
+.Ql metric[increase(5m)] / 5m
+in the other cases:
+.Bl -bullet
+.It
+At the start of a series, or after a gap of the lookback or longer, the rate
+is the one of the time that has samples, and it is not reduced by the part of
+the range without them.
+.It
+A series that stops keeps the rate between its last samples, without
+decreasing, until the last sample leaves the range: then it has no value.
+In the sum of the rates of several series, the ones that stopped count with
+all their rate during that time.
+.It
+With only one sample in the range the rate is the one between that sample
+and the one before it, whatever the range is: the same as
+.Ic irate .
+.El
+.Ss Arithmetic operators
+The arithmetic operators are
+.Ic +
+(addition),
+.Ic -
+(subtraction),
+.Ic *
+(multiplication),
+.Ic /
+(division),
+.Ic %
+(modulo) and
+.Ic ^
+(power).
+.Pp
+The operators, from the highest to the lowest precedence, are:
+.Bl -enum -compact -offset indent
+.It
+.Ic offset , at
+.It
+.Ic ^
+.It
+.Ic * , / , %
+and the unary
+.Ic +
+and
+.Ic -
+.It
+.Ic + , -
+.It
+.Ic == , != , < , <= , > , >=
+.It
+.Ic and , unless
+.It
+.Ic or
+.El
+.Pp
+The operators with the same precedence are evaluated from left to right,
+except
+.Ic ^ ,
+that is evaluated from right to left:
+.Ql 2 ^ 3 ^ 2
+is 2 ^ 9.
+The sign has less precedence than the power:
+.Ql -2 ^ 2
+is -4.
+.Pp
+An operation between two vectors is done between the series of the left side
+and the series of the right side that match, see
+.Sx Matching of series ,
+in the steps where both have a value.
+.Ss Comparison operators
+The comparison operators are
+.Ic == , != , < , <= , >
+and
+.Ic >= .
+.Pp
+A comparison is a filter: its result is the samples for which the comparison
+is true, there is no value in the steps where it is false.
+The samples returned are always the ones of the left operand, with its name,
+and the right operand is only the condition:
+.Ql system_load_1m > 4
+returns the loads that are greater than 4, and
+.Ql 4 < system_load_1m
+returns a 4 for every one of these series.
+The labels of the result are the ones of the series with more labels, see
+.Sx Matching of series .
+.Pp
+With the modifier
+.Ic bool
+after the operator, the result is instead 1 where the comparison is true and
+0 where it is false, without the name of the metric.
+.Ss Set operators
+The set operators combine the series of two vectors by the samples that they
+have, without doing any operation with their values:
+.Bl -tag -width "a unless b"
+.It Ar a Ic and Ar b
+The samples of
+.Ar a
+in the steps where a series of
+.Ar b
+that matches has a sample.
+.It Ar a Ic unless Ar b
+The samples of
+.Ar a
+in the steps where no series of
+.Ar b
+that matches has a sample.
+.It Ar a Ic or Ar b
+The samples of
+.Ar a ,
+and the samples of
+.Ar b
+in the steps where no series of
+.Ar a
+that matches has a sample.
+.El
+.Pp
+The series of the result are the ones of the operands, with their names and
+labels.
+A series of
+.Ar b
+with the name and the labels of a series of
+.Ar a
+is the same series: the result of
+.Ic or
+has only one, with the samples of both.
+.Pp
+The series are matched like in the other operators, see
+.Sx Matching of series :
+without modifier a series without labels, like a number or an aggregation
+without labels, matches all the series of the other side.
+Then the order of the operands of
+.Ic or
+matters:
+.Bl -tag -width "sum(metric) or metric"
+.It Ql metric or 0
+The series of the metric, and 0 only in the steps where none of them has a
+sample.
+.It Ql 0 or metric
+Only 0: it has a sample in all the steps and it matches all the series of
+the metric, that are never added.
+.It Ql sum(metric) or metric
+Only the sum, in the steps where it has a value.
+.El
+.Pp
+To have the series of both sides, the one without labels needs a label that
+the other ones do not have, or the labels of the matching are given with
+.Ic on :
+.Ql label_set(sum(metric), \(dqhostname\(dq, \(dqall\(dq) or metric
+has the sum as one more series, and
+.Ql total or on (hostname) metric
+the series of two metrics when the ones of
+.Ar total
+do not have the label.
+.Ss Matching of series
+The operators and the functions of two vectors combine the series of one
+vector with the series of the other one that
+.Em match .
+.Pp
+Without modifier, two series match when one of them has all the labels of the
+other one, with the same values: one contains the other.
+.Bl -bullet
+.It
+Two series with the same labels match.
+.It
+A series without labels, like a number, the time or the result of an
+aggregation without labels, is contained in every series: it is applied to
+all the series of the other vector.
+.It
+A series with less labels, like the result of an aggregation on some labels,
+matches all the series that have its labels.
+.It
+Two series where each one has a label that the other one does not have do
+not match.
+.El
+.Pp
+The result has the labels of the series that contains the other one.
+Several series can contain the same series, but a series cannot contain more
+than one series of the other vector: that is an error.
+Two series with the same labels contain each other: any of the sides, but
+not both, can have several series with the labels of one series of the
+other side, that are series of different metrics.
+.Pp
+The series with more labels gives them in any side: the result needs its
+labels to have one series for every pair.
+Then
+.Ql system_load_1m * system_uname_info
+and
+.Ql system_uname_info * system_load_1m
+have the same series, with the labels of
+.Ql system_uname_info
+and the values of the load.
+The name of the result does not depend on the matching, see
+.Sx The name of the metric .
+To add the labels of another metric to a vector, without changing its name
+or its values, there is the function
+.Fn label_copy .
+.Pp
+With a modifier after the operator, or after the name of the function, the
+series match when they have the same values in some labels:
+.Bl -tag -width "ignoring (labels)"
+.It Ic on Pq Ar labels
+in the labels of the list.
+.It Ic ignoring Pq Ar labels
+in all the labels but the ones of the list.
+.El
+.Pp
+In this case every series of the left side, or of the first argument of the
+function, is matched with the series of the right side with the same labels,
+that must be only one.
+Several series of the left side can be matched with the same one.
+The result has the labels of the series of the left side.
+With the modifier
+.Ic group_right
+after the list of labels, the sides are swapped: the right side is the one
+that can have several series and the one that gives the labels to the result.
+The modifier
+.Ic group_left
+says what is already done without it, that the left side is the one with
+several series: it only makes it explicit.
+Neither of them is followed by a list of labels: the labels of the series of
+the other side are added to the result with the function
+.Fn label_copy .
+.Pp
+An expression that never has labels, like a number,
+.Fn time
+or an aggregation without modifier, cannot be matched by them: it is an
+error to use
+.Ic on
+with a list of labels, or
+.Ic ignoring ,
+when only one of the two sides is an expression of this kind.
+Without the modifier it is applied to all the series of the other side:
+.Ql metric > 5
+and
+.Ql metric / sum(metric) ,
+not
+.Ql metric > on (host) 5 .
+With
+.Ic on
+and an empty list all the series match each other.
+.Pp
+The name of the metric is never used to match two series, to be able to
+combine different metrics, unless
+.Ql __name__
+is in the list of
+.Ic on .
+In the list of
+.Ic ignoring
+it would do nothing, and it is an error there:
+.Ql a + ignoring (__name__) b
+is not valid.
+This is different in the aggregations and in the projections, where the name
+is a label like the other ones also for
+.Ic ignoring ,
+see
+.Sx Aggregation functions
+and
+.Sx Projection of labels .
+.Ss Expressions in another time
+An expression followed by
+.Ic offset
+and a duration is evaluated that duration before the time of every step.
+The duration can be negative.
+It is a number, a duration, a function of a constant or a constant between
+parentheses, see
+.Sx Constants ,
+with an optional sign:
+.Ql metric offset -5m ,
+.Ql metric offset range() ,
+.Ql metric offset -(2 * 30m) .
+.Pp
+An expression followed by
+.Ic at
+and a time is evaluated in that fixed time, the same for all the steps.
+The time is written like the duration of
+.Ic offset ,
+and it cannot be negative.
+It is a number of seconds since the epoch, and a duration is its number of
+seconds:
+.Ql metric at 300
+and
+.Ql metric at 5m
+are the same.
+.Ql metric at start()
+and
+.Ql metric at end()
+are the values at the start and at the end of the query, and
+.Ql metric at (end() - 1h)
+the value one hour before its end.
+.Pp
+Both can be used after any expression, not only after a selector, and they
+change the time for all the expression: its selectors and the function
+.Fn time .
+They have the highest precedence: in
+.Ql a + b offset 1h
+only
+.Ar b
+is moved, to move the addition it must be between parentheses.
+The offsets are added, and an offset moves the fixed times of all the
+.Ic at
+in its expression, also the ones inside another
+.Ic at :
+the time of an
+.Ic at
+is its fixed time less all the offsets around it.
+In
+.Ql (a at 300 + b) at 600 offset 1m
+the series of
+.Ar a
+are read at the time 240 and the ones of
+.Ar b
+at the time 540.
+.Pp
+Every element of an expression, a selector, a number or a function without
+arguments like
+.Fn time ,
+is evaluated in a time: the one of the step, or the fixed one of the nearest
+.Ic at
+around it, less all the offsets around it.
+If that time is before the epoch the element has no value, whatever it is,
+and the operations with it have no result:
+.Bl -bullet
+.It
+.Ql 5 offset 1h
+has no value in the steps of the first hour after the epoch.
+.It
+The time of what is inside an
+.Ic at
+does not depend on the step:
+.Ql metric at 2h offset 1h
+is the metric at the time 3600 in all the steps, also in the ones of that
+first hour.
+.It
+What is outside of the
+.Ic at
+is evaluated in the time of the step:
+.Ql (metric at 2h + 1) offset 1h
+has no value in the steps of the first hour, where the number does not have
+it, and
+.Ql (metric + 1) at 2h offset 1h
+has it in all of them.
+.It
+An
+.Ic at
+whose time is before the epoch only removes the value of what is evaluated
+in its time: in
+.Ql (a at 600 + b) at 5 offset 1m
+the series of
+.Fa a
+are read at the time 540, but
+.Fa b
+has no value and the sum has no result.
+.El
+.Ss Aggregation functions
+The aggregation functions reduce the series of a vector, for every step, to
+one value for every group of series.
+.Bd -literal -offset indent
+function (vector)
+function on (label, ...) (vector)
+function ignoring (label, ...) (vector)
+.Ed
+.Pp
+Without modifier all the series are one group, and the result is a series
+without labels.
+With
+.Ic on
+the groups are the series with the same values in the labels of the list,
+and with
+.Ic ignoring
+the series with the same values in all the labels but the ones of the list.
+The result has the labels of the groups.
+Here the name of the metric is a label like the other ones: with
+.Ic ignoring
+the series of two metrics are in different groups, and the result has their
+names, unless
+.Ql __name__
+is in the list.
+.Bl -tag -width "count_values(v, label)"
+.It Fn sum v , Fn avg v , Fn min v , Fn max v
+The sum, the average, the minimum and the maximum of the values.
+The minimum and the maximum are the ones of the values that are not
+.Ql NaN ,
+that is only their result if all the values are.
+.It Fn count v
+The number of series with a value.
+.It Fn group v
+The value 1.
+.It Fn stddev v , Fn stdvar v
+The population standard deviation and variance of the values.
+.It Fn quantile v q
+The quantile
+.Fa q ,
+from 0 to 1, of the values: 0.5 is the median, see the consolidation
+function
+.Ic quantile
+in
+.Sx Selectors .
+The values that are
+.Ql NaN
+are not used, like in
+.Fn min
+and
+.Fn max :
+the quantile 0 is the minimum and the quantile 1 the maximum, and the result
+is only
+.Ql NaN
+if all the values are.
+.It Fn topk v k , Fn bottomk v k
+The
+.Fa k
+series with the biggest, or the smallest, values of every group.
+The result are the series of the vector, with all their labels, and in a
+query with several steps the series selected can be different in every step.
+.It Fn count_values v label
+The number of series that have every different value.
+The result has one series for every value, with the value in the label
+.Fa label ,
+a string.
+It cannot be
+.Ql __name__ :
+a value is not the name of a metric.
+.El
+.Pp
+The second argument of
+.Fn quantile ,
+.Fn topk
+and
+.Fn bottomk
+must be a constant, see
+.Sx Constants :
+the quantile a number from 0 to 1, and
+.Fa k
+an integer greater than zero.
+Another value is an error.
+.Ss Projection of labels
+The function
+.Fn labels
+with the modifier
+.Ic on
+or
+.Ic ignoring
+changes the labels of the series of a vector without changing their values:
+.Bl -tag -width "labels ignoring (labels) (vector)"
+.It Ic labels on Po Ar labels Pc Pq Ar vector
+Only the labels of the list are kept.
+.It Ic labels ignoring Po Ar labels Pc Pq Ar vector
+The labels of the list are removed.
+.El
+.Pp
+The name of the metric is the label
+.Ql __name__ .
+The series are not grouped: the ones that have the same labels after it are
+joined if they are pieces of one series, without a value in the same step, and
+if not they are an error in the result of the query, but they can be the
+argument of an aggregation function, see
+.Sx Data model .
+.Pp
+The modifiers
+.Ic on
+and
+.Ic ignoring
+are always the ones of the function or of the operator that is before them:
+the groups of an aggregation, the matching of an operator or of a function of
+two vectors, and the labels of
+.Fn labels .
+In
+.Ql a + on (host) b
+they match the series of
+.Ar a
+and
+.Ar b
+by the label, and in
+.Ql a + labels on (host) (b)
+they remove the other labels of
+.Ar b .
+The function needs its modifier, and
+.Ic labels
+is not a reserved word: without it and the parentheses it is the name of a
+metric.
+.Ss Functions of a vector
+These functions are applied to every value of the vector.
+.Bl -tag -width "sinh(v), cosh(v), tanh(v)"
+.It Fn abs v
+The absolute value.
+.It Fn ceil v , Fn floor v
+The value rounded up or down to an integer.
+.It Fn round v nearest
+The value rounded to the nearest multiple of
+.Fa nearest ,
+a constant greater than zero that is 1 if it is not given.
+.It Fn sgn v
+The sign of the value: 1, 0 or -1.
+.It Fn sqrt v , Fn exp v
+The square root and the exponential.
+.It Fn ln v , Fn log2 v , Fn log10 v
+The natural, binary and decimal logarithms.
+.It Fn sin v , Fn cos v , Fn tan v
+The trigonometric functions, in radians.
+.It Fn asin v , Fn acos v , Fn atan v
+The inverse trigonometric functions.
+.It Fn sinh v , Fn cosh v , Fn tanh v
+The hyperbolic functions.
+.It Fn asinh v , Fn acosh v , Fn atanh v
+The inverse hyperbolic functions.
+.It Fn deg v , Fn rad v
+Radians converted to degrees, and degrees to radians.
+.El
+.Pp
+The following functions take the value as a time in seconds since the epoch,
+and return a part of its date in UTC.
+The time of the steps is given by
+.Fn time .
+A time before the epoch is a negative number.
+The result is
+.Ql NaN
+if the value is not a number or is farther than 2^53 milliseconds from the
+epoch, the limit of the durations.
+.Bl -tag -width "sinh(v), cosh(v), tanh(v)"
+.It Fn year v , Fn month v
+The year, and the month from 1 to 12.
+.It Fn day_of_month v
+The day of the month, from 1 to 31.
+.It Fn day_of_week v
+The day of the week, from 0, a Sunday, to 6.
+.It Fn day_of_year v
+The day of the year, from 1 to 366.
+.It Fn days_in_month v
+The number of days of the month, from 28 to 31.
+.It Fn hour v , Fn minute v
+The hour, from 0 to 23, and the minute, from 0 to 59.
+.El
+.Pp
+The function
+.Fn absent v
+is not applied to every series: its result is only one series, with the
+value 1 in the steps where the vector
+.Fa v
+has no series with a value, and no value in the other ones.
+The vector can be any expression:
+.Ql absent(metric{hostname="web1"})
+is the steps where the selector has no samples,
+.Ql absent(metric[5m])
+the ones without samples in the last 5 minutes, and
+.Ql absent(sum(metric))
+the ones where the sum has no value.
+The result does not have the name of a metric, its value is not a sample.
+If the vector is a selector it has the labels of its
+.Ic =
+matchers with only one value, to know what is absent; with any other
+expression it has no labels.
+A selector followed by
+.Ic offset ,
+.Ic at
+or a range of steps is still a selector, they do not change its series:
+.Ql absent(metric{hostname="web1"}[5m:])
+has the label
+.Ql hostname .
+A function or an operator over a selector is another expression:
+.Ql absent(metric{hostname="web1"} * 2)
+has no labels.
+.Pp
+Functions without arguments:
+.Bl -tag -width "sinh(v), cosh(v), tanh(v)"
+.It Fn time
+The time of every step, in seconds since the epoch.
+.It Fn pi
+The number pi.
+.It Fn start , Fn end
+The start and the end of the query, in seconds since the epoch: the same
+value in all the steps.
+They are the times of the first and of the last step of the query.
+The last step is the last one that is not after the end given to the query,
+that is later than
+.Fn end
+if it is not a number of steps after the start, and the interface used to
+send the query can move the start and the end given to multiples of the step.
+In a query for only one time both are that time.
+.It Fn range
+The length of the query in seconds, the same as
+.Ql end() - start() :
+zero in a query for only one time.
+.It Fn step
+The step of the query in seconds.
+Inside a range of steps it is still the step of the query, not its
+resolution.
+The range of a selector without range is the resolution there: inside
+.Ql [max(1h):30s]
+the selector
+.Ql metric[count]
+has a range of 30 seconds, and
+.Ql metric[count(step())]
+the step of the query.
+.El
+.Pp
+.Fn start ,
+.Fn end ,
+.Fn range
+and
+.Fn step
+are not changed by
+.Ic offset
+and
+.Ic at .
+With
+.Fn pi
+they are also valid inside a constant, see
+.Sx Constants .
+.Pp
+Functions of two numbers:
+.Bl -tag -width "sinh(v), cosh(v), tanh(v)"
+.It Fn max_of a b , Fn min_of a b
+The bigger and the smaller of the two numbers.
+A
+.Ql NaN
+is only the result if both are
+.Ql NaN ,
+like in the aggregations
+.Fn max
+and
+.Fn min .
+.El
+.Pp
+The arguments are numbers, not the series of a vector: expressions that
+never have labels, like a constant,
+.Fn time
+or an aggregation without labels, as in
+.Ql max_of(sum(metric), 1) .
+The result is a series without labels and without name, with a value in the
+steps where both arguments have one.
+To limit the values of the series of a vector there are
+.Fn clamp_min
+and
+.Fn clamp_max .
+The two functions are also valid inside a constant, with two constants.
+.Ss Functions of two vectors
+The series of the two arguments are matched like in an operator, see
+.Sx Matching of series ,
+and the functions accept the modifiers
+.Ic on
+and
+.Ic ignoring
+after their name.
+.Bl -tag -width "clamp(v, min, max)"
+.It Fn clamp_max v max
+The value of
+.Fa v
+limited to the value of
+.Fa max :
+the smaller of both.
+.It Fn clamp_min v min
+The value of
+.Fa v
+limited to the value of
+.Fa min :
+the bigger of both.
+.It Fn clamp v min max
+The same that
+.Fn clamp_max "clamp_min(v, min)" max .
+.It Fn atan2 y x
+The arc tangent of
+.Fa y Ns / Ns Fa x ,
+using the signs of both to find the quadrant.
+.It Fn fill v w
+The series of
+.Fa v
+with the steps where they have no value filled with the value of the series
+of
+.Fa w
+that matches them.
+The series of
+.Fa w
+without a match are added to the result.
+See
+.Sx Steps without value .
+.It Fn label_copy v w
+The series of
+.Fa v
+with the labels that they do not have of the series of
+.Fa w
+that matches them.
+The values and the name are not changed, and the series without a match are
+returned as they are.
+If the labels of the series of
+.Fa w
+change with the time, the result has one series for every set of labels.
+.El
+.Pp
+The limits of the
+.Fn clamp
+functions are vectors: they can be a number, that is applied to all the
+series, or the series of another metric.
+.Fn clamp
+has one modifier for its two limits: it is the one of the limit that has
+labels, and a limit that never has them, like a number, is applied to all
+the series without it.
+.Ql clamp on (host) (v, min, 100)
+is the same as
+.Ql clamp_max(clamp_min on (host) (v, min), 100) .
+.Pp
+A value that is
+.Ql NaN
+is not limited, it is still
+.Ql NaN ,
+and a limit that is
+.Ql NaN
+is not a limit: the result is
+.Ql NaN
+too.
+This is different from
+.Fn max_of
+and
+.Fn min_of ,
+that return the other number, see
+.Sx The value NaN .
+.Pp
+With a modifier the first argument of these functions is the one that can
+have several series for one series of the other argument: there is no
+.Ic group_right
+in a function, the arguments are written in that order.
+Their result is the first argument with its values limited: it has its name,
+like the left operand of a comparison.
+The name of the result of
+.Fn atan2
+is the one of an arithmetic operator.
+.Ss Functions of labels
+.Bl -tag -width "label_set(v, label, value)"
+.It Fn label_set v label value
+Set the label to the value in all the series.
+An empty value removes the label.
+.It Fn label_replace v dst replacement src regex
+Match the regular expression
+.Fa regex
+with the value of the label
+.Fa src ,
+and if it matches set the label
+.Fa dst
+to
+.Fa replacement ,
+where
+.Ql $1 ,
+.Ql $2 ,
+\&... are the groups of the regular expression and
+.Ql $0
+all the value.
+A group followed by a letter, a digit or an underscore is written
+.Ql ${1} ,
+and a
+.Ql $
+is written
+.Ql $$ .
+A reference to a group that the regular expression does not have is an
+error.
+.It Fn label_join v dst separator src ...
+Set the label
+.Fa dst
+to the values of the labels
+.Fa src
+joined with the separator.
+At least one label
+.Fa src
+is needed.
+.El
+.Pp
+The names of the labels and the values are strings.
+The name of the metric is the label
+.Ql __name__ :
+these functions can change or remove it.
+The new name must be a valid name of a metric, an identifier, or empty to
+remove it: another value is an error, found when the query is checked in
+.Fn label_set
+and when it is evaluated in
+.Fn label_replace
+and
+.Fn label_join ,
+where it depends on the labels of every series.
+To remove labels, or to keep only some of them, see
+.Sx Projection of labels ,
+and to add the labels of another metric the function
+.Fn label_copy .
+.Ss Ranges of steps
+The brackets of a selector consolidate the samples of a series.
+With a colon after what the brackets of a selector have, the function and
+its range, they can follow any expression and they consolidate its values:
+.Bd -literal -offset indent
+expression[function(range):resolution]
+.Ed
+.Pp
+The resolution is not an argument of the function: it is written after the
+colon, outside of its parentheses.
+.Pp
+The consolidation function is applied, for every step, to the values that
+the expression has in the window
+.Pq time - range, time :
+the same as a selector does with the samples of its range, but with the
+result of an expression, that has no samples.
+.Bl -bullet
+.It
+The expression is evaluated every
+.Ar resolution ,
+in the times that are multiples of it: the result does not depend on the
+start or on the step of the query.
+.Ql sum(metric)[max(1h):1m]
+is the maximum of the sum in the last hour, with the sum calculated every
+minute.
+The selectors of the expression that have no range use the resolution as
+their range, not the step of the query: in
+.Ql sum(metric[rate])[max(1h):1m]
+the rate is the one of every minute.
+If the resolution is smaller than the interval of a series the range of its
+selector is that interval, and its samples are in several steps, see
+.Sx Selectors :
+with a series stored every minute
+.Ql metric[count(10m):30s]
+is 20, the steps with a value, and
+.Ql metric[increase][sum(10m):30s]
+is two times the increase of the 10 minutes.
+.It
+Without resolution, with only the colon, the expression is evaluated in the
+steps of the query and in the ones before its start that are inside the
+window:
+.Ql sum(metric)[max(1h):] .
+The result depends then on the step of the query.
+.It
+Without function the consolidation function is the default one of the query:
+.Ql sum(metric)[1h:] .
+.It
+The functions with a parameter have it before the range, like in a selector:
+.Ql sum(metric)[quantile(0.9)(1h):1m] .
+.It
+The range and the resolution are constants greater than zero, see
+.Sx Constants .
+The range can have
+.Fn start ,
+.Fn end ,
+.Fn step
+and
+.Fn range ,
+like the one of a selector:
+.Ql sum(metric)[max(10 * step()):]
+is the maximum of the last ten steps of the query, whatever its step is.
+The resolution cannot have them: with a resolution the steps are its
+multiples, that do not depend on the query, and to use the steps of the query
+it is not written.
+.El
+.Pp
+The colon is the difference between the samples and the steps, also after a
+selector:
+.Ql metric[count(5m)]
+is the number of samples of the last 5 minutes, and
+.Ql metric[count(5m):]
+the number of steps of the query in that time where the metric has a value.
+Brackets without colon are only valid right after a selector: after another
+expression, or after a selector between parentheses or followed by
+.Ic offset
+or
+.Ic at ,
+they are an error.
+.Pp
+The brackets are of the expression that they follow, like
+.Ic offset
+and
+.Ic at :
+in
+.Ql a + b[max(5m):]
+they are the ones of
+.Ar b ,
+for the sum they are written
+.Ql (a + b)[max(5m):] .
+.Ss Constants
+Some elements of the language are not data, they must have the same value in
+all the steps: the range of a selector, an
+.Ic offset ,
+the time of
+.Ic at
+and some arguments of functions, like the number of series of
+.Fn topk .
+They are
+.Em constants :
+numbers and durations with the arithmetic operators, the signs and
+parentheses.
+A duration is its number of seconds,
+.Ql 2 * 1m
+and
+.Ql 60 + 1m
+are both 120.
+.Pp
+A constant is written without parentheses where the syntax says where it
+ends, and between parentheses where it would be taken as part of the
+expression that follows:
+.Bl -tag -width "range of a selector"
+.It range of a selector
+The constant until the end of the brackets,
+.Ql metric[2 * 1m] ,
+or between the parentheses after the consolidation function:
+.Ql metric[rate(2 * 1m)] .
+.It parameter of a consolidation function
+Between parentheses after the name of the function, before the range:
+.Ql metric[quantile(1/2)(5m)] .
+.It Ic offset No and Ic at
+A number, a duration or a function of a constant, that say where they end,
+or a constant between parentheses:
+.Ql metric offset 1h ,
+.Ql metric offset range() ,
+.Ql metric at end() ,
+.Ql metric offset (2 * 30m) ,
+.Ql metric at (end() - 1h) .
+Without the parentheses
+.Ql metric offset 2 * 30m
+is the metric of 2 seconds before multiplied by 1800, and
+.Ql metric at end() - 1h
+the metric at the end of the query less 3600.
+The same is valid after both, with a sign before it.
+.It argument of a function
+An expression with only numbers:
+.Ql topk(metric, 2 + 1) .
+.El
+.Pp
+A constant can also have the functions without arguments whose value is the
+same in all the steps:
+.Fn pi ,
+and the values of the query:
+.Bl -tag -width "start(), end()" -compact -offset indent
+.It Fn start , Fn end
+the start and the end of the query, in seconds since the epoch: the times of
+its first and of its last step.
+.It Fn range
+the length of the query in seconds, the same as
+.Ql end() - start() .
+.It Fn step
+the step of the query in seconds.
+.El
+.Pp
+.Ql metric[rate(range())]
+is, in every step, the rate in a range of the length of the query that ends
+in the step: in the last step it is the rate in all the time of the query,
+and
+.Ql metric[rate(range())] at end()
+has that value in all the steps.
+.Ql metric offset (range())
+is the metric in the time of the same length before the query, and
+.Ql metric[rate(4 * step())]
+the rate in a range of four steps, whatever the step of the query is.
+.Pp
+And the functions of two constants
+.Fn max_of a b
+and
+.Fn min_of a b ,
+the bigger and the smaller of them:
+.Ql metric[rate(max_of(4 * step(), 1m))]
+is the rate in four steps, but never in less than one minute.
+.Pp
+In a query for only one time
+.Fn start
+and
+.Fn end
+are that time and
+.Fn range
+is zero: it is a valid offset, the metric is not moved, but not a valid
+range, and the query fails.
+.Ql metric[rate(max_of(range(), 5m))]
+is valid in both kinds of queries.
+The function
+.Fn time
+is not a constant, it has a different value in every step, and the other
+functions are not constants either.
+.Pp
+The value of a constant with
+.Fn start ,
+.Fn end ,
+.Fn step
+or
+.Fn range
+is only known when the query is evaluated: if it is not a valid range, offset
+or time the query fails then, and not when it is checked.
+They are valid in the range of a selector, in the range of a range of steps,
+after
+.Ic offset
+and after
+.Ic at :
+.Ql sum(metric)[avg(4 * step()):]
+is the average of the last four steps of the query.
+They are not valid in the other constants, whose values are checked with the
+query: the parameter of a consolidation function, the arguments of functions
+that must be constants and the resolution of a range of steps, that says
+which steps the range has and does not depend on the query.
+.Ss Histograms
+A histogram is the distribution of some observations, like the durations of
+the requests of a server.
+It is stored as a metric with one series for every
+.Em bucket ,
+that has the label
+.Ql le
+(less or equal) with the upper limit of the bucket.
+The value of the series is a counter of the observations that are less than
+or equal to that limit: every bucket also counts the observations of the
+buckets with a smaller limit, and the bucket
+.Ql +Inf
+counts all of them.
+As the buckets are counters, they are consolidated with
+.Ic increase
+or
+.Ic rate
+to have the observations of a range, and not the ones since the program
+started:
+.Bd -literal -offset indent
+http_request_duration_seconds_bucket[increase(5m)]
+
+http_request_duration_seconds_bucket{le="0.1"}    4700
+http_request_duration_seconds_bucket{le="0.5"}    4950
+http_request_duration_seconds_bucket{le="1"}      4990
+http_request_duration_seconds_bucket{le="+Inf"}   5000
+.Ed
+.Pp
+Of the 5000 requests of the last 5 minutes, 4700 took 0.1 seconds or less,
+4950 took 0.5 seconds or less, and 10 took more than one second.
+The function
+.Fn histogram_quantile
+calculates from the buckets the value that a fraction of the observations
+does not exceed, see the consolidation function
+.Ic quantile
+in
+.Sx Selectors .
+Here 99% of the requests took 0.5 seconds or less:
+.Bd -literal -offset indent
+histogram_quantile(http_request_duration_seconds_bucket[rate(5m)],
+                   0.99)
+
+http_request_duration_seconds_bucket   0.5
+.Ed
+.Pp
+The result is an estimate: the observations are not stored, only how many of
+them are in every bucket.
+.Bl -tag -width "histogram_quantile(v, q)"
+.It Fn histogram_quantile v q
+The quantile
+.Fa q ,
+a constant from 0 to 1, of the histograms of the vector.
+A histogram is the group of series with the same labels except
+.Ql le ,
+that has the upper limit of every bucket.
+The values are the cumulative counts of the buckets, and the quantile is
+calculated with a linear interpolation inside the bucket.
+The quantile 0 is the lower limit of the first bucket that has observations.
+.Pp
+The histograms are the groups of an aggregation with
+.Ic ignoring (le) ,
+see
+.Sx Aggregation functions :
+the result has one series for every histogram, with its labels except
+.Ql le
+and with the name of the metric, that is a label like the other ones.
+Two metrics with the same labels are two histograms.
+.Pp
+The buckets of a histogram with the same limit are added, to be only one:
+the limit is a number that can be written in several ways, like
+.Ql 1
+and
+.Ql 1.0 .
+Then the series of two histograms that have the same labels, for example
+after removing the label that makes them different with
+.Fn labels ,
+are one histogram with the sum of their buckets, the same as
+.Ql sum on (le) (vector)
+has.
+.El
+.Ss The name of the metric
+The name of a metric is the label
+.Ql __name__ .
+It is kept by the functions of a vector and by the operations with a number,
+that change the values of a metric but not what it is: the result of
+.Ql system_load_1m * 100
+and of
+.Ql 100 * system_load_1m
+has the name
+.Ql system_load_1m .
+.Pp
+The name of the result of an operation between two vectors does not depend
+on the order of the operands, on their labels or on the modifiers
+.Ic on , ignoring , group_left
+and
+.Ic group_right ,
+that only say how the series are matched and which labels the result has:
+.Bl -bullet
+.It
+An arithmetic operator between two series with name, two metrics, is not any
+of them: the result has no name.
+.Ql system_load_1m / system_cpu_count
+and
+.Ql system_cpu_count / system_load_1m
+have the same series, without name.
+.It
+When only one of the two series has a name the result keeps it.
+A number, the time, the result of an aggregation or of another operation
+between two metrics have no name, in any side.
+.It
+A comparison is a filter and returns samples of its left operand, with its
+name, and with
+.Ic bool
+its result has no name.
+.It
+.Fn clamp_min
+and
+.Fn clamp_max
+return their first argument, with its name.
+.El
+.Pp
+Two metrics with the same labels are different series only by their name:
+the result of an operation of both of them with a third metric has two
+series with the same labels, that is an error in the result of a query but
+not in the argument of a function that groups them, like
+.Ql sum on (hostname) ({__name__=~"a|b"} * c) .
+To do an operation with several metrics at the same time and to keep their
+names, the name is removed from the other operand:
+.Ql {__name__=~"a|b"} * labels ignoring (__name__) (c) .
+.Pp
+An operation of several metrics with themselves, every series with the same
+series of another time or of another expression, cannot be written like
+this: the name is not used to match the series, a series of
+.Ar a
+matches the ones of
+.Ar a
+and of
+.Ar b
+with its labels, and the result of an arithmetic operator between two
+metrics has no name.
+The name is copied to a label in both operands with
+.Fn label_replace :
+it is then a label like the other ones, that matches the series and that is
+in the result.
+.Bd -literal -offset indent
+label_replace({__name__=~"a|b"}, "metric", "$1", "__name__", "(.*)")
+  / label_replace({__name__=~"a|b"} offset 1d,
+                  "metric", "$1", "__name__", "(.*)")
+.Ed
+.Pp
+The difference between the value of a series and an older one does not need
+it: it is the consolidation function
+.Ic delta ,
+that keeps the name, as in
+.Ql {__name__=~"a|b"}[delta(1d)] .
+.Pp
+.Fn histogram_quantile
+keeps the name of the metric of the buckets, like an aggregation with
+.Ic ignoring (le) .
+.Pp
+The name is removed like any other label: by an aggregation or a projection
+that does not keep it, or with
+.Fn label_set ,
+that also sets it.
+.Ss Steps without value
+A series has no value in the steps where there are no samples to
+consolidate, or where an operation has no result.
+This is different from a value of zero, and it is kept by the operations:
+the sum of a value and no value is no value, and
+.Ql count(vector)
+has no value, not zero, when the vector has no series.
+.Pp
+To give a value to these steps:
+.Bl -tag -width "v[last(range):]"
+.It Fn fill v w
+Fill the steps without value of every series.
+With a number as
+.Fa w
+all the series are filled with it, and if there are no series the result is
+the number.
+A series without values in all the steps of the query is not in the vector,
+and it cannot be filled if
+.Fa w
+does not have a series for it.
+.It Ar v Ic or Ar w
+Add the series of
+.Fa w
+in the steps where
+.Fa v
+has no series that matches.
+The series of
+.Fa v
+are not changed: their steps without value are not filled.
+.It Ar v Ns Ic [last( Ns Ar range Ns Ic ):]
+Fill the steps without value with the last value of the series inside the
+range, see
+.Sx Ranges of steps .
+.It Fn absent v
+The value 1 in the steps where
+.Fa v
+has no series, see
+.Sx Functions of a vector .
+It is the same as
+.Ql 1 unless Ar v ,
+with the labels of the matchers of a selector, also when it is followed by
+.Ic offset ,
+.Ic at
+or a range of steps.
+.El
+.Ss The value NaN
+.Ql NaN
+is the result of an operation that has no number as result, like
+.Ql 0 / 0
+or the logarithm of a negative number, and it can also be the value of a
+sample.
+It is a value, not a step without value: the series has a sample in that
+step.
+.Fn fill
+does not replace it,
+.Fn absent
+does not see the series as absent, and
+.Ic or
+does not add the series of its other side there.
+.Pp
+What every operation does with it follows from what the operation is:
+.Bl -tag -width "comparison"
+.It calculation
+The result of a calculation with a value that is not known is not known
+either: it is
+.Ql NaN .
+This is the case of the arithmetic operators, the functions of a vector, the
+aggregations
+.Fn sum ,
+.Fn avg ,
+.Fn stddev
+and
+.Fn stdvar ,
+and the consolidation functions
+.Ic sum , avg , stddev , stdvar , deriv , predict_linear , increase
+and
+.Ic rate
+when one of the samples that they use is
+.Ql NaN .
+.Fn clamp_min ,
+.Fn clamp_max
+and
+.Fn clamp
+are here too: they limit a value, they do not choose one.
+.It selection
+The operations that choose one of the values choose between the ones that
+are numbers, and their result is only
+.Ql NaN
+if all the values are.
+This is the case of
+.Fn min ,
+.Fn max
+and
+.Fn quantile ,
+as aggregations and as consolidation functions, of
+.Ic mad ,
+and of
+.Fn max_of
+and
+.Fn min_of .
+.Fn topk
+and
+.Fn bottomk
+only return a series with
+.Ql NaN
+when the group has less than
+.Fa k
+series with a number.
+.It comparison
+A comparison with
+.Ql NaN
+is false, also
+.Ql NaN == NaN :
+only
+.Ic !=
+is true.
+Then a filter with another operator never returns the samples that are
+.Ql NaN ,
+and one with
+.Ic !=
+returns all of them:
+.Ql vector == vector
+removes them and
+.Ql vector != vector
+returns only them.
+.It count
+It is a value to count:
+.Fn count
+counts the series,
+.Ic count
+the samples and
+.Fn count_values
+has a series with the value
+.Ql NaN
+in its label.
+For
+.Ic changes
+a
+.Ql NaN
+after a number, or a number after it, is a change, and a
+.Ql NaN
+after another one is not.
+.El
+.Pp
+The functions that only use some samples of the range, like
+.Ic last , delta
+and
+.Ic idelta ,
+are
+.Ql NaN
+when one of those samples is.
+.Ss Limits
+A duration cannot be longer than 2^53 milliseconds, about 285000 years,
+and the time of
+.Ic at
+cannot be later than that after the epoch.
+A number that does not fit in a double precision floating point number is
+an error, the infinite is written
+.Ql Inf .
+A query cannot have more than 4096 bytes, its expression more than 256
+nested levels, a function more than 64 arguments, and its evaluation more
+than 1000000 steps or more than 4000000
+values, series by steps, in memory at the same time.
+The evaluation of a query cannot take more than 30 seconds, if another time
+was not configured in the database: the values in memory limit the memory of
+a query, not its work, that is the steps by the samples or the steps of the
+range of every one of them.
+The memory that an operator needs to match the series of its operands, the
+state of the groups of an aggregation and the points of a range of steps,
+with the copy of them that quantile and mad sort, are
+counted with the values, as the values that fit in them.
+A level is an operand of an operator or an argument of a function: a chain
+of left associative operators, like
+.Ql a + b - c + d ,
+is one level however long it is, while each operator of a chain of
+.Ql ^ ,
+that is right associative, and each unary operator adds one.
+.Sh EXAMPLES
+The free memory of the hosts whose name starts with
+.Ql web :
+.Bd -literal -offset indent
+system_memory_free_bytes{hostname=~"web.*"}
+.Ed
+.Pp
+The used space of the filesystems that are not temporary, in gigabytes:
+.Bd -literal -offset indent
+system_df_used_bytes{fstype!~"tmpfs|devtmpfs"} / 1024 ^ 3
+.Ed
+.Pp
+The part of the time, from 0 to 1, that every CPU was not idle in the last 5
+minutes:
+.Bd -literal -offset indent
+1 - system_cpu_usage_seconds_total{state="idle"}[rate(5m)]
+.Ed
+.Pp
+The bytes received per second by every host, in all its interfaces:
+.Bd -literal -offset indent
+sum on (hostname) (system_interface_rx_bytes_total[rate(5m)])
+.Ed
+.Pp
+The maximum load of every host in every step of the query, instead of the
+last value: the function is applied to the samples of every step.
+.Bd -literal -offset indent
+system_load_1m[max]
+.Ed
+.Pp
+The part of the CPU time of every host in every state.
+The total of every host has only the label
+.Ql hostname ,
+and it matches all the series of that host:
+.Bd -literal -offset indent
+system_cpu_usage_seconds_total[rate(5m)]
+  / sum on (hostname) (system_cpu_usage_seconds_total[rate(5m)])
+.Ed
+.Pp
+The load of the hosts per CPU.
+The two metrics have the same labels:
+.Bd -literal -offset indent
+system_load_1m / system_cpu_count
+.Ed
+.Pp
+The filesystems with less than 10% of free space.
+The sum of the two metrics has no name, and the result is the fraction of
+free space with the name of the metric that is divided:
+.Bd -literal -offset indent
+system_df_free_bytes
+  / (system_df_free_bytes + system_df_used_bytes) < 0.1
+.Ed
+.Pp
+The 3 filesystems with more used space of every host:
+.Bd -literal -offset indent
+topk on (hostname) (system_df_used_bytes, 3)
+.Ed
+.Pp
+The hosts with a load higher than the number of their CPUs and less than 512
+megabytes of available memory.
+The second condition is only checked, its values are not in the result:
+.Bd -literal -offset indent
+system_load_5m > system_cpu_count
+  and system_memory_available_bytes < 512 * 1024 ^ 2
+.Ed
+.Pp
+The increase of the used space of every filesystem since yesterday:
+.Bd -literal -offset indent
+system_df_used_bytes - system_df_used_bytes offset 1d
+.Ed
+.Pp
+The used memory of all the hosts compared with the one of a week ago.
+The offset is of all the expression between parentheses:
+.Bd -literal -offset indent
+sum(system_memory_used_bytes)
+  / (sum(system_memory_used_bytes) offset 1w)
+.Ed
+.Pp
+The used and the free space of every filesystem divided by the ones of
+yesterday, the two metrics in one query.
+The name of a metric is not used to match the series: it is copied to the
+label
+.Ql metric ,
+with the values
+.Ql used
+and
+.Ql free ,
+in both operands:
+.Bd -literal -offset indent
+label_replace({__name__=~"system_df_(used|free)_bytes"},
+              "metric", "$1", "__name__", "system_df_(.*)_bytes")
+  / label_replace({__name__=~"system_df_(used|free)_bytes"} offset 1d,
+                  "metric", "$1", "__name__", "system_df_(.*)_bytes")
+.Ed
+.Pp
+The change of the used space of every filesystem since the start of the
+query:
+.Bd -literal -offset indent
+system_df_used_bytes - system_df_used_bytes at start()
+.Ed
+.Pp
+The days until every filesystem is full, if it continues to grow like in the
+last 6 hours:
+.Bd -literal -offset indent
+system_df_free_bytes
+  / (system_df_used_bytes[deriv(6h)] > 0) / 86400
+.Ed
+.Pp
+The average of the last 15 minutes of the received bytes per second of all
+the interfaces.
+The range of steps, with the colon, is applied to the result of an
+expression, evaluated here every minute:
+.Bd -literal -offset indent
+sum(system_interface_rx_bytes_total[rate(1m)])[avg(15m):1m]
+.Ed
+.Pp
+The received bytes per second of every interface, with 0 in the steps
+without samples:
+.Bd -literal -offset indent
+fill(system_interface_rx_bytes_total[rate(1m)], 0)
+.Ed
+.Pp
+The series of a metric that have no samples in the last 2 minutes, with the
+seconds since their last sample:
+.Bd -literal -offset indent
+time() - system_uptime_seconds[timestamp(1h)] > 120
+.Ed
+.Pp
+An alert when a host does not send a metric:
+.Bd -literal -offset indent
+absent(system_uptime_seconds{hostname="web1"}[5m])
+.Ed
+.Pp
+The load of every host with the version of its kernel as a label.
+The series of
+.Ql system_uname_info
+have the label
+.Ql hostname
+and the ones that describe the system:
+.Bd -literal -offset indent
+label_copy(system_load_1m,
+           labels on (hostname, release) (system_uname_info))
+.Ed
+.Pp
+The used memory limited to a value for every host, taken from another
+metric with the same labels, and to a fixed value:
+.Bd -literal -offset indent
+clamp_max(system_memory_used_bytes, system_memory_total_bytes)
+clamp_max(system_memory_used_bytes, 64 * 1024 ^ 3)
+.Ed
+.Pp
+The used space of the filesystems without the name of the metric and the
+label of the device:
+.Bd -literal -offset indent
+labels ignoring (__name__, device) (system_df_used_bytes)
+.Ed
+.Pp
+The hour of the day, in UTC, of every step:
+.Bd -literal -offset indent
+hour(time())
+.Ed
+.Sh DIAGNOSTICS
+A query is checked before it is evaluated: its syntax, the number and the
+type of the arguments of the functions, the arguments that must be constants,
+the names of the labels given as strings, the regular expressions and the
+selectors.
+A constant with a value that is not valid, like a quantile that is not
+between 0 and 1, is also an error and not a result.
+The error has a message and the position in the query, with the first and
+the last line and column, of the element that is wrong.
+.Pp
+Other errors are found when the query is evaluated, like two series with the
+same name and labels in the result, a series that matches more than one
+series in an operation, or a query that exceeds the limits.
+.Sh "SEE ALSO"
+.Xr ncollectd 1 ,
+.Xr ncollectd.conf 5 ,
+.Xr regex 7

@@ -1,0 +1,592 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the name of the metrics and the labels of the results.
+#
+# The name of a metric is the label __name__, a label like the other ones. It
+# is kept by the functions and by the operations with a number, that change
+# the values of a metric, and by the filters, that return samples of their
+# left operand. An operation between two metrics is not any of them: its
+# result has no name. To remove or to change it there are the projection of
+# labels, labels on (labels) (vector) and labels ignoring (labels) (vector),
+# and the functions label_set, label_replace and label_join.
+
+load 1m
+  mem{host="a"} 1+1x10
+  mem{host="b"} 10x10
+  limit{host="a"} 4x10
+  limit{host="b"} 20x10
+  cpu{host="a",mode="user"} 0+10x10
+  cpu{host="a",mode="sys"} 0+5x10
+
+# The selectors and their consolidation functions.
+eval instant at 5m mem
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m mem[max(5m)]
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m cpu[rate(5m)]
+  cpu{host="a",mode="sys"} 0.08333333333333333
+  cpu{host="a",mode="user"} 0.16666666666666666
+
+# The operators with a number.
+eval instant at 5m -mem
+  mem{host="a"} -6
+  mem{host="b"} -10
+
+eval instant at 5m mem * 2
+  mem{host="a"} 12
+  mem{host="b"} 20
+
+eval instant at 5m 2 * mem
+  mem{host="a"} 12
+  mem{host="b"} 20
+
+eval instant at 5m mem > 7
+  mem{host="b"} 10
+
+eval instant at 5m mem > bool 7
+  {host="a"} 0
+  {host="b"} 1
+
+# The functions.
+eval instant at 5m abs(mem)
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m clamp_max(mem, 7)
+  mem{host="a"} 6
+  mem{host="b"} 7
+
+eval instant at 5m mem[max(2m):]
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m mem[timestamp(5m)]
+  mem{host="a"} 300
+  mem{host="b"} 300
+
+# Two metrics with the same labels are different series: there are no
+# series with the same labels in the result.
+eval instant at 5m abs({__name__=~"mem|limit"})
+  mem{host="a"} 6
+  mem{host="b"} 10
+  limit{host="a"} 4
+  limit{host="b"} 20
+
+eval instant at 5m {__name__=~"mem|limit"} + 1
+  mem{host="a"} 7
+  mem{host="b"} 11
+  limit{host="a"} 5
+  limit{host="b"} 21
+
+# Between two vectors the series are matched by their labels, without the
+# name. The result of an operation between two metrics has no name, in any
+# order of the operands.
+eval instant at 5m mem / limit
+  {host="a"} 1.5
+  {host="b"} 0.5
+
+eval instant at 5m limit / mem
+  {host="a"} 0.6666666666666666
+  {host="b"} 2
+
+# With on and ignoring the name is the same: the modifiers only say how the
+# series are matched.
+eval instant at 5m mem / on (host) limit
+  {host="a"} 1.5
+  {host="b"} 0.5
+
+eval instant at 5m mem + on (__name__, host) mem
+  {host="a"} 12
+  {host="b"} 20
+
+eval instant at 5m mem + on (__name__, host) limit
+
+eval instant at 5m cpu{mode="user"} / ignoring (mode) mem
+  {host="a",mode="user"} 8.333333333333334
+
+# The name is never used to match: in the list of ignoring it would do
+# nothing, it is an error. Only on (__name__, ...) uses the name.
+eval_fail instant at 5m cpu{mode="user"} / ignoring (__name__, mode) mem
+  error the modifier 'ignoring' of operator '/' cannot have __name__: the name of the metric is never used to match the series, only on (__name__, ...) uses it. To remove the name of an operand: labels ignoring (__name__) (<vector>)
+  at 1:1-1:48
+
+eval_fail instant at 5m mem + ignoring (__name__) limit
+  error the modifier 'ignoring' of operator '+' cannot have __name__
+
+eval_fail instant at 5m mem > bool ignoring (host, __name__) group_right limit
+  error the modifier 'ignoring' of operator '>' cannot have __name__
+
+eval_fail instant at 5m mem and ignoring (__name__) limit
+  error the modifier 'ignoring' of operator 'and' cannot have __name__
+
+eval_fail instant at 5m mem or ignoring (__name__) limit
+  error the modifier 'ignoring' of operator 'or' cannot have __name__
+
+# The same in the functions of two vectors.
+eval_fail instant at 5m clamp_max ignoring (__name__) (mem, limit)
+  error the modifier 'ignoring' of function 'clamp_max' cannot have __name__
+
+eval_fail instant at 5m clamp ignoring (__name__) (mem, limit, limit)
+  error the modifier 'ignoring' of function 'clamp' cannot have __name__
+
+eval_fail instant at 5m atan2 ignoring (__name__) (mem, limit)
+  error the modifier 'ignoring' of function 'atan2' cannot have __name__
+
+eval_fail instant at 5m fill ignoring (__name__) (mem, limit)
+  error the modifier 'ignoring' of function 'fill' cannot have __name__
+
+eval_fail instant at 5m label_copy ignoring (mode, __name__) (mem, cpu)
+  error the modifier 'ignoring' of function 'label_copy' cannot have __name__
+
+# With on the name is a label of the matching, and in an aggregation and in
+# a projection it is a label in both lists.
+eval instant at 5m mem + on (__name__, host) mem
+  {host="a"} 12
+  {host="b"} 20
+
+eval instant at 5m sum ignoring (__name__, host) (mem)
+  {} 16
+
+eval instant at 5m labels ignoring (__name__) (mem)
+  {host="a"} 6
+  {host="b"} 10
+
+# The labels are the ones of the "many" side: the left one, or the right one
+# with group_right.
+eval instant at 5m cpu / on (host) mem
+  {host="a",mode="sys"} 4.166666666666667
+  {host="a",mode="user"} 8.333333333333334
+
+eval instant at 5m mem / on (host) group_right cpu
+  {host="a",mode="sys"} 0.24
+  {host="a",mode="user"} 0.12
+
+# The aggregations: the name is a label like the other ones.
+eval instant at 5m sum(mem)
+  {} 16
+
+eval instant at 5m sum on (host) (cpu)
+  {host="a"} 75
+
+eval instant at 5m sum on (__name__) (mem)
+  mem{} 16
+
+eval instant at 5m sum ignoring (mode) (cpu)
+  cpu{host="a"} 75
+
+eval instant at 5m sum ignoring (__name__, mode) (cpu)
+  {host="a"} 75
+
+# Two metrics are two groups if the name is one of the labels of the groups.
+eval instant at 5m sum ignoring (host) ({__name__=~"mem|limit"})
+  mem{} 16
+  limit{} 24
+
+eval instant at 5m sum ignoring (__name__, host) ({__name__=~"mem|limit"})
+  {} 40
+
+eval instant at 5m sum on (host) ({__name__=~"mem|limit"})
+  {host="a"} 10
+  {host="b"} 30
+
+eval instant at 5m topk(mem, 1)
+  mem{host="b"} 10
+
+# The projection of the labels of a vector is the function labels with a
+# modifier: with on only the labels of the list are kept, with ignoring the
+# labels of the list are removed.
+eval instant at 5m labels ignoring (__name__) (mem)
+  {host="a"} 6
+  {host="b"} 10
+
+eval instant at 5m labels on (host) (mem)
+  {host="a"} 6
+  {host="b"} 10
+
+eval instant at 5m labels on (__name__) (mem{host="a"})
+  mem{} 6
+
+eval instant at 5m labels on () (mem{host="a"})
+  {} 6
+
+eval instant at 5m labels ignoring () (mem)
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m labels ignoring (mode) (cpu{mode="user"})
+  cpu{host="a"} 50
+
+eval instant at 5m labels ignoring (mode, nonexistent, __name__) (cpu{mode="user"})
+  {host="a"} 50
+
+# Inside expressions.
+eval instant at 5m labels ignoring (__name__) (mem) + 1
+  {host="a"} 7
+  {host="b"} 11
+
+eval instant at 5m abs(labels ignoring (__name__) (mem[max(5m)]))
+  {host="a"} 6
+  {host="b"} 10
+
+eval instant at 5m labels ignoring (__name__) (mem / limit)
+  {host="a"} 1.5
+  {host="b"} 0.5
+
+eval range from 4m to 5m step 1m labels on (host) (mem)
+  {host="a"} 5 6
+  {host="b"} 10 10
+
+# The projection does not group the series: series with the same labels are
+# only valid as the argument of a function that groups them.
+eval_fail instant at 5m labels on (host) (cpu)
+  error vector cannot contain metrics with the same labelset
+
+eval instant at 5m sum(labels on (host) (cpu))
+  {} 75
+
+eval instant at 5m sum on (host) (labels on (host) (cpu))
+  {host="a"} 75
+
+eval instant at 5m max(labels ignoring (__name__) ({__name__=~"mem|limit"}))
+  {} 20
+
+# on and ignoring are always the modifier of the function or the operator
+# before them: after an operator they are its matching, after labels the
+# projection of its argument.
+eval instant at 5m mem + on (host) (limit)
+  {host="a"} 10
+  {host="b"} 30
+
+eval instant at 5m mem + on (host) limit
+  {host="a"} 10
+  {host="b"} 30
+
+eval instant at 5m mem + labels on (host) (limit)
+  mem{host="a"} 10
+  mem{host="b"} 30
+
+eval instant at 5m mem + (labels on (host) (limit))
+  mem{host="a"} 10
+  mem{host="b"} 30
+
+eval instant at 5m mem + on (host) labels on (host) (limit)
+  mem{host="a"} 10
+  mem{host="b"} 30
+
+# Without the name of a function they are nothing.
+eval_fail instant at 5m on (host) (mem)
+  error syntax error
+
+eval_fail instant at 5m ignoring (__name__) (mem)
+  error syntax error
+
+eval_fail instant at 5m mem + (on (host) (limit))
+  error syntax error
+
+eval_fail instant at 5m sum(on (host) (mem))
+  error syntax error
+
+# The function needs its modifier.
+eval_fail instant at 5m labels(mem)
+  error function 'labels' needs the modifier on or ignoring with the labels: labels on (<labels>) (<vector>)
+  at 1:1-1:6
+
+eval_fail instant at 5m labels()
+  error function 'labels' needs the modifier on or ignoring
+
+# labels is not a reserved word: it is the name of a metric and of a label.
+eval instant at 5m labels
+
+eval instant at 5m labels{host="a"} + 1
+
+eval instant at 5m sum on (labels) (mem)
+  {} 16
+
+eval instant at 5m labels on (labels) (mem{host="a"})
+  {} 6
+
+eval instant at 5m labels on (host) (mem) + limit
+  limit{host="a"} 10
+  limit{host="b"} 30
+
+# After the name of a function they are the modifier of the function.
+eval instant at 5m sum on (host) (mem)
+  {host="a"} 6
+  {host="b"} 10
+
+eval_fail instant at 5m labels on (host) mem
+  error syntax error
+
+eval_fail instant at 5m labels on (host) (mem, limit)
+  error wrong number of arguments for function 'labels': expected 1, got 2
+
+eval_fail instant at 5m labels ignoring (host) ("mem")
+  error invalid type for the argument 1 of function 'labels': expected vector, got string
+
+# label_set(vector, "label", "value") sets a label, an empty value removes it.
+eval instant at 5m label_set(mem, "__name__", "memory")
+  memory{host="a"} 6
+  memory{host="b"} 10
+
+eval instant at 5m label_set(cpu[rate(5m)], "__name__", "cpu_rate")
+  cpu_rate{host="a",mode="sys"} 0.08333333333333333
+  cpu_rate{host="a",mode="user"} 0.16666666666666666
+
+eval instant at 5m label_set(mem, "env", "prod")
+  mem{env="prod",host="a"} 6
+  mem{env="prod",host="b"} 10
+
+eval instant at 5m label_set(mem{host="a"}, "host", "c")
+  mem{host="c"} 6
+
+eval_fail instant at 5m label_set(mem, "host", "c")
+  error vector cannot contain metrics with the same labelset
+
+eval instant at 5m label_set(mem{host="a"}, "host", "")
+  mem{} 6
+
+eval instant at 5m label_set(mem, "__name__", "")
+  {host="a"} 6
+  {host="b"} 10
+
+# The names of the labels are checked when the query is parsed.
+eval_fail instant at 5m label_set(mem, "1x", "v")
+  error invalid label name '1x' for 'label_set'
+  at 1:16-1:19
+
+eval_fail instant at 5m label_replace(mem, "a b", "", "host", "")
+  error invalid label name 'a b' for 'label_replace'
+  at 1:20-1:24
+
+eval_fail instant at 5m label_join(mem, "", "-", "host")
+  error invalid label name '' for 'label_join'
+  at 1:17-1:18
+
+eval_fail instant at 5m label_set(mem, "env")
+  error wrong number of arguments for function 'label_set': expected 3, got 2
+
+eval_fail instant at 5m label_set(mem, "env", 1)
+  error invalid type for the argument 3 of function 'label_set': expected string, got vector
+
+# To remove labels there is the projection, not a function.
+eval_fail instant at 5m label_delete(mem, "__name__")
+  error unknown function 'label_delete'
+
+# label_replace and label_join can read and write the name.
+eval instant at 5m label_replace(mem, "__name__", "${1}_bytes", "__name__", "(.*)")
+  mem_bytes{host="a"} 6
+  mem_bytes{host="b"} 10
+
+eval instant at 5m label_join(mem, "__name__", "_", "__name__", "host")
+  mem_a{host="a"} 6
+  mem_b{host="b"} 10
+
+eval instant at 5m label_replace(mem, "metric", "$1", "__name__", "(.*)")
+  mem{host="a",metric="mem"} 6
+  mem{host="b",metric="mem"} 10
+
+# The new name is the name of a metric: an identifier, that can have colons.
+eval instant at 5m label_set(mem, "__name__", "job:mem:sum")
+  job:mem:sum{host="a"} 6
+  job:mem:sum{host="b"} 10
+
+eval instant at 5m label_set(mem, "__name__", "_mem2")
+  _mem2{host="a"} 6
+  _mem2{host="b"} 10
+
+# In label_set it is known when the query is checked.
+eval_fail instant at 5m label_set(mem, "__name__", "1 bad name")
+  error invalid metric name '1 bad name' for 'label_set': the name of a metric starts with a letter or an underscore
+  at 1:28-1:39
+
+eval_fail instant at 5m label_set(mem, "__name__", "mem bytes")
+  error invalid metric name 'mem bytes' for 'label_set'
+
+eval_fail instant at 5m label_set(mem, "__name__", ":mem")
+  error invalid metric name ':mem' for 'label_set'
+
+eval_fail instant at 5m label_set(mem, "__name__", "mem-bytes")
+  error invalid metric name 'mem-bytes' for 'label_set'
+
+# The value of another label is any string.
+eval instant at 5m label_set(mem, "name", "1 bad name")
+  mem{host="a",name="1 bad name"} 6
+  mem{host="b",name="1 bad name"} 10
+
+# In label_replace and label_join it depends on the labels of the series: it
+# is known when the query is evaluated.
+eval_fail instant at 5m label_replace(mem, "__name__", "z z", "host", ".*")
+  error invalid metric name 'z z' for 'label_replace': the name of a metric starts with a letter or an underscore
+
+eval instant at 5m label_replace(mem, "__name__", "${1}_mem", "host", "(.*)")
+  a_mem{host="a"} 6
+  b_mem{host="b"} 10
+
+eval_fail instant at 5m label_replace(label_set(mem, "host", "1"), "__name__", "${1}_mem", "host", "(.*)")
+  error invalid metric name '1_mem' for 'label_replace'
+
+eval_fail instant at 5m label_join(mem, "__name__", " ", "__name__", "host")
+  error invalid metric name 'mem a' for 'label_join'
+
+eval_fail instant at 5m label_join(mem, "__name__", "-", "host", "__name__")
+  error invalid metric name 'a-mem' for 'label_join'
+
+eval instant at 5m label_join(mem, "__name__", ":", "host", "__name__")
+  a:mem{host="a"} 6
+  b:mem{host="b"} 10
+
+# The series that the regular expression does not match are not changed: a
+# name that would not be valid is not set.
+eval instant at 5m label_replace(mem, "__name__", "z z", "host", "c")
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+# An empty name removes it.
+eval instant at 5m label_replace(mem{host="a"}, "__name__", "", "host", ".*")
+  {host="a"} 6
+
+eval instant at 5m label_join(mem{host="a"}, "__name__", "", "nolabel")
+  {host="a"} 6
+
+# Without modifier the series with more labels gives the labels in any side,
+# and the result of two metrics has no name: the order of the operands does
+# not change the series of the result.
+clear
+
+load 1m
+  load1{host="a"} 10x5
+  load1{host="b"} 20x5
+  uname{host="a",release="1"} 1x5
+  uname{host="b",release="2"} 1x5
+  used{host="a"} 4x5
+  used{host="b",zone="x"} 5x5
+
+eval instant at 1m load1 * uname
+  {host="a",release="1"} 10
+  {host="b",release="2"} 20
+
+eval instant at 1m uname * load1
+  {host="a",release="1"} 10
+  {host="b",release="2"} 20
+
+eval instant at 1m load1 - uname
+  {host="a",release="1"} 9
+  {host="b",release="2"} 19
+
+eval instant at 1m uname - load1
+  {host="a",release="1"} -9
+  {host="b",release="2"} -19
+
+# Every series has the labels of the one of its pair that has more.
+eval instant at 1m load1 / used
+  {host="a"} 2.5
+  {host="b",zone="x"} 4
+
+eval instant at 1m load1 * on (host) uname
+  {host="a"} 10
+  {host="b"} 20
+
+# The result keeps the name when only one of the two series has one: a number,
+# the time or an aggregation do not have it, in any side.
+eval instant at 1m load1 * 100
+  load1{host="a"} 1000
+  load1{host="b"} 2000
+
+eval instant at 1m 100 * load1
+  load1{host="a"} 1000
+  load1{host="b"} 2000
+
+eval instant at 1m load1 / sum(load1)
+  load1{host="a"} 0.3333333333333333
+  load1{host="b"} 0.6666666666666666
+
+eval instant at 1m sum on (host) (uname) * load1
+  load1{host="a"} 10
+  load1{host="b"} 20
+
+eval instant at 1m load1 / load1
+  {host="a"} 1
+  {host="b"} 1
+
+# An operation with several metrics at the same time: without its name the
+# other operand is only a factor, and the result has the name of every
+# metric. With the same labels any of the sides can have several series.
+eval_fail instant at 1m {__name__=~"load1|used", zone=""} * load1
+  error vector cannot contain metrics with the same labelset
+
+eval instant at 1m {__name__=~"load1|used", zone=""} * (labels ignoring (__name__) (load1))
+  load1{host="a"} 100
+  load1{host="b"} 400
+  used{host="a"} 40
+
+eval instant at 1m labels ignoring (__name__) (load1) * {__name__=~"load1|used", zone=""}
+  load1{host="a"} 100
+  load1{host="b"} 400
+  used{host="a"} 40
+
+# After an operator ignoring is its matching, not the projection of the
+# operand: the name is not used to match, and the error says how the
+# projection is written.
+eval_fail instant at 1m {__name__=~"load1|used", zone=""} * ignoring (__name__) (load1)
+  error the modifier 'ignoring' of operator '*' cannot have __name__: the name of the metric is never used to match the series, only on (__name__, ...) uses it. To remove the name of an operand: labels ignoring (__name__) (<vector>)
+
+# Without the name in the list both series have their name.
+eval_fail instant at 1m {__name__=~"load1|used", zone=""} * ignoring () (load1)
+  error vector cannot contain metrics with the same labelset
+
+# The series without name are valid as the argument of a function that groups
+# them.
+eval instant at 1m sum on (host) ({__name__=~"load1|used", zone=""} * load1)
+  {host="a"} 140
+  {host="b"} 400
+
+# A filter returns the samples of its left operand, with its name and the
+# labels of the series with more labels.
+eval instant at 1m load1 > used
+  load1{host="a"} 10
+  load1{host="b",zone="x"} 20
+
+eval instant at 1m used < load1
+  used{host="a"} 4
+  used{host="b",zone="x"} 5
+
+eval instant at 1m load1 > 15
+  load1{host="b"} 20
+
+eval instant at 1m 15 < load1
+  {host="b"} 15
+
+# With bool the result is 0 or 1, that is not a sample of a metric.
+eval instant at 1m load1 > bool 15
+  {host="a"} 0
+  {host="b"} 1
+
+# clamp_min and clamp_max limit their first argument: the result has its name.
+eval instant at 1m clamp_max(load1, used)
+  load1{host="a"} 4
+  load1{host="b",zone="x"} 5
+
+eval instant at 1m clamp_max(used, load1)
+  used{host="a"} 4
+  used{host="b",zone="x"} 5
+
+eval instant at 1m clamp_min(load1, 15)
+  load1{host="a"} 15
+  load1{host="b"} 20
+
+# To add the labels of another metric without changing the name or the
+# values there is label_copy.
+
+eval instant at 1m label_copy(load1, uname)
+  load1{host="a",release="1"} 10
+  load1{host="b",release="2"} 20
+
+eval instant at 1m label_set(load1 * uname, "__name__", "load1")
+  load1{host="a",release="1"} 10
+  load1{host="b",release="2"} 20

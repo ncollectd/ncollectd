@@ -1,0 +1,304 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the consolidation of the selectors.
+#
+# A selector reads the samples of the series and consolidates the samples of
+# the range of every step in one value:
+#
+#   metric{matchers}[<function> <range>]
+#
+# Without function the default consolidation function of the query is used,
+# that is "last" if it is not changed. Without range the functions use the step
+# of the query, or the interval of the series if it is bigger.
+
+load 1m
+  mem{host="a"} 1+1x20
+  cnt{host="a"} 0+10x20
+  rate{host="a"} 1x20
+  sparse 1 _ _ _ 5
+
+# Only a range: the default function.
+eval instant at 10m mem[5m]
+  mem{host="a"} 11
+
+eval instant at 10m mem[300]
+  mem{host="a"} 11
+
+# Function and range.
+eval instant at 10m mem[last(5m)]
+  mem{host="a"} 11
+
+eval instant at 10m mem[avg(5m)]
+  mem{host="a"} 9
+
+eval instant at 10m mem{host="a"}[max(5m)]
+  mem{host="a"} 11
+
+eval instant at 10m {__name__="mem"}[min(5m)]
+  mem{host="a"} 7
+
+eval instant at 10m mem[count(300)]
+  mem{host="a"} 5
+
+# The last sample before the range is the base of the rate: (100 - 50) / 300s.
+eval instant at 10m cnt[rate(5m)]
+  cnt{host="a"} 0.16666666666666666
+
+# Only a function: the range is the step of the query.
+eval range from 5m to 15m step 5m mem[max]
+  mem{host="a"} 6 11 16
+
+eval range from 5m to 15m step 5m mem[avg]
+  mem{host="a"} 4 9 14
+
+eval range from 5m to 15m step 5m cnt[increase]
+  cnt{host="a"} 50 50 50
+
+# Without range all the functions use the step.
+eval range from 1m to 3m step 1m sparse
+
+eval range from 1m to 3m step 1m sparse[last]
+
+eval range from 1m to 3m step 1m sparse[last(5m)]
+  sparse 1 1 1
+
+eval range from 1m to 3m step 1m sparse[max]
+
+eval range from 1m to 3m step 1m sparse[max(5m)]
+  sparse{} 1 1 1
+
+# Functions with a parameter.
+eval instant at 10m mem[quantile(0.5)(5m)]
+  mem{host="a"} 9
+
+eval instant at 10m mem[quantile(1)(5m)]
+  mem{host="a"} 11
+
+# MQL: a parameter that is not valid is an error.
+eval_fail instant at 10m mem[quantile(-1)(5m)]
+  error must be a number from 0 to 1
+
+eval range from 5m to 15m step 5m mem[quantile(0)]
+  mem{host="a"} 2 7 12
+
+eval instant at 10m cnt[predict_linear(60)(5m)]
+  cnt{host="a"} 110
+
+eval instant at 10m cnt[predict_linear(1m)(5m)]
+  cnt{host="a"} 110
+
+eval instant at 10m cnt[predict_linear(-1m)(5m)]
+  cnt{host="a"} 90
+
+# The time in seconds of the last sample of the range: the age of the last
+# sample of a series is time() minus it.
+eval range from 1m to 5m step 1m sparse[timestamp(5m)]
+  sparse 0 0 0 240 240
+
+eval range from 1m to 5m step 1m time() - sparse[timestamp(5m)]
+  sparse{} 60 120 180 0 60
+
+eval instant at 3m time() - sparse[timestamp(5m)] > 60
+  sparse{} 180
+
+eval instant at 10m time() - mem[timestamp(5m)]
+  mem{host="a"} 0
+
+eval instant at 10m30s time() - mem[timestamp(5m)] > 20
+  mem{host="a"} 30
+
+# Without range it is the step of the query, like the other functions.
+eval range from 1m to 5m step 1m sparse[timestamp]
+  sparse _ _ _ 240 _
+
+eval instant at 10m mem[timestamp] - mem[timestamp(1m)] offset 2m
+  {host="a"} 120
+
+# The time of the last step with a value of an expression.
+eval range from 1m to 5m step 1m (sparse[1m] * 2)[timestamp(3m):]
+  sparse 0 0 _ 240 240
+
+eval_fail instant at 5m timestamp(mem)
+  error unknown function 'timestamp'
+
+# With the other modifiers of the selector.
+eval instant at 10m mem[avg(5m)] offset 5m
+  mem{host="a"} 4
+
+eval instant at 15m mem[max(5m)] at 600
+  mem{host="a"} 11
+
+eval instant at 15m mem[max(5m)] at 600 offset 5m
+  mem{host="a"} 6
+
+# Inside expressions.
+eval instant at 10m sum(mem[avg(5m)])
+  {} 9
+
+eval instant at 10m mem[max(5m)] - mem[min(5m)]
+  {host="a"} 4
+
+eval instant at 10m sum on (host) (cnt[rate(5m)]) * 60
+  {host="a"} 10
+
+eval instant at 10m clamp_max(mem[avg(5m)], 7)
+  mem{host="a"} 7
+
+eval instant at 10m abs(mem[delta(5m)])
+  mem{host="a"} 5
+
+# The names of the functions are only names of functions inside the brackets.
+eval instant at 10m rate
+  rate{host="a"} 1
+
+eval instant at 10m rate[max(5m)]
+  rate{host="a"} 1
+
+eval instant at 10m sum(rate[rate(5m)])
+  {} 0
+
+# Errors.
+eval_fail instant at 10m mem[foo 5m]
+  error unknown consolidation function 'foo'
+  at 1:5-1:7
+
+eval_fail instant at 10m mem[foo(5m)]
+  error unknown consolidation function 'foo'
+
+# The range goes between parentheses after the name of the function.
+eval_fail instant at 10m mem[avg 5m]
+  error the range of the consolidation function 'avg' is written between parentheses: [avg(<range>)]
+  at 1:5-1:7
+
+eval_fail instant at 10m mem[quantile 5m]
+  error the parameter and the range of the consolidation function 'quantile' are written between parentheses: [quantile(<parameter>)] or [quantile(<parameter>)(<range>)]
+  at 1:5-1:12
+
+eval_fail instant at 10m mem[quantile(0.5) 5m]
+  error syntax error, unexpected duration
+
+eval_fail instant at 10m mem[avg(5m) * 2]
+  error the range of the consolidation function 'avg' is written between parentheses: [avg(<range>)]
+
+# The only parentheses of a function with a parameter are the parameter.
+eval_fail instant at 10m mem[quantile(5m)]
+  error the parameter of consolidation function 'quantile' must be a number from 0 to 1, it is 300
+
+eval_fail instant at 10m cnt[predict_linear]
+  error consolidation function 'predict_linear' needs a parameter
+
+eval_fail instant at 10m mem[avg(1)(5m)]
+  error consolidation function 'avg' has no parameters
+  at 1:5-1:7
+
+eval_fail instant at 10m mem[quantile(NaN)(5m)]
+  error the parameter of a consolidation function cannot be NaN
+
+eval_fail instant at 10m mem[quantile(mem)(5m)]
+  error 'mem' is not a constant
+
+eval_fail instant at 10m mem[0]
+  error invalid range
+
+eval_fail instant at 10m mem[avg(0s)]
+  error invalid range
+
+eval_fail instant at 10m mem[]
+  error syntax error
+
+eval_fail instant at 10m mem[5m avg]
+  error syntax error
+
+eval_fail instant at 10m mem[avg(5m)][max]
+  error the selector already has brackets
+
+eval_fail instant at 10m mem[5m][5m]
+  error the selector already has brackets: the function and the range of its samples are written only once
+
+# With a colon the range is of the steps of an expression: see moving.test.
+eval_fail instant at 10m sum(mem)[avg(5m)]
+  error only a selector has samples
+
+# The functions of the selectors are not functions of the expressions.
+eval_fail instant at 10m rate(cnt[5m])
+  error unknown function 'rate'
+  at 1:1-1:4
+
+eval_fail instant at 10m avg_over_time(mem[5m])
+  error unknown function 'avg_over_time'
+
+eval_fail instant at 10m quantile_over_time(0.5, mem[5m])
+  error unknown function 'quantile_over_time'
+
+# The default consolidation function of the query is used by the selectors
+# without function: it is the same that writing it in every selector.
+consolidation max
+
+eval range from 5m to 15m step 5m mem
+  mem{host="a"} 6 11 16
+
+eval instant at 10m mem[2m]
+  mem{host="a"} 11
+
+eval range from 5m to 15m step 5m sum(mem) + 1
+  {} 7 12 17
+
+# The function of a selector is not changed by the default one.
+eval instant at 10m mem[min(5m)]
+  mem{host="a"} 7
+
+eval instant at 10m mem[last(5m)] - mem[5m]
+  {host="a"} 0
+
+# Without range the functions that are not last use the step.
+eval range from 1m to 3m step 1m sparse
+
+consolidation avg
+
+eval range from 5m to 15m step 5m mem
+  mem{host="a"} 4 9 14
+
+eval range from 5m to 15m step 5m mem offset 5m
+  mem{host="a"} 1 4 9
+
+eval range from 5m to 15m step 5m mem - mem[max]
+  {host="a"} -2 -2 -2
+
+consolidation rate
+
+eval range from 5m to 15m step 5m cnt
+  cnt{host="a"} 0.16666666666666666 0.16666666666666666 0.16666666666666666
+
+# The functions with a parameter cannot be the default.
+consolidation quantile
+
+eval_fail instant at 10m mem
+  error 'quantile' cannot be the default consolidation function: it needs a parameter
+
+consolidation predict_linear
+
+eval_fail instant at 10m mem
+  error 'predict_linear' cannot be the default consolidation function
+
+consolidation last
+
+eval range from 5m to 15m step 5m mem
+  mem{host="a"} 6 11 16
+
+# The reason why a range is not valid.
+eval_fail instant at 10m mem[0]
+  error invalid range: it must be greater than zero
+
+eval_fail instant at 10m mem[0.4ms]
+  error invalid range: it must be greater than zero
+
+eval_fail instant at 10m mem[max(-5m)]
+  error invalid range: it must be greater than zero
+
+eval_fail instant at 10m mem[0/0]
+  error invalid range: it is not a number
+
+eval_fail instant at 10m mem[200000y * 2]
+  error invalid range: it is too long

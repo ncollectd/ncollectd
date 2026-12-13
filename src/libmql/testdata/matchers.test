@@ -1,0 +1,163 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Matchers with a list of values: label=("a", "b").
+# The operators = and =~ match when any of the values matches, and the
+# operators != and !~ when none of them does: they are their negation.
+
+load 1m
+  cpu{host="a",mode="user"} 1x10
+  cpu{host="a",mode="sys"}  2x10
+  cpu{host="b",mode="user"} 3x10
+  cpu{host="c",mode="user"} 4x10
+  mem{host="a"} 10x10
+  mem{host="b"} 20x10
+  load{host="a"} 100x10
+  dotted{host="a.b"} 5x10
+  dotted{host="axb"} 6x10
+
+# Any of the values.
+eval instant at 5m cpu{host=("a","b")}
+  cpu{host="a",mode="user"} 1
+  cpu{host="a",mode="sys"} 2
+  cpu{host="b",mode="user"} 3
+
+# A value that no series has is not an error, and the same value twice is
+# only one.
+eval instant at 5m cpu{host=("b","b","nope")}
+  cpu{host="b",mode="user"} 3
+
+eval instant at 5m cpu{host=("nope","nada")}
+
+# None of the values.
+eval instant at 5m cpu{host!=("a","nope")}
+  cpu{host="b",mode="user"} 3
+  cpu{host="c",mode="user"} 4
+
+eval instant at 5m cpu{host!=("a","b","c")}
+
+# The values are not regular expressions: nothing is escaped.
+eval instant at 5m dotted{host=("a.b","nope")}
+  dotted{host="a.b"} 5
+
+eval instant at 5m dotted{host=~("a.b","nope")}
+  dotted{host="a.b"} 5
+  dotted{host="axb"} 6
+
+# A list with one value is the matcher of that value, and a comma after the
+# last value is valid.
+eval instant at 5m cpu{host=("b")}
+  cpu{host="b",mode="user"} 3
+
+eval instant at 5m cpu{host=("b","c",)}
+  cpu{host="b",mode="user"} 3
+  cpu{host="c",mode="user"} 4
+
+# The strings are written like any other string.
+eval instant at 5m cpu{host=('b',`c`)}
+  cpu{host="b",mode="user"} 3
+  cpu{host="c",mode="user"} 4
+
+# Several matchers are all true, with or without list, also the ones of the
+# same label.
+eval instant at 5m cpu{host=("a","b"), mode!=("sys","idle")}
+  cpu{host="a",mode="user"} 1
+  cpu{host="b",mode="user"} 3
+
+eval instant at 5m cpu{host=("a","b"), host!="a"}
+  cpu{host="b",mode="user"} 3
+
+eval instant at 5m cpu{host=("a","b"), host=("b","c")}
+  cpu{host="b",mode="user"} 3
+
+# Regular expressions: each one must match all the value.
+eval instant at 5m cpu{host=~("a","[c-z]")}
+  cpu{host="a",mode="user"} 1
+  cpu{host="a",mode="sys"} 2
+  cpu{host="c",mode="user"} 4
+
+eval instant at 5m cpu{host!~("a","[c-z]")}
+  cpu{host="b",mode="user"} 3
+
+# The name of the metric is the label __name__.
+eval instant at 5m {__name__=("mem","load")}
+  mem{host="a"} 10
+  mem{host="b"} 20
+  load{host="a"} 100
+
+eval instant at 5m {__name__=("mem","load","nope"), host=("a","c")}
+  mem{host="a"} 10
+  load{host="a"} 100
+
+eval instant at 5m {__name__!=("cpu","dotted"), host="a"}
+  mem{host="a"} 10
+  load{host="a"} 100
+
+eval_fail instant at 5m mem{__name__=("mem","load")}
+  error the name of the metric 'mem' cannot be used with a matcher of the label __name__
+
+# An empty value is the series without the label.
+eval instant at 5m {host="a", mode=("","sys")}
+  cpu{host="a",mode="sys"} 2
+  mem{host="a"} 10
+  load{host="a"} 100
+
+eval instant at 5m {host="a", mode!=("","sys")}
+  cpu{host="a",mode="user"} 1
+
+# A selector needs a matcher that does not match the empty string: a list
+# with = or =~ matches it if any of its values does, and with != or !~ if
+# none of them does.
+eval_fail instant at 5m {mode=("","sys")}
+  error vector selector must contain at least one matcher that does not match the empty string
+
+eval_fail instant at 5m {mode!=("user","sys")}
+  error vector selector must contain at least one matcher that does not match the empty string
+
+eval_fail instant at 5m {mode=~("user",".*")}
+  error vector selector must contain at least one matcher that does not match the empty string
+
+eval_fail instant at 5m {mode!~("user","sys")}
+  error vector selector must contain at least one matcher that does not match the empty string
+
+eval instant at 5m {mode!=("","sys")}
+  cpu{host="a",mode="user"} 1
+  cpu{host="b",mode="user"} 3
+  cpu{host="c",mode="user"} 4
+
+eval instant at 5m {mode!~("","s.*")}
+  cpu{host="a",mode="user"} 1
+  cpu{host="b",mode="user"} 3
+  cpu{host="c",mode="user"} 4
+
+# absent() has the labels of the equal matchers with only one value: a list
+# does not say which of its values is absent.
+eval instant at 5m absent(nope{host=("a","b"), mode="user"})
+  {mode="user"} 1
+
+eval instant at 5m absent(nope{host=("a")})
+  {host="a"} 1
+
+# The selector is a selector like the other ones.
+eval instant at 5m sum on (host) (cpu{host=("a","b")}[max(5m)])
+  {host="a"} 3
+  {host="b"} 3
+
+# Errors.
+eval_fail instant at 5m cpu{host=()}
+  error the list of values of the matcher of the label 'host' is empty
+  at 1:5-1:11
+
+eval_fail instant at 5m cpu{host=~("a","(")}
+  error invalid regular expression '(' for the label 'host'
+  at 1:12-1:18
+
+eval_fail instant at 5m cpu{host=("a" "b")}
+  error syntax error
+
+eval_fail instant at 5m cpu{host=(a)}
+  error syntax error
+
+eval_fail instant at 5m cpu{host=(,)}
+  error syntax error

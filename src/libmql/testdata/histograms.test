@@ -1,0 +1,184 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for histogram_quantile(vector, q).
+#
+# A histogram is a group of series with the same labels except "le", the upper
+# limit of every bucket. Their values are the observations that are less than
+# or equal to the limit: every bucket also counts the ones of the buckets
+# before it, and the bucket +Inf counts all of them.
+
+load 1m
+  page_seconds_bucket{le="0.1",route="/list"} 10 10 10 10 10 10 10 10 10 10 10
+  page_seconds_bucket{le="0.5",route="/list"} 60 60 60 60 60 60 60 60 60 60 60
+  page_seconds_bucket{le="1",route="/list"} 90 90 90 90 90 90 90 90 90 90 90
+  page_seconds_bucket{le="+Inf",route="/list"} 100 100 100 100 100 100 100 100 100 100 100
+  page_seconds_bucket{le="0.1",route="/item"} 0 0 0 0 0 0 0 0 0 0 0
+  page_seconds_bucket{le="0.5",route="/item"} 0 0 0 0 0 0 0 0 0 0 0
+  page_seconds_bucket{le="1",route="/item"} 8 8 8 8 8 8 8 8 8 8 8
+  page_seconds_bucket{le="+Inf",route="/item"} 8 8 8 8 8 8 8 8 8 8 8
+  page_seconds_bucket{le="0.1",route="/slow"} 1 1 1 1 1 1 1 1 1 1 1
+  page_seconds_bucket{le="0.5",route="/slow"} 2 2 2 2 2 2 2 2 2 2 2
+  page_seconds_bucket{le="1",route="/slow"} 4 4 4 4 4 4 4 4 4 4 4
+  page_seconds_bucket{le="+Inf",route="/slow"} 20 20 20 20 20 20 20 20 20 20 20
+  idle_seconds_bucket{le="1"} 0 0 0 0 0 0 0 0 0 0 0
+  idle_seconds_bucket{le="5"} 0 0 0 0 0 0 0 0 0 0 0
+  idle_seconds_bucket{le="+Inf"} 0 0 0 0 0 0 0 0 0 0 0
+  job_seconds_bucket{le="0.5",worker="w1"} 2 2 2 2 2 2 2 2 2 2 2
+  job_seconds_bucket{le="1",worker="w1"} 4 4 4 4 4 4 4 4 4 4 4
+  job_seconds_bucket{le="+Inf",worker="w1"} 4 4 4 4 4 4 4 4 4 4 4
+  job_seconds_bucket{le="0.5",worker="w2"} 3 3 3 3 3 3 3 3 3 3 3
+  job_seconds_bucket{le="1.0",worker="w2"} 6 6 6 6 6 6 6 6 6 6 6
+  job_seconds_bucket{le="+Inf",worker="w2"} 6 6 6 6 6 6 6 6 6 6 6
+  fetch_seconds_bucket{le="0.2"} 0 3 6 9 12 15 18 21 24 27 30
+  fetch_seconds_bucket{le="0.4"} 0 9 18 27 36 45 54 63 72 81 90
+  fetch_seconds_bucket{le="0.8"} 0 12 24 36 48 60 72 84 96 108 120
+  fetch_seconds_bucket{le="+Inf"} 0 12 24 36 48 60 72 84 96 108 120
+  signed_bucket{le="-2"} 2 2 2 2 2 2 2 2 2 2 2
+  signed_bucket{le="-1"} 6 6 6 6 6 6 6 6 6 6 6
+  signed_bucket{le="0"} 8 8 8 8 8 8 8 8 8 8 8
+  signed_bucket{le="+Inf"} 8 8 8 8 8 8 8 8 8 8 8
+
+# The quantile is interpolated inside its bucket: of the 100 observations of
+# /list the 50th is in the bucket from 0.1 to 0.5, that has from the 10th to
+# the 60th. The result has the name of the metric and the labels of the
+# histogram, without "le".
+eval instant at 300s histogram_quantile(page_seconds_bucket{route="/list"}, 0.5)
+  page_seconds_bucket{route="/list"} 0.42000000000000004
+
+eval instant at 300s histogram_quantile(page_seconds_bucket{route="/list"}, 0.05)
+  page_seconds_bucket{route="/list"} 0.05
+
+eval instant at 300s histogram_quantile(page_seconds_bucket{route="/list"}, 0.1)
+  page_seconds_bucket{route="/list"} 0.1
+
+eval instant at 300s histogram_quantile(page_seconds_bucket{route="/list"}, 0.6)
+  page_seconds_bucket{route="/list"} 0.5
+
+eval instant at 300s histogram_quantile(page_seconds_bucket{route="/list"}, 0.75)
+  page_seconds_bucket{route="/list"} 0.75
+
+eval instant at 300s histogram_quantile(page_seconds_bucket{route="/list"}, 0.9)
+  page_seconds_bucket{route="/list"} 1
+
+# A quantile in the bucket +Inf has no upper limit: it is the limit of the last
+# bucket with one.
+eval instant at 300s histogram_quantile(page_seconds_bucket{route="/list"}, 0.95)
+  page_seconds_bucket{route="/list"} 1
+
+eval instant at 300s histogram_quantile(page_seconds_bucket{route="/list"}, 1)
+  page_seconds_bucket{route="/list"} 1
+
+# The quantile 0 is the lower limit of the first bucket that has observations.
+eval instant at 300s histogram_quantile(page_seconds_bucket, 0)
+  page_seconds_bucket{route="/list"} 0
+  page_seconds_bucket{route="/item"} 0.5
+  page_seconds_bucket{route="/slow"} 0
+
+# Every group of series is one histogram.
+eval instant at 300s histogram_quantile(page_seconds_bucket, 0.5)
+  page_seconds_bucket{route="/list"} 0.42000000000000004
+  page_seconds_bucket{route="/item"} 0.75
+  page_seconds_bucket{route="/slow"} 1
+
+eval instant at 300s histogram_quantile(page_seconds_bucket, 0.25)
+  page_seconds_bucket{route="/list"} 0.22
+  page_seconds_bucket{route="/item"} 0.625
+  page_seconds_bucket{route="/slow"} 1
+
+eval instant at 300s histogram_quantile(page_seconds_bucket, 0.99)
+  page_seconds_bucket{route="/list"} 1
+  page_seconds_bucket{route="/item"} 0.995
+  page_seconds_bucket{route="/slow"} 1
+
+eval instant at 300s histogram_quantile(page_seconds_bucket{route=~"/(item|slow)"}, 2/4)
+  page_seconds_bucket{route="/item"} 0.75
+  page_seconds_bucket{route="/slow"} 1
+
+# A histogram without observations has no quantiles.
+eval instant at 300s histogram_quantile(idle_seconds_bucket, 0.5)
+  idle_seconds_bucket NaN
+
+eval instant at 300s histogram_quantile(idle_seconds_bucket, 0)
+  idle_seconds_bucket NaN
+
+# The histograms are added with an aggregation that keeps "le": the result is
+# one histogram, without name.
+eval instant at 300s histogram_quantile(sum on (le) (page_seconds_bucket), 0.5)
+  {} 0.525
+
+eval instant at 300s histogram_quantile(sum on (le) (page_seconds_bucket), 0.9)
+  {} 1
+
+eval instant at 300s histogram_quantile(sum ignoring (route) (page_seconds_bucket), 0.5)
+  page_seconds_bucket 0.525
+
+# The limit of a bucket is a number: "1" and "1.0" are the same bucket. Without
+# the label that makes them different the two histograms are one, with the sum
+# of their buckets.
+eval instant at 300s histogram_quantile(job_seconds_bucket, 0.5)
+  job_seconds_bucket{worker="w1"} 0.5
+  job_seconds_bucket{worker="w2"} 0.5
+
+eval instant at 300s histogram_quantile(job_seconds_bucket, 0.75)
+  job_seconds_bucket{worker="w1"} 0.75
+  job_seconds_bucket{worker="w2"} 0.75
+
+eval instant at 300s histogram_quantile(labels ignoring (worker) (job_seconds_bucket), 0.3)
+  job_seconds_bucket 0.3
+
+eval instant at 300s histogram_quantile(labels ignoring (worker) (job_seconds_bucket), 0.8)
+  job_seconds_bucket 0.8
+
+# Buckets with negative limits: the first one has no lower limit, a quantile in it is its limit.
+eval instant at 300s histogram_quantile(signed_bucket, 0.5)
+  signed_bucket -1.5
+
+eval instant at 300s histogram_quantile(signed_bucket, 0.875)
+  signed_bucket -0.5
+
+eval instant at 300s histogram_quantile(signed_bucket, 0.1)
+  signed_bucket -2
+
+# The buckets are counters: with rate or increase the quantile is the one of the
+# observations of the range.
+eval instant at 600s histogram_quantile(fetch_seconds_bucket[rate(5m)], 0.5)
+  fetch_seconds_bucket 0.30000000000000004
+
+eval instant at 600s histogram_quantile(fetch_seconds_bucket[increase(2m)], 0.5)
+  fetch_seconds_bucket 0.30000000000000004
+
+eval instant at 600s histogram_quantile(fetch_seconds_bucket[rate(5m)], 0.9)
+  fetch_seconds_bucket 0.6400000000000001
+
+eval instant at 600s histogram_quantile(fetch_seconds_bucket[increase(2m)], 0.9)
+  fetch_seconds_bucket 0.6400000000000001
+
+eval range from 120s to 600s step 240s histogram_quantile(fetch_seconds_bucket[rate(2m)], 0.25)
+  fetch_seconds_bucket 0.20000000000000004 0.20000000000000004 0.20000000000000004
+
+# The result is a vector.
+eval instant at 300s histogram_quantile(page_seconds_bucket, 0.5) > 0.5
+  page_seconds_bucket{route="/item"} 0.75
+  page_seconds_bucket{route="/slow"} 1
+
+eval instant at 300s max(histogram_quantile(page_seconds_bucket, 0.5))
+  {} 1
+
+eval instant at 300s histogram_quantile(page_seconds_bucket{route="/none"}, 0.5)
+
+eval_fail instant at 300s histogram_quantile(page_seconds_bucket, 1.01)
+  error must be a number from 0 to 1
+
+eval_fail instant at 300s histogram_quantile(page_seconds_bucket, -1)
+  error must be a number from 0 to 1
+
+eval_fail instant at 300s histogram_quantile(page_seconds_bucket, page_seconds_bucket)
+  error must be a constant
+
+eval_fail instant at 300s histogram_quantile(page_seconds_bucket)
+  error wrong number of arguments for function 'histogram_quantile'
+
+eval_fail instant at 300s histogram_quantile(0.5, page_seconds_bucket)
+  error the vector is the first argument of function 'histogram_quantile'

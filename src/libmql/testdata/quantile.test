@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# A quantile that is one of the values is that value: it is not interpolated
+# with the next one, that can be an infinite.
+
+load 1m
+  v{k="1"} 1
+  v{k="2"} 2
+  v{k="3"} Inf
+  u{k="1"} -Inf
+  u{k="2"} Inf
+  z{k="1"} 4
+  z{k="2"} 0
+  w 1 2 Inf
+  n -Inf 1 2
+
+# aggregation
+eval instant at 0 quantile(v, 0)
+  {} 1
+
+eval instant at 0 quantile(v, 0.5)
+  {} 2
+
+eval instant at 0 quantile(v, 1)
+  {} Inf
+
+eval instant at 0 quantile(v, 0.25)
+  {} 1.5
+
+# between a number and an infinite
+eval instant at 0 quantile(v, 0.75)
+  {} Inf
+
+# the same that max and min
+eval instant at 0 quantile(1 / z, 1)
+  {} Inf
+
+eval instant at 0 quantile(1 / z, 0)
+  {} 0.25
+
+eval instant at 0 quantile(u, 0)
+  {} -Inf
+
+eval instant at 0 quantile(u, 1)
+  {} Inf
+
+# between the two infinites there is no value
+eval instant at 0 quantile(u, 0.5)
+  {} NaN
+
+# consolidation of the samples
+eval instant at 2m w[quantile(0)(3m)]
+  w 1
+
+eval instant at 2m w[quantile(0.5)(3m)]
+  w 2
+
+eval instant at 2m w[quantile(1)(3m)]
+  w Inf
+
+eval instant at 2m n[quantile(0)(3m)]
+  n -Inf
+
+eval instant at 2m n[quantile(0.5)(3m)]
+  n 1
+
+# and of the steps
+eval instant at 2m w[quantile(0.5)(3m):1m]
+  w 2
+
+# the deviations of the median 2 are 1, 0 and Inf: their median is 1
+eval instant at 2m w[mad(3m)]
+  w 1
+
+clear
+
+# A NaN is not a value to order: the quantile is the one of the other values,
+# like the minimum and the maximum, and it is only NaN if all of them are.
+# Then the quantile 0 is the minimum and the quantile 1 the maximum.
+load 1m
+  nans{i="1"} NaN NaN NaN NaN NaN NaN
+  nans{i="2"} 1 1 1 1 1 1
+  nans{i="3"} 3 3 3 3 3 3
+  nans{i="4"} 4 4 4 4 4 4
+  allnan{i="1"} NaN NaN NaN NaN NaN NaN
+  allnan{i="2"} NaN NaN NaN NaN NaN NaN
+  mixed 1 NaN 3 NaN 4 NaN
+
+eval instant at 5m quantile(nans, 0)
+  {} 1
+
+eval instant at 5m min(nans)
+  {} 1
+
+eval instant at 5m quantile(nans, 1)
+  {} 4
+
+eval instant at 5m max(nans)
+  {} 4
+
+# The median of 1, 3 and 4, not the one of four values.
+eval instant at 5m quantile(nans, 0.5)
+  {} 3
+
+eval instant at 5m quantile(nans, 0.25)
+  {} 2
+
+eval instant at 5m quantile(allnan, 0.5)
+  {} NaN
+
+eval instant at 5m quantile on (i) (nans, 0.5)
+  {i="1"} NaN
+  {i="2"} 1
+  {i="3"} 3
+  {i="4"} 4
+
+# The same in the samples of a selector and in a range of steps.
+eval instant at 5m mixed[quantile(0)(6m)]
+  mixed{} 1
+
+eval instant at 5m mixed[quantile(0.5)(6m)]
+  mixed{} 3
+
+eval instant at 5m mixed[quantile(1)(6m)]
+  mixed{} 4
+
+eval instant at 5m mixed[quantile(0.5)(6m):1m]
+  mixed{} 3
+
+eval instant at 5m allnan{i="1"}[quantile(0.5)(6m)]
+  allnan{i="1"} NaN
+
+# mad is the median of the distances to the median: of 1, 3 and 4 they are
+# 2, 0 and 1.
+eval instant at 5m mixed[mad(6m)]
+  mixed{} 1
+
+eval instant at 5m allnan{i="1"}[mad(6m)]
+  allnan{i="1"} NaN

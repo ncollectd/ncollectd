@@ -1,0 +1,322 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the numbers and the durations, and for the arithmetic with them.
+# A number is a vector with one series without labels, and a duration is its
+# number of seconds.
+
+eval instant at 0s 7
+  {} 7
+
+eval instant at 0s 007
+  {} 7
+
+eval instant at 0s 3.25
+  {} 3.25
+
+eval instant at 0s .125
+  {} 0.125
+
+eval instant at 0s 4.
+  {} 4
+
+eval instant at 0s 6e2
+  {} 600
+
+eval instant at 0s 6E2
+  {} 600
+
+eval instant at 0s 1.5e-3
+  {} 0.0015
+
+eval instant at 0s 2e+3
+  {} 2000
+
+eval instant at 0s 0x10
+  {} 16
+
+eval instant at 0s 0XfF
+  {} 255
+
+eval instant at 0s Inf
+  {} Inf
+
+eval instant at 0s -Inf
+  {} -Inf
+
+eval instant at 0s +Inf
+  {} Inf
+
+eval instant at 0s NaN
+  {} NaN
+
+eval instant at 0s -NaN
+  {} NaN
+
+eval instant at 0s -0
+  {} 0
+
+eval instant at 0s +12
+  {} 12
+
+eval instant at 0s --5
+  {} 5
+
+eval instant at 0s -+-5
+  {} 5
+
+eval instant at 0s 45s
+  {} 45
+
+eval instant at 0s 3m
+  {} 180
+
+eval instant at 0s 2h
+  {} 7200
+
+eval instant at 0s 1d
+  {} 86400
+
+eval instant at 0s 1w
+  {} 604800
+
+eval instant at 0s 1y
+  {} 31536000
+
+eval instant at 0s 250ms
+  {} 0.25
+
+eval instant at 0s 1h30m
+  {} 5400
+
+eval instant at 0s 1.5h
+  {} 5400
+
+eval instant at 0s 1d12h30m15s
+  {} 131415
+
+eval instant at 0s .5m
+  {} 30
+
+eval instant at 0s -90s
+  {} -90
+
+eval instant at 0s 2 + 3 * 4
+  {} 14
+
+eval instant at 0s (2 + 3) * 4
+  {} 20
+
+eval instant at 0s 2 * 3 + 4
+  {} 10
+
+eval instant at 0s 20 - 8 - 5
+  {} 7
+
+eval instant at 0s 20 - (8 - 5)
+  {} 17
+
+eval instant at 0s 100 / 5 / 2
+  {} 10
+
+eval instant at 0s 100 / (5 / 2)
+  {} 40
+
+eval instant at 0s 2 ^ 3 ^ 2
+  {} 512
+
+eval instant at 0s (2 ^ 3) ^ 2
+  {} 64
+
+eval instant at 0s -3 ^ 2
+  {} -9
+
+eval instant at 0s (-3) ^ 2
+  {} 9
+
+eval instant at 0s 2 ^ -2
+  {} 0.25
+
+eval instant at 0s 4 ^ 0.5
+  {} 2
+
+eval instant at 0s -8 ^ (1/3)
+  {} -2
+
+eval instant at 0s (-8) ^ (1/3)
+  {} NaN
+
+eval instant at 0s 17 % 5
+  {} 2
+
+eval instant at 0s -17 % 5
+  {} -2
+
+eval instant at 0s 17 % -5
+  {} 2
+
+eval instant at 0s 7.5 % 2
+  {} 1.5
+
+eval instant at 0s 5 % 0
+  {} NaN
+
+eval instant at 0s 2 + 10 % 4 * 3
+  {} 8
+
+eval instant at 0s 1 / 0
+  {} Inf
+
+eval instant at 0s -1 / 0
+  {} -Inf
+
+eval instant at 0s 0 / 0
+  {} NaN
+
+eval instant at 0s Inf - Inf
+  {} NaN
+
+eval instant at 0s Inf * 0
+  {} NaN
+
+eval instant at 0s Inf + 1
+  {} Inf
+
+eval instant at 0s 0 * NaN
+  {} NaN
+
+eval instant at 0s NaN ^ 0
+  {} 1
+
+eval instant at 0s 1 ^ NaN
+  {} 1
+
+eval instant at 0s 1e308 * 10
+  {} Inf
+
+eval instant at 0s 1h / 1m
+  {} 60
+
+eval instant at 0s 2 * 1h30m
+  {} 10800
+
+eval instant at 0s 1m + 30
+  {} 90
+
+eval instant at 0s 1d % 7h
+  {} 10800
+
+eval instant at 0s 0.1 + 0.2
+  {} 0.30000000000000004
+
+eval instant at 0s 1e15 + 1 - 1e15
+  {} 1
+
+# A number has the same value in all the steps of a query.
+eval range from 0s to 180s step 60s 42
+  {} 42 42 42 42
+
+eval range from 0s to 180s step 60s 1m + 1
+  {} 61 61 61 61
+
+eval range from 600s to 780s step 60s -Inf
+  {} -Inf -Inf -Inf -Inf
+
+# A comparison of two numbers is a filter like any other: its result is the left
+# number or nothing, and with bool it is 1 or 0.
+eval instant at 0s 3 < 5
+  {} 3
+
+eval instant at 0s 5 >= 5
+  {} 5
+
+eval instant at 0s 2 != 3
+  {} 2
+
+eval instant at 0s 1m == 60
+  {} 60
+
+eval instant at 0s 0x10 == 16
+  {} 16
+
+eval instant at 0s Inf > 1e308
+  {} Inf
+
+eval instant at 0s -Inf < Inf
+  {} -Inf
+
+eval instant at 0s NaN != NaN
+  {} NaN
+
+eval instant at 0s 3 > 5
+
+eval instant at 0s 5 < 5
+
+eval instant at 0s 2 == 3
+
+eval instant at 0s NaN == NaN
+
+eval instant at 0s NaN < 1
+
+eval instant at 0s NaN >= NaN
+
+eval instant at 0s 3 < bool 5
+  {} 1
+
+eval instant at 0s 3 > bool 5
+  {} 0
+
+eval instant at 0s NaN == bool NaN
+  {} 0
+
+eval instant at 0s NaN != bool NaN
+  {} 1
+
+eval instant at 0s 1 + 1 == bool 2
+  {} 1
+
+eval instant at 0s 2 < bool 1 + 1
+  {} 0
+
+eval instant at 0s (3 > bool 2) + (3 > bool 4)
+  {} 1
+
+# The operators of comparison have less precedence than the arithmetic ones.
+eval instant at 0s 1 + 2 < 2 * 2
+  {} 3
+
+eval instant at 0s 10 - 4 > 2 ^ 3
+
+eval_fail instant at 0s 1e999
+  error invalid number: it is out of range
+
+eval_fail instant at 0s 0x
+  error syntax error
+
+eval_fail instant at 0s 1.2.3
+  error syntax error
+
+eval_fail instant at 0s 5 5
+  error syntax error
+
+eval_fail instant at 0s 1m30h
+  error the units must go from the biggest to the smallest
+
+eval_fail instant at 0s 1m1m
+  error every one only once
+
+eval_fail instant at 0s 3 +
+  error syntax error
+
+eval_fail instant at 0s * 3
+  error syntax error
+
+eval_fail instant at 0s (1 + 2
+  error syntax error
+
+eval_fail instant at 0s 1 == == 2
+  error syntax error
+
+eval_fail instant at 0s 2 bool > 1
+  error syntax error

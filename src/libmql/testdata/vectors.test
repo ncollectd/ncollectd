@@ -1,0 +1,508 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the values of the expressions.
+#
+# The value of an expression is always a vector: a set of series with one
+# value per step. A number is a vector with one series without labels that has
+# the number in all the steps, there is no scalar type.
+#
+# In an operation between two vectors the series are matched by their labels.
+# A vector that is only a series without labels (a number, the time, the
+# result of an aggregation without labels, a metric without labels) is applied
+# to all the series of the other vector.
+
+load 1m
+  mem{host="a"} 1+1x10
+  mem{host="b"} 10x10
+  limit{host="a"} 4x10
+  limit{host="b"} 20x10
+  cpu{host="a",mode="user"} 0+10x10
+  cpu{host="a",mode="sys"} 0+5x10
+  one 5x10
+  part 2 2 2 _ _ 2 2 2 2 2 2
+
+# Numbers.
+eval instant at 5m 1 + 1
+  2
+
+eval range from 1m to 3m step 1m 1 + 1
+  2
+
+eval range from 1m to 3m step 1m 2 ^ 3 - 1
+  {} 7 7 7
+
+eval instant at 5m -1
+  -1
+
+eval instant at 5m pi() * 0 + 1
+  1
+
+eval instant at 90 time()
+  90
+
+eval range from 0 to 2m step 1m time()
+  {} 0 60 120
+
+# The functions of the vectors are functions of the numbers.
+eval instant at 5m abs(-1)
+  1
+
+eval instant at 5m abs(time() - 400)
+  100
+
+eval instant at 5m clamp_max(10, 3)
+  3
+
+eval instant at 5m sum(1)
+  1
+
+eval instant at 5m atan2(1, 1)
+  0.7853981633974483
+
+# The steps of the window: 0 and 5m, there are no steps before the epoch.
+eval instant at 5m (1)[sum(10m):]
+  2
+
+# A series without labels is applied to all the series of the other vector.
+eval instant at 5m mem + 1
+  mem{host="a"} 7
+  mem{host="b"} 11
+
+eval instant at 5m 1 + mem
+  mem{host="a"} 7
+  mem{host="b"} 11
+
+eval instant at 5m mem + one
+  {host="a"} 11
+  {host="b"} 15
+
+eval instant at 5m one - mem
+  {host="a"} -1
+  {host="b"} -5
+
+eval instant at 5m mem / sum(mem)
+  mem{host="a"} 0.375
+  mem{host="b"} 0.625
+
+eval instant at 5m sum(mem) - mem
+  mem{host="a"} 10
+  mem{host="b"} 6
+
+eval instant at 5m mem * (one - 3) + sum(limit)
+  {host="a"} 36
+  {host="b"} 44
+
+eval instant at 5m atan2(mem, mem)
+  {host="a"} 0.7853981633974483
+  {host="b"} 0.7853981633974483
+
+# Two series without labels are matched like any other two series.
+eval instant at 5m sum(mem) / sum(limit)
+  {} 0.6666666666666666
+
+eval instant at 5m one + one
+  {} 10
+
+eval instant at 5m sum(mem) - 6
+  10
+
+# The series with labels are matched by their labels.
+eval instant at 5m mem + limit
+  {host="a"} 10
+  {host="b"} 30
+
+eval instant at 5m mem + limit{host="a"}
+  {host="a"} 10
+
+# In the steps where the series without labels has no value there is no result.
+eval range from 2m to 5m step 1m mem + part[1m]
+  {host="a"} 5 _ _ 8
+  {host="b"} 12 _ _ 12
+
+# A series that does not exist: there is no result, not a NaN.
+eval instant at 5m mem + nonexistent
+
+eval instant at 5m nonexistent + 1
+
+# With the modifiers of the operators the series are matched only as they
+# say: a metric without labels does not have the ones of the modifier.
+eval instant at 5m mem + on (host) one
+
+eval instant at 5m mem{host="a"} + ignoring (host) one
+  {host="a"} 11
+
+eval instant at 5m mem + on () one
+  {host="a"} 11
+  {host="b"} 15
+
+eval instant at 5m mem + ignoring (host) one
+  {host="a"} 11
+  {host="b"} 15
+
+# An expression that never has labels, like a number, cannot be matched by
+# them: with on or ignoring it is an error, not an empty result or one that
+# depends on the labels that the series have.
+eval_fail instant at 5m mem + on (host) 2
+  error the modifier 'on' of operator '+' matches the series by their labels, and this expression never has labels
+  at 1:17-1:17
+
+eval_fail instant at 5m mem{host="a"} + ignoring (host) 2
+  error the modifier 'ignoring' of operator '+' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m 2 + on (host) group_right mem
+  error the modifier 'on' of operator '+' matches the series by their labels, and this expression never has labels
+  at 1:1-1:1
+
+eval_fail instant at 5m mem > on (host) 5
+  error the modifier 'on' of operator '>' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem == bool on (host) 6
+  error the modifier 'on' of operator '==' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem + ignoring () 2
+  error the modifier 'ignoring' of operator '+' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem * on (host) (2 + 3 * pi())
+  error the modifier 'on' of operator '*' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem * on (host) time()
+  error the modifier 'on' of operator '*' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem - on (host) (time() - start()) offset 1m
+  error the modifier 'on' of operator '-' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem / on (host) sum(mem)
+  error the modifier 'on' of operator '/' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem / on (host) sum on () (mem)
+  error the modifier 'on' of operator '/' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem / on (host) abs(max(mem) - min(mem))
+  error the modifier 'on' of operator '/' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem / on (host) sum(mem)[max(5m):1m]
+  error the modifier 'on' of operator '/' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem / on (host) topk(sum(mem), 1)
+  error the modifier 'on' of operator '/' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem * on (host) absent(sum(nonexistent))
+  error the modifier 'on' of operator '*' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem and on (host) 1
+  error the modifier 'on' of operator 'and' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem or on (host) 1
+  error the modifier 'on' of operator 'or' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m mem unless ignoring (host) 1
+  error the modifier 'ignoring' of operator 'unless' matches the series by their labels, and this expression never has labels
+
+# Without the modifier it is applied to all the series.
+eval instant at 5m mem + 2
+  mem{host="a"} 8
+  mem{host="b"} 12
+
+eval instant at 5m mem / sum(mem)
+  mem{host="a"} 0.375
+  mem{host="b"} 0.625
+
+# With an empty list of on all the series match, also the ones without labels.
+eval instant at 5m mem + on () 2
+  mem{host="a"} 8
+  mem{host="b"} 12
+
+eval instant at 5m 2 + on () group_right mem
+  mem{host="a"} 8
+  mem{host="b"} 12
+
+# Two expressions without labels match each other with any modifier.
+eval instant at 5m 2 + on (host) 3
+  5
+
+eval instant at 5m sum(mem) / ignoring (host) count(mem)
+  8
+
+# An expression that can have labels is not an error, whatever its series
+# have: an aggregation with labels, a selector, the absence of a selector or
+# the series selected by topk.
+eval instant at 5m mem / on (host) sum on (host) (mem)
+  mem{host="a"} 1
+  mem{host="b"} 1
+
+eval instant at 5m mem + on (host) absent(nonexistent{host="a"})
+  mem{host="a"} 7
+
+eval instant at 5m mem - on (host) topk(mem, 1)
+  {host="b"} 0
+
+eval instant at 5m mem + on (host) label_set(sum(mem), "host", "a")
+  mem{host="a"} 22
+
+# The set operators match the series like the other operators.
+eval instant at 5m mem and one
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m mem and on () one
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m 1 and 2
+  1
+
+eval instant at 5m 1 or 2
+  1
+
+eval instant at 5m 1 unless 2
+
+# A comparison is a filter: it returns the samples of its left operand where
+# the comparison is true, with the labels of the series with more labels.
+eval instant at 5m mem > 7
+  mem{host="b"} 10
+
+eval instant at 5m 7 < mem
+  {host="b"} 7
+
+eval instant at 5m mem > one
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m one < mem
+  one{host="a"} 5
+  one{host="b"} 5
+
+eval instant at 5m mem > limit
+  mem{host="a"} 6
+
+eval instant at 5m limit < mem
+  limit{host="a"} 4
+
+eval instant at 5m mem > sum(limit) / 3
+  mem{host="b"} 10
+
+# With group_right the labels are of the right side, the samples are always
+# the ones of the left operand.
+eval instant at 5m mem < on (host) group_right cpu
+  mem{host="a",mode="sys"} 6
+  mem{host="a",mode="user"} 6
+
+eval instant at 5m cpu > on (host) mem
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+
+# Between two series without labels.
+eval instant at 5m 1 > 2
+
+eval instant at 5m 2 > 1
+  2
+
+eval instant at 5m sum(mem) > one
+  {} 16
+
+eval instant at 5m one > sum(mem)
+
+# With bool a comparison returns 0 or 1.
+eval instant at 5m 1 > bool 2
+  0
+
+eval instant at 5m 1 == bool 1
+  1
+
+eval instant at 5m mem > bool 7
+  {host="a"} 0
+  {host="b"} 1
+
+eval instant at 5m 7 < bool mem
+  {host="a"} 0
+  {host="b"} 1
+
+eval instant at 5m mem > bool limit
+  {host="a"} 1
+  {host="b"} 0
+
+eval instant at 5m mem + (1 > 2)
+
+eval instant at 5m mem + (1 > bool 2)
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+# Every function says which of its arguments are vectors and which ones are
+# constants. The limits of clamp_max, clamp_min and clamp are vectors: they are
+# matched with the first argument by their labels like in an operator.
+# A limit for every series.
+eval instant at 5m clamp_max(mem, limit)
+  mem{host="a"} 4
+  mem{host="b"} 10
+
+eval instant at 5m clamp_min(mem, limit)
+  mem{host="a"} 6
+  mem{host="b"} 20
+
+eval instant at 5m clamp(mem, limit - 1, limit + 1)
+  mem{host="a"} 5
+  mem{host="b"} 19
+
+# A limit without labels, or a number, is applied to all the series.
+eval instant at 5m clamp_max(mem, one)
+  mem{host="a"} 5
+  mem{host="b"} 5
+
+eval instant at 5m clamp_max(mem, sum(limit) / 4)
+  mem{host="a"} 6
+  mem{host="b"} 6
+
+eval instant at 5m clamp_max(mem, 7)
+  mem{host="a"} 6
+  mem{host="b"} 7
+
+eval instant at 5m clamp(mem, 5 + 2, limit)
+  mem{host="a"} 4
+  mem{host="b"} 10
+
+# Only the series with a limit are in the result.
+eval instant at 5m clamp_max(mem, limit{host="a"})
+  mem{host="a"} 4
+
+eval instant at 5m clamp_max(mem, cpu)
+  mem{host="a",mode="sys"} 6
+  mem{host="a",mode="user"} 6
+
+eval instant at 5m clamp_max(mem, nonexistent)
+
+eval range from 2m to 5m step 1m clamp_max(mem{host="b"}, part[1m] + 5)
+  mem{host="b"} 7 _ _ 7
+
+# The functions of two vectors accept on and ignoring like the aggregations:
+# every series of the first vector is matched with the series of the other
+# vector that has the same labels, and the result has the labels of the series
+# of the first vector.
+eval instant at 5m clamp_max(cpu, limit)
+  cpu{host="a",mode="sys"} 4
+  cpu{host="a",mode="user"} 4
+
+eval instant at 5m clamp_max on (host) (cpu, limit)
+  cpu{host="a",mode="sys"} 4
+  cpu{host="a",mode="user"} 4
+
+eval instant at 5m clamp_min ignoring (mode) (cpu, limit + 30)
+  cpu{host="a",mode="sys"} 34
+  cpu{host="a",mode="user"} 50
+
+eval instant at 5m clamp on (host) (cpu, mem, limit + 30)
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 34
+
+eval instant at 5m clamp_max on () (cpu, one)
+  cpu{host="a",mode="sys"} 5
+  cpu{host="a",mode="user"} 5
+
+eval instant at 5m atan2 on (host) (cpu, mem) * 0 + 1
+  {host="a",mode="sys"} 1
+  {host="a",mode="user"} 1
+
+# A number does not have the labels of the modifier: it is an error in the
+# functions of two vectors too, in any of their arguments.
+eval_fail instant at 5m clamp_max on (host) (cpu, 7)
+  error the modifier 'on' of function 'clamp_max' matches the series by their labels, and this expression never has labels
+  at 1:27-1:27
+
+eval_fail instant at 5m clamp_min ignoring (mode) (cpu, 7)
+  error the modifier 'ignoring' of function 'clamp_min' matches the series by their labels, and this expression never has labels
+
+# clamp has one modifier for its two limits: it is of the limit that has
+# labels, and a limit that never has them is applied to all the series
+# without it, like in clamp_max(clamp_min on (host) (cpu, mem), 7).
+eval instant at 5m clamp on (host) (cpu, mem, 7)
+  cpu{host="a",mode="sys"} 7
+  cpu{host="a",mode="user"} 7
+
+eval instant at 5m clamp_max(clamp_min on (host) (cpu, mem), 7)
+  cpu{host="a",mode="sys"} 7
+  cpu{host="a",mode="user"} 7
+
+eval instant at 5m clamp on (host) (cpu, 1, mem)
+  cpu{host="a",mode="sys"} 6
+  cpu{host="a",mode="user"} 6
+
+eval instant at 5m clamp ignoring (mode) (cpu, mem, 7)
+  cpu{host="a",mode="sys"} 7
+  cpu{host="a",mode="user"} 7
+
+# any expression that never has labels, not only a number
+eval instant at 5m clamp on (host) (cpu, mem, sum(mem))
+  cpu{host="a",mode="sys"} 16
+  cpu{host="a",mode="user"} 16
+
+# With the two limits without labels the modifier is of nothing, and with
+# the vector without labels it cannot be matched with the limit.
+eval_fail instant at 5m clamp on (host) (cpu, 1, 7)
+  error the modifier 'on' of function 'clamp' matches the series by their labels, and this expression never has labels
+  at 1:23-1:23
+
+eval_fail instant at 5m clamp on (host) (5, mem, 7)
+  error the modifier 'on' of function 'clamp' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m clamp_max on (host) (7, cpu)
+  error the modifier 'on' of function 'clamp_max' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m atan2 on (host) (cpu, 1)
+  error the modifier 'on' of function 'atan2' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m fill on (host) (cpu, 0)
+  error the modifier 'on' of function 'fill' matches the series by their labels, and this expression never has labels
+
+eval_fail instant at 5m label_copy on (host) (cpu, sum(mem))
+  error the modifier 'on' of function 'label_copy' matches the series by their labels, and this expression never has labels
+
+eval instant at 5m clamp_max on () (mem, 7)
+  mem{host="a"} 6
+  mem{host="b"} 7
+
+# Only one series of the second vector for every series of the first one.
+# A function has arguments, not sides, and it has no group_right: the first
+# argument is the one that can have several series.
+eval_fail instant at 5m clamp_max on (host) (mem, cpu)
+  error found duplicate series for the match group on the argument 2 of function 'clamp_max': with the modifier every series of the argument 1 is matched with only one series of the argument 2, the matching labels must be unique on it
+
+eval_fail instant at 5m atan2 on (host) (mem, cpu)
+  error found duplicate series for the match group on the argument 2 of function 'atan2'
+
+eval_fail instant at 5m clamp on (host) (mem, cpu, 7)
+  error found duplicate series for the match group on the argument 2 of function 'clamp'
+
+eval_fail instant at 5m clamp on (host) (mem, 7, cpu)
+  error found duplicate series for the match group on the argument 3 of function 'clamp'
+
+# In an operator they are sides, and the other one is said with group_right.
+eval_fail instant at 5m mem < on (host) cpu
+  error found duplicate series for the match group on the right side of the operation '<': the matching labels must be unique on the right side (or on the left side with group_right)
+
+# The parameters of the other functions (the k of topk, the quantile ...)
+# are constants.
+eval_fail instant at 5m topk(mem, one - 4)
+  error the argument 2 of function 'topk' must be a constant
+
+eval_fail instant at 5m quantile(mem, sum(limit) / 40)
+  error the argument 2 of function 'quantile' must be a constant
+
+eval_fail instant at 5m round(mem, one)
+  error the argument 2 of function 'round' must be a constant
+
+# There are no functions to convert between numbers and vectors.
+eval_fail instant at 5m vector(1)
+  error unknown function 'vector'
+
+eval_fail instant at 5m scalar(one)
+  error unknown function 'scalar'
+
+# The numbers are not consolidated: the default function of the query is
+# only for the selectors.
+consolidation rate
+
+eval range from 1m to 3m step 1m 1 + 1
+  2
+
+consolidation last

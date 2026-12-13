@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# The examples of the manual page ncollectd-mql(5): if one of them changes
+# here it must be changed in the manual too. The durations of the examples
+# with "offset 1d" and "offset 1w" are 10m here.
+
+load 1m
+  system_memory_free_bytes{hostname="web1"} 1073741824x30
+  system_memory_free_bytes{hostname="db1"} 2147483648x30
+  system_memory_used_bytes{hostname="web1"} 3221225472x30
+  system_memory_used_bytes{hostname="db1"} 6442450944x30
+  system_memory_total_bytes{hostname="web1"} 4294967296x30
+  system_memory_total_bytes{hostname="db1"} 8589934592x30
+  system_memory_available_bytes{hostname="web1"} 268435456x30
+  system_memory_available_bytes{hostname="db1"} 4294967296x30
+  system_df_used_bytes{hostname="web1",device="/dev/sda1",mountpoint="/",fstype="ext4"} 0+1073741824x30
+  system_df_used_bytes{hostname="web1",device="tmpfs",mountpoint="/run",fstype="tmpfs"} 1048576x30
+  system_df_free_bytes{hostname="web1",device="/dev/sda1",mountpoint="/",fstype="ext4"} 64424509440-1073741824x30
+  system_df_free_bytes{hostname="web1",device="tmpfs",mountpoint="/run",fstype="tmpfs"} 104857600x30
+  system_cpu_usage_seconds_total{hostname="web1",cpu="0",state="idle"} 0+45x30
+  system_cpu_usage_seconds_total{hostname="web1",cpu="0",state="user"} 0+15x30
+  system_interface_rx_bytes_total{hostname="web1",interface="eth0"} 0+6000x30
+  system_interface_rx_bytes_total{hostname="web1",interface="eth1"} 0+600x30
+  system_interface_rx_bytes_total{hostname="db1",interface="eth0"} 0+60000x30
+  system_load_1m{hostname="web1"} 1 2 3 4 5 6 5 4 3 2 1 2 3 4 5 6 5 4 3 2 1 2 3 4 5 6 5 4 3 2 1
+  system_load_1m{hostname="db1"} 9x30
+  system_load_5m{hostname="web1"} 3x30
+  system_load_5m{hostname="db1"} 9x30
+  system_cpu_count{hostname="web1"} 2x30
+  system_cpu_count{hostname="db1"} 8x30
+  system_uptime_seconds{hostname="web1"} 1000+60x30
+  system_uptime_seconds{hostname="db1"} 5000+60x20
+  system_uname_info{hostname="web1",sysname="Linux",release="6.8.0",machine="x86_64"} 1x30
+  system_uname_info{hostname="db1",sysname="Linux",release="6.1.0",machine="x86_64"} 1x30
+  http_request_duration_seconds_bucket{le="0.1"} 0+940x30
+  http_request_duration_seconds_bucket{le="0.5"} 0+990x30
+  http_request_duration_seconds_bucket{le="1"} 0+998x30
+  http_request_duration_seconds_bucket{le="+Inf"} 0+1000x30
+
+eval range from 20m to 30m step 5m system_memory_free_bytes{hostname=~"web.*"}
+  system_memory_free_bytes{hostname="web1"} 1073741824 1073741824 1073741824
+
+eval range from 20m to 30m step 5m system_df_used_bytes{fstype!~"tmpfs|devtmpfs"} / 1024 ^ 3
+  system_df_used_bytes{device="/dev/sda1",fstype="ext4",hostname="web1",mountpoint="/"} 20 25 30
+
+eval range from 20m to 30m step 5m 1 - system_cpu_usage_seconds_total{state="idle"}[rate(5m)]
+  system_cpu_usage_seconds_total{cpu="0",hostname="web1",state="idle"} 0.25 0.25 0.25
+
+eval range from 20m to 30m step 5m sum on (hostname) (system_interface_rx_bytes_total[rate(5m)])
+  {hostname="db1"} 1000 1000 1000
+  {hostname="web1"} 110 110 110
+
+eval range from 20m to 30m step 5m system_load_1m[max]
+  system_load_1m{hostname="db1"} 9 9 9
+  system_load_1m{hostname="web1"} 5 6 5
+
+eval range from 20m to 30m step 5m system_cpu_usage_seconds_total[rate(5m)] / sum on (hostname) (system_cpu_usage_seconds_total[rate(5m)])
+  system_cpu_usage_seconds_total{cpu="0",hostname="web1",state="idle"} 0.75 0.75 0.75
+  system_cpu_usage_seconds_total{cpu="0",hostname="web1",state="user"} 0.25 0.25 0.25
+
+eval range from 20m to 30m step 5m system_load_1m / system_cpu_count
+  {hostname="db1"} 1.125 1.125 1.125
+  {hostname="web1"} 0.5 3 0.5
+
+eval range from 20m to 30m step 5m system_df_free_bytes / (system_df_free_bytes + system_df_used_bytes) < 0.1
+
+eval range from 20m to 30m step 5m topk on (hostname) (system_df_used_bytes, 3)
+  system_df_used_bytes{device="/dev/sda1",fstype="ext4",hostname="web1",mountpoint="/"} 21474836480 26843545600 32212254720
+  system_df_used_bytes{device="tmpfs",fstype="tmpfs",hostname="web1",mountpoint="/run"} 1048576 1048576 1048576
+
+eval range from 20m to 30m step 5m system_load_5m > system_cpu_count and system_memory_available_bytes < 512 * 1024 ^ 2
+  system_load_5m{hostname="web1"} 3 3 3
+
+eval range from 20m to 30m step 5m system_df_used_bytes - system_df_used_bytes offset 10m
+  {device="/dev/sda1",fstype="ext4",hostname="web1",mountpoint="/"} 10737418240 10737418240 10737418240
+  {device="tmpfs",fstype="tmpfs",hostname="web1",mountpoint="/run"} 0 0 0
+
+eval range from 20m to 30m step 5m sum(system_memory_used_bytes) / (sum(system_memory_used_bytes) offset 10m)
+  {} 1 1 1
+
+# Several metrics with themselves: the name is copied to a label in both
+# operands.
+eval range from 20m to 30m step 5m label_replace({__name__=~"system_df_(used|free)_bytes"}, "metric", "$1", "__name__", "system_df_(.*)_bytes") / label_replace({__name__=~"system_df_(used|free)_bytes"} offset 10m, "metric", "$1", "__name__", "system_df_(.*)_bytes")
+  {device="/dev/sda1",fstype="ext4",hostname="web1",mountpoint="/",metric="used"} 2 1.6666666666666667 1.5
+  {device="tmpfs",fstype="tmpfs",hostname="web1",mountpoint="/run",metric="used"} 1 1 1
+  {device="/dev/sda1",fstype="ext4",hostname="web1",mountpoint="/",metric="free"} 0.8 0.7777777777777778 0.75
+  {device="tmpfs",fstype="tmpfs",hostname="web1",mountpoint="/run",metric="free"} 1 1 1
+
+# Without the label the series of the two metrics match each other.
+eval_fail range from 20m to 30m step 5m {__name__=~"system_df_(used|free)_bytes"} / {__name__=~"system_df_(used|free)_bytes"} offset 10m
+  error found several series with the same labels on both sides
+
+# The difference with an older value is a consolidation, with the names.
+eval range from 20m to 30m step 5m {__name__=~"system_df_(used|free)_bytes"}[delta(10m)]
+  system_df_used_bytes{device="/dev/sda1",fstype="ext4",hostname="web1",mountpoint="/"} 10737418240 10737418240 10737418240
+  system_df_used_bytes{device="tmpfs",fstype="tmpfs",hostname="web1",mountpoint="/run"} 0 0 0
+  system_df_free_bytes{device="/dev/sda1",fstype="ext4",hostname="web1",mountpoint="/"} -10737418240 -10737418240 -10737418240
+  system_df_free_bytes{device="tmpfs",fstype="tmpfs",hostname="web1",mountpoint="/run"} 0 0 0
+
+eval range from 20m to 30m step 5m system_df_used_bytes - system_df_used_bytes at start()
+  {device="/dev/sda1",fstype="ext4",hostname="web1",mountpoint="/"} 0 5368709120 10737418240
+  {device="tmpfs",fstype="tmpfs",hostname="web1",mountpoint="/run"} 0 0 0
+
+eval range from 20m to 30m step 5m system_df_free_bytes / (system_df_used_bytes[deriv(6h)] > 0) / 86400
+  {device="/dev/sda1",fstype="ext4",hostname="web1",mountpoint="/"} 0.027777777777777776 0.024305555555555556 0.020833333333333332
+
+eval range from 20m to 30m step 5m sum(system_interface_rx_bytes_total[rate(1m)])[avg(15m):1m]
+  {} 1110 1110 1110
+
+eval range from 20m to 30m step 5m fill(system_interface_rx_bytes_total[rate(1m)], 0)
+  system_interface_rx_bytes_total{hostname="db1",interface="eth0"} 1000 1000 1000
+  system_interface_rx_bytes_total{hostname="web1",interface="eth0"} 100 100 100
+  system_interface_rx_bytes_total{hostname="web1",interface="eth1"} 10 10 10
+
+eval range from 20m to 30m step 5m time() - system_uptime_seconds[timestamp(1h)] > 120
+  system_uptime_seconds{hostname="db1"} _ 300 600
+
+eval range from 20m to 30m step 5m absent(system_uptime_seconds{hostname="web1"}[5m])
+
+eval range from 20m to 30m step 5m label_copy(system_load_1m, labels on (hostname, release) (system_uname_info))
+  system_load_1m{hostname="db1",release="6.1.0"} 9 9 9
+  system_load_1m{hostname="web1",release="6.8.0"} 1 6 1
+
+eval range from 20m to 30m step 5m clamp_max(system_memory_used_bytes, system_memory_total_bytes)
+  system_memory_used_bytes{hostname="db1"} 6442450944 6442450944 6442450944
+  system_memory_used_bytes{hostname="web1"} 3221225472 3221225472 3221225472
+
+eval range from 20m to 30m step 5m clamp_max(system_memory_used_bytes, 64 * 1024 ^ 3)
+  system_memory_used_bytes{hostname="db1"} 6442450944 6442450944 6442450944
+  system_memory_used_bytes{hostname="web1"} 3221225472 3221225472 3221225472
+
+eval range from 20m to 30m step 5m labels ignoring (__name__, device) (system_df_used_bytes)
+  {fstype="ext4",hostname="web1",mountpoint="/"} 21474836480 26843545600 32212254720
+  {fstype="tmpfs",hostname="web1",mountpoint="/run"} 1048576 1048576 1048576
+
+eval range from 20m to 30m step 5m hour(time())
+  {} 0 0 0
+
+# The examples of the section Introduction, queries for one time.
+eval instant at 30m system_load_1m
+  system_load_1m{hostname="db1"} 9
+  system_load_1m{hostname="web1"} 1
+
+eval instant at 30m system_load_1m{hostname="web1"}
+  system_load_1m{hostname="web1"} 1
+
+eval instant at 30m system_load_1m{hostname=~"web.*"}
+  system_load_1m{hostname="web1"} 1
+
+eval instant at 30m system_load_1m[max(5m)]
+  system_load_1m{hostname="db1"} 9
+  system_load_1m{hostname="web1"} 5
+
+eval instant at 30m system_load_1m[avg(1h)]
+  system_load_1m{hostname="db1"} 9
+  system_load_1m{hostname="web1"} 3.4193548387096775
+
+eval instant at 30m system_interface_rx_bytes_total[rate(5m)]
+  system_interface_rx_bytes_total{hostname="db1",interface="eth0"} 1000
+  system_interface_rx_bytes_total{hostname="web1",interface="eth0"} 100
+  system_interface_rx_bytes_total{hostname="web1",interface="eth1"} 10
+
+eval instant at 30m sum on (hostname) (system_interface_rx_bytes_total[rate(5m)])
+  {hostname="db1"} 1000
+  {hostname="web1"} 110
+
+eval instant at 30m system_memory_free_bytes / 1024 ^ 2
+  system_memory_free_bytes{hostname="db1"} 2048
+  system_memory_free_bytes{hostname="web1"} 1024
+
+eval instant at 30m system_load_1m / system_cpu_count
+  {hostname="db1"} 1.125
+  {hostname="web1"} 0.5
+
+eval instant at 30m system_load_1m / system_cpu_count > 1
+  {hostname="db1"} 1.125
+
+# The examples of the section Histograms.
+eval instant at 30m http_request_duration_seconds_bucket[increase(5m)]
+  http_request_duration_seconds_bucket{le="0.1"} 4700
+  http_request_duration_seconds_bucket{le="0.5"} 4950
+  http_request_duration_seconds_bucket{le="1"} 4990
+  http_request_duration_seconds_bucket{le="+Inf"} 5000
+
+eval instant at 30m histogram_quantile(http_request_duration_seconds_bucket[rate(5m)], 0.99)
+  http_request_duration_seconds_bucket 0.5
+
+# The precedence of the power in the section Arithmetic operators.
+eval instant at 30m 2 ^ 3 ^ 2
+  512
+
+eval instant at 30m -2 ^ 2
+  -4

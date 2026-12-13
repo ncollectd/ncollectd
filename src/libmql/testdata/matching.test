@@ -1,0 +1,570 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the matching of the series of two vectors, in the operators, the
+# functions of two vectors and the set operators.
+#
+# 1. The series that match:
+#    - with on (labels): the ones with the same values in these labels.
+#    - with ignoring (labels): the ones with the same values in all the labels
+#      but these ones.
+#    - without modifier: the ones where one has all the labels of the other
+#      one with the same values ("one contains the other").
+#    The name of the metric is only used with on (__name__).
+# 2. One side can have several series for the same series of the other side,
+#    that must be only one. Without modifier it is the side with more labels,
+#    or any of them when the labels are the same, with on and ignoring it is
+#    the left side, and the right one with group_right.
+# 3. The result has the labels of the series of that side. The name does not
+#    depend on the matching: see names.test.
+
+load 1m
+  cpu{host="a",mode="user"} 50x10
+  cpu{host="a",mode="sys"} 25x10
+  cpu{host="b",mode="user"} 10x10
+  mem{host="a"} 6x10
+  mem{host="b"} 10x10
+  limit{host="a"} 4x10
+  limit{host="b"} 20x10
+  info{host="a",version="1"} 1x10
+  disk{host="a",dev="sda"} 70x10
+  total{dc="x"} 100x10
+  one 5x10
+  part{host="a"} 2 2 _ _ 2 2
+
+# Without modifier: the same labels.
+eval instant at 5m mem + limit
+  {host="a"} 10
+  {host="b"} 30
+
+eval instant at 5m limit - mem
+  {host="a"} -2
+  {host="b"} 10
+
+# A series without labels is contained in all the series.
+eval instant at 5m mem + one
+  {host="a"} 11
+  {host="b"} 15
+
+eval instant at 5m one - mem
+  {host="a"} -1
+  {host="b"} -5
+
+eval instant at 5m time() - cpu
+  cpu{host="a",mode="sys"} 275
+  cpu{host="a",mode="user"} 250
+  cpu{host="b",mode="user"} 290
+
+# A series with less labels matches the series that have its labels.
+eval instant at 5m cpu / mem
+  {host="a",mode="sys"} 4.166666666666667
+  {host="a",mode="user"} 8.333333333333334
+  {host="b",mode="user"} 1
+
+# The result has the labels of the series with more labels, in any side.
+eval instant at 5m mem / cpu
+  {host="a",mode="sys"} 0.24
+  {host="a",mode="user"} 0.12
+  {host="b",mode="user"} 1
+
+# The part of the total of every series, in every host and in all of them.
+eval instant at 5m cpu / sum on (host) (cpu)
+  cpu{host="a",mode="sys"} 0.3333333333333333
+  cpu{host="a",mode="user"} 0.6666666666666666
+  cpu{host="b",mode="user"} 1
+
+eval instant at 5m cpu / sum(cpu)
+  cpu{host="a",mode="sys"} 0.29411764705882354
+  cpu{host="a",mode="user"} 0.5882352941176471
+  cpu{host="b",mode="user"} 0.11764705882352941
+
+eval instant at 5m sum on (host) (cpu) - mem
+  mem{host="a"} 69
+  mem{host="b"} 0
+
+# The comparisons: the samples of the left operand with the labels of the
+# series with more labels.
+eval instant at 5m cpu > mem
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+
+eval instant at 5m mem < cpu
+  mem{host="a",mode="sys"} 6
+  mem{host="a",mode="user"} 6
+
+eval instant at 5m cpu > bool mem
+  {host="a",mode="sys"} 1
+  {host="a",mode="user"} 1
+  {host="b",mode="user"} 0
+
+# In a chain of operations the labels are kept.
+eval instant at 5m (cpu / mem) * 2 > limit
+  {host="a",mode="sys"} 8.333333333333334
+  {host="a",mode="user"} 16.666666666666668
+
+# Only in the steps where the two series have a sample.
+eval range from 1m to 4m step 1m cpu{mode="sys"} + part[1m]
+  {host="a",mode="sys"} 27 _ _ 27
+
+# No one contains the other: there is no match.
+eval instant at 5m cpu + disk
+
+eval instant at 5m cpu * info
+
+eval instant at 5m mem + total
+
+eval instant at 5m mem{host="a"} + limit{host="b"}
+
+# A series with some label is not applied to all the series: only the ones
+# without labels.
+eval instant at 5m mem + on () total
+  {host="a"} 106
+  {host="b"} 110
+
+# A series cannot contain two series of the other vector.
+eval_fail instant at 5m cpu / {__name__=~"mem|limit"}
+  error found duplicate series on the right side for a series of the left side of the operation '/'
+
+eval_fail instant at 5m {__name__=~"mem|limit"} / cpu
+  error found duplicate series on the left side for a series of the right side of the operation '/'
+
+eval_fail instant at 5m cpu + {__name__=~"mem|one"}
+  error found duplicate series on the right side
+
+# A series with a partner with the same labels cannot also contain a series
+# with less labels: it would contain two series. It is an error in both
+# orders of the operands, also inside an aggregation, where the result has
+# no duplicates to report.
+eval_fail instant at 5m mem * {__name__=~"limit|one"}
+  error found duplicate series on the right side for a series of the left side of the operation '*'
+
+eval_fail instant at 5m {__name__=~"limit|one"} * mem
+  error found duplicate series on the left side for a series of the right side of the operation '*'
+
+eval_fail instant at 5m sum(mem * {__name__=~"limit|one"})
+  error found duplicate series on the right side for a series of the left side of the operation '*'
+
+eval_fail instant at 5m sum({__name__=~"limit|one"} * mem)
+  error found duplicate series on the left side for a series of the right side of the operation '*'
+
+# It does not depend on the order of the series of the vector: here the
+# series without labels is the first one.
+eval instant at 5m {__name__=~"one|part"}
+  one 5
+  part{host="a"} 2
+
+eval_fail instant at 5m sum(mem * {__name__=~"one|part"})
+  error found duplicate series on the right side for a series of the left side of the operation '*'
+
+eval_fail instant at 5m sum({__name__=~"one|part"} * mem)
+  error found duplicate series on the left side for a series of the right side of the operation '*'
+
+# The same in the comparisons and in the functions of two vectors.
+eval_fail instant at 5m mem < {__name__=~"limit|one"}
+  error found duplicate series on the right side for a series of the left side of the operation '<'
+
+eval_fail instant at 5m {__name__=~"limit|one"} > mem
+  error found duplicate series on the left side for a series of the right side of the operation '>'
+
+eval_fail instant at 5m clamp_max(mem, {__name__=~"limit|one"})
+  error found duplicate series on the argument 2 for a series of the argument 1 of function 'clamp_max': a series cannot contain more than one series of the other argument
+
+eval_fail instant at 5m clamp_max({__name__=~"limit|one"}, mem)
+  error found duplicate series on the argument 1 for a series of the argument 2 of function 'clamp_max'
+
+eval_fail instant at 5m atan2({__name__=~"limit|one"}, {__name__=~"limit|one"})
+  error found duplicate series on the argument 2 for a series of the argument 1 of function 'atan2'
+
+# The series that is contained can also have a partner with the same labels:
+# it does not contain two series.
+eval instant at 5m {__name__=~"cpu|limit"} * mem
+  {host="a",mode="sys"} 150
+  {host="a",mode="user"} 300
+  {host="b",mode="user"} 100
+  {host="a"} 24
+  {host="b"} 200
+
+eval instant at 5m mem * {__name__=~"cpu|limit"}
+  {host="a",mode="sys"} 150
+  {host="a",mode="user"} 300
+  {host="b",mode="user"} 100
+  {host="a"} 24
+  {host="b"} 200
+
+# Two series with the same labels can match the same series, in any side:
+# the result has two series with the same labels, that are only valid as the
+# argument of a function that groups them.
+eval_fail instant at 5m {__name__=~"mem|limit"} + mem
+  error vector cannot contain metrics with the same labelset
+
+eval_fail instant at 5m mem + {__name__=~"mem|limit"}
+  error vector cannot contain metrics with the same labelset
+
+eval instant at 5m sum on (host) ({__name__=~"mem|limit"} + mem)
+  {host="a"} 22
+  {host="b"} 50
+
+eval instant at 5m sum on (host) (mem + {__name__=~"mem|limit"})
+  {host="a"} 22
+  {host="b"} 50
+
+eval instant at 5m {__name__=~"mem|limit"} + (labels ignoring (__name__) (mem))
+  mem{host="a"} 12
+  mem{host="b"} 20
+  limit{host="a"} 10
+  limit{host="b"} 30
+
+eval instant at 5m labels ignoring (__name__) (mem) + {__name__=~"mem|limit"}
+  mem{host="a"} 12
+  mem{host="b"} 20
+  limit{host="a"} 10
+  limit{host="b"} 30
+
+# But not several series with the same labels in both sides.
+eval_fail instant at 5m {__name__=~"mem|limit"} + {__name__=~"mem|limit"}
+  error found several series with the same labels on both sides of the operation '+'
+
+# The name is not used to match, only with on (__name__).
+eval instant at 5m {__name__=~"mem|limit"} + on (__name__, host) mem
+  {host="a"} 12
+  {host="b"} 20
+
+# With on and ignoring: the left side can have several series for the same
+# series of the right side, and the result has their labels.
+eval instant at 5m cpu + on (host) mem
+  {host="a",mode="sys"} 31
+  {host="a",mode="user"} 56
+  {host="b",mode="user"} 20
+
+eval instant at 5m cpu + on (host) disk
+  {host="a",mode="sys"} 95
+  {host="a",mode="user"} 120
+
+eval instant at 5m cpu * on (host) info
+  {host="a",mode="sys"} 25
+  {host="a",mode="user"} 50
+
+eval instant at 5m cpu{mode="user"} + ignoring (mode) mem
+  {host="a",mode="user"} 56
+  {host="b",mode="user"} 20
+
+eval instant at 5m cpu + ignoring (mode) mem
+  {host="a",mode="sys"} 31
+  {host="a",mode="user"} 56
+  {host="b",mode="user"} 20
+
+eval instant at 5m mem + on () one
+  {host="a"} 11
+  {host="b"} 15
+
+# The right side must have only one series.
+eval_fail instant at 5m mem + on (host) cpu
+  error found duplicate series for the match group on the right side of the operation '+'
+
+# With group_right it is the right side the one that can have several series.
+eval instant at 5m mem + on (host) group_right cpu
+  {host="a",mode="sys"} 31
+  {host="a",mode="user"} 56
+  {host="b",mode="user"} 20
+
+eval instant at 5m mem - on (host) group_right cpu
+  {host="a",mode="sys"} -19
+  {host="a",mode="user"} -44
+  {host="b",mode="user"} 0
+
+eval_fail instant at 5m cpu + on (host) group_right mem
+  error found duplicate series for the match group on the left side of the operation '+'
+
+# group_left is the same that without it: the left side is the one that can
+# have several series.
+eval instant at 5m cpu + on (host) group_left mem
+  {host="a",mode="sys"} 31
+  {host="a",mode="user"} 56
+  {host="b",mode="user"} 20
+
+eval instant at 5m cpu + ignoring (mode) group_left mem
+  {host="a",mode="sys"} 31
+  {host="a",mode="user"} 56
+  {host="b",mode="user"} 20
+
+eval_fail instant at 5m mem + on (host) group_left cpu
+  error found duplicate series for the match group on the right side of the operation '+'
+
+# They need the labels of the matching.
+eval_fail instant at 5m cpu + group_left mem
+  error syntax error
+
+# They have no list of labels, like the ones of PromQL: the error says it, and
+# how the labels of the other side are added.
+eval_fail instant at 5m cpu + on (host) group_left (zone) mem
+  error 'group_left' has no list of labels: it only says that the left side is the one with several series. The labels of the other side are added with the function label_copy
+
+eval_fail instant at 5m cpu + on (host) group_left (zone, rack) mem
+  error 'group_left' has no list of labels
+
+eval_fail instant at 5m cpu + on (host) group_left () mem
+  error 'group_left' has no list of labels
+
+eval_fail instant at 5m mem + ignoring (mode) group_right (zone) cpu
+  error 'group_right' has no list of labels: it only says that the right side is the one with several series
+
+eval_fail instant at 5m mem + ignoring (mode) group_right (zone, rack) (cpu)
+  error 'group_right' has no list of labels
+
+eval_fail instant at 5m cpu + on (host) group_left (zone) 5
+  error 'group_left' has no list of labels
+
+# An operand between parentheses is not a list of labels.
+eval instant at 5m cpu + on (host) group_left (mem)
+  {host="a",mode="sys"} 31
+  {host="a",mode="user"} 56
+  {host="b",mode="user"} 20
+
+eval instant at 5m cpu + on (host) group_left (mem) * 2
+  {host="a",mode="sys"} 37
+  {host="a",mode="user"} 62
+  {host="b",mode="user"} 30
+
+eval instant at 5m (cpu + on (host) group_left (mem)) - (mem)
+  mem{host="a",mode="sys"} 25
+  mem{host="a",mode="user"} 50
+  mem{host="b",mode="user"} 10
+
+# The other errors after them are not changed.
+eval_fail instant at 5m cpu + on (host) group_left (mem))
+  error syntax error
+
+eval_fail instant at 5m cpu + on (host) group_left (mem +) mem
+  error syntax error
+
+eval_fail instant at 5m cpu + on (host) group_left (mem{host="a"}, mem)
+  error syntax error
+
+eval_fail instant at 5m cpu + group_right mem
+  error syntax error
+
+eval_fail instant at 5m cpu + on (host) group_left group_right mem
+  error syntax error
+
+# A value for the series that have no match: with the function fill.
+eval instant at 5m cpu + on (host) fill(limit{host="a"}, sum on (host) (cpu) * 0 + 1000)
+  {host="a",mode="sys"} 29
+  {host="a",mode="user"} 54
+  cpu{host="b",mode="user"} 1010
+
+eval instant at 5m fill(mem{host="a"}, limit * 0 + 1000) + on (host) limit
+  {host="a"} 10
+  {host="b"} 1020
+
+# The functions of two vectors match the series like the operators.
+eval instant at 5m clamp_max(cpu, mem)
+  cpu{host="a",mode="sys"} 6
+  cpu{host="a",mode="user"} 6
+  cpu{host="b",mode="user"} 10
+
+eval instant at 5m clamp_max(cpu, 30)
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 30
+  cpu{host="b",mode="user"} 10
+
+eval instant at 5m clamp_min on (host) (cpu, mem)
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+  cpu{host="b",mode="user"} 10
+
+eval instant at 5m atan2(mem, mem) * 0 + cpu
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+  cpu{host="b",mode="user"} 10
+
+eval_fail instant at 5m clamp_max on (host) (mem, cpu)
+  error found duplicate series for the match group on the argument 2 of function 'clamp_max'
+
+# The set operators: a series has a match if a series of the other vector
+# contains it, or is contained in it, and has a sample.
+eval instant at 5m cpu and mem
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+  cpu{host="b",mode="user"} 10
+
+eval instant at 5m cpu and mem{host="a"}
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+
+eval instant at 5m cpu unless mem{host="a"}
+  cpu{host="b",mode="user"} 10
+
+eval instant at 5m mem and cpu{host="b"}
+  mem{host="b"} 10
+
+eval instant at 5m cpu and disk
+
+eval instant at 5m mem and one
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m mem unless one
+
+eval range from 1m to 4m step 1m mem{host="a"} and part[1m]
+  mem{host="a"} 6 _ _ 6
+
+# or returns the series of the left and the series of the right without a
+# match: to give a value when there are no series.
+eval instant at 5m mem or limit
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m mem or one
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m mem or 0
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m nonexistent or 0
+  0
+
+# The order of the operands of or matters: a series without labels in the
+# left side has a sample in all the steps and matches all the series of the
+# right side, that are never added.
+eval instant at 5m one or mem
+  one 5
+
+eval instant at 5m 0 or mem
+  0
+
+eval instant at 5m sum(mem) or mem
+  16
+
+eval instant at 5m mem or sum(mem)
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval range from 0 to 5m step 1m part or one
+  part{host="a"} 2 2 _ _ 2 2
+  one _ _ 5 5 _ _
+
+eval range from 0 to 5m step 1m one or part
+  one 5 5 5 5 5 5
+
+# To have the series of both sides the one without labels needs a label that
+# the other ones do not have, or the labels of the matching are given.
+eval instant at 5m label_set(sum(mem), "host", "all") or mem
+  {host="all"} 16
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m one or on (host) mem
+  one 5
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+# and and unless with a series without labels: it matches all the series.
+eval instant at 5m one and mem
+  one 5
+
+eval instant at 5m one unless mem
+
+eval instant at 5m one unless nonexistent
+  one 5
+
+eval range from 1m to 4m step 1m part[1m] or 0
+  part{host="a"} 2 _ _ 2
+  {} _ 0 0 _
+
+eval instant at 5m cpu or mem
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+  cpu{host="b",mode="user"} 10
+
+eval instant at 5m cpu{host="a"} or mem
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+  mem{host="b"} 10
+
+# The series of two metrics, with the name as one of the labels to match.
+eval instant at 5m cpu{host="a"} or on (__name__, host, mode) mem
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+  mem{host="a"} 6
+  mem{host="b"} 10
+
+eval instant at 5m cpu or disk
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+  cpu{host="b",mode="user"} 10
+  disk{dev="sda",host="a"} 70
+
+# With on and ignoring the set operators are not changed.
+eval instant at 5m cpu and on (host) disk
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+
+eval_fail instant at 5m cpu and on (host) group_right disk
+  error group_right is not allowed for 'and' operation
+
+# label_copy(vector, labels) adds to the series of the vector the labels that
+# they do not have of the series that match them. The values and the names
+# are not changed, the series without a match are returned as they are.
+eval instant at 5m label_copy(mem, info)
+  mem{host="a",version="1"} 6
+  mem{host="b"} 10
+
+eval instant at 5m label_copy on (host) (cpu, info)
+  cpu{host="a",mode="sys",version="1"} 25
+  cpu{host="a",mode="user",version="1"} 50
+  cpu{host="b",mode="user"} 10
+
+eval instant at 5m label_copy ignoring (mode, version) (cpu, info)
+  cpu{host="a",mode="sys",version="1"} 25
+  cpu{host="a",mode="user",version="1"} 50
+  cpu{host="b",mode="user"} 10
+
+eval instant at 5m label_copy on () (mem, total)
+  mem{dc="x",host="a"} 6
+  mem{dc="x",host="b"} 10
+
+# The labels that the series already has are not changed.
+eval instant at 5m label_copy on (host) (cpu, label_set(info, "mode", "other"))
+  cpu{host="a",mode="sys",version="1"} 25
+  cpu{host="a",mode="user",version="1"} 50
+  cpu{host="b",mode="user"} 10
+
+# The labels to copy are chosen with the projection of the labels.
+eval instant at 5m label_copy on (host) (cpu, labels on (host, dev) (disk))
+  cpu{dev="sda",host="a",mode="sys"} 25
+  cpu{dev="sda",host="a",mode="user"} 50
+  cpu{host="b",mode="user"} 10
+
+eval instant at 5m label_copy on (host) (cpu, labels on (host) (disk))
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+  cpu{host="b",mode="user"} 10
+
+# Without modifier the labels are of the series that contains it: cpu and
+# info do not contain one the other.
+eval instant at 5m label_copy(cpu, info)
+  cpu{host="a",mode="sys"} 25
+  cpu{host="a",mode="user"} 50
+  cpu{host="b",mode="user"} 10
+
+# Inside expressions.
+eval instant at 5m label_copy(mem, info) * 2
+  mem{host="a",version="1"} 12
+  mem{host="b"} 20
+
+eval instant at 5m sum on (version) (label_copy on (host) (cpu, info))
+  {version="1"} 75
+  {} 10
+
+# Only one series in every step.
+eval_fail instant at 5m label_copy on (host) (mem, cpu)
+  error found duplicate series on the argument 2 of function 'label_copy'
+
+eval_fail instant at 5m label_copy(mem)
+  error wrong number of arguments for function 'label_copy': expected 2, got 1
+
+eval_fail instant at 5m label_copy(mem, "version")
+  error invalid type for the argument 2 of function 'label_copy': expected vector, got string
