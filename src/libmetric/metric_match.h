@@ -24,10 +24,15 @@ typedef union {
     regex_t *regex;
 } metric_match_value_t;
 
+/* A matcher with a list of values has the first one in value and the other
+ * ones in list: the operators = and =~ match when any of the values matches,
+ * and the operators != and !~ when none of them does. */
 typedef struct {
     char *name;
     metric_match_op_t op;
     metric_match_value_t value;
+    metric_match_value_t *list;
+    size_t list_num;
 } metric_match_pair_t;
 
 typedef struct {
