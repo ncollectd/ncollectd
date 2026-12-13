@@ -3,6 +3,7 @@
 
 #include <sys/uio.h>
 #include "libutils/strbuf.h"
+#include "libutils/buf.h"
 #include "libxson/common.h"
 
 #define XSON_MAX_DEPTH 64
@@ -10,7 +11,7 @@
 typedef enum {
     XSON_RENDER_TYPE_JSON,
     XSON_RENDER_TYPE_SYAML,
-    XSON_RENDER_TYPE_JSONB
+    XSON_RENDER_TYPE_BSON
 } xson_render_type_t;
 
 typedef enum {
@@ -50,10 +51,11 @@ typedef enum {
     XSON_RENDER_VALUE_TYPE_STRING,
     XSON_RENDER_VALUE_TYPE_IOV,
     XSON_RENDER_VALUE_TYPE_INTEGER,
+    XSON_RENDER_VALUE_TYPE_UINTEGER,
+    XSON_RENDER_VALUE_TYPE_FLOAT,
     XSON_RENDER_VALUE_TYPE_DOUBLE,
     XSON_RENDER_VALUE_TYPE_TRUE,
     XSON_RENDER_VALUE_TYPE_FALSE,
-    XSON_RENDER_VALUE_TYPE_UINTEGER
 } xson_render_value_type_t;
 
 typedef enum {
@@ -68,7 +70,9 @@ typedef union {
     };
     const char *string;
     double dnumber;
-    uint64_t inumber;
+    float fnumber;
+    int64_t inumber;
+    uint64_t unumber;
 } xson_render_value_t;
 
 typedef union {
@@ -84,7 +88,7 @@ typedef struct {
     unsigned int flags;
     size_t depth;
     strbuf_t *buf;
-//    buf_t *bbuf;
+    buf_t bbuf;
     xson_render_state_t state[XSON_MAX_DEPTH];
     size_t block_length[XSON_MAX_DEPTH];
     ssize_t block_size[XSON_MAX_DEPTH];
@@ -170,6 +174,12 @@ static inline xson_render_status_t xson_render_double(xson_render_t *r, double v
                                 (xson_render_value_t){.dnumber = v });
 }
 
+static inline xson_render_status_t xson_render_float(xson_render_t *r, float v)
+{
+    return xson_render_value(r, XSON_RENDER_VALUE_TYPE_FLOAT,
+                                (xson_render_value_t){.fnumber = v });
+}
+
 static inline xson_render_status_t xson_render_integer(xson_render_t *r, int64_t v)
 {
     return xson_render_value(r, XSON_RENDER_VALUE_TYPE_INTEGER,
@@ -179,7 +189,7 @@ static inline xson_render_status_t xson_render_integer(xson_render_t *r, int64_t
 static inline xson_render_status_t xson_render_uinteger(xson_render_t *r, uint64_t v)
 {
     return xson_render_value(r, XSON_RENDER_VALUE_TYPE_UINTEGER,
-                                (xson_render_value_t){.inumber = v});
+                                (xson_render_value_t){.unumber = v});
 }
 
 static inline xson_render_status_t xson_render_string(xson_render_t *r, const char *str)

@@ -4,12 +4,12 @@
 #include "libxson/render.h"
 #include "libxson/json_render.h"
 #include "libxson/yaml_render.h"
+#include "libxson/bson_render.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
 
-xson_render_status_t xson_render_open(xson_render_t *r, xson_render_block_t type,
-                                       __attribute__((unused)) ssize_t size)
+xson_render_status_t xson_render_open(xson_render_t *r, xson_render_block_t type, ssize_t size)
 {
     if (unlikely(r->state[r->depth] == XSON_RENDER_STATE_ERROR))
         return XSON_RENDER_STATUS_IN_ERROR_STATE;
@@ -38,8 +38,8 @@ xson_render_status_t xson_render_open(xson_render_t *r, xson_render_block_t type
     case XSON_RENDER_TYPE_SYAML:
         status = render_syaml_open(r, type);
         break;
-    case XSON_RENDER_TYPE_JSONB:
-//        status = jsonb_render_open(r, type);
+    case XSON_RENDER_TYPE_BSON:
+        status = render_bson_open(r, type, size);
         break;
     }
 
@@ -99,8 +99,8 @@ xson_render_status_t xson_render_close(xson_render_t *r, xson_render_block_t typ
     case XSON_RENDER_TYPE_SYAML:
         status = render_syaml_close(r, type);
         break;
-    case XSON_RENDER_TYPE_JSONB:
-//        status = jsonb_render_close(r, type);
+    case XSON_RENDER_TYPE_BSON:
+        status = render_bson_close(r, type);
         break;
     }
 
@@ -135,8 +135,8 @@ xson_render_status_t xson_render_key(xson_render_t *r, xson_render_key_type_t ty
     case XSON_RENDER_TYPE_SYAML:
         status = render_syaml_key(r, type, k);
         break;
-    case XSON_RENDER_TYPE_JSONB:
-//        status = jsonb_render_key(r, type, k);
+    case XSON_RENDER_TYPE_BSON:
+        status = render_bson_key(r, type, k);
         break;
     }
 
@@ -168,8 +168,8 @@ xson_render_status_t xson_render_value(xson_render_t *r,
     case XSON_RENDER_TYPE_SYAML:
         status = render_syaml_value(r, type, v);
         break;
-    case XSON_RENDER_TYPE_JSONB:
-//        status = jsonb_render_value(r, type, v);
+    case XSON_RENDER_TYPE_BSON:
+        status = render_bson_value(r, type, v);
         break;
     }
 
@@ -220,8 +220,12 @@ void xson_render_init(xson_render_t *r, strbuf_t *buf, xson_render_type_t type,
     r->flags = options;
     r->depth = 0;
     r->buf = buf;
+    r->bbuf = (buf_t){0};
 
     memset(r->state, 0, sizeof(r->state));
     memset(r->block_length, 0, sizeof(r->block_length));
     memset(r->block_size, 0, sizeof(r->block_size));
+
+    if (type == XSON_RENDER_TYPE_BSON)
+        render_bson_init(r);
 }
