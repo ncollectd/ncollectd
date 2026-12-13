@@ -4,7 +4,8 @@
 #include "libmetric/notification.h"
 #include "libmdb/strlist.h"
 #include "libmdb/series_list.h"
-#include "libmdb/family_metric_list.h"
+#include "libmdb/values_list.h"
+#include "libmdb/fam_list.h"
 
 struct client_s;
 typedef struct client_s client_t;
@@ -25,12 +26,10 @@ int client_post_write(client_t *client, char *data, size_t data_len);
 
 int client_post_notification(client_t *client, notification_t *n);
 
-#if 0
-client_read
-client_write
-client_query
-client_query_range
-#endif
+mdb_values_list_t *client_post_query_range(client_t *client, char *query, char *start,
+                                                             char *end, char *step);
+
+mdb_values_list_t *client_post_query(client_t *client, char *query, char *time);
 
 mdb_series_list_t *client_get_series(client_t *client);
 

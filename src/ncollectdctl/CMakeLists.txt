@@ -1,6 +1,13 @@
-set(NCOLLECTDCTL_SRC ncollectdctl.c client.c client.h)
+set(NCOLLECTDCTL_SRC ncollectdctl.c
+                     graph.c
+                     plugins.c
+                     write.c
+                     notification.c
+                     query.c
+                     metrics.c
+                     client.c client.h)
 add_executable(ncollectdctl ${NCOLLECTDCTL_SRC})
-target_link_libraries(ncollectdctl libmdb libformat libxson libhttp libutils libmetric -lm)
+target_link_libraries(ncollectdctl libmdb libmql libformat libxson libhttp libutils libmetric libxvg libgraph -lm)
 
 install(TARGETS ncollectdctl DESTINATION ${CMAKE_INSTALL_BINDIR})
 configure_file(ncollectdctl.1 ncollectdctl.1 @ONLY)

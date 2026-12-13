@@ -19,54 +19,58 @@ ncollectdctl supports the following commands:
 .It \fBhelp\fP
 Display usage information and exit.
 .It \fBreaders\fP \fB[OPTIONS]\fP
+List the read plugins load by the ncollectd daemon.
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
 Path to the UNIX socket opened by ncollectd.
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
+See \fBOUTPUT FORMAT\fP section.
 .It \fB\-h\fR, \fB\-\-help\fR
 Display usage information for this command and exit.
 .El
 .It \fBwriters\fP \fB[OPTIONS]\fP
+List the writer plugins load by the ncollectd daemon.
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
 Path to the UNIX socket opened by ncollectd.
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
+See \fBOUTPUT FORMAT\fP section.
 .It \fB\-h\fR, \fB\-\-help\fR
 Display usage information for this command and exit.
 .El
 .It \fBloggers\fP \fB[OPTIONS]\fP
+List the logger plugins load by the ncollectd daemon.
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
 Path to the UNIX socket opened by ncollectd.
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
+See \fBOUTPUT FORMAT\fP section.
 .It \fB\-h\fR, \fB\-\-help\fR
 Display usage information for this command and exit.
 .El
 .It \fBnotifiers\fP \fB[OPTIONS]\fP
+List the notification plugins load by the ncollectd daemon.
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
 Path to the UNIX socket opened by ncollectd.
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
+See \fBOUTPUT FORMAT\fP section.
 .It \fB\-h\fR, \fB\-\-help\fR
 Display usage information for this command and exit.
 .El
 .It \fBwrite\fP \fB[OPTIONS]\fP
+Write metric values to the ncollectd daemon in the openmetrics text format.
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
 .It \fB\-d\fR \fI\,FILENAME\/\fR, \fB\-\-data\fR=\fI\,FILENAME\/\fR
 .It \fB\-h\fR, \fB\-\-help\fR
 .El
-.It \fBread\fP \fB[OPTIONS]\fP
-.Bl -tag -width Ds
-.It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
-.It \fB\-s\fR \fB\-\-start\fR
-.It \fB\-e\fR \fB\-\-end\fR
-.It \fB\-r\fR \fB\-\-resolution\fR
-.It \fB\-h\fR, \fB\-\-help\fR
-.El
 .It \fBnotification\fP \fB[OPTIONS]\fP
+Create a notification and send throught the ncollectd daemon.
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
 .It \fB\-n\fR \fI\,NAME\/\fR, \fB\-\-name\fR=\fI\,NAME\/\fR
 .It \fB\-l\fR \fI\,KEY=VALUE\/\fR, \fB\-\-label\fR=\fI\,KEY=VALUE\/\fR
 .It \fB\-a\fR \fI\,KEY=VALUE\/\fR, \fB\-\-annotation\fR=\fI\,KEY=VALUE\/\fR
@@ -77,6 +81,7 @@ Display usage information for this command and exit.
 .It \fBseries\fP \fB[OPTIONS]\fP
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
 .It \fB\-m\fR \fI\,MATCH\/\fR, \fB\-\-match\fR=\fI\,MATCH\/\fR
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
 .It \fB\-h\fR, \fB\-\-help\fR
@@ -84,6 +89,7 @@ Display usage information for this command and exit.
 .It \fBfamily-metrics\fP \fB[OPTIONS]\fP
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
 .It \fB\-m\fR \fI\,MATCH\/\fR, \fB\-\-match\fR=\fI\,MATCH\/\fR
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
 .It \fB\-h\fR, \fB\-\-help\fR
@@ -91,24 +97,28 @@ Display usage information for this command and exit.
 .It \fBmetrics\fP [\fIOPTIONS\fP]
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
 .It \fB\-h\fR, \fB\-\-help\fR
 .El
 .It \fBlabels\fP [\fIOPTIONS\fP] \fImetric\fP
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
 .It \fB\-h\fR, \fB\-\-help\fR
 .El
 .It \fBlabel-values\fP [OPTION] \fImetric\fP \fIlabel\fP
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
 .It \fB\-h\fR, \fB\-\-help\fR
 .El
 .It \fBquery\fP [\fBoptions\fP] \fBquery\fP
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
 .It \fB\-t\fR \fI\,TIME\/\fR, \fB\-\-time\fR=\fI\,TIME\/\fR
 .It \fB\-h\fR, \fB\-\-help\fR
@@ -116,6 +126,7 @@ Display usage information for this command and exit.
 .It \fBquery-range\fP [\fBoptions\fP] \fBquery\fP
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
 .It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
 .It \fB\-s\fR \fI\,START\/\fR, \fB\-\-start\fR=\fI\,START\/\fR
 .It \fB\-e\fR \fI\,END\/\fR, \fB\-\-end\fR=\fI\,END\/\fR
@@ -172,11 +183,6 @@ Display usage information for this command and exit.
 .It \fB\-b\fR XXX, \fB\-\-base\fR=XXX
 .It \fB\-W\fR \fI\,WATERMARK\/\fR, \fB\-\-watermark\fR=\fI\,WATERMARK\/\fR
 .It \fB\-a\fR \fI\,FORMAT\/\fR, \fB\-\-format\fR=\fI\,FORMAT\/\fR
-.It \fB\-\-line\fR
-.It \fB\-\-area\fR
-.It \fB\-\-vrule\fR
-.It \fB\-\-hrule\fR
-.It \fB\-\-tick\fR
 .It \fB\-H\fR \fB\-\-help\fR
 .El
 .It \fBtemplate\fP
@@ -187,62 +193,61 @@ Display usage information for this command and exit.
 .It \fBjson-pretty\fP
 .It \fByaml\fP
 .It \fBtext\fP
-.It \fBtxt\fP
 .It \fBtable\fP
-.Bd -literal
-    ┌────────┐
-    │ HEADER │
-    ├────────┤
-    │ cell   │
-    └────────┘
+.Bd -literal -offset indent
+┌────────┐
+│ HEADER │
+├────────┤
+│ cell   │
+└────────┘
 .Ed
 .It \fBtable-bold\fP
-.Bd -literal
-    ┏━━━━━━━━┓
-    ┃ HEADER ┃
-    ┣━━━━━━━━┫
-    ┃ cell   ┃
-    ┗━━━━━━━━┛
+.Bd -literal -offset indent
+┏━━━━━━━━┓
+┃ HEADER ┃
+┣━━━━━━━━┫
+┃ cell   ┃
+┗━━━━━━━━┛
 .Ed
 .It \fBtable-border-bold\fP
-.Bd -literal
-    ┏━━━━━━━━┓
-    ┃ HEADER ┃
-    ┠────────┨
-    ┃ cell   ┃
-    ┗━━━━━━━━┛
+.Bd -literal -offset indent
+┏━━━━━━━━┓
+┃ HEADER ┃
+┠────────┨
+┃ cell   ┃
+┗━━━━━━━━┛
 .Ed
 .It \fBtable-double\fP
-.Bd -literal
-    ╔════════╗
-    ║ HEADER ║
-    ╠════════╣
-    ║ cell   ║
-    ╚════════╝
+.Bd -literal -offset indent
+╔════════╗
+║ HEADER ║
+╠════════╣
+║ cell   ║
+╚════════╝
 .Ed
 .It \fBtable-border-double\fP
-.Bd -literal
-    ╔════════╗
-    ║ HEADER ║
-    ╟────────╢
-    ║ cell   ║
-    ╚════════╝
+.Bd -literal -offset indent
+╔════════╗
+║ HEADER ║
+╟────────╢
+║ cell   ║
+╚════════╝
 .Ed
 .It \fBtable-round\fP
-.Bd -literal
-    ╭────────╮
-    │ HEADER │
-    ├────────┤
-    │ cell   │
-    ╰────────╯
+.Bd -literal -offset indent
+╭────────╮
+│ HEADER │
+├────────┤
+│ cell   │
+╰────────╯
 .Ed
 .It \fBtable-ascii\fP
-.Bd -literal
-    +--------+
-    | HEADER |
-    +--------+
-    | cell   |
-    +--------+
+.Bd -literal -offset indent
++--------+
+| HEADER |
++--------+
+| cell   |
++--------+
 .Ed
 .El
 .Sh ENVIRONMENT
@@ -250,7 +255,9 @@ The behavior of \fBncollectctl\fP is affected by the following
 environment variables.
 .Bl -tag -width Ds
 .It \fBNCOLLECTDCTL_UNIX_SOCKET\fP
+Sets the unix socket of the ncollectd daemon to connect to, like the \fB-u\fP option.
 .It \fBNCOLLECTDCTL_OUTPUT_FORMAT\fP
+Sets the output format (see \fBOUTPUT FORMAT\fP section), like the \fB-o\fP option.
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1

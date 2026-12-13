@@ -8,7 +8,7 @@
 #include "libhttp/http.h"
 #include "libmdb/strlist.h"
 #include "libmdb/series_list.h"
-#include "libmdb/family_metric_list.h"
+#include "libmdb/fam_list.h"
 #include "libformat/notification_json.h"
 
 #include "ncollectdctl/client.h"
@@ -113,7 +113,7 @@ int client_http_get(client_t *client, char *path, char **content, size_t *conten
     return 0;
 }
 
-int client_http_post(client_t *client, char *path,
+int client_http_post(client_t *client, char *path, char *content_type,
                                        char *request_content, size_t request_content_length,
                                        char **response_content, size_t *response_content_length)
 {
@@ -123,6 +123,7 @@ int client_http_post(client_t *client, char *path,
     http_header_t headers[] = {
         { .header_name = HTTP_HEADER_HOST, .value = "localhost" },
         { .header_name = HTTP_HEADER_ACCEPT, .value = "application/json" },
+        { .header_name = HTTP_HEADER_CONTENT_TYPE, .value = content_type },
     };
     http_request_t request = {
         .method = HTTP_METHOD_POST,
@@ -385,6 +386,93 @@ strlist_t *client_get_metric_label_values(client_t *client, char *metric, char *
     return NULL;
 }
 
+mdb_values_list_t *client_post_query_range(client_t *client, char *query, char *start,
+                                                             char *end, char *step)
+{
+    if (client == NULL)
+        return NULL;
+    if (query == NULL)
+        return NULL;
+
+    strbuf_t buf = STRBUF_CREATE;
+
+    strbuf_putstr(&buf, "query=");
+    strbuf_puturlencode(&buf, query);
+    if (start != NULL) {
+        strbuf_putstr(&buf, "&start=");
+        strbuf_puturlencode(&buf, start);
+    }
+    if (end != NULL) {
+        strbuf_putstr(&buf, "&end=");
+        strbuf_puturlencode(&buf, end);
+    }
+    if (step != NULL) {
+        strbuf_putstr(&buf, "&step=");
+        strbuf_puturlencode(&buf, step);
+    }
+
+    char *response= NULL;
+    size_t response_length = 0;
+
+    int status = client_http_post(client, "/api/v1/query_range",
+                                          "application/x-www-form-urlencoded",
+                                          buf.ptr, strbuf_len(&buf), &response, &response_length);
+    if (status != 0) {
+        strbuf_destroy(&buf);
+        return NULL;
+    }
+
+    strbuf_destroy(&buf);
+
+    if ((response_length > 0) && (response != NULL)) {
+        mdb_values_list_t *vl = mdb_values_list_parse(response, response_length);
+        free(response);
+        if (vl != NULL)
+            return vl;
+    }
+
+    return NULL;
+}
+
+mdb_values_list_t *client_post_query(client_t *client, char *query, char *time)
+{
+    if (client == NULL)
+        return NULL;
+    if (query == NULL)
+        return NULL;
+
+    strbuf_t buf = STRBUF_CREATE;
+
+    strbuf_putstr(&buf, "query=");
+    strbuf_puturlencode(&buf, query);
+    if (time != NULL) {
+        strbuf_putstr(&buf, "&time=");
+        strbuf_puturlencode(&buf, time);
+    }
+
+    char *response= NULL;
+    size_t response_length = 0;
+
+    int status = client_http_post(client, "/api/v1/query", "application/x-www-form-urlencoded",
+                                          buf.ptr, strbuf_len(&buf), &response, &response_length);
+    if (status != 0) {
+        strbuf_destroy(&buf);
+        return NULL;
+    }
+
+    strbuf_destroy(&buf);
+
+    if ((response_length > 0) && (response != NULL)) {
+        mdb_values_list_t *vl = mdb_values_list_parse(response, response_length);
+        free(response);
+        if (vl != NULL)
+            return vl;
+    }
+
+
+    return NULL;
+}
+
 int client_post_write(client_t *client, char *data, size_t data_len)
 {
     if (data == NULL)
@@ -395,7 +483,7 @@ int client_post_write(client_t *client, char *data, size_t data_len)
     char *response= NULL;
     size_t response_length = 0;
 
-    int status = client_http_post(client, "/api/v1/write",
+    int status = client_http_post(client, "/api/v1/write", "text/plain",
                                           data, data_len, &response, &response_length);
     if (status != 0)
         return -1;
@@ -420,10 +508,12 @@ int client_post_notification(client_t *client, notification_t *n)
 
     char *response= NULL;
     size_t response_length = 0;
-    status = client_http_post(client, "/api/v1/notification",
+    status = client_http_post(client, "/api/v1/notification", "application/json",
                                       buf.ptr, strbuf_len(&buf), &response, &response_length);
-    if (status != 0)
+    if (status != 0) {
+        strbuf_destroy(&buf);
         return -1;
+    }
 
     if ((response_length > 0) && (response != NULL)) {
 
