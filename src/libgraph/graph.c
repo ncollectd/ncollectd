@@ -41,21 +41,24 @@
 
 #define RRDGRAPH_YLEGEND_ANGLE -90.0
 
-#include "graph_gfx.h"
+#include "libxvg/xvg.h"
+// #include "graph_gfx.h"
 #include "graph.h"
 
 /* some constant definitions */
 #ifndef DEFAULT_FONT
 /* there is special code later to pick Cour.ttf when running on windows */
-#define DEFAULT_FONT "'DejaVu Sans Mono','Bitstream Vera Sans Mono','monospace','Courier'"
+#define DEFAULT_FONT (char*[]){"DejaVu Sans Mono","Bitstream Vera Sans Mono","monospace","Courier", NULL}
 #endif
 
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
 
 static text_prop_t text_prop[TEXT_PROP_MAX] = {
     [TEXT_PROP_DEFAULT]   = {8.0, DEFAULT_FONT, NULL},
-    [TEXT_PROP_TITLE]     = {9.0, DEFAULT_FONT, NULL},
-    [TEXT_PROP_AXIS]      = {7.0, DEFAULT_FONT, NULL},
+//    [TEXT_PROP_TITLE]     = {9.0, DEFAULT_FONT, NULL},
+    [TEXT_PROP_TITLE]     = {11.0, DEFAULT_FONT, NULL},
+//    [TEXT_PROP_AXIS]      = {7.0, DEFAULT_FONT, NULL},
+    [TEXT_PROP_AXIS]      = {9.0, DEFAULT_FONT, NULL},
     [TEXT_PROP_UNIT]      = {8.0, DEFAULT_FONT, NULL},
     [TEXT_PROP_LEGEND]    = {8.0, DEFAULT_FONT, NULL},
     [TEXT_PROP_WATERMARK] = {5.5, DEFAULT_FONT, NULL},
@@ -119,7 +122,7 @@ static ylab_t ylab[] = {
     {  0.0, {0, 0,  0,  0}}
 };
 
-static gfx_color_t graph_col[GRC_MAX] = {
+static xvg_color_t graph_col[GRC_MAX] = {
     [GRC_CANVAS] = {1.00, 1.00, 1.00, 1.00},
     [GRC_BACK]   = {0.95, 0.95, 0.95, 1.00},
     [GRC_SHADEA] = {0.81, 0.81, 0.81, 1.00},
@@ -162,6 +165,186 @@ static char *sprintf_alloc( char *fmt, ...)
 #endif /* HAVE_VASPRINTF */
     va_end(argp);
     return str;
+}
+
+
+static void xvg_line(xvg_canvas_t *canvas, float x0, float y0, float x1, float y1,
+                     double width, xvg_color_t *color)
+{
+    x0 = roundf(x0) + 0.5;
+    y0 = roundf(y0) + 0.5;
+    x1 = roundf(x1) + 0.5;
+    y1 = roundf(y1) + 0.5;
+
+    xvg_canvas_save(canvas);
+    xvg_canvas_set_line_width(canvas, width);
+    xvg_canvas_set_color(canvas, color);
+    xvg_canvas_move_to(canvas, x0, y0);
+    xvg_canvas_line_to(canvas, x1, y1);
+    xvg_canvas_stroke(canvas);
+    xvg_canvas_restore(canvas);
+}
+
+static void xvg_dashed_line(xvg_canvas_t *canvas, float x0, float y0, float x1, float y1,
+                            float width, xvg_color_t *color, float *dashes, int ndashes,
+                            float dashoffset)
+{
+    x0 = roundf(x0) + 0.5;
+    y0 = roundf(y0) + 0.5;
+    x1 = roundf(x1) + 0.5;
+    y1 = roundf(y1) + 0.5;
+
+    xvg_canvas_save(canvas);
+    xvg_canvas_set_line_width(canvas, width);
+    xvg_canvas_set_color(canvas, color);
+    if (ndashes > 0)
+        xvg_canvas_set_dash(canvas, dashoffset, dashes, ndashes);
+    xvg_canvas_move_to(canvas, x0, y0);
+    xvg_canvas_line_to(canvas, x1, y1);
+    xvg_canvas_stroke(canvas);
+    xvg_canvas_restore(canvas);
+}
+
+
+void xvg_add_rect_fadey(xvg_canvas_t *canvas, float x1, float y1, float x2, float y2,
+                        float py, xvg_color_t *color1, xvg_color_t *color2, float height)
+{
+    xvg_canvas_save(canvas);
+    xvg_canvas_new_path(canvas);
+//  gfx_area_fit(im, &x1, &y1);
+//  gfx_area_fit(im, &x2, &y2);
+    xvg_canvas_line_to(canvas, x1, y1);
+    xvg_canvas_line_to(canvas, x1, y2);
+	xvg_canvas_line_to(canvas, x2, y2);
+	xvg_canvas_line_to(canvas, x2, y1);
+    xvg_canvas_close_path(canvas);
+
+    xvg_gradient_stop_t stops[2];
+    stops[0].offset = 1.0f;
+    stops[0].color = *color1;
+    stops[1].offset = 0.0f;
+    stops[1].color = *color2;
+
+	if (height < 0) {
+        xvg_canvas_set_linear_gradient(canvas, x1, y1, x2, y1+height,
+                                       XVG_SPREAD_METHOD_PAD, stops, sizeof(stops), NULL);
+	} else if (height > 0) {
+        xvg_canvas_set_linear_gradient(canvas, x1, (y2+py)/2+height, x2, (y2+py)/2,
+                                       XVG_SPREAD_METHOD_PAD, stops, sizeof(stops), NULL);
+	} else {
+        xvg_canvas_set_linear_gradient(canvas, x1, y1, x2, (y2+py)/2,
+                                       XVG_SPREAD_METHOD_PAD, stops, sizeof(stops), NULL);
+	}
+
+    xvg_canvas_fill(canvas);
+}
+
+static float xvg_text_width (xvg_font_face_cache_t* cache, __attribute__((unused)) float start,
+                             char **font_family, float font_size,
+                             __attribute__((unused)) float tabwidth, char *text)
+{
+    xvg_rect_t extents = {0};
+
+    xvg_font_face_t *font_face = NULL;
+    for (size_t i = 0; font_family[i] != NULL; i++) {
+        font_face = xvg_font_face_cache_get(cache, font_family[i], false, false);
+        if (font_face != NULL)
+            break;
+    }
+    if (font_face == NULL)
+        return 0;
+
+    xvg_font_face_text_extents(font_face, font_size, text, -1, XVG_TEXT_ENCODING_UTF8, &extents);
+
+    return extents.w;
+}
+
+static void xvg_text(xvg_canvas_t *canvas, float x, float y, xvg_color_t *color,
+                     char **font_family, float font_size,
+                     __attribute__((unused)) float tabwidth, float angle,
+                     gfx_h_align_t h_align, gfx_v_align_t v_align,
+                     const char *text)
+{
+    xvg_rect_t extents = {0};
+    float sx = 0;
+    float sy = 0;
+
+
+    xvg_font_face_cache_t *cache = xvg_canvas_get_font_face_cache(canvas);
+    if (cache == NULL)
+        return;
+
+    xvg_font_face_t *font_face = NULL;
+    for (size_t i = 0; font_family[i] != NULL; i++) {
+        font_face = xvg_font_face_cache_get(cache, font_family[i], false, false);
+        if (font_face != NULL)
+            break;
+    }
+    if (font_face == NULL)
+        return;
+
+    xvg_canvas_save(canvas);
+
+    xvg_canvas_set_font_size(canvas, font_size);
+    xvg_canvas_set_font_face(canvas, font_face);
+    xvg_canvas_set_color(canvas, color);
+
+    xvg_canvas_text_extents(canvas, text, -1, XVG_TEXT_ENCODING_UTF8, &extents);
+
+//    xvg_canvas_new_path(canvas);
+//    xvg_canvas_rect(canvas, x, y, extents.w, extents.h);
+//    xvg_canvas_close_path(canvas);
+//    xvg_canvas_stroke(canvas);
+/*  gfx_line(cr,-2,0,2,0,1,color);
+    gfx_line(cr,0,-2,0,2,1,color); */
+
+    sx = 0;
+    switch (h_align) {
+    case GFX_H_RIGHT: // 2
+        sx -= extents.w;
+        break;
+    case GFX_H_CENTER: // 3
+        sx -= extents.w / 2;
+        break;
+    case GFX_H_LEFT: // 1
+        break;
+    case GFX_H_NULL:
+        break;
+    }
+
+    sy = 0;
+    switch (v_align) {
+    case GFX_V_TOP: // 1
+        break;
+    case GFX_V_CENTER: // 3
+        sy += extents.h / 2 ;
+        break;
+    case GFX_V_BOTTOM: // 2
+        sy += extents.h;
+        break;
+    case GFX_V_NULL:
+        break;
+    }
+
+
+    fprintf(stderr, "[%d]%f [%d]%f (%s)\n", (int)h_align, sx, (int)v_align, sy, text);
+
+    xvg_canvas_rotate(canvas, XVG_DEG2RAD(-angle));
+
+    xvg_canvas_new_path(canvas);
+    xvg_canvas_add_text(canvas, text, -1, XVG_TEXT_ENCODING_UTF8, roundf(x + sx) + 0.5,
+                                                                  roundf(y + sy) + 0.5);
+    xvg_canvas_fill(canvas);
+
+    xvg_canvas_restore(canvas);
+#if 0
+    xvg_canvas_save(canvas);
+    xvg_canvas_set_color(canvas, &XVG_MAGENTA_COLOR);
+    xvg_canvas_rect(canvas, x + sx, y + sy - extents.h, extents.w, extents.h);
+    xvg_canvas_rotate(canvas, XVG_DEG2RAD(-angle));
+    xvg_canvas_stroke(canvas);
+    xvg_canvas_restore(canvas);
+#endif
 }
 
 static int xtr(image_desc_t *im, time_t mytime)
@@ -1854,7 +2037,7 @@ static int print_calc(image_desc_t *im)
 }
 
 /* place legends with color spots */
-static int leg_place(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx, int calc_width)
+static int leg_place(image_desc_t *im, xvg_font_face_cache_t* cache, int calc_width)
 {
     /* graph labels */
     int       interleg = im->text_prop[TEXT_PROP_LEGEND].size * 2.0;
@@ -1923,13 +2106,11 @@ static int leg_place(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx, int calc
                 prt_fctn = '\0';
             }
             /* only valid control codes */
-            if (prt_fctn != 'l' && prt_fctn != 'n' &&   /* a synonym for l */
-                prt_fctn != 'r' &&
-                prt_fctn != 'j' &&
-                prt_fctn != 'c' &&
-                prt_fctn != 'u' &&
-                prt_fctn != '.' &&
-                prt_fctn != 's' && prt_fctn != '\0' && prt_fctn != 'g') {
+            if ((prt_fctn != 'l') && (prt_fctn != 'n') &&   /* a synonym for l */
+                (prt_fctn != 'r') && (prt_fctn != 'j') &&
+                (prt_fctn != 'c') && (prt_fctn != 'u') &&
+                (prt_fctn != '.') && (prt_fctn != 's') &&
+                (prt_fctn != '\0') && (prt_fctn != 'g')) {
                 free(legspace);
                 fprintf(stderr, "Unknown control code at the end of '%s\\%c'",
                                  im->gdes[i].legend, prt_fctn);
@@ -1958,8 +2139,7 @@ static int leg_place(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx, int calc
                 if (fill > 0) {
                     fill += legspace[i];
                 }
-                fill += gfx->get_text_width(gfx_ctx,
-                                       fill + border,
+                fill += xvg_text_width(cache, fill + border,
                                        im->text_prop[TEXT_PROP_LEGEND].font,
                                        im->text_prop[TEXT_PROP_LEGEND].size,
                                        im->tabwidth, im->gdes[i].legend);
@@ -2024,11 +2204,11 @@ static int leg_place(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx, int calc
                         continue;   /* skip empty legends */
                     im->gdes[ii].leg_x = leg_x;
                     im->gdes[ii].leg_y = leg_y + border;
-                    leg_x += (double) gfx->get_text_width(gfx_ctx, leg_x,
-                                                    im->text_prop[TEXT_PROP_LEGEND].font,
-                                                    im->text_prop[TEXT_PROP_LEGEND].size,
-                                                    im->tabwidth,
-                                                    im->gdes[ii].legend)
+                    leg_x += (double) xvg_text_width(cache, leg_x,
+                                                     im->text_prop[TEXT_PROP_LEGEND].font,
+                                                     im->text_prop[TEXT_PROP_LEGEND].size,
+                                                     im->tabwidth,
+                                                     im->gdes[ii].legend)
                         + (double) legspace[ii]
                         + glue;
                 }
@@ -2064,7 +2244,7 @@ static int leg_place(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx, int calc
     return 0;
 }
 
-static int draw_horizontal_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
+static int draw_horizontal_grid(image_desc_t *im, xvg_canvas_t *canvas)
 {
     char      graph_label[512];
     int       nlabels = 0;
@@ -2222,43 +2402,31 @@ static int draw_horizontal_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ct
                         fprintf(stderr, "Unsupported right axis value formatter");
                         return -1;
                     }
-                    gfx->text(gfx_ctx,
+                    xvg_text(canvas,
                              x1 + 7, y0,
-                             im->graph_col[GRC_FONT],
+                             &im->graph_col[GRC_FONT],
                              im->text_prop[TEXT_PROP_AXIS].font,
                              im->text_prop[TEXT_PROP_AXIS].size,
                              im->tabwidth, 0.0, GFX_H_LEFT, GFX_V_CENTER,
                              graph_label_right);
                 }
 
-                gfx->text(gfx_ctx,
+                xvg_text(canvas,
                          x0 - im->text_prop[TEXT_PROP_AXIS].size, y0,
-                         im->graph_col[GRC_FONT],
+                         &im->graph_col[GRC_FONT],
                          im->text_prop[TEXT_PROP_AXIS].font,
                          im->text_prop[TEXT_PROP_AXIS].size,
                          im->tabwidth, 0.0,
                          GFX_H_RIGHT, GFX_V_CENTER, graph_label);
-                gfx->line(gfx_ctx, x0 - 2, y0, x0, y0,
-                         MGRIDWIDTH, im->graph_col[GRC_MGRID]);
-                gfx->line(gfx_ctx, x1, y0, x1 + 2, y0,
-                         MGRIDWIDTH, im->graph_col[GRC_MGRID]);
-                gfx->dashed_line(gfx_ctx, x0 - 2, y0,
-                                x1 + 2, y0,
-                                MGRIDWIDTH,
-                                im->graph_col
-                                [GRC_MGRID],
-                                im->grid_dash, 2, 0);
+                xvg_line(canvas, x0 - 2, y0, x0, y0, MGRIDWIDTH, &im->graph_col[GRC_MGRID]);
+                xvg_line(canvas, x1, y0, x1 + 2, y0, MGRIDWIDTH, &im->graph_col[GRC_MGRID]);
+                xvg_dashed_line(canvas, x0 - 2, y0, x1 + 2, y0,
+                                 MGRIDWIDTH, &im->graph_col [GRC_MGRID], im->grid_dash, 2, 0);
             } else if (!(im->extra_flags & NOMINOR)) {
-                gfx->line(gfx_ctx,
-                         x0 - 2, y0,
-                         x0, y0, GRIDWIDTH, im->graph_col[GRC_GRID]);
-                gfx->line(gfx_ctx, x1, y0, x1 + 2, y0,
-                         GRIDWIDTH, im->graph_col[GRC_GRID]);
-                gfx->dashed_line(gfx_ctx, x0 - 1, y0,
-                                x1 + 1, y0,
-                                GRIDWIDTH,
-                                im->graph_col[GRC_GRID],
-                                im->grid_dash, 2, 0);
+                xvg_line(canvas, x0 - 2, y0, x0, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+                xvg_line(canvas, x1, y0, x1 + 2, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+                xvg_dashed_line(canvas, x0 - 1, y0, x1 + 1, y0,
+                                 GRIDWIDTH, &im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
             }
         }
     }
@@ -2279,7 +2447,7 @@ static double frexp10(double x, double *e)
 }
 
 /* logarithmic horizontal grid */
-static int horizontal_log_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
+static int horizontal_log_grid(image_desc_t *im, xvg_canvas_t *canvas)
 {
     double yloglab[][10] = {
         { 1.0, 10.0,  0.0, 0.0,  0.0,  0.0, 0.0, 0.0, 0.0,  0.0},
@@ -2348,10 +2516,10 @@ static int horizontal_log_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
         if (floor(y0 + 0.5) <= (im->yorigin - im->ysize))
             break;
         /* major grid line */
-        gfx->line(gfx_ctx, x0 - 2, y0, x0, y0, MGRIDWIDTH, im->graph_col[GRC_MGRID]);
-        gfx->line(gfx_ctx, x1, y0, x1 + 2, y0, MGRIDWIDTH, im->graph_col[GRC_MGRID]);
-        gfx->dashed_line(gfx_ctx, x0 - 2, y0, x1 + 2, y0, MGRIDWIDTH,
-                         im->graph_col[GRC_MGRID], im->grid_dash, 2, 0);
+        xvg_line(canvas, x0 - 2, y0, x0, y0, MGRIDWIDTH, &im->graph_col[GRC_MGRID]);
+        xvg_line(canvas, x1, y0, x1 + 2, y0, MGRIDWIDTH, &im->graph_col[GRC_MGRID]);
+        xvg_dashed_line(canvas, x0 - 2, y0, x1 + 2, y0, MGRIDWIDTH,
+                         &im->graph_col[GRC_MGRID], im->grid_dash, 2, 0);
         /* label */
         if (im->extra_flags & FORCE_UNITS_SI) {
             double    pvalue;
@@ -2390,21 +2558,19 @@ static int horizontal_log_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
                          im->second_axis_format, sval, "");
             }
 
-            gfx->text(gfx_ctx,
-                      x1 + 7, y0,
-                      im->graph_col[GRC_FONT],
-                      im->text_prop[TEXT_PROP_AXIS].font,
-                      im->text_prop[TEXT_PROP_AXIS].size,
-                      im->tabwidth, 0.0, GFX_H_LEFT, GFX_V_CENTER,
-                      graph_label_right);
+            xvg_text(canvas, x1 + 7, y0,
+                     &im->graph_col[GRC_FONT],
+                     im->text_prop[TEXT_PROP_AXIS].font,
+                     im->text_prop[TEXT_PROP_AXIS].size,
+                     im->tabwidth, 0.0, GFX_H_LEFT, GFX_V_CENTER,
+                     graph_label_right);
         }
 
-        gfx->text(gfx_ctx,
-                  x0 - im->text_prop[TEXT_PROP_AXIS].size, y0,
-                  im->graph_col[GRC_FONT],
-                  im->text_prop[TEXT_PROP_AXIS].font,
-                  im->text_prop[TEXT_PROP_AXIS].size,
-                  im->tabwidth, 0.0, GFX_H_RIGHT, GFX_V_CENTER, graph_label);
+        xvg_text(canvas, x0 - im->text_prop[TEXT_PROP_AXIS].size, y0,
+                 &im->graph_col[GRC_FONT],
+                 im->text_prop[TEXT_PROP_AXIS].font,
+                 im->text_prop[TEXT_PROP_AXIS].size,
+                 im->tabwidth, 0.0, GFX_H_RIGHT, GFX_V_CENTER, graph_label);
         /* minor grid */
         if (mid < 4 && exfrac == 1) {
             /* find first and last minor line behind current major line
@@ -2431,9 +2597,9 @@ static int horizontal_log_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
                 if (floor(y0 + 0.5) <= im->yorigin - im->ysize)
                     break;
                 /* draw lines */
-                gfx->line(gfx_ctx, x0 - 2, y0, x0, y0, GRIDWIDTH, im->graph_col[GRC_GRID]);
-                gfx->line(gfx_ctx, x1, y0, x1 + 2, y0, GRIDWIDTH, im->graph_col[GRC_GRID]);
-                gfx->dashed_line(gfx_ctx, x0 - 1, y0, x1 + 1, y0, GRIDWIDTH, im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
+                xvg_line(canvas, x0 - 2, y0, x0, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+                xvg_line(canvas, x1, y0, x1 + 2, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+                xvg_dashed_line(canvas, x0 - 1, y0, x1 + 1, y0, GRIDWIDTH, &im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
             }
         } else if (exfrac > 1) {
             for (int i = val_exp - exfrac / 3 * 2; i < val_exp; i += exfrac / 3) {
@@ -2444,9 +2610,9 @@ static int horizontal_log_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
                 if (floor(y0 + 0.5) <= im->yorigin - im->ysize)
                     break;
                 /* draw lines */
-                gfx->line(gfx_ctx, x0 - 2, y0, x0, y0, GRIDWIDTH, im->graph_col[GRC_GRID]);
-                gfx->line(gfx_ctx, x1, y0, x1 + 2, y0, GRIDWIDTH, im->graph_col[GRC_GRID]);
-                gfx->dashed_line(gfx_ctx, x0 - 1, y0, x1 + 1, y0, GRIDWIDTH, im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
+                xvg_line(canvas, x0 - 2, y0, x0, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+                xvg_line(canvas, x1, y0, x1 + 2, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+                xvg_dashed_line(canvas, x0 - 1, y0, x1 + 1, y0, GRIDWIDTH, &im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
             }
         }
 
@@ -2483,10 +2649,10 @@ static int horizontal_log_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
             if (floor(y0 + 0.5) <= im->yorigin - im->ysize)
                 break;
             /* draw lines */
-            gfx->line(gfx_ctx, x0 - 2, y0, x0, y0, GRIDWIDTH, im->graph_col[GRC_GRID]);
-            gfx->line(gfx_ctx, x1, y0, x1 + 2, y0, GRIDWIDTH, im->graph_col[GRC_GRID]);
-            gfx->dashed_line(gfx_ctx, x0 - 1, y0, x1 + 1, y0, GRIDWIDTH,
-                            im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
+            xvg_line(canvas, x0 - 2, y0, x0, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+            xvg_line(canvas, x1, y0, x1 + 2, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+            xvg_dashed_line(canvas, x0 - 1, y0, x1 + 1, y0, GRIDWIDTH,
+                            &im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
         }
     }
     /* fancy minor gridlines */
@@ -2499,17 +2665,17 @@ static int horizontal_log_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
             if (floor(y0 + 0.5) <= im->yorigin - im->ysize)
                 break;
             /* draw lines */
-            gfx->line(gfx_ctx, x0 - 2, y0, x0, y0, GRIDWIDTH, im->graph_col[GRC_GRID]);
-            gfx->line(gfx_ctx, x1, y0,x1 + 2, y0, GRIDWIDTH, im->graph_col[GRC_GRID]);
-            gfx->dashed_line(gfx_ctx, x0 - 1, y0, x1 + 1, y0, GRIDWIDTH,
-                            im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
+            xvg_line(canvas, x0 - 2, y0, x0, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+            xvg_line(canvas, x1, y0,x1 + 2, y0, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+            xvg_dashed_line(canvas, x0 - 1, y0, x1 + 1, y0, GRIDWIDTH,
+                            &im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
         }
     }
 
     return 1;
 }
 
-static void vertical_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
+static void vertical_grid(image_desc_t *im, xvg_canvas_t *canvas)
 {
     int       xlab_sel; /* which sort of label and grid ? */
     time_t    ti, tilab, timajor;
@@ -2572,12 +2738,10 @@ static void vertical_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
             if (ti == timajor)
                 continue;   /* skip as falls on major grid line */
             double x0 = xtr(im, ti);
-            gfx->line(gfx_ctx, x0, y1 - 2, x0, y1, GRIDWIDTH, im->graph_col[GRC_GRID]);
-            gfx->line(gfx_ctx, x0, y0, x0, y0 + 2, GRIDWIDTH, im->graph_col[GRC_GRID]);
-            gfx->dashed_line(gfx_ctx, x0, y0 + 1, x0,
-                             y1 - 1, GRIDWIDTH,
-                             im->graph_col[GRC_GRID],
-                             im->grid_dash, 2, 0);
+            xvg_line(canvas, x0, y1 - 2, x0, y1, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+            xvg_line(canvas, x0, y0, x0, y0 + 2, GRIDWIDTH, &im->graph_col[GRC_GRID]);
+            xvg_dashed_line(canvas, x0, y0 + 1, x0, y1 - 1, GRIDWIDTH,
+                            &im->graph_col[GRC_GRID], im->grid_dash, 2, 0);
         }
     }
 
@@ -2596,12 +2760,10 @@ static void vertical_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
         if (ti < im->start || ti > im->end)
             continue;
         double x0 = xtr(im, ti);
-        gfx->line(gfx_ctx, x0, y1 - 2, x0, y1, MGRIDWIDTH, im->graph_col[GRC_MGRID]);
-        gfx->line(gfx_ctx, x0, y0, x0, y0 + 3, MGRIDWIDTH, im->graph_col[GRC_MGRID]);
-        gfx->dashed_line(gfx_ctx, x0, y0 + 3, x0,
-                         y1 - 2, MGRIDWIDTH,
-                         im->graph_col
-                         [GRC_MGRID], im->grid_dash, 2 , 0);
+        xvg_line(canvas, x0, y1 - 2, x0, y1, MGRIDWIDTH, &im->graph_col[GRC_MGRID]);
+        xvg_line(canvas, x0, y0, x0, y0 + 3, MGRIDWIDTH, &im->graph_col[GRC_MGRID]);
+        xvg_dashed_line(canvas, x0, y0 + 3, x0, y1 - 2, MGRIDWIDTH,
+                        &im->graph_col[GRC_MGRID], im->grid_dash, 2 , 0);
     }
     /* paint the labels below the graph */
     for (ti = find_first_time(im->start -
@@ -2623,51 +2785,59 @@ static void vertical_grid(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
         LOCALTIME_R(&tilab, &tm, im->extra_flags & FORCE_UTC_TIME);
         strftime(graph_label, 99, im->xlab_user.stst, &tm);
 
-        gfx->text(gfx_ctx, xtr(im, tilab), y0 + 3,
-                 im->graph_col[GRC_FONT],
+        xvg_text(canvas, xtr(im, tilab), y0 + 3,
+                 &im->graph_col[GRC_FONT],
                  im->text_prop[TEXT_PROP_AXIS].font,
                  im->text_prop[TEXT_PROP_AXIS].size,
-                 im->tabwidth, 0.0, GFX_H_CENTER, GFX_V_TOP, graph_label);
+                 im->tabwidth, 0.0, GFX_H_CENTER, GFX_V_BOTTOM, graph_label);
     }
 
 }
 
 
-static void axis_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
+static void axis_paint(image_desc_t *im, xvg_canvas_t *canvas)
 {
     /* draw x and y axis */
     /* gfx_line ( im->canvas, im->xorigin+im->xsize,im->yorigin, im->xorigin+im->xsize,im->yorigin-im->ysize, GRIDWIDTH, im->graph_col[GRC_AXIS]);
        gfx_line ( im->canvas, im->xorigin,im->yorigin-im->ysize, im->xorigin+im->xsize,im->yorigin-im->ysize, GRIDWIDTH, im->graph_col[GRC_AXIS]); */
 
-    gfx->line(gfx_ctx, im->xorigin - 4, im->yorigin,
-                 im->xorigin + im->xsize + 4, im->yorigin,
-                 MGRIDWIDTH, im->graph_col[GRC_AXIS]);
-    gfx->line(gfx_ctx, im->xorigin, im->yorigin + 4,
-                 im->xorigin, im->yorigin - im->ysize - 4,
-                 MGRIDWIDTH, im->graph_col[GRC_AXIS]);
+    xvg_line(canvas, im->xorigin - 4, im->yorigin, im->xorigin + im->xsize + 4, im->yorigin,
+                 MGRIDWIDTH, &im->graph_col[GRC_AXIS]);
+    xvg_line(canvas, im->xorigin, im->yorigin + 4, im->xorigin, im->yorigin - im->ysize - 4,
+                 MGRIDWIDTH, &im->graph_col[GRC_AXIS]);
 
     /* arrow for X and Y axis direction */
-    gfx->new_area(gfx_ctx, im->xorigin + im->xsize + 2, im->yorigin - 3,
-                     im->xorigin + im->xsize + 2, im->yorigin + 3,
-                     im->xorigin + im->xsize + 7, im->yorigin,  /* horizontal */
-                     im->graph_col[GRC_ARROW]);
-    gfx->close_path(gfx_ctx);
+    xvg_canvas_save(canvas);
+    xvg_canvas_move_to(canvas, im->xorigin + im->xsize + 2, im->yorigin - 3);
+    xvg_canvas_line_to(canvas, im->xorigin + im->xsize + 2, im->yorigin + 3);
+    xvg_canvas_line_to(canvas, im->xorigin + im->xsize + 7, im->yorigin);  /* horizontal */
+    xvg_canvas_set_color(canvas, &im->graph_col[GRC_ARROW]);
+    xvg_canvas_close_path(canvas);
+    xvg_canvas_fill(canvas);
+    xvg_canvas_restore(canvas);
 
-    gfx->new_area(gfx_ctx, im->xorigin - 3, im->yorigin - im->ysize - 2,
-                     im->xorigin + 3, im->yorigin - im->ysize - 2,
-                     im->xorigin, im->yorigin - im->ysize - 7,  /* vertical */
-                     im->graph_col[GRC_ARROW]);
-    gfx->close_path(gfx_ctx);
+    xvg_canvas_save(canvas);
+    xvg_canvas_move_to(canvas, im->xorigin - 3, im->yorigin - im->ysize - 2);
+    xvg_canvas_line_to(canvas, im->xorigin + 3, im->yorigin - im->ysize - 2);
+    xvg_canvas_line_to(canvas, im->xorigin, im->yorigin - im->ysize - 7);  /* vertical */
+    xvg_canvas_set_color(canvas, &im->graph_col[GRC_ARROW]);
+    xvg_canvas_close_path(canvas);
+    xvg_canvas_fill(canvas);
+    xvg_canvas_restore(canvas);
 
     if (im->second_axis_scale != 0) {
-        gfx->line(gfx_ctx, im->xorigin + im->xsize, im->yorigin + 4,
-                     im->xorigin + im->xsize, im->yorigin - im->ysize - 4,
-                      MGRIDWIDTH, im->graph_col[GRC_AXIS]);
-        gfx->new_area(gfx_ctx, im->xorigin + im->xsize - 2, im->yorigin - im->ysize - 2,
-                         im->xorigin + im->xsize + 3, im->yorigin - im->ysize - 2,
-                         im->xorigin + im->xsize, im->yorigin - im->ysize - 7,  /* LINEOFFSET */
-                         im->graph_col[GRC_ARROW]);
-        gfx->close_path(gfx_ctx);
+        xvg_line(canvas, im->xorigin + im->xsize, im->yorigin + 4,
+                         im->xorigin + im->xsize, im->yorigin - im->ysize - 4,
+                         MGRIDWIDTH, &im->graph_col[GRC_AXIS]);
+
+        xvg_canvas_save(canvas);
+        xvg_canvas_move_to(canvas, im->xorigin + im->xsize - 2, im->yorigin - im->ysize - 2);
+        xvg_canvas_line_to(canvas, im->xorigin + im->xsize + 3, im->yorigin - im->ysize - 2);
+        xvg_canvas_line_to(canvas, im->xorigin + im->xsize, im->yorigin - im->ysize - 7);  /* LINEOFFSET */
+        xvg_canvas_set_color(canvas, &im->graph_col[GRC_ARROW]);
+        xvg_canvas_close_path(canvas);
+        xvg_canvas_fill(canvas);
+        xvg_canvas_restore(canvas);
     }
 
 }
@@ -2738,54 +2908,65 @@ static image_title_t graph_title_split(const char *title)
 }
 
 
-static int grid_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
+static int grid_paint(image_desc_t *im, xvg_canvas_t *canvas)
 {
     long i;
     int res = 0;
     int j = 0;
     double X0, Y0;   /* points for filled graph and more */
     struct image_title_t image_title;
-    gfx_color_t water_color;
+    xvg_color_t water_color;
 
     if (im->draw_3d_border > 0) {
         /* draw 3d border */
         i = im->draw_3d_border;
-        gfx->new_area(gfx_ctx, 0, im->yimg,
-                      i, im->yimg - i, i, i, im->graph_col[GRC_SHADEA]);
-        gfx->add_point(gfx_ctx, im->ximg - i, i);
-        gfx->add_point(gfx_ctx, im->ximg, 0);
-        gfx->add_point(gfx_ctx, 0, 0);
-        gfx->close_path(gfx_ctx);
-        gfx->new_area(gfx_ctx, i, im->yimg - i,
-                      im->ximg - i,
-                      im->yimg - i, im->ximg - i, i,
-                      im->graph_col[GRC_SHADEB]);
-        gfx->add_point(gfx_ctx, im->ximg, 0);
-        gfx->add_point(gfx_ctx, im->ximg, im->yimg);
-        gfx->add_point(gfx_ctx, 0, im->yimg);
-        gfx->close_path(gfx_ctx);
+
+        xvg_canvas_save(canvas);
+        xvg_canvas_move_to(canvas, 0, im->yimg);
+        xvg_canvas_line_to(canvas, i, im->yimg - i);
+        xvg_canvas_line_to(canvas, i, i);
+        xvg_canvas_line_to(canvas, im->ximg - i, i);
+        xvg_canvas_line_to(canvas, im->ximg, 0);
+        xvg_canvas_line_to(canvas, 0, 0);
+        xvg_canvas_set_color(canvas, &im->graph_col[GRC_SHADEA]);
+        xvg_canvas_close_path(canvas);
+        xvg_canvas_fill(canvas);
+        xvg_canvas_restore(canvas);
+
+
+        xvg_canvas_save(canvas);
+        xvg_canvas_move_to(canvas, i, im->yimg - i);
+        xvg_canvas_line_to(canvas, im->ximg - i, im->yimg - i);
+        xvg_canvas_line_to(canvas, im->ximg - i, i);
+        xvg_canvas_line_to(canvas, im->ximg, 0);
+        xvg_canvas_line_to(canvas, im->ximg, im->yimg);
+        xvg_canvas_line_to(canvas, 0, im->yimg);
+        xvg_canvas_set_color(canvas, &im->graph_col[GRC_SHADEB]);
+        xvg_canvas_close_path(canvas);
+        xvg_canvas_fill(canvas);
+        xvg_canvas_restore(canvas);
     }
 
     if (im->draw_x_grid == 1)
-        vertical_grid(im, gfx, gfx_ctx);
+        vertical_grid(im, canvas);
 
     if (im->draw_y_grid == 1) {
         if (im->logarithmic) {
-            res = horizontal_log_grid(im, gfx, gfx_ctx);
+            res = horizontal_log_grid(im, canvas);
         } else {
-            res = draw_horizontal_grid(im, gfx, gfx_ctx);
+            res = draw_horizontal_grid(im, canvas);
+#if 0
             if (res < 0)
                 return -1;
+#endif
         }
 
         /* don't draw horizontal grid if there is no min and max val */
         if (!res) {
             char     *nodata = "No Data found";
 
-            gfx->text(gfx_ctx, im->ximg / 2,
-                     (2 * im->yorigin -
-                      im->ysize) / 2,
-                     im->graph_col[GRC_FONT],
+            xvg_text(canvas, im->ximg / 2, (2 * im->yorigin - im->ysize) / 2,
+                     &im->graph_col[GRC_FONT],
                      im->text_prop[TEXT_PROP_AXIS].font,
                      im->text_prop[TEXT_PROP_AXIS].size,
                      im->tabwidth, 0.0, GFX_H_CENTER, GFX_V_CENTER, nodata);
@@ -2794,10 +2975,8 @@ static int grid_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
 
     /* yaxis unit description */
     if (im->ylegend && im->ylegend[0] != '\0') {
-        gfx->text(gfx_ctx,
-                 im->xOriginLegendY + 10,
-                 im->yOriginLegendY,
-                 im->graph_col[GRC_FONT],
+        xvg_text(canvas, im->xOriginLegendY + 10, im->yOriginLegendY,
+                 &im->graph_col[GRC_FONT],
                  im->text_prop[TEXT_PROP_UNIT].font,
                  im->text_prop[TEXT_PROP_UNIT].size,
                  im->tabwidth,
@@ -2806,10 +2985,8 @@ static int grid_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
 
     }
     if (im->second_axis_legend && im->second_axis_legend[0] != '\0') {
-        gfx->text(gfx_ctx,
-                 im->xOriginLegendY2 + 10,
-                 im->yOriginLegendY2,
-                 im->graph_col[GRC_FONT],
+        xvg_text(canvas, im->xOriginLegendY2 + 10, im->yOriginLegendY2,
+                 &im->graph_col[GRC_FONT],
                  im->text_prop[TEXT_PROP_UNIT].font,
                  im->text_prop[TEXT_PROP_UNIT].size,
                  im->tabwidth,
@@ -2820,11 +2997,10 @@ static int grid_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
     /* graph title */
     image_title = graph_title_split(im->title ? im->title : "");
     while (image_title.lines[j] != NULL) {
-        gfx->text(gfx_ctx,
-                 im->ximg / 2,
+        xvg_text(canvas, im->ximg / 2,
                  (im->text_prop[TEXT_PROP_TITLE].size * 1.3) +
                  (im->text_prop[TEXT_PROP_TITLE].size * 1.6 * j),
-                 im->graph_col[GRC_FONT],
+                 &im->graph_col[GRC_FONT],
                  im->text_prop[TEXT_PROP_TITLE].font,
                  im->text_prop[TEXT_PROP_TITLE].size,
                  im->tabwidth, 0.0,
@@ -2837,10 +3013,9 @@ static int grid_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
     /* graph watermark */
     if (im->watermark && im->watermark[0] != '\0') {
         water_color = im->graph_col[GRC_FONT];
-        water_color.alpha = 0.3;
-        gfx->text(gfx_ctx,
-                 im->ximg / 2, im->yimg - 6,
-                 water_color,
+        water_color.a = 0.3;
+        xvg_text(canvas, im->ximg / 2, im->yimg - 6,
+                 &water_color,
                  im->text_prop[TEXT_PROP_WATERMARK].font,
                  im->text_prop[TEXT_PROP_WATERMARK].size,
                  im->tabwidth,
@@ -2906,8 +3081,8 @@ static int grid_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
             Y0 = reverse ?
                 im->yOriginLegend + max + min - im->gdes[i].leg_y :
                 im->yOriginLegend + im->gdes[i].leg_y;
-            gfx->text(gfx_ctx, X0, Y0,
-                     im->graph_col[GRC_FONT],
+            xvg_text(canvas, X0, Y0,
+                     &im->graph_col[GRC_FONT],
                      im->text_prop[TEXT_PROP_LEGEND].font,
                      im->text_prop[TEXT_PROP_LEGEND].size,
                      im->tabwidth, 0.0,
@@ -2919,58 +3094,67 @@ static int grid_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
                 double    boxH, boxV;
                 double    X1, Y1;
 
-                boxH = gfx->get_text_width(gfx_ctx, 0,
-                                          im->text_prop[TEXT_PROP_LEGEND].font,
-                                          im->text_prop[TEXT_PROP_LEGEND].size,
-                                          im->tabwidth, "o") * 1.2;
+                boxH = xvg_text_width(xvg_canvas_get_font_face_cache(canvas), 0,
+                                      im->text_prop[TEXT_PROP_LEGEND].font,
+                                      im->text_prop[TEXT_PROP_LEGEND].size,
+                                      im->tabwidth, "o") * 1.2;
                 boxV = boxH;
                 /* shift the box up a bit */
                 Y0 -= boxV * 0.4;
 
 
                 if (im->dynamic_labels && im->gdes[i].gf == GF_HRULE) { /* [-] */
-                    gfx->line(gfx_ctx,
-                              X0, Y0 - boxV / 2,
-                              X0 + boxH, Y0 - boxV / 2, 1.0, im->gdes[i].col);
+                    xvg_line(canvas, X0, Y0 - boxV / 2, X0 + boxH, Y0 - boxV / 2,
+                             1.0, &im->gdes[i].col);
                 } else if (im->dynamic_labels && im->gdes[i].gf == GF_VRULE) {  /* [|] */
-                    gfx->line(gfx_ctx,
-                              X0 + boxH / 2, Y0,
-                              X0 + boxH / 2, Y0 - boxV, 1.0, im->gdes[i].col);
+                    xvg_line(canvas, X0 + boxH / 2, Y0, X0 + boxH / 2, Y0 - boxV,
+                             1.0, &im->gdes[i].col);
                 } else if (im->dynamic_labels && im->gdes[i].gf == GF_LINE) {   /* [/] */
-                    gfx->line(gfx_ctx,
-                              X0, Y0,
-                              X0 + boxH, Y0 - boxV,
-                              im->gdes[i].linewidth, im->gdes[i].col);
+                    xvg_line(canvas, X0, Y0, X0 + boxH, Y0 - boxV,
+                             im->gdes[i].linewidth, &im->gdes[i].col);
                 } else {
                     /* make sure transparent colors show up the same way as in the graph */
-                    gfx->new_area(gfx_ctx,
-                                  X0, Y0 - boxV,
-                                  X0, Y0, X0 + boxH, Y0,
-                                  im->graph_col[GRC_BACK]);
-                    gfx->add_point(gfx_ctx, X0 + boxH, Y0 - boxV);
-                    gfx->close_path(gfx_ctx);
+                    xvg_canvas_save(canvas);
+                    xvg_canvas_move_to(canvas, X0, Y0 - boxV);
+                    xvg_canvas_line_to(canvas, X0, Y0);
+                    xvg_canvas_line_to(canvas, X0 + boxH, Y0);
+                    xvg_canvas_line_to(canvas, X0 + boxH, Y0 - boxV);
+                    xvg_canvas_set_color(canvas, &im->graph_col[GRC_BACK]);
+                    xvg_canvas_close_path(canvas);
+                    xvg_canvas_fill(canvas);
+                    xvg_canvas_restore(canvas);
 
-                    gfx->new_area(gfx_ctx, X0, Y0 - boxV, X0,
-                                  Y0, X0 + boxH, Y0, im->gdes[i].col);
-                    gfx->add_point(gfx_ctx, X0 + boxH, Y0 - boxV);
-                    gfx->close_path(gfx_ctx);
+                    xvg_canvas_save(canvas);
+                    xvg_canvas_move_to(canvas, X0, Y0 - boxV);
+                    xvg_canvas_line_to(canvas, X0, Y0);
+                    xvg_canvas_line_to(canvas, X0 + boxH, Y0);
+                    xvg_canvas_line_to(canvas, X0 + boxH, Y0 - boxV);
+                    xvg_canvas_set_color(canvas, &im->gdes[i].col);
+                    xvg_canvas_close_path(canvas);
+                    xvg_canvas_fill(canvas);
+                    xvg_canvas_restore(canvas);
 
+                    xvg_canvas_save(canvas);
+                    xvg_canvas_set_color(canvas, &im->graph_col[GRC_FRAME]);
+                    xvg_canvas_set_line_width(canvas, 1.0);
+                    xvg_canvas_set_line_join(canvas, XVG_LINE_JOIN_ROUND);
+                    xvg_canvas_set_line_cap(canvas, XVG_LINE_CAP_ROUND);
                     if (im->gdes[i].dash) {
                         /* make box borders in legend dashed if the graph is dashed */
-                        double dashes[] = { 3.0 };
-                        gfx->new_dashed_path(gfx_ctx, 1.0, im->graph_col[GRC_FRAME], dashes, 1, 0.0);
-                    } else {
-                        gfx->new_path(gfx_ctx, 1.0, im->graph_col[GRC_FRAME]);
+                        float dashes[] = { 3.0 };
+                        xvg_canvas_set_dash(canvas, 0, dashes, sizeof(dashes));
                     }
                     X1 = X0 + boxH;
                     Y1 = Y0 - boxV;
                     //gfx->line_fit(gfx_ctx, &X0, &Y0);
                     //gfx->line_fit(gfx_ctx, &X1, &Y1);
-                    gfx->move_to(gfx_ctx, X0, Y0);
-                    gfx->line_to(gfx_ctx, X1, Y0);
-                    gfx->line_to(gfx_ctx, X1, Y1);
-                    gfx->line_to(gfx_ctx, X0, Y1);
-                    gfx->close_path(gfx_ctx);
+                    xvg_canvas_move_to(canvas, X0, Y0);
+                    xvg_canvas_line_to(canvas, X1, Y0);
+                    xvg_canvas_line_to(canvas, X1, Y1);
+                    xvg_canvas_line_to(canvas, X0, Y1);
+                    xvg_canvas_close_path(canvas);
+                    xvg_canvas_stroke(canvas);
+                    xvg_canvas_restore(canvas);
                 }
             }
         }
@@ -2978,7 +3162,7 @@ static int grid_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
     return 0;
 }
 
-static int graph_size_location(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx, int elements)
+int graph_size_location(image_desc_t *im, xvg_font_face_cache_t *font_face_cache, int elements)
 {
     /* The actual size of the image to draw is determined from
      ** several sources.  The size given on the command line is
@@ -3069,10 +3253,10 @@ static int graph_size_location(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
         }
         if (im->draw_y_grid || im->forceleftspace) {
             // calculate the width of the vertical labelling
-            Xylabel = gfx->get_text_width(gfx_ctx, 0,
-                                   im->text_prop[TEXT_PROP_AXIS].font,
-                                   im->text_prop[TEXT_PROP_AXIS].size,
-                                   im->tabwidth, "0") * im->unitslength;
+            Xylabel = xvg_text_width(font_face_cache, 0,
+                                     im->text_prop[TEXT_PROP_AXIS].font,
+                                     im->text_prop[TEXT_PROP_AXIS].size,
+                                     im->tabwidth, "0") * im->unitslength;
         }
     }
 
@@ -3088,7 +3272,7 @@ static int graph_size_location(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
     im->legendwidth = 0;
     if (!(im->extra_flags & NOLEGEND)) {
         if (im->legendposition == WEST || im->legendposition == EAST) {
-            if (leg_place(im, gfx, gfx_ctx, 1) == -1) {
+            if (leg_place(im, font_face_cache, 1) == -1) {
                 return -1;
             }
         }
@@ -3133,7 +3317,7 @@ static int graph_size_location(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
         if (!(im->extra_flags & NOLEGEND)) {
             if (im->legendposition == NORTH || im->legendposition == SOUTH) {
                 im->legendwidth = im->ximg;
-                if (leg_place(im, gfx, gfx_ctx, 0) == -1) {
+                if (leg_place(im, font_face_cache, 0) == -1) {
                     return -1;
                 }
             }
@@ -3191,7 +3375,7 @@ static int graph_size_location(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
         if (!(im->extra_flags & NOLEGEND)) {
             if (im->legendposition == NORTH || im->legendposition == SOUTH) {
                 im->legendwidth = im->ximg;
-                if (leg_place(im, gfx, gfx_ctx, 0) == -1) {
+                if (leg_place(im, font_face_cache, 0) == -1) {
                     return -1;
                 }
             }
@@ -3228,7 +3412,7 @@ static int graph_size_location(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
      */
     if (!(im->extra_flags & NOLEGEND)) {
         if (im->legendposition == WEST || im->legendposition == EAST) {
-            if (leg_place(im, gfx, gfx_ctx, 0) == -1) {
+            if (leg_place(im, font_face_cache, 0) == -1) {
                 return -1;
             }
         }
@@ -3320,71 +3504,59 @@ static int graph_size_location(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx
     return 0;
 }
 
-static int graph_paint_hrule(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *gfx, void *gfx_ctx)
+static int graph_paint_hrule(image_desc_t *im, graph_desc_t *gdes, xvg_canvas_t *canvas)
 {
     if ((gdes->yrule >= im->minval) && (gdes->yrule <= im->maxval)) {
         if (gdes->dash) {
-            gfx->dashed_line(gfx_ctx, im->xorigin,
+            xvg_dashed_line(canvas, im->xorigin,
                              ytr(im, gdes->yrule),
                              im->xorigin + im->xsize,
-                             ytr(im, gdes->yrule), 1.0, gdes->col,
+                             ytr(im, gdes->yrule), 1.0, &gdes->col,
                              gdes->p_dashes, gdes->ndash, gdes->offset);
         } else {
-            gfx->line(gfx_ctx, im->xorigin,
-                     ytr(im, gdes->yrule),
-                     im->xorigin + im->xsize,
-                     ytr(im, gdes->yrule), 1.0, gdes->col);
+            xvg_line(canvas, im->xorigin, ytr(im, gdes->yrule), im->xorigin + im->xsize,
+                     ytr(im, gdes->yrule), 1.0, &gdes->col);
         }
     }
     return 0;
 }
 
-static int graph_paint_vrule(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *gfx, void *gfx_ctx)
+static int graph_paint_vrule(image_desc_t *im, graph_desc_t *gdes, xvg_canvas_t *canvas)
 {
     if ((gdes->xrule >= im->start) && (gdes->xrule <= im->end)) {
         if (gdes->dash) {
-            gfx->dashed_line(gfx_ctx,
+            xvg_dashed_line(canvas,
                              xtr(im, gdes->xrule),
                              im->yorigin, xtr(im, gdes->xrule),
-                             im->yorigin - im->ysize, 1.0, gdes->col,
+                             im->yorigin - im->ysize, 1.0, &gdes->col,
                              gdes->p_dashes, gdes->ndash, gdes->offset);
         } else {
-            gfx->line(gfx_ctx,
-                      xtr(im, gdes->xrule),
-                      im->yorigin, xtr(im, gdes->xrule),
-                      im->yorigin - im->ysize, 1.0, gdes->col);
+            xvg_line(canvas, xtr(im, gdes->xrule), im->yorigin, xtr(im, gdes->xrule),
+                      im->yorigin - im->ysize, 1.0, &gdes->col);
         }
     }
     return 0;
 }
 
-static int graph_paint_tick(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *gfx, void *gfx_ctx)
+static int graph_paint_tick(image_desc_t *im, graph_desc_t *gdes, xvg_canvas_t *canvas)
 {
     for (int i = 0; i < im->xsize; i++) {
         if (!isnan(gdes->p_data[i]) && (gdes->p_data[i] != 0.0)) {
             if (gdes->yrule > 0) {
-                gfx->line(gfx_ctx,
-                         im->xorigin + i,
-                         im->yorigin + 1.0,
-                         im->xorigin + i,
-                         im->yorigin -
-                         gdes->yrule *
-                         im->ysize, 1.0, gdes->col);
+                xvg_line(canvas, im->xorigin + i, im->yorigin + 1.0,
+                         im->xorigin + i, im->yorigin - gdes->yrule * im->ysize,
+                         1.0, &gdes->col);
             } else if (gdes->yrule < 0) {
-                gfx->line(gfx_ctx,
-                         im->xorigin + i,
-                         im->yorigin - im->ysize - 1.0,
-                         im->xorigin + i,
-                         im->yorigin - im->ysize -
-                         gdes->yrule *
-                         im->ysize, 1.0, gdes->col);
+                xvg_line(canvas, im->xorigin + i, im->yorigin - im->ysize - 1.0,
+                         im->xorigin + i, im->yorigin - im->ysize - gdes->yrule * im->ysize,
+                         1.0, &gdes->col);
             }
         }
     }
     return 0;
 }
 
-static int graph_paint_line(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *gfx, void *gfx_ctx, graph_desc_t **lastgdes)
+static int graph_paint_line(image_desc_t *im, graph_desc_t *gdes, xvg_canvas_t *canvas, graph_desc_t **lastgdes)
 {
     rrd_value_t diffval = im->maxval - im->minval;
     rrd_value_t maxlimit = im->maxval + 9 * diffval;
@@ -3426,14 +3598,17 @@ static int graph_paint_line(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
        we draw a square from t-1 to t with the value a.
 
        ********************************************************* */
-    if (gdes->col.alpha != 0.0) {
+    if (gdes->col.a != 0.0) {
         double last_y = 0.0;
         int draw_on = 0;
 
+        xvg_canvas_save(canvas);
+        xvg_canvas_set_color(canvas, &gdes->col);
+        xvg_canvas_set_line_width(canvas, gdes->linewidth);
+        xvg_canvas_set_line_join(canvas, XVG_LINE_JOIN_ROUND);
+        xvg_canvas_set_line_cap(canvas, XVG_LINE_CAP_ROUND);
         if (gdes->dash) {
-            gfx->new_dashed_path(gfx_ctx, gdes->linewidth, gdes->col, gdes->p_dashes, gdes->ndash, gdes->offset);
-        } else {
-            gfx->new_path(gfx_ctx, gdes->linewidth, gdes->col);
+            xvg_canvas_set_dash(canvas, gdes->offset, gdes->p_dashes, gdes->ndash);
         }
 
         for (int ii = 1; ii < im->xsize; ii++) {
@@ -3448,20 +3623,20 @@ static int graph_paint_line(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
                     double y = last_y;
 
                     //gfx->line_fit(gfx_ctx, &x, &y);
-                    gfx->move_to(gfx_ctx, x, y);
+                    xvg_canvas_move_to(canvas, x, y);
                     x = ii + im->xorigin;
                     y = last_y;
                     //gfx->line_fit(gfx_ctx, &x, &y);
-                    gfx->line_to(gfx_ctx, x, y);
+                    xvg_canvas_line_to(canvas, x, y);
                 } else {
                     double x = ii - 1 + im->xorigin;
                     double y = ytr(im, gdes->p_data[ii - 1]);
                     //gfx->line_fit(gfx_ctx, &x, &y);
-                    gfx->move_to(gfx_ctx, x, y);
+                    xvg_canvas_move_to(canvas, x, y);
                     x = ii + im->xorigin;
                     y = last_y;
                     //gfx->line_fit(gfx_ctx, &x, &y);
-                    gfx->line_to(gfx_ctx, x, y);
+                    xvg_canvas_line_to(canvas, x, y);
                 }
                 draw_on = 1;
             } else {
@@ -3473,14 +3648,16 @@ static int graph_paint_line(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
                     double y = y1;
 
                     //gfx->line_fit(gfx_ctx, &x, &y);
-                    gfx->line_to(gfx_ctx, x, y);
+                    xvg_canvas_line_to(canvas, x, y);
                 };
                 last_y = y1;
                 //gfx->line_fit(gfx_ctx, &x1, &y1);
-                gfx->line_to(gfx_ctx, x1, y1);
+                xvg_canvas_line_to(canvas, x1, y1);
             };
         }
-        gfx->close_path(gfx_ctx);
+        xvg_canvas_close_path(canvas);
+        xvg_canvas_stroke(canvas);
+        xvg_canvas_restore(canvas);
 //        gfx->set_line_cap(gfx_ctx, CAIRO_LINE_CAP_ROUND); // FIXME
 //        gfx->set_line_join(gfx_ctx, CAIRO_LINE_JOIN_ROUND); // FIXME
     }
@@ -3503,7 +3680,7 @@ static int graph_paint_line(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
     return 0;
 }
 
-static int graph_paint_area(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *gfx, void *gfx_ctx, graph_desc_t **lastgdes)
+static int graph_paint_area(image_desc_t *im, graph_desc_t *gdes, xvg_canvas_t *canvas, graph_desc_t **lastgdes)
 {
     rrd_value_t diffval = im->maxval - im->minval;
     rrd_value_t maxlimit = im->maxval + 9 * diffval;
@@ -3545,16 +3722,18 @@ static int graph_paint_area(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
        we draw a square from t-1 to t with the value a.
 
        ********************************************************* */
-    if (gdes->col.alpha != 0.0) {
+    if (gdes->col.a != 0.0) {
         double lastx = 0;
         double lasty = 0;
-        int isArea = isnan(gdes->col2.red);
+        int isArea = isnan(gdes->col2.r);
         int idxI = -1;
         double *foreY = (double *) malloc(sizeof(double) * im->xsize * 2);
         double *foreX = (double *) malloc(sizeof(double) * im->xsize * 2);
         double *backY = (double *) malloc(sizeof(double) * im->xsize * 2);
         double *backX = (double *) malloc(sizeof(double) * im->xsize * 2);
         int drawem = 0;
+
+        xvg_canvas_save(canvas);
 
         for (int ii = 0; ii <= im->xsize; ii++) {
             double ybase, ytop;
@@ -3569,11 +3748,10 @@ static int graph_paint_area(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
                     cntI++;
                 }
                 if (isArea) {
-                    gfx->new_area(gfx_ctx,
-                                 backX[0], backY[0],
-                                 foreX[0], foreY[0],
-                                 foreX[cntI],
-                                 foreY[cntI], gdes->col);
+                    xvg_canvas_move_to(canvas, backX[0], backY[0]);
+                    xvg_canvas_line_to(canvas, foreX[0], foreY[0]);
+                    xvg_canvas_line_to(canvas, foreX[cntI], foreY[cntI]);
+                    xvg_canvas_set_color(canvas, &gdes->col);
                 } else {
                     lastx = foreX[cntI];
                     lasty = foreY[cntI];
@@ -3587,22 +3765,21 @@ static int graph_paint_area(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
                         cntI++;
                     }
                     if (isArea) {
-                        gfx->add_point(gfx_ctx, foreX[cntI], foreY[cntI]);
+                        xvg_canvas_line_to(canvas, foreX[cntI], foreY[cntI]);
                     } else {
-                        gfx->add_rect_fadey(gfx_ctx,
-                                           lastx, foreY[0],
+                        xvg_add_rect_fadey(canvas, lastx, foreY[0],
                                            foreX[cntI], foreY[cntI], lasty,
-                                           gdes->col, gdes->col2, gdes->gradheight);
+                                           &gdes->col, &gdes->col2, gdes->gradheight);
                         lastx = foreX[cntI];
                         lasty = foreY[cntI];
                     }
                 }
                 if (isArea) {
-                    gfx->add_point(im, backX[idxI], backY[idxI]);
+                    xvg_canvas_line_to(canvas, backX[idxI], backY[idxI]);
                 } else {
-                    gfx->add_rect_fadey(gfx_ctx, lastx, foreY[0],
+                    xvg_add_rect_fadey(canvas, lastx, foreY[0],
                                         backX[idxI], backY[idxI], lasty,
-                                        gdes->col, gdes->col2, gdes->gradheight);
+                                        &gdes->col, &gdes->col2, gdes->gradheight);
                     lastx = backX[idxI];
                     lasty = backY[idxI];
                 }
@@ -3615,23 +3792,20 @@ static int graph_paint_area(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
                         idxI--;
                     }
                     if (isArea) {
-                        gfx->add_point(gfx_ctx, backX[idxI], backY[idxI]);
+                        xvg_canvas_line_to(canvas, backX[idxI], backY[idxI]);
                     } else {
-                        gfx->add_rect_fadey(gfx_ctx,
-                                           lastx, foreY[0],
-                                           backX[idxI],
-                                           backY[idxI], lasty,
-                                           gdes->col,
-                                           gdes->col2,
-                                           gdes->gradheight);
+                        xvg_add_rect_fadey(canvas, lastx, foreY[0], backX[idxI], backY[idxI], lasty,
+                                           &gdes->col, &gdes->col2, gdes->gradheight);
                         lastx = backX[idxI];
                         lasty = backY[idxI];
                     }
                 }
                 idxI = -1;
                 drawem = 0;
-                if (isArea)
-                    gfx->close_path(gfx_ctx);
+                if (isArea) {
+                    xvg_canvas_close_path(canvas);
+                    xvg_canvas_fill(canvas);
+                }
             }
             if (drawem != 0) {
                 drawem = 0;
@@ -3679,6 +3853,7 @@ static int graph_paint_area(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
         free(foreX);
         free(backY);
         free(backX);
+        xvg_canvas_restore(canvas);
     }
 
     /* if color != 0x0 */
@@ -3700,40 +3875,42 @@ static int graph_paint_area(image_desc_t *im, graph_desc_t *gdes, graph_gfx_t *g
 }
 
 
-static int graph_paint_setup(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
+static int graph_paint_setup(image_desc_t *im, xvg_canvas_t *canvas)
 {
-    if (gfx->setup(gfx_ctx, im->ximg * im->zoom, im->yimg * im->zoom))
-       return -1;
 
 //  gfx->scale(gfx_ctx, im->zoom, im->zoom); FIXME
 //  pango_gfx->font_map_set_resolution(PANGO_CAIRO_FONT_MAP(font_map), 100);
 
-    gfx->new_area(gfx_ctx, 0, 0,
-                           0, im->yimg,
-                           im->ximg, im->yimg,
-                           im->graph_col[GRC_BACK]);
-    gfx->add_point(gfx_ctx, im->ximg, 0);
-    gfx->close_path(gfx_ctx);
+    xvg_canvas_save(canvas);
+    xvg_canvas_move_to(canvas, 0, 0);
+    xvg_canvas_line_to(canvas, 0, im->yimg);
+    xvg_canvas_line_to(canvas, im->ximg, im->yimg);
+    xvg_canvas_line_to(canvas, im->ximg, 0);
+    xvg_canvas_set_color(canvas, &im->graph_col[GRC_BACK]);
+    xvg_canvas_close_path(canvas);
+    xvg_canvas_fill(canvas);
+    xvg_canvas_restore(canvas);
 
-    gfx->new_area(gfx_ctx, im->xorigin, im->yorigin,
-                           im->xorigin + im->xsize, im->yorigin,
-                           im->xorigin + im->xsize, im->yorigin - im->ysize,
-                           im->graph_col[GRC_CANVAS]);
+    xvg_canvas_save(canvas);
+    xvg_canvas_move_to(canvas, im->xorigin, im->yorigin);
+    xvg_canvas_line_to(canvas, im->xorigin + im->xsize, im->yorigin);
+    xvg_canvas_line_to(canvas, im->xorigin + im->xsize, im->yorigin - im->ysize);
+    xvg_canvas_line_to(canvas, im->xorigin, im->yorigin - im->ysize);
+    xvg_canvas_set_color(canvas, &im->graph_col[GRC_CANVAS]);
+    xvg_canvas_close_path(canvas);
+    xvg_canvas_fill(canvas);
+    xvg_canvas_restore(canvas);
 
-    gfx->add_point(gfx_ctx, im->xorigin, im->yorigin - im->ysize);
-    gfx->close_path(gfx_ctx);
-
-    gfx->rectangle(gfx_ctx, im->xorigin, im->yorigin - im->ysize - 1.0,
-                            im->xsize, im->ysize + 2.0, 1.0, NULL);
+#if 0
+    xvg_canvas_clip_rect(canvas, im->xorigin, im->yorigin - im->ysize - 1.0,
+                                 im->xsize, im->ysize + 2.0);
+#endif
 
     return 0;
 }
 
-static int graph_paint_timestring(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx, int cnt)
+static int graph_paint_timestring(image_desc_t *im, xvg_canvas_t *canvas)
 {
-    if (graph_size_location(im, gfx, gfx_ctx, cnt) == -1)
-        return -1;
-
     /* get actual drawing data and find min and max values */
     if (data_proc(im) == -1)
         return -1;
@@ -3755,7 +3932,7 @@ static int graph_paint_timestring(image_desc_t *im, graph_gfx_t *gfx, void *gfx_
     if (im->gridfit && 0) // FIXME
      apply_gridfit(im);
 
-    if (graph_paint_setup(im, gfx, gfx_ctx))
+    if (graph_paint_setup(im, canvas))
         return -1;
 
 #if 0
@@ -3784,47 +3961,48 @@ static int graph_paint_timestring(image_desc_t *im, graph_gfx_t *gfx, void *gfx_
         case GF_YAXIS:
             break;
         case GF_TICK:
-            graph_paint_tick(im, &im->gdes[i], gfx, gfx_ctx);
+            graph_paint_tick(im, &im->gdes[i], canvas);
             break;
         case GF_LINE:
-            graph_paint_line(im, &im->gdes[i], gfx, gfx_ctx, &lastgdes);
+            graph_paint_line(im, &im->gdes[i], canvas, &lastgdes);
             break;
         case GF_AREA:
-            graph_paint_area(im, &im->gdes[i], gfx, gfx_ctx, &lastgdes);
+            graph_paint_area(im, &im->gdes[i], canvas, &lastgdes);
             break;
         }
     }
 //    gfx->reset_clip(gfx_ctx);
-
     /* grid_paint also does the text */
-    if (!(im->extra_flags & ONLY_GRAPH))
-        if (grid_paint(im, gfx, gfx_ctx))
+    if (!(im->extra_flags & ONLY_GRAPH)) {
+        if (grid_paint(im, canvas))
             return -1;
-    if (!(im->extra_flags & ONLY_GRAPH))
-        axis_paint(im, gfx, gfx_ctx);
+    }
+fprintf(stderr, "axis 1\n");
+    if (!(im->extra_flags & ONLY_GRAPH)) {
+        fprintf(stderr, "axis 2\n");
+        axis_paint(im, canvas);
+    }
 
     /* the RULES are the last thing to paint ... */
     for (int i = 0; i < im->gdes_c; i++) {
         switch (im->gdes[i].gf) {
             case GF_HRULE:
-                graph_paint_hrule(im, &im->gdes[i], gfx, gfx_ctx);
+                graph_paint_hrule(im, &im->gdes[i], canvas);
                 break;
             case GF_VRULE:
-                graph_paint_vrule(im, &im->gdes[i], gfx, gfx_ctx);
+                graph_paint_vrule(im, &im->gdes[i], canvas);
                 break;
             default:
                 break;
         }
     }
 
-    return gfx->finish(gfx_ctx);
+    return 0;
 }
 
 /* draw that picture thing ... */
-int graph_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
+int graph_paint(image_desc_t *im, xvg_canvas_t *canvas)
 {
-    int       cnt;
-
     /* pull the data from the rrd files ... */
 #if 0
     if (data_fetch(im) != 0)
@@ -3839,7 +4017,7 @@ int graph_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
      * this point because it will affect the length of the legends
      * if there are no graph elements (i==0) we stop here ...
      */
-    cnt = print_calc(im);
+    print_calc(im);
 //    if (cnt < 0)
 //        return -1;
 
@@ -3847,7 +4025,7 @@ int graph_paint(image_desc_t *im, graph_gfx_t *gfx, void *gfx_ctx)
 //    if (cnt == 0)
 //      return 0;
 
-    return graph_paint_timestring(im, gfx, gfx_ctx, cnt+1); // FIXME +1
+    return graph_paint_timestring(im, canvas); // FIXME +1
 }
 
 #if 0
@@ -3965,14 +4143,14 @@ int gdes_alloc(image_desc_t *im)
     im->gdes[im->gdes_c - 1].dash = 0;
     im->gdes[im->gdes_c - 1].ndash = 0;
     im->gdes[im->gdes_c - 1].offset = 0;
-    im->gdes[im->gdes_c - 1].col.red = 0.0;
-    im->gdes[im->gdes_c - 1].col.green = 0.0;
-    im->gdes[im->gdes_c - 1].col.blue = 0.0;
-    im->gdes[im->gdes_c - 1].col.alpha = 0.0;
-    im->gdes[im->gdes_c - 1].col2.red = NAN;
-    im->gdes[im->gdes_c - 1].col2.green = NAN;
-    im->gdes[im->gdes_c - 1].col2.blue = NAN;
-    im->gdes[im->gdes_c - 1].col2.alpha = 0.0;
+    im->gdes[im->gdes_c - 1].col.r= 0.0;
+    im->gdes[im->gdes_c - 1].col.g = 0.0;
+    im->gdes[im->gdes_c - 1].col.b = 0.0;
+    im->gdes[im->gdes_c - 1].col.a = 0.0;
+    im->gdes[im->gdes_c - 1].col2.r = NAN;
+    im->gdes[im->gdes_c - 1].col2.g = NAN;
+    im->gdes[im->gdes_c - 1].col2.b = NAN;
+    im->gdes[im->gdes_c - 1].col2.a = 0.0;
     im->gdes[im->gdes_c - 1].gradheight = 50.0;
     im->gdes[im->gdes_c - 1].legend[0] = '\0';
     im->gdes[im->gdes_c - 1].format[0] = '\0';
@@ -4011,15 +4189,15 @@ static int scan_for_col(const char *const input, int len, char *const output)
 }
 #endif
 
-gfx_color_t gfx_hex_to_col(long unsigned int color)
+xvg_color_t gfx_hex_to_col(long unsigned int color)
 {
-    gfx_color_t gfx_color;
+    xvg_color_t rgba;
 
-    gfx_color.red = 1.0 / 255.0 * ((color & 0xff000000) >> (3 * 8));
-    gfx_color.green = 1.0 / 255.0 * ((color & 0x00ff0000) >> (2 * 8));
-    gfx_color.blue = 1.0 / 255.0 * ((color & 0x0000ff00) >> (1 * 8));
-    gfx_color.alpha = 1.0 / 255.0 * (color & 0x000000ff);
-    return gfx_color;
+    rgba.r = 1.0 / 255.0 * ((color & 0xff000000) >> (3 * 8));
+    rgba.g = 1.0 / 255.0 * ((color & 0x00ff0000) >> (2 * 8));
+    rgba.b = 1.0 / 255.0 * ((color & 0x0000ff00) >> (1 * 8));
+    rgba.a = 1.0 / 255.0 * (color & 0x000000ff);
+    return rgba;
 }
 
 int rrd_graph_color(image_desc_t *im, char *var, char *err, int optional)
@@ -4237,3 +4415,7 @@ void graph_init(image_desc_t *im)
         im->graph_col[i] = graph_col[i];
 }
 
+/*
+    xvg_surface_t* surface = xvg_surface_create(im->ximg * im->zoom, im->yimg * im->zoom)
+    xvg_canvas_t* canvas = xvg_canvas_create(surface);
+*/
