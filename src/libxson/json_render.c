@@ -139,6 +139,9 @@ int render_json_value(xson_render_t *r, xson_render_value_type_t type, xson_rend
         }
         status |= strbuf_putchar(r->buf, '"');
         break;
+    case XSON_RENDER_VALUE_TYPE_FLOAT:
+        status |= strbuf_putdouble(r->buf, v.fnumber);
+        break;
     case XSON_RENDER_VALUE_TYPE_DOUBLE:
         status |= strbuf_putdouble(r->buf, v.dnumber);
         break;
@@ -146,7 +149,7 @@ int render_json_value(xson_render_t *r, xson_render_value_type_t type, xson_rend
         status |= strbuf_putint(r->buf, v.inumber);
         break;
     case XSON_RENDER_VALUE_TYPE_UINTEGER:
-        status |= strbuf_putuint(r->buf, v.inumber);
+        status |= strbuf_putuint(r->buf, v.unumber);
         break;
     case XSON_RENDER_VALUE_TYPE_TRUE:
         status |= strbuf_putstrn(r->buf, "true", strlen("true"));
