@@ -11,6 +11,8 @@
 #include "libhttp/httpd.h"
 #include "libxson/render.h"
 #include "libmdb/mdb.h"
+#include "libmql/mql.h"
+#include "libmql/util.h"
 #include "libformat/notification_json.h"
 #include "libmetric/parser.h"
 
@@ -44,6 +46,86 @@ typedef enum {
     ACCEPT_TEXT,
     ACCEPT_PROTOB
 } http_accept_t;
+
+typedef struct {
+    char *key;
+    char *value;
+} http_query_t;
+
+static inline int hex2int(int c)
+{
+    if ((c >= '0') && (c <= '9')) {
+        return c - '0';
+    } else if ((c >= 'a') && (c <= 'f')) {
+        return c - 'a' + 10;
+    } else if ((c >= 'A') && (c <= 'F')) {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+
+int http_url_decode(char *dst, char *src)
+{
+    unsigned char *s = (unsigned char *)src;
+    unsigned char *d = (unsigned char *)dst;
+
+    while (*s != '\0') {
+        switch(*s) {
+        case '%':
+            s++;
+            int high = hex2int(s[0]);
+            if (high < 0)
+                return -1;
+            int low = hex2int(s[1]);
+            if (low < 0)
+                return -1;
+            *d++ = (high << 4) | (low & 0xF);
+            s += 2;
+            break;
+        case '+':
+            s++;
+            *d++ = ' ';
+            break;
+        default:
+            *d++ = *s++;
+            break;
+        }
+    }
+
+    *d = '\0';
+    return 0;
+}
+
+
+size_t http_query_split(http_query_t *query, size_t num,  char *str)
+{
+    size_t qnum = 0;
+
+    char *ptr = str;
+    char *saveptr = NULL;
+    char *key;
+    while ((key= strtok_r(ptr, "&", &saveptr)) != NULL) {
+        ptr = NULL;
+
+        if (qnum >= num)
+            break;
+
+        char *value = strchr(key, '=');
+        if (value == NULL)
+            break;
+        *value = '\0';
+        value++;
+
+        http_url_decode(key, key);
+        query[qnum].key = key;
+        http_url_decode(value, value);
+        query[qnum].value = value;
+        qnum++;
+    }
+
+    return qnum;
+}
 
 static int handle_family_metrics(httpd_client_t *client, http_version_t http_version, strbuf_t *buf)
 {
@@ -117,15 +199,231 @@ static int handle_strlist(httpd_client_t *client, http_version_t http_version,
     return 0;
 }
 
-typedef struct {
-    char *name;
-    char *value;
-} http_query_t;
-
-int http_query_split(__attribute__((unused)) char *string,
-                     __attribute__((unused)) http_query_t *fields,
-                     __attribute__((unused)) size_t size)
+static int handle_query(httpd_client_t *client, http_version_t http_version,
+                        char *query_str, strbuf_t *buf)
 {
+    http_query_t query_args[8];
+    size_t n = http_query_split(query_args, STATIC_ARRAY_SIZE(query_args), query_str);
+
+    char *ts = NULL;
+    char *query = NULL;
+    char *step = NULL;
+    char *consolidation = NULL;
+    char *lookback = NULL;
+    char *sort = NULL;
+
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp("time", query_args[i].key) == 0) {
+            ts = query_args[i].value;
+        } else if (strcmp("query", query_args[i].key) == 0) {
+            query = query_args[i].value;
+        } else if (strcmp("step", query_args[i].key) == 0) {
+            step = query_args[i].value;
+        } else if (strcmp("consolidation", query_args[i].key) == 0) {
+            consolidation = query_args[i].value;
+        } else if (strcmp("lookback", query_args[i].key) == 0) {
+            lookback = query_args[i].value;
+        } else if (strcmp("sort", query_args[i].key) == 0) {
+            sort = query_args[i].value;
+        }
+    }
+
+    if (query == NULL) {
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, NULL, 0);
+        return 0;
+    }
+
+    cdtime_t cdts = cdtime();
+    if (ts != NULL) {
+        // FIXME
+    }
+
+    cdtime_t cdstep = TIME_T_TO_CDTIME_T(10);
+    if (step != NULL) {
+        // FIXME
+    }
+
+    /* Consolidation function of the selectors without function */
+    mql_cf_e cf = MQL_CF_LAST;
+    if ((consolidation != NULL) && !mql_cfunc_get(consolidation, &cf)) {
+        char msg[] = "unknown consolidation function";
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, msg, strlen(msg));
+        return 0;
+    }
+
+    /* Lookback of the query, a duration like 5m: without it the default one
+       of the database is used */
+    cdtime_t cdlookback = 0;
+    if (lookback != NULL) {
+        int64_t ms = 0;
+        if ((mql_parse_duration(lookback, &ms) != 0) || (ms <= 0)) {
+            char msg[] = "invalid lookback";
+            httpd_response(client, http_version, HTTP_STATUS_500, NULL, msg, strlen(msg));
+            return 0;
+        }
+        cdlookback = MS_TO_CDTIME_T(ms);
+    }
+
+    /* Order of the series of the result: "value" or "on(label,...)", with
+       ":desc" for the reverse order */
+    mql_sort_t qsort = {0};
+    if ((sort != NULL) && (mql_sort_parse(sort, &qsort) != 0)) {
+        char msg[] = "invalid sort";
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, msg, strlen(msg));
+        return 0;
+    }
+
+    mql_status_t mql_status = {0};
+    int status = mql_parser(query, &mql_status);
+    if (status != 0) {
+        mql_sort_reset(&qsort);
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL,
+                       mql_status.errmsg, strlen(mql_status.errmsg));
+        return 0;
+    }
+
+    char errbuf[256] = "";
+    mql_value_t *value = mql_eval(mdb_source(mdb), mql_status.root, cdts, cdstep, cf,
+                                  cdlookback, &qsort, errbuf, sizeof(errbuf));
+    mql_sort_reset(&qsort);
+    if (value == NULL) {
+        mql_node_free(mql_status.root);
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, errbuf, strlen(errbuf));
+        return 0;
+    }
+
+    mql_node_free(mql_status.root);
+
+    mql_value_to_json(value, buf, false);
+
+    mql_value_free(value);
+
+    http_header_t rheaders[] = {
+        { .header_name = HTTP_HEADER_CONTENT_TYPE, .value = "application/json" }
+    };
+    http_header_set_t rheader_set = {.num = STATIC_ARRAY_SIZE(rheaders), .ptr = rheaders };
+    httpd_response(client, http_version, HTTP_STATUS_200, &rheader_set, buf->ptr, strbuf_len(buf));
+
+    return 0;
+}
+
+
+static int handle_query_range(httpd_client_t *client, http_version_t http_version,
+                              char *query_str, strbuf_t *buf)
+{
+    http_query_t query_args[8];
+    size_t n = http_query_split(query_args, STATIC_ARRAY_SIZE(query_args), query_str);
+
+    char *start = NULL;
+    char *end = NULL;
+    char *step = NULL;
+    char *query = NULL;
+    char *consolidation = NULL;
+    char *lookback = NULL;
+    char *sort = NULL;
+    uint64_t start_ts = 0;
+    uint64_t end_ts = 0;
+    uint64_t step_ts = 0;
+
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp("start", query_args[i].key) == 0) {
+            start = query_args[i].value;
+        } else if (strcmp("end", query_args[i].key) == 0) {
+            end = query_args[i].value;
+        } else if (strcmp("step", query_args[i].key) == 0) {
+            step = query_args[i].value;
+        } else if (strcmp("query", query_args[i].key) == 0) {
+            query = query_args[i].value;
+        } else if (strcmp("consolidation", query_args[i].key) == 0) {
+            consolidation = query_args[i].value;
+        } else if (strcmp("lookback", query_args[i].key) == 0) {
+            lookback = query_args[i].value;
+        } else if (strcmp("sort", query_args[i].key) == 0) {
+            sort = query_args[i].value;
+        }
+    }
+
+    if (query == NULL) {
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, NULL, 0);
+        return 0;
+    }
+    if (step == NULL) {
+        step_ts = TIME_T_TO_CDTIME_T(10);
+        // FIXME
+    } else {
+
+    }
+    
+    if ((start != NULL) && (end != NULL)) {
+        
+    } else if ((start == NULL) && (end == NULL)) {
+        end_ts = cdtime();
+        start_ts = end_ts - TIME_T_TO_CDTIME_T(60*60);
+    } else {
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, NULL, 0);
+        return 0;
+    }
+
+    /* Consolidation function of the selectors without function */
+    mql_cf_e cf = MQL_CF_LAST;
+    if ((consolidation != NULL) && !mql_cfunc_get(consolidation, &cf)) {
+        char msg[] = "unknown consolidation function";
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, msg, strlen(msg));
+        return 0;
+    }
+
+    /* Lookback of the query, a duration like 5m: without it the default one
+       of the database is used */
+    cdtime_t cdlookback = 0;
+    if (lookback != NULL) {
+        int64_t ms = 0;
+        if ((mql_parse_duration(lookback, &ms) != 0) || (ms <= 0)) {
+            char msg[] = "invalid lookback";
+            httpd_response(client, http_version, HTTP_STATUS_500, NULL, msg, strlen(msg));
+            return 0;
+        }
+        cdlookback = MS_TO_CDTIME_T(ms);
+    }
+
+    /* Order of the series of the result: "value" or "on(label,...)", with
+       ":desc" for the reverse order */
+    mql_sort_t qsort = {0};
+    if ((sort != NULL) && (mql_sort_parse(sort, &qsort) != 0)) {
+        char msg[] = "invalid sort";
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, msg, strlen(msg));
+        return 0;
+    }
+
+    mql_status_t mql_status = {0};
+    int status = mql_parser(query, &mql_status);
+    if (status != 0) {
+        mql_sort_reset(&qsort);
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL,
+                       mql_status.errmsg, strlen(mql_status.errmsg));
+        return 0;
+    }
+
+    char errbuf[256] = "";
+    mql_value_t *value = mql_eval_range(mdb_source(mdb), mql_status.root, start_ts, end_ts, step_ts,
+                                        cf, cdlookback, &qsort, errbuf, sizeof(errbuf));
+    mql_sort_reset(&qsort);
+    if (value == NULL) {
+        mql_node_free(mql_status.root);
+        httpd_response(client, http_version, HTTP_STATUS_500, NULL, errbuf, strlen(errbuf));
+        return 0;
+    }
+
+    mql_node_free(mql_status.root);
+
+    mql_value_to_json(value, buf, false);
+
+    mql_value_free(value);
+
+    http_header_t rheaders[] = {
+        { .header_name = HTTP_HEADER_CONTENT_TYPE, .value = "application/json" }
+    };
+    http_header_set_t rheader_set = {.num = STATIC_ARRAY_SIZE(rheaders), .ptr = rheaders };
+    httpd_response(client, http_version, HTTP_STATUS_200, &rheader_set, buf->ptr, strbuf_len(buf));
 
     return 0;
 }
@@ -181,6 +479,12 @@ static int httpd_request(httpd_client_t *client,
         return 0;
     }
     DEBUG("httpd_request: %s", xpath);
+
+    char *query = strchr(xpath, '?');
+    if (query != NULL) {
+        *query = '\0';
+        query++;
+    }
 
     char *pfields[8];
     int npfields = http_path_split(xpath, pfields, STATIC_ARRAY_SIZE(pfields));
@@ -273,7 +577,26 @@ static int httpd_request(httpd_client_t *client,
             free(xpath);
             return status;
         } else if (strcmp(pfields[2], "query") == 0) {
+            char *query_args = NULL;
 
+            if (http_method == HTTP_METHOD_POST) {
+                query_args = strndup(content, content_length);
+            } else if (http_method == HTTP_METHOD_GET) {
+                query_args = query;
+            } else {
+                goto error_501;
+            }
+
+            if (query_args == NULL)
+                goto error_501;
+
+            status = handle_query(client, http_version, query_args, &buf);
+            free(xpath);
+            strbuf_destroy(&buf);
+            if (http_method == HTTP_METHOD_POST)
+                free(query_args);
+
+            return status;
         }
         break;
     case 6:
@@ -378,7 +701,27 @@ static int httpd_request(httpd_client_t *client,
         break;
     case 11:
         if (strcmp(pfields[2], "query_range") == 0) {
+            char *query_args = NULL;
 
+            if (http_method == HTTP_METHOD_POST) {
+                query_args = strndup(content, content_length);
+            } else if (http_method == HTTP_METHOD_GET) {
+                query_args = query;
+            } else {
+                goto error_501;
+            }
+
+            if (query_args == NULL)
+                goto error_501;
+
+            status = handle_query_range(client, http_version, query_args, &buf);
+            free(xpath);
+            strbuf_destroy(&buf);
+
+            if (http_method == HTTP_METHOD_POST)
+                free(query_args);
+
+            return status;
         }
         break;
     case 12:
