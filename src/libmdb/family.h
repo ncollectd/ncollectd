@@ -6,24 +6,25 @@
 
 #include "libutils/htable.h"
 #include "libmetric/metric.h"
+#include "libmdb/strpool.h"
 #include "libmdb/rindex.h"
-#include "libmdb/family_metric_list.h"
+#include "libmdb/fam_list.h"
 
 typedef struct {
-    char *name;
-    char *help;
-    char *unit;
+    strpool_ref_t *name;
+    strpool_ref_t *help;
+    strpool_ref_t *unit;
     metric_type_t type;
-
     uint32_t metric_name_len;
     rindex_name_t *metric_name;
 } family_t;
 
 typedef struct {
+    strpool_t *strpool;
     htable_t family_table; /* family_t */
 } mdb_family_t;
 
-int family_init(mdb_family_t *mdbfam);
+int family_init(mdb_family_t *mdbfam, strpool_t *strpool);
 
 void family_destroy(mdb_family_t *mdbfam);
 

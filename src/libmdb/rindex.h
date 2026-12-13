@@ -8,30 +8,31 @@
 #include "libmetric/label_set.h"
 #include "libmetric/metric_match.h"
 #include "libmdb/metric_id.h"
-
+#include "libmdb/strpool.h"
 
 typedef struct {
-    char *lvalue;
+    strpool_ref_t *lvalue;
     metric_id_set_t ids;
 } rindex_label_value_t;
 
 typedef struct {
-    char *lname;
+    strpool_ref_t *lname;
     htable_t values;  /* rindex_label_value_t */
     metric_id_set_t ids;
 } rindex_label_t;
 
 typedef struct {
-    char *name;
+    strpool_ref_t *name;
     htable_t labels; /* rindex_label_t */
     metric_id_set_t ids;
 } rindex_name_t;
 
 typedef struct {
     htable_t name_table;   /* rindex_name_t */
+    strpool_t *strpool;
 } rindex_t;
 
-int rindex_init(rindex_t *rindex);
+int rindex_init(rindex_t *rindex, strpool_t *strpool);
 
 int rindex_destroy(rindex_t *rindex);
 

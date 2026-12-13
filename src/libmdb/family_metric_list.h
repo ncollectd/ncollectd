@@ -5,7 +5,7 @@
 #pragma once
 
 #include "libmetric/metric.h"
-#include "libmdb/table.h"
+#include "libutils/table.h"
 
 typedef struct {
     char *name;

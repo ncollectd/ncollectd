@@ -4,29 +4,17 @@
 
 #pragma once
 
+#include "libmdb/strpool.h"
 #include "libmdb/mdb.h"
 
-typedef struct {
-    cdtime_t time;
-    double value;
-} storage_memory_point_t;
+#include "inmemory.h"
+
+/* Number of points per metric kept in memory by default: some 5 minutes
+ * with a point every 5 seconds. */
+#define STORAGE_MEMORY_DEFAULT_LENGTH 64
 
 typedef struct {
-    cdtime_t last_time;
-    cdtime_t last_update;
-    cdtime_t interval;
-    size_t num;
-    size_t head;
-    size_t tail;
-    storage_memory_point_t points[];
-} storage_memory_entry_t;
-
-typedef struct {
-    size_t length;
-} storage_memory_t;
-
-typedef struct {
-    storage_memory_entry_t *entry;
+    inmemory_entry_t *entry;
 } storage_id_t;
 
 typedef enum {
@@ -35,23 +23,36 @@ typedef enum {
 } storage_type_t;
 
 typedef struct {
+    strpool_t *strpool;
     storage_type_t type;
-    storage_memory_t mem;
+    inmemory_t mem;
 } storage_t;
 
-int storage_init(storage_t *storage);
+int storage_init(storage_t *storage, strpool_t *strpool);
 
 void storage_destroy(storage_t *storage);
 
 void storage_id_destroy(storage_t *storage, storage_id_t *sid);
 
-int storage_id_init(storage_t *storage, storage_id_t *sid, cdtime_t interval);
+int storage_id_init(storage_t *storage, storage_id_t *sid, uint64_t interval);
 
 int storage_insert(storage_t *storage, storage_id_t *sid,
-                   cdtime_t time, cdtime_t interval, mdb_value_t value);
+                   uint64_t time, uint64_t interval, mdb_value_t value);
 
-int storage_fetch(storage_t *storage, storage_id_t *sid, mdb_series_t *series, cdtime_t time);
+/* The last point before the range is the base of some consolidation functions
+ * when it is less old than lookback at the start of the range, 0 for no limit.
+ * Returns 0, or the reason why the series could not be read: ERANGE if there
+ * is no range (the range, the step and the interval of the series are 0),
+ * ENOMEM if there is no memory, ENOTSUP if the type of the storage cannot be
+ * read and EINVAL if the arguments are not valid. */
+int storage_fetch(storage_t *storage, mql_cf_e cf, double cfarg, storage_id_t *sid, double *v,
+                  uint64_t step, uint64_t time, uint64_t range, uint64_t lookback);
 
-int storage_fetch_range(storage_t *storage, storage_id_t *sid,
-                        mdb_series_t *series, cdtime_t start, cdtime_t end, cdtime_t step);
+/* valid is a bitmap of num bits (can be NULL) with the values that have a result.
+ * deadline is a time of mql_clock_ms, or 0 to not have one: if it passes
+ * ETIMEDOUT is returned. */
+int storage_fetch_range(storage_t *storage, mql_cf_e cf, double cfarg, storage_id_t *sid,
+                        double *v, uint8_t *valid, size_t num,
+                        uint64_t step, uint64_t start, uint64_t range, uint64_t lookback,
+                        uint64_t deadline);
 

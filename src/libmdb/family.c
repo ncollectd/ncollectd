@@ -3,47 +3,52 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
-#include "libmdb/family_metric_list.h"
+#include "libmdb/fam_list.h"
 #include "libmdb/family.h"
 
 #define METRIC_FAMILY_TABLE_SIZE 256
 
-static void family_free(void *arg, __attribute__((unused)) void *unused)
+static void family_free(void *arg, void *data)
 {
     family_t *fam = arg;
     if (fam == NULL)
         return;
 
-    free(fam->name);
-    free(fam->help);
-    free(fam->unit);
+    mdb_family_t *mdbfam = data;
+    if (mdbfam == NULL)
+        return;
+
+    strpool_unref(mdbfam->strpool, fam->name);
+    strpool_unref(mdbfam->strpool, fam->help);
+    strpool_unref(mdbfam->strpool, fam->unit);
 
     free(fam);
 }
 
-int family_init(mdb_family_t *mdbfam)
+int family_init(mdb_family_t *mdbfam, strpool_t *strpool)
 {
+    mdbfam->strpool = strpool;
     htable_init(&mdbfam->family_table, METRIC_FAMILY_TABLE_SIZE);
     return 0;
 }
 
 void family_destroy(mdb_family_t *mdbfam)
 {
-     htable_destroy(&mdbfam->family_table, family_free, NULL);
+     htable_destroy(&mdbfam->family_table, family_free, mdbfam);
 }
 
 static int family_find_cmp(const void *a, const void *b)
 {
     const char *str = (const char *)a;
     const family_t *fam = (const family_t *)b;
-    return strcmp(str, fam->name);
+    return strcmp(str, fam->name->str);
 }
 
 static int family_insert_cmp(const void *a, const void *b)
 {
     const family_t *fama = (const family_t *)a;
     const family_t *famb = (const family_t *)b;
-    return strcmp(fama->name, famb->name);
+    return strcmp(fama->name->str, famb->name->str);
 }
 
 int family_getsert(mdb_family_t *mdbfam, metric_family_t *mfam)
@@ -59,7 +64,7 @@ int family_getsert(mdb_family_t *mdbfam, metric_family_t *mfam)
         }
         /* coverity[REVERSE_INULL] */
         if (mfam->name != NULL) {
-            fam->name = strdup(mfam->name); // FIXME strpool
+            fam->name = strpool_ref(mdbfam->strpool, mfam->name);
             if (fam->name == NULL) {
 //                ERROR("strdup failed");
                 free(fam);
@@ -67,20 +72,20 @@ int family_getsert(mdb_family_t *mdbfam, metric_family_t *mfam)
             }
         }
         if (mfam->help != NULL) {
-            fam->help = strdup(mfam->help);
+            fam->help = strpool_ref(mdbfam->strpool, mfam->help);
             if (fam->help == NULL) {
 //                ERROR("strdup failed");
-                free(fam->name);
+                strpool_unref(mdbfam->strpool, fam->name);
                 free(fam);
                 return -1;
             }
         }
         if (mfam->unit != NULL) {
-            fam->unit = strdup(mfam->unit); // FIXME strpool ¿?
+            fam->unit = strpool_ref(mdbfam->strpool, mfam->unit);
             if (fam->unit == NULL) {
 //                ERROR("strdup failed");
-                free(fam->name);
-                free(fam->help);
+                strpool_unref(mdbfam->strpool, fam->name);
+                strpool_unref(mdbfam->strpool, fam->help);
                 free(fam);
                 return -1;
             }
@@ -121,9 +126,9 @@ mdb_family_metric_list_t *family_get_list(mdb_family_t *mdbfam)
         if (mdbfam->family_table.tbl[i].data != NULL) {
             family_t *f  = mdbfam->family_table.tbl[i].data;
 
-            fams[n].name = f->name != NULL ? strdup(f->name) : NULL;
-            fams[n].help = f->help != NULL ? strdup(f->help) : NULL;
-            fams[n].unit = f->unit != NULL ? strdup(f->unit) : NULL;
+            fams[n].name = f->name != NULL ? strdup(f->name->str) : NULL;
+            fams[n].help = f->help != NULL ? strdup(f->help->str) : NULL;
+            fams[n].unit = f->unit != NULL ? strdup(f->unit->str) : NULL;
             fams[n].type = f->type;
 
             n++;

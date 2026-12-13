@@ -6,9 +6,9 @@
 #include "log.h"
 #include "libutils/common.h"
 #include "libutils/strlist.h"
+#include "libutils/table.h"
 #include "libxson/json_parse.h"
 #include "libxson/render.h"
-#include "libmdb/table.h"
 #include "libmdb/strlist.h"
 
 typedef enum {
