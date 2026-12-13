@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the order of the series of the result.
+#
+# The value of an expression is a set of series, without order. The order of
+# the series of the result is a parameter of the query, like its step:
+#
+#   value            by the value of the series in the last step of the query
+#   on(label, ...)   by the values of the labels, in the order of the list
+#
+# followed by ":desc" for the reverse order. Here it is set with the command
+# "sort" for the next eval.
+
+load 1m
+  m{k="a",g="x"} 5 5 5 1
+  m{k="b",g="y"} 3 3 3 9
+  m{k="c",g="x"} 4 4 _ _
+  l{k="a",g="x"} 1x5
+  l{k="b",g="y"} 2x5
+  n{k="1"} 1x5
+  n{k="2"} NaN NaN NaN NaN NaN
+  n{k="10"} 3x5
+
+# By value.
+sort value
+eval_ordered instant at 1m m
+  m{g="y",k="b"} 3
+  m{g="x",k="c"} 4
+  m{g="x",k="a"} 5
+
+sort value:desc
+eval_ordered instant at 1m m
+  m{g="x",k="a"} 5
+  m{g="x",k="c"} 4
+  m{g="y",k="b"} 3
+
+sort value:asc
+eval_ordered instant at 1m m * 2
+  m{g="y",k="b"} 6
+  m{g="x",k="c"} 8
+  m{g="x",k="a"} 10
+
+# The order is of the result, not of a part of the expression.
+sort value:desc
+eval_ordered instant at 1m l + m
+  {g="x",k="a"} 6
+  {g="y",k="b"} 5
+
+sort value
+eval_ordered instant at 1m sum on (g) (m)
+  {g="y"} 3
+  {g="x"} 9
+
+# The NaN are after the numbers in the two orders.
+sort value
+eval_ordered instant at 1m n
+  n{k="1"} 1
+  n{k="10"} 3
+  n{k="2"} NaN
+
+sort value:desc
+eval_ordered instant at 1m n
+  n{k="10"} 3
+  n{k="1"} 1
+  n{k="2"} NaN
+
+# In a range query the value is the one of the last step of the query.
+sort value
+eval_ordered range from 0 to 1m step 1m m[1m]
+  m{g="y",k="b"} 3 3
+  m{g="x",k="c"} 4 4
+  m{g="x",k="a"} 5 5
+
+# The series without value in the last step are the last ones.
+sort value
+eval_ordered range from 0 to 3m step 1m m[1m]
+  m{g="x",k="a"} 5 5 5 1
+  m{g="y",k="b"} 3 3 3 9
+  m{g="x",k="c"} 4 4 _ _
+
+sort value:desc
+eval_ordered range from 0 to 3m step 1m m[1m]
+  m{g="y",k="b"} 3 3 3 9
+  m{g="x",k="a"} 5 5 5 1
+  m{g="x",k="c"} 4 4 _ _
+
+# By labels: the name of the metric is the label __name__.
+sort on(k)
+eval_ordered instant at 1m m
+  m{g="x",k="a"} 5
+  m{g="y",k="b"} 3
+  m{g="x",k="c"} 4
+
+sort on(k):desc
+eval_ordered instant at 1m m
+  m{g="x",k="c"} 4
+  m{g="y",k="b"} 3
+  m{g="x",k="a"} 5
+
+sort on(g, k)
+eval_ordered instant at 1m m
+  m{g="x",k="a"} 5
+  m{g="x",k="c"} 4
+  m{g="y",k="b"} 3
+
+sort on (__name__, k)
+eval_ordered instant at 1m {__name__=~"m|l"}
+  l{g="x",k="a"} 1
+  l{g="y",k="b"} 2
+  m{g="x",k="a"} 5
+  m{g="y",k="b"} 3
+  m{g="x",k="c"} 4
+
+sort on(k, __name__)
+eval_ordered instant at 1m {__name__=~"m|l"}
+  l{g="x",k="a"} 1
+  m{g="x",k="a"} 5
+  l{g="y",k="b"} 2
+  m{g="y",k="b"} 3
+  m{g="x",k="c"} 4
+
+# The numbers inside the values of the labels are compared as numbers.
+sort on(k)
+eval_ordered instant at 1m n
+  n{k="1"} 1
+  n{k="2"} NaN
+  n{k="10"} 3
+
+# Without labels: by all the labels of the series.
+sort on()
+eval_ordered instant at 1m m
+  m{g="x",k="a"} 5
+  m{g="x",k="c"} 4
+  m{g="y",k="b"} 3
+
+# topk and bottomk return a set like the other functions.
+sort value:desc
+eval_ordered instant at 1m topk(m, 2)
+  m{g="x",k="a"} 5
+  m{g="x",k="c"} 4
+
+sort value
+eval_ordered instant at 1m topk(m, 2)
+  m{g="x",k="c"} 4
+  m{g="x",k="a"} 5
+
+sort on(k)
+eval_ordered range from 0 to 3m step 1m topk(m[1m], 1)
+  m{g="x",k="a"} 5 5 5 _
+  m{g="y",k="b"} _ _ _ 9
+
+# The order is only for one eval.
+eval instant at 1m m
+  m{g="x",k="a"} 5
+  m{g="y",k="b"} 3
+  m{g="x",k="c"} 4
+
+# There are no functions to sort.
+eval_fail instant at 1m sort(m)
+  error unknown function 'sort'
+
+eval_fail instant at 1m sort_desc(m)
+  error unknown function 'sort_desc'

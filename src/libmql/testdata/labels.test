@@ -1,0 +1,260 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the functions that change the labels of the series, without
+# changing their values. The name of the metric is the label __name__.
+
+load 1m
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200 1200 1200 1200 1200 1200 1200 1200 1200 1200 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11"} 900 900 900 900 900 900 900 900 900 900 900
+  chassis_info{chassis="c1",model="m400",vendor="acme"} 1 1 1 1 1 1 1 1 1 1 1
+  chassis_info{chassis="c2",model="m800",vendor="acme"} 1 1 1 1 1 1 1 1 1 1 1
+
+# label_set(vector, label, value): an empty value removes the label.
+eval instant at 300s label_set(fan_rpm, "unit", "rpm")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3",unit="rpm"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11",unit="rpm"} 900
+
+eval instant at 300s label_set(fan_rpm, "fqdn", "hidden")
+  fan_rpm{chassis="c1",fqdn="hidden",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="hidden",slot="11"} 900
+
+eval instant at 300s label_set(fan_rpm, "fqdn", "")
+  fan_rpm{chassis="c1",slot="3"} 1200
+  fan_rpm{chassis="c2",slot="11"} 900
+
+eval instant at 300s label_set(fan_rpm, "nothing", "")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_set(fan_rpm, "__name__", "fan_speed")
+  fan_speed{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_speed{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_set(fan_rpm, "__name__", "")
+  {chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  {chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_set(label_set(fan_rpm, "a", "1"), "b", "2")
+  fan_rpm{a="1",b="2",chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{a="1",b="2",chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_set(fan_rpm * 2, "unit", "rpm")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3",unit="rpm"} 2400
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11",unit="rpm"} 1800
+
+eval instant at 300s label_set(sum(fan_rpm), "scope", "all")
+  {scope="all"} 2100
+
+eval instant at 300s label_set(7, "lucky", "yes")
+  {lucky="yes"} 7
+
+eval instant at 300s label_set(fan_rpm, "slot", "0")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="0"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="0"} 900
+
+# Two series that are only different in a label are the same series when it is set: an error in the result.
+eval_fail instant at 300s label_set(labels on (__name__, slot) (fan_rpm), "slot", "0")
+  error same labelset
+
+eval_fail instant at 300s label_set(fan_rpm, "not valid", "x")
+  error label
+
+eval_fail instant at 300s label_set(fan_rpm, "__name__", "not valid")
+  error name
+
+eval_fail instant at 300s label_set(fan_rpm, "a")
+  error wrong number of arguments for function 'label_set'
+
+eval_fail instant at 300s label_set(fan_rpm, a, "b")
+  error string
+
+# label_replace(vector, dst, replacement, src, regex): the regular expression
+# must match all the value of the label src, if not the series is not changed.
+eval instant at 300s label_replace(fan_rpm, "env", "$1", "fqdn", "[^.]+\\.([^.]+)\\..*")
+  fan_rpm{chassis="c1",env="lab",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",env="prod",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "host", "$1", "fqdn", "([^.]+)\\..*")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",host="r1",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",host="r2",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "fqdn", "$2.$1", "fqdn", "([^.]+)\\.(.*)")
+  fan_rpm{chassis="c1",fqdn="lab.example.r1",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="prod.example.r2",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "env", "lab", "fqdn", ".*\\.lab\\..*")
+  fan_rpm{chassis="c1",env="lab",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "env", "lab", "fqdn", "lab")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "wide", "yes", "slot", "[0-9][0-9]")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11",wide="yes"} 900
+
+eval instant at 300s label_replace(fan_rpm, "copy", "$0", "slot", ".*")
+  fan_rpm{chassis="c1",copy="3",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",copy="11",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "padded", "${1}0", "slot", "(.*)")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",padded="30",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",padded="110",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "cost", "$$$1", "slot", "(.*)")
+  fan_rpm{chassis="c1",cost="$3",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",cost="$11",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "where", "$1/$2", "chassis", "(c)(.)")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3",where="c/1"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11",where="c/2"} 900
+
+# An empty replacement removes the label, and a label that the series does not have is an empty value.
+eval instant at 300s label_replace(fan_rpm, "fqdn", "", "fqdn", ".*prod.*")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "rack", "none", "rack", "")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",rack="none",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",rack="none",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "rack", "some", "rack", ".+")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+# The name of the metric: copied to a label, and changed.
+eval instant at 300s label_replace(fan_rpm, "metric", "$1", "__name__", "(.*)")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",metric="fan_rpm",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",metric="fan_rpm",slot="11"} 900
+
+eval instant at 300s label_replace(fan_rpm, "__name__", "${1}_speed", "__name__", "(.*)_rpm")
+  fan_speed{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_speed{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval_fail instant at 300s label_replace(fan_rpm, "env", "$1", "fqdn", "(.*")
+  error regular expression
+
+eval_fail instant at 300s label_replace(fan_rpm, "env", "$2", "fqdn", "(.*)")
+  error group
+
+eval_fail instant at 300s label_replace(fan_rpm, "not valid", "x", "fqdn", "(.*)")
+  error label
+
+eval_fail instant at 300s label_replace(fan_rpm, "env", "x", "fqdn")
+  error wrong number of arguments for function 'label_replace'
+
+eval_fail instant at 300s label_replace(labels on (slot) (fan_rpm), "slot", "0", "slot", ".*")
+  error same labelset
+
+# label_join(vector, dst, separator, src, ...): the values of the labels src joined.
+eval instant at 300s label_join(fan_rpm, "where", "/", "chassis", "slot")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3",where="c1/3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11",where="c2/11"} 900
+
+eval instant at 300s label_join(fan_rpm, "where", "", "slot", "chassis", "slot")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3",where="3c13"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11",where="11c211"} 900
+
+eval instant at 300s label_join(fan_rpm, "where", " - ", "chassis")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3",where="c1"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11",where="c2"} 900
+
+eval instant at 300s label_join(fan_rpm, "where", ":", "chassis", "nothing", "slot")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3",where="c1::3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11",where="c2::11"} 900
+
+eval instant at 300s label_join(fan_rpm, "slot", ".", "chassis", "slot")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="c1.3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="c2.11"} 900
+
+eval instant at 300s label_join(fan_rpm, "id", "_", "__name__", "slot")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",id="fan_rpm_3",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",id="fan_rpm_11",slot="11"} 900
+
+eval instant at 300s label_join(fan_rpm, "gone", ",", "nothing")
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval_fail instant at 300s label_join(fan_rpm, "where", "/")
+  error wrong number of arguments for function 'label_join'
+
+eval_fail instant at 300s label_join(fan_rpm, "not valid", "/", "slot")
+  error label
+
+# labels on (labels) (vector) keeps only these labels, and labels ignoring
+# (labels) (vector) removes them.
+eval instant at 300s labels on (chassis) (fan_rpm)
+  {chassis="c1"} 1200
+  {chassis="c2"} 900
+
+eval instant at 300s labels on (__name__, slot) (fan_rpm)
+  fan_rpm{slot="3"} 1200
+  fan_rpm{slot="11"} 900
+
+eval instant at 300s labels ignoring (fqdn) (fan_rpm)
+  fan_rpm{chassis="c1",slot="3"} 1200
+  fan_rpm{chassis="c2",slot="11"} 900
+
+eval instant at 300s labels ignoring (fqdn, slot, __name__) (fan_rpm)
+  {chassis="c1"} 1200
+  {chassis="c2"} 900
+
+eval instant at 300s labels ignoring (nothing) (fan_rpm)
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s labels on (chassis, nothing) (fan_rpm) / 100
+  {chassis="c1"} 12
+  {chassis="c2"} 9
+
+eval_fail instant at 300s labels on () (fan_rpm)
+  error same labelset
+
+eval_fail instant at 300s labels ignoring (chassis, slot, fqdn) (fan_rpm)
+  error same labelset
+
+eval instant at 300s sum(labels on () (fan_rpm))
+  {} 2100
+
+eval_fail instant at 300s labels (fan_rpm)
+  error needs the modifier on or ignoring
+
+# label_copy(vector, other): the labels that the series do not have, of the
+# series of the other vector that matches them.
+eval instant at 300s label_copy on (chassis) (fan_rpm, chassis_info)
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",model="m400",slot="3",vendor="acme"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",model="m800",slot="11",vendor="acme"} 900
+
+eval instant at 300s label_copy on (chassis) (fan_rpm, labels on (chassis, model) (chassis_info))
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",model="m400",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",model="m800",slot="11"} 900
+
+eval instant at 300s label_copy on (chassis) (fan_rpm, chassis_info{model="m800"})
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",model="m800",slot="11",vendor="acme"} 900
+
+# Without modifier two series match when one has all the labels of the other
+# one: here each one has labels that the other one does not have, and the
+# series are returned as they are.
+eval instant at 300s label_copy(fan_rpm, labels on (chassis, vendor) (chassis_info))
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_copy(fan_rpm, chassis_info)
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",slot="3"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",slot="11"} 900
+
+eval instant at 300s label_copy(sum on (chassis) (fan_rpm), chassis_info)
+  {chassis="c1",model="m400",vendor="acme"} 1200
+  {chassis="c2",model="m800",vendor="acme"} 900
+
+eval instant at 300s label_copy on (chassis) (fan_rpm, label_set(chassis_info, "slot", "99"))
+  fan_rpm{chassis="c1",fqdn="r1.lab.example",model="m400",slot="3",vendor="acme"} 1200
+  fan_rpm{chassis="c2",fqdn="r2.prod.example",model="m800",slot="11",vendor="acme"} 900
+
+eval instant at 300s sum on (model) (label_copy on (chassis) (fan_rpm, chassis_info))
+  {model="m400"} 1200
+  {model="m800"} 900

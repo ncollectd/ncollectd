@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+// SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+%struct-type
+%enum
+%compare-lengths
+%readonly-tables
+%define constants-prefix MQL_FUNCTION_TABLE
+%define hash-function-name MQL_FUNCTION_TABLE_HASH
+%define lookup-function-name mql_function_table_get_key
+%define slot-name key
+%{
+%}
+struct mql_function_table {
+    char *key;
+    mql_function_t function;
+};
+%%
+abs,                { .func = MQL_FUNC_ABS }
+absent,             { .func = MQL_FUNC_ABSENT }
+ceil,               { .func = MQL_FUNC_CEIL }
+clamp,              { .func = MQL_FUNC_CLAMP, .matching = true }
+clamp_max,          { .func = MQL_FUNC_CLAMP_MAX, .matching = true }
+clamp_min,          { .func = MQL_FUNC_CLAMP_MIN, .matching = true }
+days_in_month,      { .func = MQL_FUNC_DAYS_IN_MONTH }
+day_of_month,       { .func = MQL_FUNC_DAY_OF_MONTH }
+day_of_week,        { .func = MQL_FUNC_DAY_OF_WEEK }
+exp,                { .func = MQL_FUNC_EXP }
+floor,              { .func = MQL_FUNC_FLOOR }
+histogram_quantile, { .func = MQL_FUNC_HISTOGRAM_QUANTILE }
+hour,               { .func = MQL_FUNC_HOUR }
+label_replace,      { .func = MQL_FUNC_LABEL_REPLACE }
+label_join,         { .func = MQL_FUNC_LABEL_JOIN }
+label_set,          { .func = MQL_FUNC_LABEL_SET }
+label_copy,         { .func = MQL_FUNC_LABEL_COPY, .matching = true }
+labels,             { .func = MQL_FUNC_PROJECT, .matching = true }
+fill,               { .func = MQL_FUNC_FILL, .matching = true }
+ln,                 { .func = MQL_FUNC_LN }
+log10,              { .func = MQL_FUNC_LOG10 }
+log2,               { .func = MQL_FUNC_LOG2 }
+minute,             { .func = MQL_FUNC_MINUTE }
+month,              { .func = MQL_FUNC_MONTH }
+round,              { .func = MQL_FUNC_ROUND }
+sgn,                { .func = MQL_FUNC_SGN }
+sqrt,               { .func = MQL_FUNC_SQRT }
+time,               { .func = MQL_FUNC_TIME }
+year,               { .func = MQL_FUNC_YEAR }
+acos,               { .func = MQL_FUNC_ACOS }
+acosh,              { .func = MQL_FUNC_ACOSH }
+asin,               { .func = MQL_FUNC_ASIN }
+asinh,              { .func = MQL_FUNC_ASINH }
+atan,               { .func = MQL_FUNC_ATAN }
+atanh,              { .func = MQL_FUNC_ATANH }
+cos,                { .func = MQL_FUNC_COS }
+cosh,               { .func = MQL_FUNC_COSH }
+sin,                { .func = MQL_FUNC_SIN }
+sinh,               { .func = MQL_FUNC_SINH }
+tan,                { .func = MQL_FUNC_TAN }
+tanh,               { .func = MQL_FUNC_TANH }
+deg,                { .func = MQL_FUNC_DEG }
+pi,                 { .func = MQL_FUNC_PI }
+start,              { .func = MQL_FUNC_START }
+end,                { .func = MQL_FUNC_END }
+step,               { .func = MQL_FUNC_STEP }
+range,              { .func = MQL_FUNC_RANGE }
+max_of,             { .func = MQL_FUNC_MAX_OF }
+min_of,             { .func = MQL_FUNC_MIN_OF }
+rad,                { .func = MQL_FUNC_RAD }
+day_of_year,        { .func = MQL_FUNC_DAY_OF_YEAR }
+atan2,              { .func = MQL_FUNC_ATAN2, .matching = true }
+sum,                { .aggregate = true, .op = MQL_AGGREGATE_OP_SUM }
+avg,                { .aggregate = true, .op = MQL_AGGREGATE_OP_AVG }
+count,              { .aggregate = true, .op = MQL_AGGREGATE_OP_COUNT }
+min,                { .aggregate = true, .op = MQL_AGGREGATE_OP_MIN }
+max,                { .aggregate = true, .op = MQL_AGGREGATE_OP_MAX }
+group,              { .aggregate = true, .op = MQL_AGGREGATE_OP_GROUP }
+stddev,             { .aggregate = true, .op = MQL_AGGREGATE_OP_STDDEV }
+stdvar,             { .aggregate = true, .op = MQL_AGGREGATE_OP_STDVAR }
+topk,               { .aggregate = true, .op = MQL_AGGREGATE_OP_TOPK }
+bottomk,            { .aggregate = true, .op = MQL_AGGREGATE_OP_BOTTOMK }
+count_values,       { .aggregate = true, .op = MQL_AGGREGATE_OP_COUNT_VALUES }
+quantile,           { .aggregate = true, .op = MQL_AGGREGATE_OP_QUANTILE }

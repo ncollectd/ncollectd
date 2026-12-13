@@ -1,0 +1,420 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the functions that are applied to every value of a vector. The
+# result has the series of the argument, with their name and their labels.
+
+load 1m
+  reading{probe="p1"} -7.5 -7.5 -7.5 -7.5 -7.5 -7.5 -7.5 -7.5 -7.5 -7.5 -7.5
+  reading{probe="p2"} -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+  reading{probe="p3"} -0.25 -0.25 -0.25 -0.25 -0.25 -0.25 -0.25 -0.25 -0.25 -0.25 -0.25
+  reading{probe="p4"} 0 0 0 0 0 0 0 0 0 0 0
+  reading{probe="p5"} 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5
+  reading{probe="p6"} 2 2 2 2 2 2 2 2 2 2 2
+  reading{probe="p7"} 9 9 9 9 9 9 9 9 9 9 9
+  reading{probe="p8"} 1000000 1000000 1000000 1000000 1000000 1000000 1000000 1000000 1000000 1000000 1000000
+  reading_odd{kind="nan"} NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN NaN
+  reading_odd{kind="posinf"} Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf Inf
+  reading_odd{kind="neginf"} -Inf -Inf -Inf -Inf -Inf -Inf -Inf -Inf -Inf -Inf -Inf
+
+eval instant at 300s abs(reading)
+  reading{probe="p1"} 7.5
+  reading{probe="p2"} 1
+  reading{probe="p3"} 0.25
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0.5
+  reading{probe="p6"} 2
+  reading{probe="p7"} 9
+  reading{probe="p8"} 1000000
+
+eval instant at 300s ceil(reading)
+  reading{probe="p1"} -7
+  reading{probe="p2"} -1
+  reading{probe="p3"} 0
+  reading{probe="p4"} 0
+  reading{probe="p5"} 1
+  reading{probe="p6"} 2
+  reading{probe="p7"} 9
+  reading{probe="p8"} 1000000
+
+eval instant at 300s floor(reading)
+  reading{probe="p1"} -8
+  reading{probe="p2"} -1
+  reading{probe="p3"} -1
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0
+  reading{probe="p6"} 2
+  reading{probe="p7"} 9
+  reading{probe="p8"} 1000000
+
+eval instant at 300s sgn(reading)
+  reading{probe="p1"} -1
+  reading{probe="p2"} -1
+  reading{probe="p3"} -1
+  reading{probe="p4"} 0
+  reading{probe="p5"} 1
+  reading{probe="p6"} 1
+  reading{probe="p7"} 1
+  reading{probe="p8"} 1
+
+eval instant at 300s sqrt(reading)
+  reading{probe="p1"} NaN
+  reading{probe="p2"} NaN
+  reading{probe="p3"} NaN
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0.7071067811865476
+  reading{probe="p6"} 1.4142135623730951
+  reading{probe="p7"} 3
+  reading{probe="p8"} 1000
+
+eval instant at 300s exp(reading)
+  reading{probe="p1"} 0.0005530843701478336
+  reading{probe="p2"} 0.36787944117144233
+  reading{probe="p3"} 0.7788007830714049
+  reading{probe="p4"} 1
+  reading{probe="p5"} 1.6487212707001282
+  reading{probe="p6"} 7.38905609893065
+  reading{probe="p7"} 8103.083927575384
+  reading{probe="p8"} Inf
+
+eval instant at 300s ln(reading)
+  reading{probe="p1"} NaN
+  reading{probe="p2"} NaN
+  reading{probe="p3"} NaN
+  reading{probe="p4"} -Inf
+  reading{probe="p5"} -0.6931471805599453
+  reading{probe="p6"} 0.6931471805599453
+  reading{probe="p7"} 2.1972245773362196
+  reading{probe="p8"} 13.815510557964274
+
+eval instant at 300s log2(reading)
+  reading{probe="p1"} NaN
+  reading{probe="p2"} NaN
+  reading{probe="p3"} NaN
+  reading{probe="p4"} -Inf
+  reading{probe="p5"} -1
+  reading{probe="p6"} 1
+  reading{probe="p7"} 3.169925001442312
+  reading{probe="p8"} 19.931568569324174
+
+eval instant at 300s log10(reading)
+  reading{probe="p1"} NaN
+  reading{probe="p2"} NaN
+  reading{probe="p3"} NaN
+  reading{probe="p4"} -Inf
+  reading{probe="p5"} -0.3010299956639812
+  reading{probe="p6"} 0.3010299956639812
+  reading{probe="p7"} 0.9542425094393249
+  reading{probe="p8"} 6
+
+eval instant at 300s round(reading)
+  reading{probe="p1"} -7
+  reading{probe="p2"} -1
+  reading{probe="p3"} 0
+  reading{probe="p4"} 0
+  reading{probe="p5"} 1
+  reading{probe="p6"} 2
+  reading{probe="p7"} 9
+  reading{probe="p8"} 1000000
+
+# NaN and the infinites.
+eval instant at 300s abs(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} Inf
+
+eval instant at 300s ceil(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} -Inf
+
+eval instant at 300s floor(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} -Inf
+
+eval instant at 300s sgn(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} 1
+  reading_odd{kind="neginf"} -1
+
+eval instant at 300s sqrt(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} NaN
+
+eval instant at 300s exp(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} 0
+
+eval instant at 300s ln(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} NaN
+
+eval instant at 300s log2(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} NaN
+
+eval instant at 300s log10(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} NaN
+
+eval instant at 300s round(reading_odd)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} -Inf
+
+# The argument can be a number: the result is a series without labels.
+eval instant at 300s abs(-3)
+  {} 3
+
+eval instant at 300s sqrt(16)
+  {} 4
+
+eval instant at 300s exp(0)
+  {} 1
+
+eval instant at 300s ln(1)
+  {} 0
+
+eval instant at 300s log2(1024)
+  {} 10
+
+eval instant at 300s log10(0.001)
+  {} -3
+
+eval instant at 300s floor(-0.5)
+  {} -1
+
+eval instant at 300s ceil(-0.5)
+  {} 0
+
+eval instant at 300s sgn(-4)
+  {} -1
+
+eval instant at 300s sqrt(-1)
+  {} NaN
+
+eval instant at 300s ln(0)
+  {} -Inf
+
+eval instant at 300s exp(1000)
+  {} Inf
+
+eval instant at 300s ln(exp(2))
+  {} 2
+
+eval instant at 300s sqrt(abs(-49))
+  {} 7
+
+eval instant at 300s 2 ^ log2(32)
+  {} 32
+
+# round(vector, nearest): to the nearest multiple of the second argument, that is
+# 1 if it is not given. A value in the middle of two multiples goes to the
+# bigger one.
+eval instant at 300s round(reading, 1)
+  reading{probe="p1"} -7
+  reading{probe="p2"} -1
+  reading{probe="p3"} 0
+  reading{probe="p4"} 0
+  reading{probe="p5"} 1
+  reading{probe="p6"} 2
+  reading{probe="p7"} 9
+  reading{probe="p8"} 1000000
+
+eval instant at 300s round(reading, 0.5)
+  reading{probe="p1"} -7.5
+  reading{probe="p2"} -1
+  reading{probe="p3"} 0
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0.5
+  reading{probe="p6"} 2
+  reading{probe="p7"} 9
+  reading{probe="p8"} 1000000
+
+eval instant at 300s round(reading, 2)
+  reading{probe="p1"} -8
+  reading{probe="p2"} 0
+  reading{probe="p3"} 0
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0
+  reading{probe="p6"} 2
+  reading{probe="p7"} 10
+  reading{probe="p8"} 1000000
+
+eval instant at 300s round(reading, 10)
+  reading{probe="p1"} -10
+  reading{probe="p2"} 0
+  reading{probe="p3"} 0
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0
+  reading{probe="p6"} 0
+  reading{probe="p7"} 10
+  reading{probe="p8"} 1000000
+
+eval instant at 300s round(reading, 1000)
+  reading{probe="p1"} 0
+  reading{probe="p2"} 0
+  reading{probe="p3"} 0
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0
+  reading{probe="p6"} 0
+  reading{probe="p7"} 0
+  reading{probe="p8"} 1000000
+
+eval instant at 300s round(2.5)
+  {} 3
+
+eval instant at 300s round(-2.5)
+  {} -2
+
+eval instant at 300s round(1234.5678, 0.01)
+  {} 1234.57
+
+eval instant at 300s round(17, 5)
+  {} 15
+
+eval instant at 300s round(18, 5)
+  {} 20
+
+eval instant at 300s round(7, 1/4)
+  {} 7
+
+eval_fail instant at 300s round(reading, 0)
+  error greater than zero
+
+eval_fail instant at 300s round(reading, -1)
+  error greater than zero
+
+eval_fail instant at 300s round(reading, reading)
+  error must be a constant
+
+eval_fail instant at 300s round()
+  error wrong number of arguments for function 'round'
+
+eval_fail instant at 300s abs()
+  error wrong number of arguments for function 'abs'
+
+eval_fail instant at 300s sqrt(reading, 2)
+  error wrong number of arguments for function 'sqrt'
+
+eval_fail instant at 300s ln("reading")
+  error expected vector, got string
+
+eval_fail instant at 300s cbrt(reading)
+  error unknown function 'cbrt'
+
+# clamp_min, clamp_max and clamp limit the values. A value that is NaN is not
+# limited.
+eval instant at 300s clamp_min(reading, 0)
+  reading{probe="p1"} 0
+  reading{probe="p2"} 0
+  reading{probe="p3"} 0
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0.5
+  reading{probe="p6"} 2
+  reading{probe="p7"} 9
+  reading{probe="p8"} 1000000
+
+eval instant at 300s clamp_max(reading, 1)
+  reading{probe="p1"} -7.5
+  reading{probe="p2"} -1
+  reading{probe="p3"} -0.25
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0.5
+  reading{probe="p6"} 1
+  reading{probe="p7"} 1
+  reading{probe="p8"} 1
+
+eval instant at 300s clamp(reading, -1, 2)
+  reading{probe="p1"} -1
+  reading{probe="p2"} -1
+  reading{probe="p3"} -0.25
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0.5
+  reading{probe="p6"} 2
+  reading{probe="p7"} 2
+  reading{probe="p8"} 2
+
+eval instant at 300s clamp(reading, 0.5, 0.5)
+  reading{probe="p1"} 0.5
+  reading{probe="p2"} 0.5
+  reading{probe="p3"} 0.5
+  reading{probe="p4"} 0.5
+  reading{probe="p5"} 0.5
+  reading{probe="p6"} 0.5
+  reading{probe="p7"} 0.5
+  reading{probe="p8"} 0.5
+
+eval instant at 300s clamp_min(reading_odd, 0)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} Inf
+  reading_odd{kind="neginf"} 0
+
+eval instant at 300s clamp_max(reading_odd, 0)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} 0
+  reading_odd{kind="neginf"} -Inf
+
+eval instant at 300s clamp(reading_odd, -5, 5)
+  reading_odd{kind="nan"} NaN
+  reading_odd{kind="posinf"} 5
+  reading_odd{kind="neginf"} -5
+
+eval instant at 300s clamp_max(reading, Inf)
+  reading{probe="p1"} -7.5
+  reading{probe="p2"} -1
+  reading{probe="p3"} -0.25
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0.5
+  reading{probe="p6"} 2
+  reading{probe="p7"} 9
+  reading{probe="p8"} 1000000
+
+eval instant at 300s clamp_min(reading, -Inf)
+  reading{probe="p1"} -7.5
+  reading{probe="p2"} -1
+  reading{probe="p3"} -0.25
+  reading{probe="p4"} 0
+  reading{probe="p5"} 0.5
+  reading{probe="p6"} 2
+  reading{probe="p7"} 9
+  reading{probe="p8"} 1000000
+
+# The minimum is applied first: with a maximum that is smaller all the values are the maximum.
+eval instant at 300s clamp(reading, 5, 1)
+  reading{probe="p1"} 1
+  reading{probe="p2"} 1
+  reading{probe="p3"} 1
+  reading{probe="p4"} 1
+  reading{probe="p5"} 1
+  reading{probe="p6"} 1
+  reading{probe="p7"} 1
+  reading{probe="p8"} 1
+
+eval_fail instant at 300s clamp(reading, 1)
+  error wrong number of arguments for function 'clamp'
+
+# The functions are applied in every step, where the series has a value.
+clear
+
+load 1m
+  drift -2.6 _ 0.4 1.5 _ 3.5
+
+eval range from 0s to 300s step 60s abs(drift)
+  drift 2.6 _ 0.4 1.5 _ 3.5
+
+eval range from 0s to 300s step 60s round(drift)
+  drift -3 _ 0 2 _ 4
+
+eval range from 0s to 300s step 60s sqrt(drift)
+  drift NaN _ 0.6324555320336759 1.224744871391589 _ 1.8708286933869707
+
+eval range from 0s to 300s step 60s clamp(drift, 0, 2)
+  drift 0 _ 0.4 1.5 _ 2

@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# The regular expressions match all the value. A parenthesis of the regular
+# expression cannot change it: no anchors are added to its text.
+
+load 1m
+  m{host="h1"} 1
+  m{host="h"} 2
+  m{host="x"} 3
+  m{host="xh1"} 4
+  m{host="a)"} 5
+  h1 6
+  h1x 7
+
+# all the value, not a part of it
+eval instant at 0 m{host=~"h"}
+  m{host="h"} 2
+
+eval instant at 0 m{host=~"h.*"}
+  m{host="h1"} 1
+  m{host="h"} 2
+
+eval instant at 0 m{host=~"h|x"}
+  m{host="h"} 2
+  m{host="x"} 3
+
+eval instant at 0 m{host!~"h|x"}
+  m{host="h1"} 1
+  m{host="xh1"} 4
+  m{host="a)"} 5
+
+# the longest match is the one used: the first alternative is a prefix
+eval instant at 0 m{host=~"h|h1"}
+  m{host="h1"} 1
+  m{host="h"} 2
+
+eval instant at 0 m{host=~"x|xh|xh1"}
+  m{host="x"} 3
+  m{host="xh1"} 4
+
+# anchors written in the regular expression
+eval instant at 0 m{host=~"^h1$"}
+  m{host="h1"} 1
+
+# A parenthesis without pair is a character: it does not close a group added
+# around the regular expression, that would leave "h" and "x" without anchors.
+eval instant at 0 m{host=~"a)|x"}
+  m{host="x"} 3
+  m{host="a)"} 5
+
+eval instant at 0 m{host!~"a)|x"}
+  m{host="h1"} 1
+  m{host="h"} 2
+  m{host="xh1"} 4
+
+# the error has the reason
+eval_fail instant at 0 m{host=~"h)|(x"}
+  error invalid regular expression 'h)|(x' for the label 'host': Unmatched ( or \(
+  at 1:9-1:15
+
+eval_fail instant at 0 m{host=~"(h"}
+  error invalid regular expression '(h' for the label 'host':
+
+eval_fail instant at 0 {__name__!~"a{2,1}"}
+  error invalid regular expression 'a{2,1}' for the label '__name__':
+
+# the name of the metric
+eval instant at 0 {__name__=~"h1"}
+  h1 6
+
+eval instant at 0 {__name__=~"h1)|h1x"}
+  h1x 7
+
+eval instant at 0 {__name__=~"h.*",__name__!~"h1"}
+  h1x 7
+
+# the empty string: a selector needs a matcher that does not match it
+eval_fail instant at 0 {host=~"h|"}
+  error at least one matcher that does not match the empty string
+
+# "h" and any number of parentheses: it does not match the empty string
+eval instant at 0 {host=~"h)*"}
+  m{host="h"} 2
+
+eval instant at 0 {host=~"h)+|x"}
+  m{host="x"} 3
+
+# label_replace: all the value, and the groups are the ones written
+eval instant at 0 label_replace(m{host=~"h.*"}, "dst", "$1-$2", "host", "(h)(.*)")
+  m{host="h1",dst="h-1"} 1
+  m{host="h",dst="h-"} 2
+
+eval instant at 0 label_replace(m{host=~"h.*"}, "dst", "[$0]", "host", "h")
+  m{host="h1"} 1
+  m{host="h",dst="[h]"} 2
+
+eval instant at 0 label_replace(m{host=~"x.*|a."}, "dst", "found", "host", "a)|x")
+  m{host="x",dst="found"} 3
+  m{host="xh1"} 4
+  m{host="a)",dst="found"} 5
+
+eval instant at 0 label_replace(m{host="h1"}, "dst", "$1", "host", "(h|h1)")
+  m{host="h1",dst="h1"} 1
+
+eval_fail instant at 0 label_replace(m, "dst", "$1", "host", "h.*")
+  error the regular expression has 0 groups
+
+eval_fail instant at 0 label_replace(m, "dst", "$2", "host", "(h).*")
+  error the regular expression has 1 group
+
+eval_fail instant at 0 label_replace(m, "dst", "x", "host", "h)|(x")
+  error invalid regular expression

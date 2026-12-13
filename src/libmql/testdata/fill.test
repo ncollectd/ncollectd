@@ -1,0 +1,264 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the steps and the series without samples.
+#
+# A step without sample is not a zero: the operations do not have a result
+# where one of their operands has no sample.
+#
+#   fill(vector, values)   the series of the vector with the steps without
+#                          sample filled with the samples of the series of
+#                          values that matches them; the series of values
+#                          without a match are added to the result
+#   1 unless vector        1 in the steps where the vector has no series
+#   metric[absent(range)]   1 in the steps where the selector has no samples,
+#                          with the name and the labels of its equal matchers
+
+lookback 1m
+
+load 1m
+  part{host="a"} 2 2 _ _ 2 2
+  part{host="b"} 3 3 3 3 3 3
+  mem{host="a"} 6x5
+  mem{host="b"} 10x5
+  mem{host="c"} 1x5
+  est{host="a"} 7x5
+  cpu{host="a",mode="user"} 50 _ 50 50 _ 50
+  cpu{host="a",mode="sys"} 25x5
+
+# The steps without sample are not zero.
+eval range from 0 to 5m step 1m part * 2
+  part{host="a"} 4 4 _ _ 4 4
+  part{host="b"} 6 6 6 6 6 6
+
+eval instant at 5m count(nonexistent)
+
+eval instant at 5m count(mem) + count(nonexistent)
+
+# A number fills the steps without sample of every series.
+eval range from 0 to 5m step 1m fill(part, 0)
+  part{host="a"} 2 2 0 0 2 2
+  part{host="b"} 3 3 3 3 3 3
+
+eval range from 0 to 5m step 1m fill(part, -1) * 2
+  part{host="a"} 4 4 -2 -2 4 4
+  part{host="b"} 6 6 6 6 6 6
+
+eval range from 0 to 5m step 1m fill(sum(part), 0)
+  {} 5 5 3 3 5 5
+
+# Without series the number is the result.
+eval instant at 5m fill(nonexistent, 0)
+  0
+
+eval instant at 5m fill(count(nonexistent), 0)
+  0
+
+eval instant at 5m count(mem) + fill(count(nonexistent), 0)
+  3
+
+# A series without samples in all the query is not in the vector: there is
+# nothing to fill.
+eval range from 2m to 3m step 1m fill(part, 0)
+  part{host="b"} 3 3
+
+# With the samples of another vector: the series are matched like in an
+# operator, and the series without a match are added.
+eval range from 0 to 5m step 1m fill(part{host="a"}, est)
+  part{host="a"} 2 2 7 7 2 2
+
+eval range from 0 to 5m step 1m fill(part, mem)
+  part{host="a"} 2 2 6 6 2 2
+  part{host="b"} 3 3 3 3 3 3
+  mem{host="c"} 1 1 1 1 1 1
+
+eval range from 0 to 5m step 1m fill(part{host="a"}, mem * 0)
+  part{host="a"} 2 2 0 0 2 2
+  mem{host="b"} 0 0 0 0 0 0
+  mem{host="c"} 0 0 0 0 0 0
+
+# A series with less labels fills all the series that have its labels.
+eval range from 0 to 5m step 1m fill(cpu, mem{host="a"})
+  cpu{host="a",mode="sys"} 25 25 25 25 25 25
+  cpu{host="a",mode="user"} 50 6 50 50 6 50
+
+eval range from 0 to 5m step 1m fill on (host) (cpu, mem{host=~"a|b"})
+  cpu{host="a",mode="sys"} 25 25 25 25 25 25
+  cpu{host="a",mode="user"} 50 6 50 50 6 50
+  mem{host="b"} 10 10 10 10 10 10
+
+# A series can only be filled with one series.
+eval_fail instant at 5m fill on (host) (mem, cpu)
+  error found duplicate series on the argument 2 of function 'fill'
+
+# To use a value for the series that have no match in an operation.
+eval range from 0 to 5m step 1m mem{host=~"a|b"} + fill(part, 0)
+  {host="a"} 8 8 6 6 8 8
+  {host="b"} 13 13 13 13 13 13
+
+eval range from 0 to 5m step 1m mem + on (host) fill(part, mem * 0 + 100)
+  {host="a"} 8 8 106 106 8 8
+  {host="b"} 13 13 13 13 13 13
+  {host="c"} 101 101 101 101 101 101
+
+# The series with steps without sample, in the steps where they have none.
+eval range from 0 to 5m step 1m fill(part * 0, 1) == 1
+  part{host="a"} _ _ 1 1 _ _
+
+eval_fail instant at 5m fill(part)
+  error wrong number of arguments for function 'fill': expected 2, got 1
+
+eval_fail instant at 5m fill(part, "0")
+  error invalid type for the argument 2 of function 'fill': expected vector, got string
+
+# The operators do not have modifiers to fill.
+eval_fail instant at 5m mem + on (host) fill(0) part
+  error syntax error
+
+eval_fail instant at 5m mem + on (host) fill_right(0) part
+  error unknown function 'fill_right'
+
+# The steps where an expression has no series.
+eval range from 0 to 5m step 1m 1 unless part{host="a"}
+  {} _ _ 1 1 _ _
+
+eval range from 0 to 5m step 1m 1 unless part
+
+eval instant at 5m 1 unless sum(nonexistent)
+  1
+
+eval instant at 5m 1 unless (nonexistent > 1)
+  1
+
+# The steps where a selector has no samples: the result has the labels of its
+# equal matchers.
+eval range from 0 to 5m step 1m absent(part{host="a"})
+  {host="a"} _ _ 1 1 _ _
+
+eval range from 0 to 5m step 1m absent(part)
+
+eval instant at 5m absent(nonexistent[5m])
+  {} 1
+
+eval instant at 5m absent(nonexistent{host="a",env=~"p.*"}[5m])
+  {host="a"} 1
+
+eval instant at 5m absent({host="zz"}[5m])
+  {host="zz"} 1
+
+eval instant at 5m absent({__name__=~"non.*",host="zz"}[5m])
+  {host="zz"} 1
+
+eval instant at 5m absent(mem[5m])
+
+# absent is a function of any expression: one series with the value 1 in the
+# steps where the vector has no series, without the name of a metric. Only a
+# selector gives it the labels of its equal matchers: also a selector followed
+# by offset, at or a range of steps, that do not change its series.
+eval instant at 5m absent(nonexistent)
+  {} 1
+
+eval instant at 5m absent(sum(nonexistent))
+  {} 1
+
+eval instant at 5m absent(sum(mem))
+
+eval instant at 5m absent(nonexistent{host="a"} * 2)
+  {} 1
+
+eval instant at 5m absent((nonexistent{host="a"}))
+  {host="a"} 1
+
+eval range from 0 to 5m step 1m absent(part{host="a"} + 1)
+  {} _ _ 1 1 _ _
+
+# It is the same that "1 unless" the expression.
+eval range from 0 to 5m step 1m 1 unless part{host="a"}
+  {} _ _ 1 1 _ _
+
+# With the steps of a selector it is still a selector: the labels of its
+# equal matchers.
+eval range from 0 to 5m step 1m absent(part{host="a"}[last(2m):])
+  {host="a"} _ _ _ 1 _ _
+
+# Every 30 seconds the sample of the minute 1 is also the value of the series
+# at 1m30s, inside the range of the minute 3: it is never absent.
+eval range from 0 to 5m step 1m absent(part{host="a"}[last(2m):30s])
+
+eval range from 0 to 5m step 1m absent(part{host="a"}[last(1m):30s])
+  {host="a"} _ _ _ 1 _ _
+
+eval range from 0 to 5m step 1m absent(part{host="a"}[2m][last(2m):])
+  {host="a"} _ _ _ _ _ _
+
+eval instant at 5m absent(nonexistent{host="a"}[5m:])
+  {host="a"} 1
+
+# Followed by any number of offset, at and ranges of steps, between
+# parentheses or not.
+eval instant at 5m absent(nonexistent{host="a"} at 60 at 120)
+  {host="a"} 1
+
+eval instant at 5m absent((nonexistent{host="a"} at 60) at 120 offset 1m)
+  {host="a"} 1
+
+eval instant at 5m absent(nonexistent{host="a"}[5m:] offset 1m)
+  {host="a"} 1
+
+eval instant at 5m absent((nonexistent{host="a"} offset 1m)[5m:][5m:1m] at 120)
+  {host="a"} 1
+
+# Like in a selector, only the equal matchers of a label with one matcher.
+eval instant at 5m absent(nonexistent{host="a",zone=~"z.*",dc!="x"}[5m:])
+  {host="a"} 1
+
+eval instant at 5m absent(nonexistent{host="a",host="b"}[5m:])
+  {} 1
+
+# Different selectors that are absent are different series.
+eval instant at 5m absent(nonexistent{host="a"}[5m:]) or absent(nonexistent{host="b"}[5m:])
+  {host="a"} 1
+  {host="b"} 1
+
+# The matching by labels is valid with it: it can have labels.
+eval instant at 5m absent(nonexistent{host="a"}[5m:]) + on (host) part
+  part{host="a"} 3
+
+# A function or an operator over a selector is another expression, also
+# inside a range of steps: it has no labels.
+eval instant at 5m absent((nonexistent{host="a"} * 2)[5m:])
+  {} 1
+
+eval instant at 5m absent(abs(nonexistent{host="a"})[5m:])
+  {} 1
+
+eval instant at 5m absent(-nonexistent{host="a"} offset 1m)
+  {} 1
+
+eval_fail instant at 5m absent(sum(nonexistent{host="a"})[5m:]) + on (host) part
+  error never has labels
+
+# With the steps of an expression.
+
+eval range from 0 to 5m step 1m absent(sum(part{host="a"})[last(2m):])
+  {} _ _ _ 1 _ _
+
+eval range from 0 to 5m step 1m absent(part{host="a"})[sum(3m):]
+  {host="a"} _ _ 1 2 2 1
+
+# It is not a consolidation function.
+eval_fail instant at 5m nonexistent[absent]
+  error unknown consolidation function 'absent'
+
+eval_fail instant at 5m nonexistent[absent(5m)]
+  error unknown consolidation function 'absent'
+
+eval_fail instant at 5m absent()
+  error wrong number of arguments for function 'absent'
+
+eval_fail instant at 5m absent("a")
+  error invalid type for the argument 1 of function 'absent': expected vector, got string
+
+eval_fail instant at 5m absent on (host) (mem)
+  error function 'absent' does not group or match series

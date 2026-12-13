@@ -1,0 +1,415 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the expressions evaluated in another time.
+#
+#   <expression> offset <duration>   the duration before the time of every step
+#   <expression> at <time>           in a fixed time, the same for all the steps:
+#                                    a timestamp in seconds, or "start" or "end",
+#                                    the start and the end of the query
+#
+# They can be used after any expression, not only after a selector: all the
+# selectors of the expression, and time(), are evaluated in the new time.
+
+load 1m
+  mem{host="a"} 0+1x20
+  mem{host="b"} 100+1x20
+  cnt 0+10x20
+
+# After a selector.
+eval range from 10m to 12m step 1m mem offset 5m
+  mem{host="a"} 5 6 7
+  mem{host="b"} 105 106 107
+
+# After any expression.
+eval range from 10m to 12m step 1m sum(mem) offset 5m
+  {} 110 112 114
+
+eval range from 10m to 12m step 1m sum(mem offset 5m)
+  {} 110 112 114
+
+eval range from 10m to 12m step 1m (mem + 1) offset 5m
+  mem{host="a"} 6 7 8
+  mem{host="b"} 106 107 108
+
+eval range from 10m to 12m step 1m (sum(mem) / count(mem)) offset 5m
+  {} 55 56 57
+
+eval range from 10m to 12m step 1m sum(cnt[rate(5m)]) offset 5m
+  {} 0.16666666666666666 0.16666666666666666 0.16666666666666666
+
+# To compare an expression with its value in the past.
+eval range from 10m to 12m step 1m sum(mem) - sum(mem) offset 5m
+  {} 10 10 10
+
+# The offset is of the expression before it: the operand, not the operation.
+eval range from 10m to 12m step 1m mem{host="a"} + mem{host="a"} offset 5m
+  {host="a"} 15 17 19
+
+eval range from 10m to 12m step 1m -mem{host="a"} offset 5m
+  mem{host="a"} -5 -6 -7
+
+# A negative offset.
+eval range from 10m to 12m step 1m sum(mem) offset -5m
+  {} 130 132 134
+
+# The offsets are added.
+eval range from 10m to 12m step 1m (sum(mem) offset 2m) offset 3m
+  {} 110 112 114
+
+eval range from 10m to 12m step 1m sum(mem offset 2m) offset 3m
+  {} 110 112 114
+
+eval range from 10m to 12m step 1m sum(mem) offset 2m offset 3m
+  {} 110 112 114
+
+# The time is moved too.
+eval range from 10m to 12m step 1m time() offset 1m
+  {} 540 600 660
+
+eval range from 10m to 12m step 1m (sum(mem) + time()) offset 5m
+  {} 410 472 534
+
+# There are no samples before the epoch.
+eval range from 0 to 3m step 1m sum(mem) offset 2m
+  {} _ _ 100 102
+
+eval range from 0 to 3m step 1m (mem{host="a"} + 0) offset 2m
+  mem{host="a"} _ _ 0 1
+
+eval range from 0 to 3m step 1m sum(mem) offset 1h
+
+# In a fixed time: a timestamp in seconds.
+eval range from 10m to 12m step 1m mem at 300
+  mem{host="a"} 5 5 5
+  mem{host="b"} 105 105 105
+
+eval range from 10m to 12m step 1m sum(mem) at 300
+  {} 110 110 110
+
+eval range from 10m to 12m step 1m sum(mem) at 300.0
+  {} 110 110 110
+
+eval range from 10m to 12m step 1m sum(mem) at +3e2
+  {} 110 110 110
+
+# A duration is its number of seconds, like in a constant.
+eval range from 10m to 12m step 1m sum(mem) at 5m
+  {} 110 110 110
+
+eval range from 10m to 12m step 1m sum(mem) at +5m
+  {} 110 110 110
+
+eval range from 10m to 12m step 1m sum(mem) at (5m)
+  {} 110 110 110
+
+eval_fail instant at 10m sum(mem) at -5m
+  error invalid time for at: it cannot be negative
+
+# A sign before the parentheses is the sign of the constant.
+eval range from 10m to 12m step 1m sum(mem) at +(4m + 60)
+  {} 110 110 110
+
+eval range from 10m to 12m step 1m sum(mem) at -(0 - 5m)
+  {} 110 110 110
+
+eval_fail instant at 10m sum(mem) at -(5m)
+  error invalid time for at: it cannot be negative
+
+eval range from 10m to 12m step 1m sum(mem) at -(start() - end() - 180)
+  {} 110 110 110
+
+eval range from 5m to 7m step 1m mem{host="a"} offset -(1m)
+  mem{host="a"} 6 7 8
+
+eval range from 5m to 7m step 1m mem{host="a"} offset (-1m)
+  mem{host="a"} 6 7 8
+
+eval range from 5m to 7m step 1m mem{host="a"} offset +(1m)
+  mem{host="a"} 4 5 6
+
+eval range from 5m to 7m step 1m mem{host="a"} offset -(30s * 2 - 2m)
+  mem{host="a"} 4 5 6
+
+eval range from 5m to 7m step 1m sum(mem{host="a"}) offset -(end() - start())
+  {} 7 8 9
+
+eval_fail instant at 10m mem offset -(foo)
+  error 'foo' is not a constant
+
+eval_fail instant at 10m mem offset - - (1m)
+  error syntax error
+
+eval_fail instant at 10m mem at -5m
+  error invalid time for at: it cannot be negative
+
+eval range from 10m to 12m step 1m (mem{host="a"} * 2) at 300
+  mem{host="a"} 10 10 10
+
+eval range from 10m to 12m step 1m time() at 1
+  {} 1 1 1
+
+# The start and the end of the query.
+eval range from 10m to 12m step 1m sum(mem) at start()
+  {} 120 120 120
+
+eval range from 10m to 12m step 1m sum(mem) at end()
+  {} 124 124 124
+
+eval range from 10m to 12m step 1m time() at start()
+  {} 600 600 600
+
+eval instant at 10m sum(mem) at end()
+  120
+
+# The change since the start of the query.
+eval range from 10m to 12m step 1m sum(mem) - sum(mem) at start()
+  {} 0 2 4
+
+# With an offset the fixed time is moved, in any order.
+eval range from 10m to 12m step 1m sum(mem) at end() offset 1m
+  {} 122 122 122
+
+eval range from 10m to 12m step 1m sum(mem) offset 1m at end()
+  {} 122 122 122
+
+eval range from 10m to 12m step 1m (sum(mem) at end()) offset 1m
+  {} 122 122 122
+
+eval range from 10m to 12m step 1m (sum(mem) offset 1m) at end()
+  {} 122 122 122
+
+eval range from 10m to 12m step 1m mem{host="a"} offset 5m at end()
+  mem{host="a"} 7 7 7
+
+eval range from 10m to 12m step 1m (mem{host="a"} at 300) offset 1m
+  mem{host="a"} 4 4 4
+
+# The time of the inner one is the one used.
+eval range from 10m to 12m step 1m sum(mem at 300) at end()
+  {} 110 110 110
+
+eval range from 10m to 12m step 1m (sum(mem) at 300) at end()
+  {} 110 110 110
+
+# An offset moves all the fixed times inside its expression, also the ones
+# inside another fixed time.
+eval range from 10m to 12m step 1m ((mem{host="a"} at 300) at 600) offset 1m
+  mem{host="a"} 4 4 4
+
+eval range from 10m to 12m step 1m ((mem{host="a"} at 300) + mem{host="a"}) at 600 offset 1m
+  {host="a"} 13 13 13
+
+eval range from 10m to 12m step 1m ((mem{host="a"} at start()) + mem{host="a"}) at end() offset 1m
+  {host="a"} 20 20 20
+
+eval range from 10m to 12m step 1m ((mem{host="a"} offset 2m at 300) + mem{host="a"}) at 600 offset 1m
+  {host="a"} 11 11 11
+
+# With the functions that evaluate their argument from before the start of
+# the query: the start is the one of the query.
+eval range from 10m to 12m step 1m (sum(mem) at start())[sum(2m):]
+  {} 240 240 240
+
+eval range from 10m to 12m step 1m sum(mem)[avg(2m):] offset 5m
+  {} 109 111 113
+
+# There is nothing before the epoch: the time cannot be negative.
+eval_fail range from 10m to 12m step 1m sum(mem) at -5
+  error invalid time for at: it cannot be negative
+  at 1:13-1:14
+
+eval_fail range from 10m to 12m step 1m mem at -0
+  error invalid time for at: it cannot be negative
+
+eval range from 10m to 12m step 1m mem{host="a"} at +300
+  mem{host="a"} 5 5 5
+
+eval range from 10m to 12m step 1m mem{host="a"} at 0
+  mem{host="a"} 0 0 0
+
+eval range from 0 to 2m step 1m (sum(mem) at start()) offset 1m
+
+# Errors. A name is not a constant: the error is in the name.
+eval_fail instant at 10m mem at foo
+  error 'foo' is not a constant: a constant only has numbers, durations and the functions
+  at 1:8-1:10
+
+eval_fail instant at 10m mem offset foo
+  error 'foo' is not a constant: a constant only has numbers, durations and the functions
+  at 1:12-1:14
+
+eval_fail instant at 10m mem offset +foo
+  error 'foo' is not a constant
+
+# The start and the end of the query are functions, not words.
+eval_fail instant at 10m mem at start
+  error 'start' is not a constant: the function is written with its parentheses, start()
+  at 1:8-1:12
+
+eval_fail instant at 10m mem offset start
+  error 'start' is not a constant: the function is written with its parentheses, start()
+  at 1:12-1:16
+
+# The name is all the constant: what follows it is another expression.
+eval_fail instant at 10m mem offset end - 1m
+  error 'end' is not a constant: the function is written with its parentheses, end()
+
+# After at and after offset a function is a constant: the same error in both.
+eval_fail instant at 10m mem at time()
+  error 'time()' is not a constant: it changes in every step
+  at 1:8-1:13
+
+eval_fail instant at 10m mem offset time()
+  error 'time()' is not a constant: it changes in every step
+  at 1:12-1:17
+
+eval_fail instant at 10m mem at foo()
+  error 'foo()' is not a constant
+
+eval_fail instant at 10m mem offset foo()
+  error 'foo()' is not a constant
+
+eval_fail instant at 10m mem at "start"
+  error syntax error
+
+eval_fail instant at 10m sum(mem) offset mem
+  error 'mem' is not a constant
+  at 1:17-1:19
+
+# offset and at are not functions: the error does not call them that.
+eval_fail instant at 10m "mem" offset 5m
+  error invalid type for the expression before 'offset': expected vector, got string
+  at 1:1-1:5
+
+eval_fail instant at 10m "mem" at 300
+  error invalid type for the expression before 'at': expected vector, got string
+
+eval_fail instant at 10m "mem" offset (end() - start())
+  error invalid type for the expression before 'offset': expected vector, got string
+
+eval_fail instant at 10m "mem" at (start())
+  error invalid type for the expression before 'at': expected vector, got string
+
+eval_fail instant at 10m sum("mem" offset 5m)
+  error invalid type for the expression before 'offset': expected vector, got string
+
+eval_fail instant at 10m sum(mem) offset 5m, 1
+  error syntax error
+
+# There is no @.
+eval_fail instant at 10m mem @ 300
+  error unexpected character '@'
+
+eval_fail instant at 10m mem @ start()
+  error unexpected character '@'
+
+# at is a reserved word, start and end are not: they are names of functions.
+eval_fail instant at 10m at
+  error syntax error
+
+eval instant at 10m sum on (at, start, end) (mem)
+  120
+
+eval instant at 10m start
+
+eval instant at 10m sum(mem) + (end or 1)
+  121
+
+# The steps before the epoch.
+#
+# Every element of an expression is evaluated in a time: the one of the step,
+# or the fixed one of the nearest at around it, less the offsets around it.
+# If that time is before the epoch the element has no value, whatever it is: a
+# selector, a number, the time, the absence of a series or a range of steps.
+eval range from 0 to 5m step 1m 5 offset 2m
+  {} _ _ 5 5 5 5
+
+eval range from 0 to 5m step 1m time() offset 2m
+  {} _ _ 0 60 120 180
+
+eval range from 0 to 5m step 1m pi() * 0 + start() offset 2m
+  {} _ _ 0 0 0 0
+
+eval range from 0 to 5m step 1m absent(nonexistent) offset 2m
+  {} _ _ 1 1 1 1
+
+eval range from 0 to 5m step 1m fill(nonexistent, 0) offset 2m
+  {} _ _ 0 0 0 0
+
+eval range from 0 to 5m step 1m (1)[sum(3m):] offset 2m
+  {} _ _ 1 2 3 3
+
+eval range from 0 to 5m step 1m (1)[sum(3m):30s] offset 2m
+  {} _ _ 1 3 5 6
+
+eval range from 0 to 5m step 1m 5 offset 10m
+
+eval range from 0 to 5m step 1m (time() + 1) offset 10m
+
+# The offset inside the function moves the selector, not the function.
+eval range from 0 to 5m step 1m absent(nonexistent offset 2m)
+  {} 1 1 1 1 1 1
+
+# Two offsets are added: the expression is not before the epoch.
+eval range from 0 to 5m step 1m (time() offset 4m) offset -4m
+  {} 0 60 120 180 240 300
+
+eval range from 0 to 5m step 1m 5 offset -2m
+  {} 5 5 5 5 5 5
+
+# With at the time of the elements of the expression is its fixed time less
+# the offsets: it does not depend on the time of the step, and they have a
+# value in all the steps if that time is not before the epoch. It is the same
+# in a selector and in any other expression, and with the offset inside or
+# outside.
+eval range from 0 to 5m step 1m time() at 120 offset 1m
+  {} 60 60 60 60 60 60
+
+eval range from 0 to 5m step 1m (time() offset 1m) at 120
+  {} 60 60 60 60 60 60
+
+eval range from 0 to 5m step 1m (time() at 120 + time() at 180) offset 1m
+  {} 180 180 180 180 180 180
+
+eval range from 0 to 5m step 1m (time() + 1) at 120 offset 1m
+  {} 61 61 61 61 61 61
+
+eval range from 0 to 5m step 1m absent(nonexistent) at 120 offset 1m
+  {} 1 1 1 1 1 1
+
+eval range from 0 to 5m step 1m time() at 120 offset 3m
+
+eval range from 0 to 5m step 1m absent(nonexistent) at 120 offset 3m
+
+# What is outside of the at is evaluated in the time of the step: the time
+# and a number have no value in the step moved to before the epoch.
+eval range from 0 to 5m step 1m (time() at 120 + time()) offset 1m
+  {} _ 60 120 180 240 300
+
+eval range from 0 to 5m step 1m (time() at 120 + 1) offset 1m
+  {} _ 61 61 61 61 61
+
+# The time of an element is the one of the nearest at around it: an at whose
+# time is before the epoch does not remove the value of an expression that
+# has its own at inside, only the one of what is evaluated in its time.
+eval range from 0 to 5m step 1m (time() at 600) at 5 offset 1m
+  {} 540 540 540 540 540 540
+
+eval range from 0 to 5m step 1m (mem{host="a"} at 600) at 5 offset 1m
+  mem{host="a"} 9 9 9 9 9 9
+
+eval range from 0 to 5m step 1m (time() at 600 + time() at 300) at 5 offset 1m
+  {} 780 780 780 780 780 780
+
+eval range from 0 to 5m step 1m (time() at 600 + time()) at 5 offset 1m
+
+eval range from 0 to 5m step 1m (time() at 600 + 1) at 5 offset 1m
+
+eval range from 0 to 5m step 1m (mem{host="a"} at 600 + mem{host="a"}) at 5 offset 1m
+
+eval range from 0 to 5m step 1m absent(nonexistent at 600) at 5 offset 1m
+
+eval range from 0 to 5m step 1m (absent(nonexistent) at 600) at 5 offset 1m
+  {} 1 1 1 1 1 1

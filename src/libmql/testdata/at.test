@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the expressions evaluated in a fixed time: expression at time. The
+# time is a number of seconds since the epoch, the same for all the steps of
+# the query, or a constant with start() and end().
+
+load 1m
+  gauge_a{k="v"} 0 1 4 9 16 25 36 49 64 81 100
+  ticks_total 0 6 12 18 24 30 36 42 48 54 60
+
+eval instant at 600s gauge_a at 180
+  gauge_a{k="v"} 9
+
+eval instant at 600s gauge_a at 3m
+  gauge_a{k="v"} 9
+
+eval instant at 600s gauge_a at (2m + 60)
+  gauge_a{k="v"} 9
+
+eval instant at 0s gauge_a at 600
+  gauge_a{k="v"} 100
+
+eval instant at 600s gauge_a at 0
+  gauge_a{k="v"} 0
+
+eval instant at 600s gauge_a at 1h
+
+eval instant at 600s gauge_a at 200
+  gauge_a{k="v"} 9
+
+# The same value in all the steps.
+eval range from 0s to 240s step 60s gauge_a at 420
+  gauge_a{k="v"} 49 49 49 49 49
+
+eval range from 0s to 240s step 60s gauge_a at start()
+  gauge_a{k="v"} 0 0 0 0 0
+
+eval range from 60s to 240s step 60s gauge_a at start()
+  gauge_a{k="v"} 1 1 1 1
+
+eval range from 60s to 240s step 60s gauge_a at end()
+  gauge_a{k="v"} 16 16 16 16
+
+eval range from 60s to 240s step 60s gauge_a at (end() + 2m)
+  gauge_a{k="v"} 36 36 36 36
+
+eval range from 60s to 240s step 60s gauge_a at (start() + range() / 3)
+  gauge_a{k="v"} 4 4 4 4
+
+eval range from 60s to 240s step 60s gauge_a - gauge_a at start()
+  {k="v"} 0 3 8 15
+
+eval range from 60s to 240s step 60s gauge_a / gauge_a at end()
+  {k="v"} 0.0625 0.25 0.5625 1
+
+# The brackets of the selector are before at: the range ends in the fixed time.
+eval instant at 600s gauge_a[max(2m)] at 300
+  gauge_a{k="v"} 25
+
+eval instant at 600s gauge_a[sum(2m)] at 300
+  gauge_a{k="v"} 41
+
+eval instant at 600s ticks_total[increase(4m)] at 5m
+  ticks_total 24
+
+eval range from 60s to 240s step 60s ticks_total[rate(2m)] at end()
+  ticks_total 0.1 0.1 0.1 0.1
+
+# After any expression, with all that is in it: also time().
+eval instant at 600s time() at 42
+  {} 42
+
+eval instant at 600s (gauge_a + 1) at 120
+  gauge_a{k="v"} 5
+
+eval instant at 600s sum(gauge_a) at 120
+  {} 4
+
+eval instant at 600s (gauge_a + time()) at 120
+  gauge_a{k="v"} 124
+
+eval instant at 600s gauge_a at 120 + time()
+  gauge_a{k="v"} 604
+
+eval instant at 600s 5 at 120
+  {} 5
+
+eval range from 0s to 120s step 60s time() at end() - time()
+  {} 120 60 0
+
+# at has more precedence than the operators: without parentheses it is of the operand before it.
+eval instant at 600s gauge_a * 2 at 120
+  gauge_a{k="v"} 200
+
+eval instant at 600s (gauge_a * 2) at 120
+  gauge_a{k="v"} 8
+
+eval instant at 600s -gauge_a at 120
+  gauge_a{k="v"} -4
+
+# With offset: the fixed time less the offset. The nearest at is the one that says the time.
+eval instant at 600s gauge_a at 300 offset 1m
+  gauge_a{k="v"} 16
+
+eval instant at 600s gauge_a offset 1m at 300
+  gauge_a{k="v"} 16
+
+eval instant at 600s gauge_a at 300 offset -2m
+  gauge_a{k="v"} 49
+
+eval instant at 600s gauge_a at 300 at 120
+  gauge_a{k="v"} 25
+
+eval instant at 600s (gauge_a at 300 + gauge_a) at 120
+  {k="v"} 29
+
+eval_fail instant at 600s gauge_a at -60
+  error cannot be negative
+
+eval_fail instant at 600s gauge_a at
+  error syntax error
+
+eval_fail instant at 600s gauge_a at gauge_a
+  error is not a constant
+
+eval_fail instant at 600s gauge_a at time()
+  error is not a constant
+
+eval_fail instant at 600s gauge_a at "noon"
+  error syntax error
+
+eval_fail instant at 600s gauge_a at 1e300
+  error out of range

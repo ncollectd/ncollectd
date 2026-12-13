@@ -1,0 +1,620 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the operators: arithmetic, comparisons and sets.
+#
+# With a number the operation is done with every value of the vector, and the
+# result keeps the name of the metric. Between two vectors it is done between
+# the series that match: an arithmetic operation of two metrics is not any of
+# them, its result has no name, and a comparison returns the values of its
+# left side.
+
+load 1m
+  stock{depot="x",item="bolt"} 40 40 40 40 40 40 40 40 40 40 40
+  stock{depot="y",item="bolt"} 5 5 5 5 5 5 5 5 5 5 5
+  stock{depot="x",item="nut"} 12 12 12 12 12 12 12 12 12 12 12
+  stock{depot="y",item="nut"} 0 0 0 0 0 0 0 0 0 0 0
+  stock{depot="x",item="gear"} 7 7 7 7 7 7 7 7 7 7 7
+  reserved{depot="x",item="bolt"} 10 10 10 10 10 10 10 10 10 10 10
+  reserved{depot="y",item="bolt"} 5 5 5 5 5 5 5 5 5 5 5
+  reserved{depot="x",item="nut"} 20 20 20 20 20 20 20 20 20 20 20
+  reserved{depot="x",item="washer"} 3 3 3 3 3 3 3 3 3 3 3
+  price{item="bolt"} 0.25 0.25 0.25 0.25 0.25 0.25 0.25 0.25 0.25 0.25 0.25
+  price{item="nut"} 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1
+  price{item="gear"} 8 8 8 8 8 8 8 8 8 8 8
+  price{item="washer"} 0.05 0.05 0.05 0.05 0.05 0.05 0.05 0.05 0.05 0.05 0.05
+  capacity{depot="x"} 100 100 100 100 100 100 100 100 100 100 100
+  capacity{depot="y"} 50 50 50 50 50 50 50 50 50 50 50
+
+# A vector and a number, in both sides.
+eval instant at 300s stock + 3
+  stock{depot="x",item="bolt"} 43
+  stock{depot="y",item="bolt"} 8
+  stock{depot="x",item="nut"} 15
+  stock{depot="y",item="nut"} 3
+  stock{depot="x",item="gear"} 10
+
+eval instant at 300s stock - 3
+  stock{depot="x",item="bolt"} 37
+  stock{depot="y",item="bolt"} 2
+  stock{depot="x",item="nut"} 9
+  stock{depot="y",item="nut"} -3
+  stock{depot="x",item="gear"} 4
+
+eval instant at 300s stock * 3
+  stock{depot="x",item="bolt"} 120
+  stock{depot="y",item="bolt"} 15
+  stock{depot="x",item="nut"} 36
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 21
+
+eval instant at 300s stock / 3
+  stock{depot="x",item="bolt"} 13.333333333333334
+  stock{depot="y",item="bolt"} 1.6666666666666667
+  stock{depot="x",item="nut"} 4
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 2.3333333333333335
+
+eval instant at 300s stock % 3
+  stock{depot="x",item="bolt"} 1
+  stock{depot="y",item="bolt"} 2
+  stock{depot="x",item="nut"} 0
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 1
+
+eval instant at 300s stock ^ 3
+  stock{depot="x",item="bolt"} 64000
+  stock{depot="y",item="bolt"} 125
+  stock{depot="x",item="nut"} 1728
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 343
+
+eval instant at 300s 60 + stock
+  stock{depot="x",item="bolt"} 100
+  stock{depot="y",item="bolt"} 65
+  stock{depot="x",item="nut"} 72
+  stock{depot="y",item="nut"} 60
+  stock{depot="x",item="gear"} 67
+
+eval instant at 300s 60 - stock
+  stock{depot="x",item="bolt"} 20
+  stock{depot="y",item="bolt"} 55
+  stock{depot="x",item="nut"} 48
+  stock{depot="y",item="nut"} 60
+  stock{depot="x",item="gear"} 53
+
+eval instant at 300s 60 * stock
+  stock{depot="x",item="bolt"} 2400
+  stock{depot="y",item="bolt"} 300
+  stock{depot="x",item="nut"} 720
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 420
+
+eval instant at 300s 60 / stock
+  stock{depot="x",item="bolt"} 1.5
+  stock{depot="y",item="bolt"} 12
+  stock{depot="x",item="nut"} 5
+  stock{depot="y",item="nut"} Inf
+  stock{depot="x",item="gear"} 8.571428571428571
+
+eval instant at 300s 60 % stock
+  stock{depot="x",item="bolt"} 20
+  stock{depot="y",item="bolt"} 0
+  stock{depot="x",item="nut"} 0
+  stock{depot="y",item="nut"} NaN
+  stock{depot="x",item="gear"} 4
+
+eval instant at 300s 60 ^ stock
+  stock{depot="x",item="bolt"} 1.3367494538843734e+71
+  stock{depot="y",item="bolt"} 777600000
+  stock{depot="x",item="nut"} 2.176782336e+21
+  stock{depot="y",item="nut"} 1
+  stock{depot="x",item="gear"} 2799360000000
+
+eval instant at 300s -stock
+  stock{depot="x",item="bolt"} -40
+  stock{depot="y",item="bolt"} -5
+  stock{depot="x",item="nut"} -12
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} -7
+
+eval instant at 300s +stock
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+  stock{depot="x",item="nut"} 12
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s -(stock - 10) ^ 2
+  stock{depot="x",item="bolt"} -900
+  stock{depot="y",item="bolt"} -25
+  stock{depot="x",item="nut"} -4
+  stock{depot="y",item="nut"} -100
+  stock{depot="x",item="gear"} -9
+
+eval instant at 300s (stock + 1) * (stock - 1)
+  {depot="x",item="bolt"} 1599
+  {depot="y",item="bolt"} 24
+  {depot="x",item="nut"} 143
+  {depot="y",item="nut"} -1
+  {depot="x",item="gear"} 48
+
+eval instant at 300s stock * 2 + 1 == stock + stock + 1
+  stock{depot="x",item="bolt"} 81
+  stock{depot="y",item="bolt"} 11
+  stock{depot="x",item="nut"} 25
+  stock{depot="y",item="nut"} 1
+  stock{depot="x",item="gear"} 15
+
+eval instant at 300s stock * 2 != stock + stock
+
+# Two vectors with the same labels: the series of both sides that have them. The
+# series without a match are not in the result.
+eval instant at 300s stock + reserved
+  {depot="x",item="bolt"} 50
+  {depot="y",item="bolt"} 10
+  {depot="x",item="nut"} 32
+
+eval instant at 300s stock - reserved
+  {depot="x",item="bolt"} 30
+  {depot="y",item="bolt"} 0
+  {depot="x",item="nut"} -8
+
+eval instant at 300s stock * reserved
+  {depot="x",item="bolt"} 400
+  {depot="y",item="bolt"} 25
+  {depot="x",item="nut"} 240
+
+eval instant at 300s stock / reserved
+  {depot="x",item="bolt"} 4
+  {depot="y",item="bolt"} 1
+  {depot="x",item="nut"} 0.6
+
+eval instant at 300s stock % reserved
+  {depot="x",item="bolt"} 0
+  {depot="y",item="bolt"} 0
+  {depot="x",item="nut"} 12
+
+eval instant at 300s stock ^ reserved
+  {depot="x",item="bolt"} 1.048576e+16
+  {depot="y",item="bolt"} 3125
+  {depot="x",item="nut"} 3.833759992447475e+21
+
+# A series with less labels matches all the series that have them: the price of
+# an item is applied to the stock of all the depots, and the capacity of a depot
+# to all its items. The result has the labels of the series with more labels,
+# in any side.
+eval instant at 300s stock * price
+  {depot="x",item="bolt"} 10
+  {depot="y",item="bolt"} 1.25
+  {depot="x",item="nut"} 1.2000000000000002
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 56
+
+eval instant at 300s price * stock
+  {depot="x",item="bolt"} 10
+  {depot="y",item="bolt"} 1.25
+  {depot="x",item="nut"} 1.2000000000000002
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 56
+
+eval instant at 300s stock / capacity
+  {depot="x",item="bolt"} 0.4
+  {depot="y",item="bolt"} 0.1
+  {depot="x",item="nut"} 0.12
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 0.07
+
+eval instant at 300s capacity - stock
+  {depot="x",item="bolt"} 60
+  {depot="y",item="bolt"} 45
+  {depot="x",item="nut"} 88
+  {depot="y",item="nut"} 50
+  {depot="x",item="gear"} 93
+
+# The product of two metrics has no name, and its division by a third one has the name of that one: the only side with a name.
+eval instant at 300s stock * price / capacity
+  capacity{depot="x",item="bolt"} 0.1
+  capacity{depot="y",item="bolt"} 0.025
+  capacity{depot="x",item="nut"} 0.012000000000000002
+  capacity{depot="y",item="nut"} 0
+  capacity{depot="x",item="gear"} 0.56
+
+eval instant at 300s stock - sum(stock)
+  stock{depot="x",item="bolt"} -24
+  stock{depot="y",item="bolt"} -59
+  stock{depot="x",item="nut"} -52
+  stock{depot="y",item="nut"} -64
+  stock{depot="x",item="gear"} -57
+
+eval instant at 300s stock / sum on (depot) (stock)
+  stock{depot="x",item="bolt"} 0.6779661016949152
+  stock{depot="y",item="bolt"} 1
+  stock{depot="x",item="nut"} 0.2033898305084746
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 0.11864406779661017
+
+# Two series where each one has a label that the other one does not have do not match.
+eval instant at 300s price + capacity
+
+# With on the series match by the labels of the list, and with ignoring by all
+# the other ones. The result has the labels of the left side, that can have
+# several series for one of the right side.
+eval instant at 300s stock / on (depot) capacity
+  {depot="x",item="bolt"} 0.4
+  {depot="y",item="bolt"} 0.1
+  {depot="x",item="nut"} 0.12
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 0.07
+
+eval instant at 300s stock * on (item) price
+  {depot="x",item="bolt"} 10
+  {depot="y",item="bolt"} 1.25
+  {depot="x",item="nut"} 1.2000000000000002
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 56
+
+eval instant at 300s stock * ignoring (depot) price
+  {depot="x",item="bolt"} 10
+  {depot="y",item="bolt"} 1.25
+  {depot="x",item="nut"} 1.2000000000000002
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 56
+
+eval instant at 300s stock - on (item, depot) reserved
+  {depot="x",item="bolt"} 30
+  {depot="y",item="bolt"} 0
+  {depot="x",item="nut"} -8
+
+eval instant at 300s stock - ignoring () reserved
+  {depot="x",item="bolt"} 30
+  {depot="y",item="bolt"} 0
+  {depot="x",item="nut"} -8
+
+eval instant at 300s stock{depot="x"} - on (item) reserved{depot="x"}
+  {depot="x",item="bolt"} 30
+  {depot="x",item="nut"} -8
+
+eval instant at 300s stock{depot="y"} + on (item) stock{depot="x"}
+  {depot="y",item="bolt"} 45
+  {depot="y",item="nut"} 12
+
+eval instant at 300s stock / on (depot) group_left capacity
+  {depot="x",item="bolt"} 0.4
+  {depot="y",item="bolt"} 0.1
+  {depot="x",item="nut"} 0.12
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 0.07
+
+# With group_right the right side is the one with several series, and the one that gives the labels.
+eval instant at 300s capacity - on (depot) group_right stock
+  {depot="x",item="bolt"} 60
+  {depot="y",item="bolt"} 45
+  {depot="x",item="nut"} 88
+  {depot="y",item="nut"} 50
+  {depot="x",item="gear"} 93
+
+eval instant at 300s price * on (item) group_right stock
+  {depot="x",item="bolt"} 10
+  {depot="y",item="bolt"} 1.25
+  {depot="x",item="nut"} 1.2000000000000002
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 56
+
+eval instant at 300s capacity / on (depot) group_right stock
+  {depot="x",item="bolt"} 2.5
+  {depot="y",item="bolt"} 10
+  {depot="x",item="nut"} 8.333333333333334
+  {depot="y",item="nut"} Inf
+  {depot="x",item="gear"} 14.285714285714286
+
+eval_fail instant at 300s capacity - on (depot) stock
+  error duplicate series
+
+eval_fail instant at 300s stock + on (depot) stock
+  error duplicate series
+
+eval_fail instant at 300s stock * on (item) group_right price
+  error duplicate series
+
+eval_fail instant at 300s stock + on (item) 5
+  error never has labels
+
+eval_fail instant at 300s stock + ignoring (__name__) reserved
+  error __name__
+
+eval_fail instant at 300s stock + on item reserved
+  error syntax error
+
+eval_fail instant at 300s stock + group_left reserved
+  error syntax error
+
+eval_fail instant at 300s stock + "reserved"
+  error expected vector, got string
+
+# A comparison is a filter: the values of the left side for which it is true,
+# with the name of the left side.
+eval instant at 300s stock == 7
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock != 7
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+  stock{depot="x",item="nut"} 12
+  stock{depot="y",item="nut"} 0
+
+eval instant at 300s stock < 7
+  stock{depot="y",item="bolt"} 5
+  stock{depot="y",item="nut"} 0
+
+eval instant at 300s stock <= 7
+  stock{depot="y",item="bolt"} 5
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock > 7
+  stock{depot="x",item="bolt"} 40
+  stock{depot="x",item="nut"} 12
+
+eval instant at 300s stock >= 7
+  stock{depot="x",item="bolt"} 40
+  stock{depot="x",item="nut"} 12
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock == reserved
+  stock{depot="y",item="bolt"} 5
+
+eval instant at 300s stock != reserved
+  stock{depot="x",item="bolt"} 40
+  stock{depot="x",item="nut"} 12
+
+eval instant at 300s stock < reserved
+  stock{depot="x",item="nut"} 12
+
+eval instant at 300s stock <= reserved
+  stock{depot="y",item="bolt"} 5
+  stock{depot="x",item="nut"} 12
+
+eval instant at 300s stock > reserved
+  stock{depot="x",item="bolt"} 40
+
+eval instant at 300s stock >= reserved
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+
+# The number is the left side: the result is the number, with the labels of the series.
+eval instant at 300s 10 > stock
+  {depot="y",item="bolt"} 10
+  {depot="y",item="nut"} 10
+  {depot="x",item="gear"} 10
+
+eval instant at 300s 12 == stock
+  {depot="x",item="nut"} 12
+
+eval instant at 300s capacity > stock * 10
+  capacity{depot="y",item="nut"} 50
+  capacity{depot="x",item="gear"} 100
+
+eval instant at 300s stock > on (depot) capacity / 4
+  stock{depot="x",item="bolt"} 40
+
+eval instant at 300s stock * price > 1
+  {depot="x",item="bolt"} 10
+  {depot="y",item="bolt"} 1.25
+  {depot="x",item="nut"} 1.2000000000000002
+  {depot="x",item="gear"} 56
+
+# With bool the result is 1 or 0 for every pair of series, without name.
+eval instant at 300s stock == bool 7
+  {depot="x",item="bolt"} 0
+  {depot="y",item="bolt"} 0
+  {depot="x",item="nut"} 0
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 1
+
+eval instant at 300s stock != bool 7
+  {depot="x",item="bolt"} 1
+  {depot="y",item="bolt"} 1
+  {depot="x",item="nut"} 1
+  {depot="y",item="nut"} 1
+  {depot="x",item="gear"} 0
+
+eval instant at 300s stock < bool 7
+  {depot="x",item="bolt"} 0
+  {depot="y",item="bolt"} 1
+  {depot="x",item="nut"} 0
+  {depot="y",item="nut"} 1
+  {depot="x",item="gear"} 0
+
+eval instant at 300s stock > bool 7
+  {depot="x",item="bolt"} 1
+  {depot="y",item="bolt"} 0
+  {depot="x",item="nut"} 1
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 0
+
+eval instant at 300s stock >= bool reserved
+  {depot="x",item="bolt"} 1
+  {depot="y",item="bolt"} 1
+  {depot="x",item="nut"} 0
+
+eval instant at 300s stock > bool on (depot) capacity / 4
+  {depot="x",item="bolt"} 1
+  {depot="y",item="bolt"} 0
+  {depot="x",item="nut"} 0
+  {depot="y",item="nut"} 0
+  {depot="x",item="gear"} 0
+
+eval instant at 300s 10 > bool stock
+  {depot="x",item="bolt"} 0
+  {depot="y",item="bolt"} 1
+  {depot="x",item="nut"} 0
+  {depot="y",item="nut"} 1
+  {depot="x",item="gear"} 1
+
+eval instant at 300s sum(stock > bool 6)
+  {} 3
+
+eval_fail instant at 300s stock + bool 1
+  error bool
+
+eval_fail instant at 300s stock and bool reserved
+  error bool
+
+# The set operators do nothing with the values: they choose the series of the
+# left side by the series of the right side that match them.
+eval instant at 300s stock and reserved
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+  stock{depot="x",item="nut"} 12
+
+eval instant at 300s stock unless reserved
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock or reserved
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+  stock{depot="x",item="nut"} 12
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+  reserved{depot="x",item="washer"} 3
+
+eval instant at 300s reserved or stock
+  reserved{depot="x",item="bolt"} 10
+  reserved{depot="y",item="bolt"} 5
+  reserved{depot="x",item="nut"} 20
+  reserved{depot="x",item="washer"} 3
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock and price{item=~"nut|gear"}
+  stock{depot="x",item="nut"} 12
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock unless capacity{depot="y"}
+  stock{depot="x",item="bolt"} 40
+  stock{depot="x",item="nut"} 12
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock and on (item) reserved{item="nut"}
+  stock{depot="x",item="nut"} 12
+  stock{depot="y",item="nut"} 0
+
+eval instant at 300s stock unless on (item) reserved
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock and ignoring (depot) price{item="gear"}
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s reserved unless on (item) stock
+  reserved{depot="x",item="washer"} 3
+
+eval instant at 300s stock and on () capacity{depot="none"}
+
+eval instant at 300s stock and on () capacity{depot="y"}
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+  stock{depot="x",item="nut"} 12
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+# The right side is only a condition: a filter in it chooses the series, its values are not used.
+eval instant at 300s stock and reserved > 8
+  stock{depot="x",item="bolt"} 40
+  stock{depot="x",item="nut"} 12
+
+eval instant at 300s stock > 6 and stock < 30
+  stock{depot="x",item="nut"} 12
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock < 6 or stock > 30
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+  stock{depot="y",item="nut"} 0
+
+eval instant at 300s stock > 6 unless stock > 30
+  stock{depot="x",item="nut"} 12
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock > 6 or stock * 0
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 0
+  stock{depot="x",item="nut"} 12
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+# and and unless have more precedence than or, and they are evaluated from left to right.
+eval instant at 300s stock == 40 or stock and reserved == 5
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+
+eval instant at 300s (stock == 40 or stock) and reserved == 5
+  stock{depot="y",item="bolt"} 5
+
+eval instant at 300s stock unless reserved and price
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+# A number is a series without labels: it matches all the series of the other side.
+eval instant at 300s stock and 1
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+  stock{depot="x",item="nut"} 12
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s stock unless 1
+
+eval instant at 300s stock or 1
+  stock{depot="x",item="bolt"} 40
+  stock{depot="y",item="bolt"} 5
+  stock{depot="x",item="nut"} 12
+  stock{depot="y",item="nut"} 0
+  stock{depot="x",item="gear"} 7
+
+eval instant at 300s 1 or stock
+  {} 1
+
+eval instant at 300s stock{item="none"} or 1
+  {} 1
+
+eval instant at 300s 1 and stock{item="none"}
+
+eval instant at 300s 1 unless stock{item="none"}
+  {} 1
+
+# In every step the operation is done between the values that both sides have.
+clear
+
+load 1m
+  inflow{pipe="p"} 1 2 _ 4 5 _
+  outflow{pipe="p"} 1 _ _ 2 8 9
+
+eval range from 0s to 300s step 60s inflow - outflow
+  {pipe="p"} 0 _ _ 2 -3 _
+
+eval range from 0s to 300s step 60s inflow > outflow
+  inflow{pipe="p"} _ _ _ 4 _ _
+
+eval range from 0s to 300s step 60s inflow >= bool outflow
+  {pipe="p"} 1 _ _ 1 0 _
+
+eval range from 0s to 300s step 60s inflow and outflow
+  inflow{pipe="p"} 1 _ _ 4 5 _
+
+eval range from 0s to 300s step 60s inflow unless outflow
+  inflow{pipe="p"} _ 2 _ _ _ _
+
+eval range from 0s to 300s step 60s inflow or outflow
+  inflow{pipe="p"} 1 2 _ 4 5 _
+  outflow{pipe="p"} _ _ _ _ _ 9
+
+eval range from 0s to 300s step 60s inflow * 10 or outflow * 100
+  inflow{pipe="p"} 10 20 _ 40 50 _
+  outflow{pipe="p"} _ _ _ _ _ 900
+
+eval range from 0s to 300s step 60s inflow ^ 2 > 10
+  inflow{pipe="p"} _ _ _ 16 25 _

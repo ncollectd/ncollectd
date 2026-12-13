@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# The evaluation of a query has a maximum time: the budget of samples limits
+# its memory, not its work. The work of a consolidation function is the steps
+# by the points of the range of every step.
+
+load 1m
+  m{host="a"} 0+1x10000
+
+# A query that fits in the memory but needs about a minute: a range of steps
+# with 259200 points in every one of 120001 steps.
+timeout 100ms
+
+eval_fail range from 5000m to 9000m step 2s m[max(3d):1s]
+  error the query took more than 0.1 seconds
+
+# The same in the samples of a selector, that are read with the storage locked.
+eval_fail range from 9000m to 9990m step 100ms m[max(7d)]
+  error the query took more than 0.1 seconds
+
+# The time is of every query: the next one starts again.
+eval instant at 10m m
+  m{host="a"} 10
+
+# With the default time the queries are not limited by it.
+timeout 0
+
+eval instant at 10m m[max(5m):1m]
+  m{host="a"} 10

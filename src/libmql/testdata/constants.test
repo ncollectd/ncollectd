@@ -1,0 +1,776 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the constants: numbers and durations with the arithmetic operators,
+# the signs and parentheses. A duration is a number of seconds.
+#
+# - the arguments of the functions that must be constants are expressions.
+# - in the brackets of a selector the range and the parameter of the function
+#   are constants, between parentheses after the name of the function.
+# - after offset and at a constant is a literal or it is between parentheses.
+# - a constant can have the functions without arguments that have the same
+#   value in all the steps: pi(), and in the range, after offset and after at,
+#   start() and end(), the start and the end of the query in seconds.
+
+load 1m
+  mem{host="a"} 1+1x20
+
+# The range of a selector.
+eval range from 10m to 12m step 1m mem[sum(2m)]
+  mem{host="a"} 21 23 25
+
+eval range from 10m to 12m step 1m mem[sum(2 * 1m)]
+  mem{host="a"} 21 23 25
+
+eval range from 10m to 12m step 1m mem[sum(4 * 30s)]
+  mem{host="a"} 21 23 25
+
+eval range from 10m to 12m step 1m mem[sum(60 + 1m)]
+  mem{host="a"} 21 23 25
+
+eval range from 10m to 12m step 1m mem[sum(1m * (2 + 1))]
+  mem{host="a"} 30 33 36
+
+eval range from 10m to 12m step 1m mem[sum(2 ^ 2 * 45s)]
+  mem{host="a"} 30 33 36
+
+# Without function.
+eval range from 10m to 12m step 1m mem[2 * 1m]
+  mem{host="a"} 11 12 13
+
+# A range that starts with a parenthesis.
+eval range from 10m to 12m step 1m mem[sum((3m))]
+  mem{host="a"} 30 33 36
+
+eval range from 10m to 12m step 1m mem[sum((2 + 1) * 1m)]
+  mem{host="a"} 30 33 36
+
+# The parameter of the function is between parentheses, after its name.
+eval range from 10m to 12m step 1m mem[quantile(0.5)(2 * 1m)]
+  mem{host="a"} 10.5 11.5 12.5
+
+eval range from 10m to 12m step 1m mem[quantile(1/2)(3m)]
+  mem{host="a"} 10 11 12
+
+eval range from 10m to 12m step 1m mem[quantile(0.5)((3m))]
+  mem{host="a"} 10 11 12
+
+eval range from 10m to 12m step 1m mem[quantile(1/2)]
+  mem{host="a"} 11 12 13
+
+eval range from 10m to 12m step 1m mem[quantile(+0.5)(3m)]
+  mem{host="a"} 10 11 12
+
+# The parentheses after the name of a function are not part of a constant.
+eval_fail range from 10m to 12m step 1m mem[quantile(0.5) * 2m]
+  error the parameter and the range of the consolidation function 'quantile' are written between parentheses
+
+eval_fail range from 10m to 12m step 1m mem[quantile 0.5]
+  error the parameter and the range of the consolidation function 'quantile' are written between parentheses
+
+eval_fail range from 10m to 12m step 1m mem[quantile]
+  error consolidation function 'quantile' needs a parameter
+
+eval_fail range from 10m to 12m step 1m mem[sum(1)(2m)]
+  error consolidation function 'sum' has no parameters
+
+# start and end: the range is the time of the query.
+eval range from 10m to 12m step 1m mem[sum(end() - start())]
+  mem{host="a"} 21 23 25
+
+eval range from 10m to 12m step 1m mem[sum((end() - start()) + 1m)]
+  mem{host="a"} 30 33 36
+
+eval range from 10m to 12m step 1m mem[end() - start()]
+  mem{host="a"} 11 12 13
+
+# Only a name is a consolidation function: the name of a function of a
+# constant without its parentheses is not one, and the error says how it is
+# written.
+eval_fail range from 10m to 12m step 1m mem[start]
+  error 'start' is not a constant: the function is written with its parentheses, start()
+
+eval_fail range from 10m to 12m step 1m mem[step]
+  error 'step' is not a constant: the function is written with its parentheses, step()
+
+eval_fail range from 10m to 12m step 1m mem[pi]
+  error 'pi' is not a constant: the function is written with its parentheses, pi()
+
+eval_fail range from 10m to 12m step 1m mem[range:]
+  error 'range' is not a constant: the function is written with its parentheses, range()
+
+eval_fail range from 10m to 12m step 1m mem[end 5m]
+  error 'end' is not a constant: the function is written with its parentheses, end()
+
+# With arguments that they do not have.
+eval_fail range from 10m to 12m step 1m mem[step(5m)]
+  error 'step()' has no arguments
+
+eval_fail range from 10m to 12m step 1m mem[pi(1):]
+  error 'pi()' has no arguments
+
+eval_fail range from 10m to 12m step 1m mem[min_of(5m)]
+  error 'min_of()' has two arguments: min_of(<constant>, <constant>)
+
+eval_fail range from 10m to 12m step 1m mem[max_of(5m):1m]
+  error 'max_of()' has two arguments: max_of(<constant>, <constant>)
+
+eval_fail range from 10m to 12m step 1m mem[max_of]
+  error 'max_of()' has two arguments: max_of(<constant>, <constant>)
+
+# Another name is not known.
+eval_fail range from 10m to 12m step 1m mem[foo]
+  error unknown consolidation function 'foo'
+
+eval_fail range from 10m to 12m step 1m mem[foo(5m)]
+  error unknown consolidation function 'foo'
+
+eval_fail range from 10m to 12m step 1m mem[foo * 2]
+  error 'foo' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem[sum(foo * 2)]
+  error 'foo' is not a constant
+
+# A name followed by a sign is an operand: a range cannot be negative.
+eval_fail range from 10m to 12m step 1m mem[sum -2m]
+  error 'sum' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem[sum(-2m)]
+  error invalid range: it must be greater than zero
+
+eval_fail range from 10m to 12m step 1m mem[-2m]
+  error invalid range: it must be greater than zero
+
+eval_fail range from 10m to 12m step 1m mem[sum(0 * 1m)]
+  error invalid range
+
+eval_fail range from 10m to 12m step 1m mem[sum(1e300 * 2)]
+  error invalid range: it is too long
+
+eval_fail range from 10m to 12m step 1m mem[2m sum]
+  error syntax error
+
+eval_fail range from 10m to 12m step 1m mem[quantile(start())(2m)]
+  error the parameter of a consolidation function cannot have start(), end(), step() nor range()
+
+# With start and end the range is checked when the query is evaluated.
+eval_fail range from 10m to 12m step 1m mem[sum(start() - end())]
+  error invalid range: its value is -120 seconds
+
+# In a query for only one time start() and end() are that time: their
+# difference is zero, that is not a range. The error says where the zero
+# comes from.
+eval_fail instant at 10m mem[sum(end() - start())]
+  error invalid range: its value is 0 seconds, start() and end() are the same time in a query for only one time
+
+eval_fail instant at 10m mem[end() - start()]
+  error invalid range: its value is 0 seconds, start() and end() are the same time in a query for only one time
+
+eval_fail range from 10m to 10m step 1m mem[sum(end() - start())]
+  error invalid range: its value is 0 seconds, start() and end() are the same time in a query for only one time
+
+# A zero that is not their difference, in a query with several steps.
+eval_fail range from 10m to 12m step 1m mem[sum(end() - end())]
+  error invalid range: its value is 0 seconds
+
+# With something more than the difference the range is valid.
+eval instant at 10m mem[sum(end() - start() + 2m)]
+  mem{host="a"} 21
+
+# The difference is a valid offset: the metric is not moved.
+eval instant at 10m mem offset (end() - start())
+  mem{host="a"} 11
+
+# In a query with several steps the range has the length of the query in
+# every step: it is all the query in the last one, and with at end() in all
+# of them.
+eval range from 10m to 12m step 1m mem[sum(end() - start())]
+  mem{host="a"} 21 23 25
+
+eval range from 10m to 12m step 1m mem[sum(end() - start())] at end()
+  mem{host="a"} 25 25 25
+
+# offset: a literal, with a sign, or a constant between parentheses.
+eval range from 10m to 12m step 1m mem offset 2m
+  mem{host="a"} 9 10 11
+
+eval range from 10m to 12m step 1m mem offset +2m
+  mem{host="a"} 9 10 11
+
+eval range from 10m to 12m step 1m mem offset -2m
+  mem{host="a"} 13 14 15
+
+eval range from 10m to 12m step 1m mem offset (2 * 1m)
+  mem{host="a"} 9 10 11
+
+eval range from 10m to 12m step 1m mem offset (-2 * 1m)
+  mem{host="a"} 13 14 15
+
+eval range from 10m to 12m step 1m sum(mem) offset (4 * 30)
+  {} 9 10 11
+
+# Without parentheses the operator is not part of the offset.
+eval range from 10m to 12m step 1m mem offset 2 * 30
+  mem{host="a"} 300 330 360
+
+# The time of the query before.
+eval range from 10m to 12m step 1m mem offset (end() - start())
+  mem{host="a"} 9 10 11
+
+eval range from 10m to 12m step 1m mem - mem offset (end() - start())
+  {host="a"} 2 2 2
+
+eval range from 10m to 12m step 1m sum(mem) offset (end() - start())
+  {} 9 10 11
+
+eval range from 10m to 12m step 1m mem[sum(2m)] offset (end() - start())
+  mem{host="a"} 17 19 21
+
+# The offsets are added.
+eval range from 10m to 12m step 1m mem offset (end() - start()) offset 1m
+  mem{host="a"} 8 9 10
+
+eval range from 10m to 12m step 1m mem offset 1m offset (end() - start())
+  mem{host="a"} 8 9 10
+
+eval range from 10m to 12m step 1m mem offset (end() - start()) offset (end() - start())
+  mem{host="a"} 7 8 9
+
+eval_fail range from 10m to 12m step 1m mem offset (foo)
+  error 'foo' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem offset (1e300)
+  error invalid duration: it is too long
+
+eval_fail range from 10m to 12m step 1m mem offset (end() * 1e300)
+  error invalid offset: its value is
+
+# at: a time, or a constant between parentheses.
+eval range from 10m to 12m step 1m mem at 600
+  mem{host="a"} 11 11 11
+
+eval range from 10m to 12m step 1m mem at (10 * 60)
+  mem{host="a"} 11 11 11
+
+eval range from 10m to 12m step 1m mem at (10m)
+  mem{host="a"} 11 11 11
+
+eval range from 10m to 12m step 1m mem at (end() - 1m)
+  mem{host="a"} 12 12 12
+
+eval range from 10m to 12m step 1m mem at (start() + (end() - start()) / 2)
+  mem{host="a"} 12 12 12
+
+eval range from 10m to 12m step 1m sum(mem) at (start() + 1m)
+  {} 12 12 12
+
+eval range from 10m to 12m step 1m time() at (end() - 30)
+  {} 690 690 690
+
+eval range from 10m to 12m step 1m mem[sum(2m)] at (end() - 1m)
+  mem{host="a"} 23 23 23
+
+# An offset moves the time.
+eval range from 10m to 12m step 1m mem at (end() - 1m) offset 1m
+  mem{host="a"} 11 11 11
+
+eval range from 10m to 12m step 1m (mem at (end() - 1m)) at 600 offset 1m
+  mem{host="a"} 11 11 11
+
+# The time cannot be negative: with the values of the query it is an error
+# when the query is evaluated.
+eval_fail range from 10m to 12m step 1m mem at (start() - 1h)
+  error invalid time for at: its value is -3000 seconds
+
+eval_fail range from 10m to 12m step 1m sum(mem) at (start() - 1h)
+  error invalid time for at: its value is -3000 seconds
+
+# The epoch is a valid time.
+eval range from 10m to 12m step 1m time() at (start() - start())
+  {} 0 0 0
+
+# A time that is not negative moved before the epoch by an offset outside
+# has no value: it is not an error.
+eval range from 10m to 12m step 1m (time() at (start() - 9m)) offset 2m
+
+eval_fail range from 10m to 12m step 1m mem at (0 - 5)
+  error invalid time for at: it cannot be negative
+
+eval_fail range from 10m to 12m step 1m mem at (1e300)
+  error invalid time for at: it is out of range
+
+eval_fail range from 10m to 12m step 1m mem at (end() / 0)
+  error invalid time for at: its value is not a number
+
+eval_fail range from 10m to 12m step 1m mem at (bar + 1)
+  error 'bar' is not a constant
+
+# The words start and end alone are names of metrics, like any other name:
+# in a constant they are an error, that says how the function is written.
+eval range from 10m to 12m step 1m start
+
+eval range from 10m to 12m step 1m end - start
+
+eval_fail range from 10m to 12m step 1m mem[sum(end - start)]
+  error 'end' is not a constant: the function is written with its parentheses, end()
+
+eval_fail range from 10m to 12m step 1m mem offset (start)
+  error 'start' is not a constant: the function is written with its parentheses, start()
+
+eval_fail range from 10m to 12m step 1m mem at (end - 1m)
+  error 'end' is not a constant: the function is written with its parentheses, end()
+
+eval_fail range from 10m to 12m step 1m mem offset (foo)
+  error 'foo' is not a constant: a constant only has numbers, durations and the functions start(), end(), step(), range(), pi(), max_of() and min_of()
+
+# start() and end() are functions in any expression: the same value in all
+# the steps, also in an expression evaluated in another time.
+eval range from 10m to 12m step 1m start()
+  {} 600 600 600
+
+eval range from 10m to 12m step 1m end() - start()
+  {} 120 120 120
+
+eval range from 10m to 12m step 1m time() - start()
+  {} 0 60 120
+
+eval range from 10m to 12m step 1m (end() - time()) offset 1m
+  {} 180 120 60
+
+eval range from 10m to 12m step 1m (time() - start()) at end()
+  {} 120 120 120
+
+eval instant at 10m end() - start()
+  0
+
+eval range from 10m to 12m step 1m mem * (end() - start()) / 60
+  mem{host="a"} 22 24 26
+
+eval_fail range from 10m to 12m step 1m start(1)
+  error wrong number of arguments for function 'start': expected 0, got 1
+
+# pi() is a constant.
+eval range from 10m to 12m step 1m mem[sum(pi() * 60)]
+  mem{host="a"} 38 42 46
+
+eval range from 10m to 12m step 1m mem offset (pi() - pi() + 1m)
+  mem{host="a"} 10 11 12
+
+eval range from 10m to 12m step 1m mem[sum(pi() * 60):]
+  mem{host="a"} 38 42 46
+
+# time() changes in every step, and the other functions depend on the series.
+eval_fail range from 10m to 12m step 1m mem[sum(time() - start())]
+  error 'time()' is not a constant: it changes in every step, and a constant has the same value in all of them
+
+eval_fail range from 10m to 12m step 1m mem offset (time())
+  error 'time()' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem[sum(abs(5m))]
+  error 'abs()' is not a constant: the functions of a constant are start(), end(), step(), range() and pi(), without arguments, and max_of() and min_of(), with two constants
+
+eval_fail range from 10m to 12m step 1m mem[sum(pi(1))]
+  error 'pi()' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem[quantile(start())]
+  error the parameter of a consolidation function cannot have start(), end(), step() nor range()
+
+eval range from 10m to 12m step 1m topk(mem, 2 - 1)
+  mem{host="a"} 11 12 13
+
+# The arguments that must be constants are known when the query is parsed.
+eval_fail range from 10m to 12m step 1m topk(mem, end() - start())
+  error the argument 2 of function 'topk' must be a constant
+
+# The range of a range of steps is known when the query is evaluated, like
+# the one of a selector.
+eval range from 10m to 12m step 1m mem[avg((end() - start())):]
+  mem{host="a"} 10.5 11.5 12.5
+
+# The durations: a fraction without the digits before the point.
+eval instant at 0 .5m
+	30
+
+eval instant at 0 1h.5m
+	3630
+
+eval range from 10m to 12m step 1m mem[sum(.5m * 4)]
+  mem{host="a"} 21 23 25
+
+# step() and range(): the step and the length of the query, in seconds. Like
+# start() and end() they are functions in any expression, with the same value
+# in all the steps, and constants whose value is known when the query is
+# evaluated.
+eval range from 10m to 12m step 1m step()
+  {} 60 60 60
+
+eval range from 10m to 12m step 1m range()
+  {} 120 120 120
+
+eval range from 10m to 12m step 1m end() - start() - range()
+  {} 0 0 0
+
+# In a query for only one time the range is zero: its step is the one given
+# with it, 5 minutes in these tests.
+eval instant at 10m step()
+  300
+
+eval instant at 10m range()
+  0
+
+# They are not changed by offset and at, and inside a range of steps the
+# step is the one of the query, not the resolution.
+eval range from 10m to 12m step 1m step() offset 5m
+  {} 60 60 60
+
+eval range from 10m to 12m step 1m (step() + range()) at 300
+  {} 180 180 180
+
+eval range from 10m to 12m step 1m (step() + range())[max(2m):30s]
+  {} 180 180 180
+
+eval range from 10m to 12m step 1m mem + step()
+  mem{host="a"} 71 72 73
+
+# The words alone are names of metrics.
+eval range from 10m to 12m step 1m step + range
+
+eval_fail range from 10m to 12m step 1m step(1)
+  error wrong number of arguments for function 'step': expected 0, got 1
+
+eval_fail range from 10m to 12m step 1m range(1m)
+  error wrong number of arguments for function 'range': expected 0, got 1
+
+# They never have labels.
+eval_fail range from 10m to 12m step 1m mem + on (host) step()
+  error the modifier 'on' of operator '+' matches the series by their labels
+
+# In a constant: the range of a selector, offset and at.
+eval range from 10m to 12m step 1m mem[sum(step())]
+  mem{host="a"} 11 12 13
+
+eval range from 10m to 12m step 1m mem[sum(2 * step())]
+  mem{host="a"} 21 23 25
+
+eval range from 10m to 12m step 1m mem[sum(range())]
+  mem{host="a"} 21 23 25
+
+eval range from 10m to 12m step 1m mem[range()]
+  mem{host="a"} 11 12 13
+
+eval range from 10m to 12m step 1m mem offset (step())
+  mem{host="a"} 10 11 12
+
+eval range from 10m to 12m step 1m mem offset (range())
+  mem{host="a"} 9 10 11
+
+eval range from 10m to 12m step 1m mem at (start() + range() / 2)
+  mem{host="a"} 12 12 12
+
+eval range from 10m to 12m step 1m mem at (end() - step())
+  mem{host="a"} 12 12 12
+
+eval_fail instant at 10m mem[sum(range())]
+  error invalid range: its value is 0 seconds, start() and end() are the same time in a query for only one time
+
+# They are valid in the range of a range of steps, like in the one of a
+# selector: a range of some steps of the query, whatever its step is.
+eval range from 10m to 12m step 1m mem[sum(step()):]
+  mem{host="a"} 11 12 13
+
+eval range from 10m to 12m step 1m mem[sum(4 * step()):]
+  mem{host="a"} 38 42 46
+
+eval range from 10m to 14m step 2m mem[count(4 * step()):]
+  mem{host="a"} 4 4 4
+
+eval range from 10m to 12m step 1m mem[count(range()):]
+  mem{host="a"} 2 2 2
+
+eval range from 10m to 12m step 1m mem[count(max_of(range(), 5m)):]
+  mem{host="a"} 5 5 5
+
+eval range from 10m to 12m step 1m mem[quantile(1)(4 * step()):]
+  mem{host="a"} 11 12 13
+
+# With a resolution the range is the same, with more steps in it.
+eval range from 10m to 12m step 1m mem[sum(4 * step()):30s]
+  mem{host="a"} 72 80 88
+
+# Its value is checked when the query is evaluated.
+eval_fail instant at 10m mem[sum(range()):]
+  error invalid range of the steps: its value is 0 seconds, start() and end() are the same time in a query for only one time
+
+eval_fail range from 10m to 12m step 1m mem[sum(step() - 1m):]
+  error invalid range of the steps: its value is 0 seconds
+
+eval_fail range from 10m to 12m step 1m mem[sum(-step()):]
+  error invalid range of the steps: its value is -60 seconds
+
+# Not in the resolution: with one the steps are its multiples, that do not
+# depend on the query, and without it they are the steps of the query.
+eval_fail range from 10m to 12m step 1m mem[sum(2m):step()]
+  error the resolution of the steps cannot have start(), end(), step() nor range()
+
+# Not where the constant is checked when the query is parsed.
+
+eval_fail range from 10m to 12m step 1m mem[quantile(range())(2m)]
+  error the parameter of a consolidation function cannot have start(), end(), step() nor range()
+
+eval_fail range from 10m to 12m step 1m topk(mem, step())
+  error the argument 2 of function 'topk' must be a constant
+
+# After offset and after at the same things are valid: a number or a
+# duration, a function of a constant, or a constant between parentheses, with
+# a sign before any of them. A function says where it ends, like a number: it
+# does not need the parentheses.
+eval range from 10m to 12m step 1m mem offset step()
+  mem{host="a"} 10 11 12
+
+eval range from 10m to 12m step 1m mem offset range()
+  mem{host="a"} 9 10 11
+
+eval range from 10m to 12m step 1m mem offset +range()
+  mem{host="a"} 9 10 11
+
+eval range from 10m to 12m step 1m mem offset -step()
+  mem{host="a"} 12 13 14
+
+eval range from 10m to 12m step 1m mem offset max_of(1m, 2m)
+  mem{host="a"} 9 10 11
+
+eval range from 10m to 12m step 1m mem offset min_of(range(), step())
+  mem{host="a"} 10 11 12
+
+eval range from 10m to 12m step 1m mem at start()
+  mem{host="a"} 11 11 11
+
+eval range from 10m to 12m step 1m mem at end()
+  mem{host="a"} 13 13 13
+
+eval range from 10m to 12m step 1m mem at +end()
+  mem{host="a"} 13 13 13
+
+eval range from 10m to 12m step 1m mem at max_of(start(), 660)
+  mem{host="a"} 12 12 12
+
+eval range from 10m to 12m step 1m mem at min_of(end(), 11m)
+  mem{host="a"} 12 12 12
+
+# The functions are numbers of seconds: as a time, the seconds after the epoch.
+eval range from 10m to 12m step 1m mem at step()
+  mem{host="a"} 2 2 2
+
+eval range from 10m to 12m step 1m mem at range()
+  mem{host="a"} 3 3 3
+
+# The function is all the constant: what is after it is not part of it.
+eval range from 10m to 12m step 1m mem offset step() * 2
+  mem{host="a"} 20 22 24
+
+eval range from 10m to 12m step 1m mem at end() - 60
+  mem{host="a"} -47 -47 -47
+
+eval range from 10m to 12m step 1m mem offset (step() * 2)
+  mem{host="a"} 9 10 11
+
+# In any expression, not only in a selector.
+eval range from 10m to 12m step 1m sum(mem) offset range()
+  {} 9 10 11
+
+eval range from 10m to 12m step 1m sum(mem) at end()
+  {} 13 13 13
+
+eval range from 10m to 12m step 1m time() at max_of(start(), 660) offset step()
+  {} 600 600 600
+
+# With or without the parentheses it is the same selector.
+eval range from 10m to 12m step 1m absent(nonexistent{host="c"} at end())
+  {host="c"} 1 1 1
+
+eval range from 10m to 12m step 1m absent(nonexistent{host="c"} at (end()))
+  {host="c"} 1 1 1
+
+eval range from 10m to 12m step 1m absent(nonexistent{host="c"} offset step())
+  {host="c"} 1 1 1
+
+# The time of at cannot be negative: with the values of the query it is known
+# when the query is evaluated, and the query fails then.
+eval_fail range from 10m to 12m step 1m mem at -pi()
+  error invalid time for at: it cannot be negative
+
+eval_fail range from 10m to 12m step 1m mem at -start()
+  error invalid time for at: its value is -600 seconds
+
+# The other functions, and the ones of a constant with another number of
+# arguments, are the same error after both.
+eval_fail range from 10m to 12m step 1m mem at abs(5)
+  error 'abs()' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem offset abs(5)
+  error 'abs()' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem at max_of(1)
+  error 'max_of()' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem offset foo(1, 2)
+  error 'foo()' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem offset step
+  error 'step' is not a constant: the function is written with its parentheses, step()
+  at 1:12-1:15
+
+eval_fail range from 10m to 12m step 1m mem at range
+  error 'range' is not a constant: the function is written with its parentheses, range()
+  at 1:8-1:12
+
+eval_fail range from 10m to 12m step 1m mem offset -pi
+  error 'pi' is not a constant: the function is written with its parentheses, pi()
+
+# The selector is closed after them: its brackets go before.
+eval_fail range from 10m to 12m step 1m mem offset step() [2m]
+  error the brackets of a selector go right after it
+
+eval range from 10m to 12m step 1m mem[sum(2m)] offset step()
+  mem{host="a"} 19 21 23
+
+# max_of(a, b) and min_of(a, b): the bigger and the smaller of two numbers.
+eval instant at 10m max_of(1, 2)
+  2
+
+eval instant at 10m min_of(1, 2)
+  1
+
+eval instant at 10m max_of(2, 1) + min_of(-1, -2)
+  0
+
+# A NaN is only the result if both are NaN, like in max and min.
+eval instant at 10m max_of(NaN, 2)
+  2
+
+eval instant at 10m min_of(2, NaN)
+  2
+
+eval instant at 10m max_of(NaN, NaN)
+  NaN
+
+eval instant at 10m min_of(NaN, NaN)
+  NaN
+
+eval instant at 10m max_of(-Inf, 2) + min_of(Inf, 2)
+  4
+
+# The arguments are numbers in every step: expressions that never have labels.
+eval range from 10m to 12m step 1m max_of(time(), 660)
+  {} 660 660 720
+
+eval range from 10m to 12m step 1m min_of(time(), 660)
+  {} 600 660 660
+
+eval range from 10m to 12m step 1m max_of(sum(mem), 12)
+  {} 12 12 13
+
+eval range from 10m to 12m step 1m min_of(sum(mem), count(mem) * 12)
+  {} 11 12 12
+
+eval range from 10m to 12m step 1m max_of(step(), range()) + min_of(step(), range())
+  {} 180 180 180
+
+# The result has no labels and no name: it is applied to all the series.
+eval range from 10m to 12m step 1m mem - max_of(sum(mem), 12)
+  mem{host="a"} -1 0 0
+
+# There is a result in the steps where both have a value.
+eval range from 10m to 12m step 1m max_of(sum(nonexistent), 1)
+
+eval range from 0 to 2m step 1m max_of(time() offset 1m, 30)
+  {} _ 30 60
+
+# The series of a vector are not numbers: for them there are clamp_min and
+# clamp_max.
+eval_fail instant at 10m max_of(mem, 1)
+  error the argument 1 of function 'max_of' must be a number: an expression that never has labels
+  at 1:8-1:10
+
+eval_fail instant at 10m min_of(1, mem)
+  error the argument 2 of function 'min_of' must be a number: an expression that never has labels
+
+eval_fail instant at 10m max_of(sum on (host) (mem), 1)
+  error the argument 1 of function 'max_of' must be a number: an expression that never has labels
+
+eval_fail instant at 10m max_of(1)
+  error wrong number of arguments for function 'max_of': expected 2, got 1
+
+eval_fail instant at 10m min_of(1, 2, 3)
+  error wrong number of arguments for function 'min_of': expected 2, got 3
+
+eval_fail instant at 10m max_of("a", 1)
+  error invalid type for the argument 1 of function 'max_of': expected vector, got string
+
+eval_fail instant at 10m max_of on (host) (1, 2)
+  error function 'max_of' does not group or match series
+
+# Of two constants they are a constant, also as the argument of a function.
+eval range from 10m to 12m step 1m topk(mem, max_of(1, 2))
+  mem{host="a"} 11 12 13
+
+eval instant at 10m round(mem, min_of(4, 8))
+  mem{host="a"} 12
+
+eval_fail instant at 10m topk(mem, max_of(1, time()))
+  error the argument 2 of function 'topk' must be a constant
+
+eval_fail instant at 10m topk(mem, min_of(0, 2))
+  error the argument 2 of function 'topk' must be an integer greater than zero, it is 0
+
+# In a constant: with numbers its value is known when the query is checked.
+eval range from 10m to 12m step 1m mem[sum(max_of(1m, 2m))]
+  mem{host="a"} 21 23 25
+
+eval range from 10m to 12m step 1m mem[max_of(1m, 2m)]
+  mem{host="a"} 11 12 13
+
+eval range from 10m to 12m step 1m mem offset (max_of(1m, 2m) - min_of(1m, 2m))
+  mem{host="a"} 10 11 12
+
+eval range from 10m to 12m step 1m mem[quantile(min_of(0.5, 1))(2m)]
+  mem{host="a"} 10.5 11.5 12.5
+
+eval range from 10m to 12m step 1m mem[sum(2m):max_of(30s, 1m)]
+  mem{host="a"} 21 23 25
+
+eval_fail range from 10m to 12m step 1m mem[sum(min_of(-1m, 2m))]
+  error invalid range: it must be greater than zero
+
+# With the values of the query: a range of some steps that is never too
+# short, and a range of the length of the query that is valid in a query for
+# only one time.
+eval range from 10m to 12m step 1m mem[sum(max_of(range(), 3m))]
+  mem{host="a"} 30 33 36
+
+eval range from 10m to 12m step 1m mem[sum(min_of(range(), step()))]
+  mem{host="a"} 11 12 13
+
+eval instant at 10m mem[sum(max_of(range(), 2m))]
+  mem{host="a"} 21
+
+eval range from 10m to 12m step 1m mem at (max_of(start(), 660))
+  mem{host="a"} 12 12 12
+
+# The other functions with two arguments, and these ones with another number
+# of them, are not constants.
+eval_fail range from 10m to 12m step 1m mem[sum(foo(1m, 2m))]
+  error 'foo()' is not a constant: the functions of a constant are start(), end(), step(), range() and pi(), without arguments, and max_of() and min_of(), with two constants
+
+eval_fail range from 10m to 12m step 1m mem[sum(max_of(1m))]
+  error 'max_of()' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem[sum(max_of(1m, 2m, 3m))]
+  error syntax error
+
+eval_fail range from 10m to 12m step 1m mem[sum(max_of(step, 1m))]
+  error 'step' is not a constant
+
+eval_fail range from 10m to 12m step 1m mem[sum(max_of(time(), 1m))]
+  error 'time()' is not a constant

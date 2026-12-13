@@ -1,0 +1,371 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-FileCopyrightText: Copyright (C) 2024 Manuel Sanmartín
+# SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
+
+# Tests for the ranges of steps: <expression>[<function>(<range>):<resolution>].
+#
+# The brackets with a colon after the range apply a consolidation function to
+# the values of an expression inside the window (time - range, time] of every
+# step, like a selector does with the samples of its range. The expression is
+# evaluated every resolution, in the times that are multiples of it, or in the
+# steps of the query if there is no resolution.
+
+load 1m
+  v{host="a"} 1+1x20
+  v{host="b"} 10x20
+  cnt{host="a"} 0+10x20
+  cnt{host="b"} 0+20x20
+  gaps 1 2 _ _ 5 6
+
+# The window of three minutes has the steps of the time and the two before.
+eval range from 5m to 8m step 1m v{host="a"}[avg(3m):]
+  v{host="a"} 5 6 7 8
+
+eval range from 5m to 8m step 1m v[sum(3m):]
+  v{host="a"} 15 18 21 24
+  v{host="b"} 30 30 30 30
+
+eval range from 5m to 8m step 1m v{host="a"}[min(3m):]
+  v{host="a"} 4 5 6 7
+
+eval range from 5m to 8m step 1m v{host="a"}[max(3m):]
+  v{host="a"} 6 7 8 9
+
+eval range from 5m to 8m step 1m v{host="a"}[count(3m):]
+  v{host="a"} 3 3 3 3
+
+eval range from 5m to 8m step 1m v{host="b"}[stddev(3m):]
+  v{host="b"} 0 0 0 0
+
+# The step before the window is the base: three changes in three steps.
+eval range from 5m to 8m step 1m v[changes(3m):]
+  v{host="a"} 3 3 3 3
+  v{host="b"} 0 0 0 0
+
+# The window is a constant number of seconds.
+eval range from 5m to 8m step 1m v{host="a"}[avg(180):]
+  v{host="a"} 5 6 7 8
+
+eval range from 5m to 8m step 1m v{host="a"}[avg(2m + 60):]
+  v{host="a"} 5 6 7 8
+
+# The series does not have steps before its first sample.
+eval range from 0 to 3m step 1m v{host="a"}[sum(3m):]
+  v{host="a"} 1 3 6 9
+
+# The vector is any expression.
+eval range from 5m to 8m step 1m sum(v)[max(2m):]
+  {} 16 17 18 19
+
+eval range from 5m to 8m step 1m (v{host="a"} * 2)[avg(3m):] - 1
+  v{host="a"} 9 11 13 15
+
+eval range from 5m to 8m step 1m sum(v[avg(3m):])
+  {} 15 16 17 18
+
+eval range from 5m to 8m step 1m v{host="a"}[avg(2m):][avg(2m):]
+  v{host="a"} 5 6 7 8
+
+# The functions with a base use the last step before the window, with a
+# window of one step they compare every step with the previous one.
+eval range from 5m to 8m step 1m v{host="a"}[delta(1m):]
+  v{host="a"} 1 1 1 1
+
+eval range from 5m to 8m step 1m sum(v)[delta(3m):]
+  {} 3 3 3 3
+
+eval range from 5m to 8m step 1m sum(cnt)[increase(2m):]
+  {} 60 60 60 60
+
+# The rate of an expression: 30 every minute.
+eval range from 5m to 8m step 1m sum(cnt)[rate(2m):]
+  {} 0.5 0.5 0.5 0.5
+
+eval range from 5m to 8m step 1m cnt{host="a"}[deriv(3m):]
+  cnt{host="a"} 0.16666666666666666 0.16666666666666666 0.16666666666666666 0.16666666666666666
+
+# A window smaller than the step only has the step of the time.
+eval range from 5m to 15m step 5m v{host="a"}[avg(1m):]
+  v{host="a"} 6 11 16
+
+# The window does not need to be a multiple of the step: in three minutes
+# there are two steps of two minutes.
+eval range from 4m to 8m step 2m v{host="a"}[sum(3m):]
+  v{host="a"} 8 12 16
+
+# An instant query uses its step: the steps at 5m and 10m.
+eval instant at 10m v{host="a"}[avg(10m):]
+  v{host="a"} 8.5
+
+# The steps without value are not in the window.
+lookback 1m
+
+eval range from 0 to 5m step 1m gaps
+  gaps 1 2 _ _ 5 6
+
+eval range from 0 to 5m step 1m gaps[count(2m):]
+  gaps{} 1 2 1 _ 1 2
+
+eval range from 0 to 5m step 1m gaps[last(3m):]
+  gaps{} 1 2 2 2 5 6
+
+eval range from 0 to 5m step 1m gaps[present(2m):]
+  gaps{} 1 1 1 _ 1 1
+
+# The last step before the window is not the base if it is the lookback old
+# or older: at 4m the step at 1m is three minutes old.
+eval range from 0 to 5m step 1m gaps[delta(1m):]
+  gaps{} _ 1 _ _ _ 1
+
+lookback 5m
+
+eval range from 0 to 5m step 1m gaps[1m][delta(1m):]
+  gaps{} _ 1 _ _ 3 1
+
+# With a range the selector returns the last sample in the steps without
+# sample: the vector does not have gaps.
+eval range from 0 to 5m step 1m gaps[3m][delta(1m):]
+  gaps{} _ 1 0 0 3 1
+
+# "at start" is the start of the query, not the first step of the window.
+eval range from 5m to 7m step 1m (v{host="a"} at start())[max(3m):]
+  v{host="a"} 6 6 6
+
+eval range from 5m to 7m step 1m time()[sum(2m):]
+  {} 540 660 780
+
+# The default consolidation function is used by the selectors of the vector.
+consolidation max
+
+eval range from 10m to 20m step 5m v{host="a"}[sum(10m):]
+  v{host="a"} 17 27 37
+
+consolidation last
+
+# With a resolution the expression is evaluated in its multiples: the result
+# does not depend on the step of the query.
+eval range from 5m to 15m step 5m v{host="a"}[avg(3m):]
+  v{host="a"} 6 11 16
+
+eval range from 5m to 15m step 5m v{host="a"}[avg(3m):1m]
+  v{host="a"} 5 10 15
+
+eval range from 5m to 7m step 1m v{host="a"}[avg(3m):1m]
+  v{host="a"} 5 6 7
+
+# Nor on its start: the last multiple of one minute before 5m30s is 5m.
+eval range from 330 to 630 step 5m v{host="a"}[last(2m):1m]
+  v{host="a"} 6 11
+
+eval range from 330 to 630 step 5m v{host="a"}[count(3m):1m]
+  v{host="a"} 3 3
+
+eval instant at 10m sum(v)[max(5m):30s]
+  {} 21
+
+# The functions with a parameter.
+eval range from 5m to 7m step 1m v{host="a"}[quantile(0.5)(3m):]
+  v{host="a"} 5 6 7
+
+eval range from 5m to 7m step 1m sum(v)[quantile(1)(3m):1m]
+  {} 16 17 18
+
+eval range from 5m to 7m step 1m v{host="a"}[predict_linear(60)(3m):]
+  v{host="a"} 7 8 9
+
+# Without function it is the default one of the query.
+eval range from 5m to 7m step 1m sum(v)[2m:]
+  {} 16 17 18
+
+eval range from 5m to 7m step 1m (0 - v{host="a"})[2m:1m]
+  v{host="a"} -6 -7 -8
+
+consolidation max
+
+eval range from 5m to 7m step 1m (0 - v{host="a"})[2m:1m]
+  v{host="a"} -5 -6 -7
+
+consolidation last
+
+# In a selector the colon is the difference between its samples and its steps.
+eval range from 5m to 15m step 5m v{host="a"}[count(3m)]
+  v{host="a"} 3 3 3
+
+eval range from 5m to 15m step 5m v{host="a"}[count(3m):]
+  v{host="a"} 1 1 1
+
+# The brackets of the samples go right after the selector: after the
+# parentheses only the ones of the steps are valid.
+eval_fail range from 5m to 15m step 5m (v{host="a"})[count(3m)]
+  error the brackets of a selector go right after it
+
+eval range from 5m to 15m step 5m (v{host="a"})[count(3m):]
+  v{host="a"} 1 1 1
+
+eval range from 5m to 15m step 5m (v{host="a"}[count(3m)])
+  v{host="a"} 3 3 3
+
+# The brackets are of the expression that they follow.
+eval range from 5m to 7m step 1m 1 + v{host="a"}[sum(2m):]
+  v{host="a"} 12 14 16
+
+eval range from 5m to 7m step 1m (1 + v{host="a"})[sum(2m):]
+  v{host="a"} 13 15 17
+
+eval range from 5m to 7m step 1m -v{host="a"}[sum(2m):]
+  v{host="a"} -11 -13 -15
+
+eval range from 5m to 7m step 1m sum(v)[max(2m):] offset 1m
+  {} 15 16 17
+
+eval range from 5m to 7m step 1m v{host="a"}[avg(2m)][max(3m):]
+  v{host="a"} 5.5 6.5 7.5
+
+# Errors.
+eval_fail instant at 5m sum(v)[avg(5m)]
+  error only a selector has samples: the range of the values of an expression is a range of steps, with a colon after it, like in [5m:] or [avg(5m):]
+
+eval_fail instant at 5m sum(v)[5m]
+  error only a selector has samples
+
+eval_fail instant at 5m "v"[5m:]
+  error expected vector, got string
+
+eval_fail instant at 5m v[foo(5m):]
+  error unknown consolidation function 'foo'
+
+eval_fail instant at 5m v[absent(5m):]
+  error unknown consolidation function 'absent'
+
+eval_fail instant at 5m v[quantile(5m):]
+  error consolidation function 'quantile' needs a parameter: [quantile(<parameter>)(<range>):]
+
+eval_fail instant at 5m v[quantile(2)(5m):]
+  error the parameter of consolidation function 'quantile' must be a number from 0 to 1, it is 2
+
+eval_fail instant at 5m v[avg(1)(5m):]
+  error consolidation function 'avg' has no parameters
+
+eval_fail instant at 5m v[max(v + 1):]
+  error 'v' is not a constant
+
+eval_fail instant at 5m v[sum(time()):]
+  error 'time()' is not a constant
+
+eval_fail instant at 5m v[sum((end() - start())):]
+  error invalid range of the steps: its value is 0 seconds, start() and end() are the same time in a query for only one time
+
+eval_fail instant at 5m v[sum(0):]
+  error invalid range of the steps: it must be greater than zero
+  at 1:3-1:5
+
+eval_fail instant at 5m v[sum(-5m):]
+  error invalid range of the steps: it must be greater than zero
+
+eval_fail instant at 5m v[sum(5m):0]
+  error invalid resolution of the steps: it must be greater than zero
+
+eval_fail instant at 5m v[sum(5m):-1m]
+  error invalid resolution of the steps: it must be greater than zero
+
+eval_fail instant at 5m v[sum(5m):1m:1m]
+  error syntax error
+
+# The colon and the resolution go after the function, not inside its
+# parentheses.
+eval_fail instant at 5m v[sum(5m:)]
+  error syntax error
+
+eval_fail instant at 5m v[sum(5m:1m)]
+  error syntax error
+
+eval_fail instant at 5m v[quantile(0.5)(5m:1m)]
+  error syntax error
+
+eval_fail instant at 5m v[quantile(0.5):1m]
+  error consolidation function 'quantile' needs a parameter: [quantile(<parameter>)(<range>):]
+
+eval_fail instant at 5m v[sum(:1m)]
+  error syntax error
+
+# Between brackets a colon is not part of a name: it is the one of the steps,
+# with or without spaces, and the function needs its range.
+eval_fail instant at 5m v[sum:1m]
+  error a range of steps needs a range: [sum(<range>):]
+
+eval_fail instant at 5m v[sum :1m]
+  error a range of steps needs a range: [sum(<range>):]
+
+eval_fail instant at 5m v[sum:]
+  error a range of steps needs a range: [sum(<range>):]
+
+eval_fail instant at 5m sum(v)[max:1m]
+  error a range of steps needs a range: [max(<range>):]
+
+eval_fail instant at 5m v[quantile:]
+  error a range of steps needs a range: [quantile(<parameter>)(<range>):]
+
+eval_fail instant at 5m v[foo:1m]
+  error 'foo' is not a constant
+
+# Outside of the brackets the colon is part of the name of a metric.
+eval instant at 5m absent(job:rate5m{host="a"}[max(5m)])
+  {host="a"} 1
+
+eval instant at 5m absent(job:rate5m[max(5m):1m])
+  {} 1
+
+eval instant at 5m absent(v:[max(5m)])
+  {} 1
+
+# The expression before the brackets is a vector.
+eval_fail instant at 5m "v"[5m:]
+  error invalid type for the expression before the brackets: expected vector, got string
+  at 1:1-1:3
+
+# The functions moving_<function> do not exist.
+eval_fail instant at 5m moving_avg(v, 5m)
+  error unknown function 'moving_avg'
+
+# The steps of the range are part of the query.
+eval_fail range from 1 to 1000 step 1ms v[sum(1m):]
+  error needs more than 1000000 steps
+
+eval_fail instant at 10d v[sum(10d):1ms]
+  error needs more than 1000000 steps
+
+# The parameter of the function is checked like in the brackets of a selector.
+eval_fail instant at 5m v[predict_linear(Inf)(5m):]
+  error the parameter of consolidation function 'predict_linear' must be a number of seconds
+
+eval_fail instant at 5m v[predict_linear(-Inf)(5m):1m]
+  error the parameter of consolidation function 'predict_linear' must be a number of seconds
+
+eval_fail instant at 5m v[predict_linear(Inf)(5m)]
+  error the parameter of consolidation function 'predict_linear' must be a number of seconds
+
+eval_fail instant at 5m v[quantile(-0.1)(5m):]
+  error the parameter of consolidation function 'quantile' must be a number from 0 to 1, it is -0.1
+
+eval_fail instant at 5m v[quantile(0/0)(5m):]
+  error the parameter of a consolidation function cannot be NaN
+
+eval_fail instant at 5m v[predict_linear(5m):]
+  error consolidation function 'predict_linear' needs a parameter: [predict_linear(<parameter>)(<range>):]
+
+eval_fail instant at 5m v[predict_linear]
+  error consolidation function 'predict_linear' needs a parameter: [predict_linear(<parameter>)] or [predict_linear(<parameter>)(<range>)]
+
+eval_fail instant at 5m v[max(1)(5m):]
+  error consolidation function 'max' has no parameters
+
+# The range and the resolution are rounded to milliseconds, like the range
+# of a selector: half a millisecond is one.
+eval instant at 5m count(v[max(5m):0.0005] == v[max(5m):1ms])
+  2
+
+eval_fail instant at 5m v[max(5m):0.0004]
+  error invalid resolution of the steps: it must be greater than zero
+
+eval_fail instant at 5m v[0.0004:]
+  error invalid range of the steps: it must be greater than zero
