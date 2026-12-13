@@ -18,7 +18,7 @@ set(NCOLLECTD_SRC ../plugin.h
 
 add_executable(ncollectd ${NCOLLECTD_SRC})
 
-set(NCOLLECTD_LIBS libhttp libmetric libutils libmdb libformat libxson libutils libconfig libcompress)
+set(NCOLLECTD_LIBS libhttp libmetric libutils libmdb libmql libformat libxson libutils libconfig libcompress)
 if(BUILD_LINUX)
     find_package(LibCap)
     if(LIBCAP_FOUND)
