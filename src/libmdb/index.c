@@ -46,7 +46,7 @@ static inline int index_metric_id_resize(index_metric_id_t *set, size_t need)
 
 static inline int index_metric_id_avail(index_metric_id_t *set)
 {
-    return set->alloc ? set->num - set->alloc : 0;
+    return set->alloc > set->num ? (int)(set->alloc - set->num) : 0;
 }
 
 static int index_metric_alloc(index_metric_id_t *set, metric_id_t *id, index_metric_t **mc)
@@ -77,89 +77,132 @@ static void index_metric_free(void *arg1, void *arg2)
     if (mcm == NULL)
         return;
 
-    free(mcm->name);
-    label_set_reset(&mcm->label);
+    strpool_unref(st->strpool, mcm->name);
+    for (size_t i = 0; i <  mcm->labels.num; i++) {
+        index_metric_label_pair_t *pair = &mcm->labels.ptr[i];
+        strpool_unref(st->strpool, pair->name);
+        strpool_unref(st->strpool, pair->value);
+    }
+    free(mcm->labels.ptr);
     storage_id_destroy(st, &mcm->sid);
     free(mcm);
 }
 
-#define CHAR_GS 0x1D
-#define CHAR_RS 0x1E
-
-static inline int index_label_serialize(strbuf_t *buf, const label_set_t *labels)
-{
-    int status = 0;
-
-    if (labels != NULL) {
-        for (size_t n = 0 ; n  < labels->num; n++) {
-            label_pair_t *pair = &labels->ptr[n];
-            status |= strbuf_putchar(buf, CHAR_GS);
-            status |= strbuf_putstr(buf, pair->name);
-            status |= strbuf_putchar(buf, CHAR_RS);
-            status |= strbuf_putstr(buf, pair->value);
-        }
-    }
-
-    return status;
-}
+#define STR_GS "\035\0"
+#define STR_RS "\036\0"
 
 static int index_insert_cmp(const void *a, const void *b)
 {
     const index_metric_t *mcma = (const index_metric_t *)a;
     const index_metric_t *mcmb = (const index_metric_t *)b;
 
-    char buffera[4096] = "";
-    strbuf_t bufa = STRBUF_CREATE_STATIC(buffera);
-    char bufferb[4096] = "";
-    strbuf_t bufb = STRBUF_CREATE_STATIC(bufferb);
+    int cmp = strcmp(mcma->name->str, mcmb->name->str);
+    if (cmp != 0)
+        return cmp;
 
-    strbuf_putstr(&bufa, mcma->name);
-    index_label_serialize(&bufa, &mcma->label);
+    if (mcma->labels.num != mcmb->labels.num)
+        return mcma->labels.num - mcmb->labels.num;
 
-    strbuf_putstr(&bufb, mcmb->name);
-    index_label_serialize(&bufa, &mcmb->label);
+    for (size_t i = 0; i <  mcma->labels.num; i++) {
+        index_metric_label_pair_t *paira = &mcma->labels.ptr[i];
+        index_metric_label_pair_t *pairb = &mcmb->labels.ptr[i];
+        cmp = strcmp(paira->name->str, pairb->name->str);
+        if (cmp != 0)
+            return cmp;
+        cmp = strcmp(paira->value->str, pairb->value->str);
+        if (cmp != 0)
+            return cmp;
+    }
 
-    return strcmp(bufa.ptr, bufb.ptr);
+    return 0;
 }
+
+typedef struct {
+    char *name;
+    label_set_t labels;
+} find_metric_t;
 
 static int index_find_cmp(const void *a, const void *b)
 {
-    const char *metric = (const char *)a;
-    const index_metric_t *mc = (const index_metric_t *)b;
+    const find_metric_t *mf = (const find_metric_t *)a;
+    const index_metric_t *mi = (const index_metric_t *)b;
 
-    char buffer[4096] = "";
-    strbuf_t buf = STRBUF_CREATE_STATIC(buffer);
+    int cmp = strcmp(mf->name, mi->name->str);
+    if (cmp != 0)
+        return cmp;
 
-    strbuf_putstr(&buf, mc->name);
-    index_label_serialize(&buf, &mc->label);
+    if (mf->labels.num != mi->labels.num)
+        return mf->labels.num - mi->labels.num;
 
-    return strcmp(metric, buf.ptr);
+    for (size_t i = 0; i <  mf->labels.num; i++) {
+        label_pair_t *fpair = &mf->labels.ptr[i];
+        index_metric_label_pair_t *ipair = &mi->labels.ptr[i];
+
+        cmp = strcmp(fpair->name, ipair->name->str);
+        if (cmp != 0)
+            return cmp;
+        cmp = strcmp(fpair->value, ipair->value->str);
+        if (cmp != 0)
+            return cmp;
+    }
+
+    return 0;
 }
 
-index_metric_t *index_find(mdb_index_t *index, const char *metric, const label_set_t *labels)
+index_metric_t *index_find(mdb_index_t *index, char *metric, label_set_t *labels)
 {
-    char buffer[4096] = "";
-    strbuf_t buf = STRBUF_CREATE_STATIC(buffer);
-    strbuf_putstr(&buf, metric);
-    index_label_serialize(&buf, labels);
+    find_metric_t mf = {
+        .name = metric,
+        .labels = (label_set_t) {
+            .num = 0,
+            .ptr = NULL
+        }
+    };
 
-    htable_hash_t hash = htable_hash(buf.ptr, HTABLE_HASH_INIT); // FIXME
-    index_metric_t *mcm = htable_find(&index->metric_table, hash, buf.ptr, index_find_cmp);
+    htable_hash_t hash = htable_hash(metric, HTABLE_HASH_INIT);
+    if (labels != NULL) {
+        mf.labels.num = labels->num;
+        mf.labels.ptr = labels->ptr;
+        for (size_t i = 0; i < labels->num; i++) {
+            label_pair_t *pair = &labels->ptr[i];
+            hash = htable_hash(STR_GS, hash);
+            hash = htable_hash(pair->name, hash);
+            hash = htable_hash(STR_RS, hash);
+            hash = htable_hash(pair->value, hash);
+        }
+    }
+
+    index_metric_t *mcm = htable_find(&index->metric_table, hash, &mf, index_find_cmp);
     if (mcm != NULL)
         return mcm;
 
     return NULL;
 }
 
-index_metric_t *index_insert(mdb_index_t *index, const char *metric, const label_set_t *labels)
+index_metric_t *index_insert(mdb_index_t *index, char *metric, label_set_t *labels)
 {
-    char buffer[4096] = "";
-    strbuf_t buf = STRBUF_CREATE_STATIC(buffer);
-    strbuf_putstr(&buf, metric);
-    index_label_serialize(&buf, labels);
+    find_metric_t mf = {
+        .name = metric,
+        .labels = (label_set_t) {
+            .num = 0,
+            .ptr = NULL
+        }
+    };
 
-    htable_hash_t hash = htable_hash(buf.ptr, HTABLE_HASH_INIT); // FIXME
-    index_metric_t *mcm = htable_find(&index->metric_table, hash, buf.ptr, index_find_cmp);
+    htable_hash_t hash = htable_hash(metric, HTABLE_HASH_INIT);
+    if (labels != NULL) {
+        mf.labels.num = labels->num;
+        mf.labels.ptr = labels->ptr;
+        for (size_t i = 0; i < labels->num; i++) {
+            label_pair_t *pair = &labels->ptr[i];
+            hash = htable_hash(STR_GS, hash);
+            hash = htable_hash(pair->name, hash);
+            hash = htable_hash(STR_RS, hash);
+            hash = htable_hash(pair->value, hash);
+        }
+    }
+
+    index_metric_t *mcm = htable_find(&index->metric_table, hash, &mf, index_find_cmp);
     if (mcm != NULL) {
         return mcm;
     }
@@ -171,10 +214,28 @@ index_metric_t *index_insert(mdb_index_t *index, const char *metric, const label
     }
 
     // set metric data
-    mcm->name = strdup(metric);
+    mcm->name = strpool_ref(index->strpool, metric);
     if (mcm->name == NULL)
         return NULL;
-    label_set_clone(&mcm->label, *labels);
+
+    if (labels != NULL) {
+        mcm->labels.num = labels->num;
+        mcm->labels.ptr = calloc(mcm->labels.num, sizeof(mcm->labels.ptr[0]));
+        if (mcm->labels.ptr == NULL) {
+            // FIXME
+        }
+        for (size_t i = 0; i < mcm->labels.num; i++) {
+            label_pair_t *pair = &labels->ptr[i];
+            index_metric_label_pair_t *ipair = &mcm->labels.ptr[i];
+
+            ipair->name = strpool_ref(index->strpool, pair->name);
+            ipair->value = strpool_ref(index->strpool, pair->value);
+            if ((ipair->name == NULL) || (ipair->value == NULL)) {
+                // FIXME
+            }
+        }
+    }
+
     mcm->id = id;
 
     // FIXME mc->interval
@@ -188,8 +249,9 @@ index_metric_t *index_insert(mdb_index_t *index, const char *metric, const label
     return mcm;
 }
 
-int index_init(mdb_index_t *index)
+int index_init(mdb_index_t *index, strpool_t *strpool)
 {
+    index->strpool = strpool;
     htable_init(&index->metric_table, HTABLE_METRIC_SIZE);
     return 0;
 }
@@ -224,8 +286,11 @@ mdb_series_list_t *index_get_series(mdb_index_t *index)
     for (size_t i =0, n=0; i < index->set.alloc; i++) {
         index_metric_t *m = index->set.ptr[i];
         if (m != NULL) {
-            s[n].name = (m->name != NULL) ? strdup(m->name) : NULL;
-            label_set_clone(&s[n].labels, m->label);
+            s[n].name = (m->name != NULL) ? strdup(m->name->str) : NULL;
+            for (size_t j = 0; j <  m->labels.num; j++) {
+                label_set_add(&s[n].labels, true, m->labels.ptr[j].name->str,
+                                                  m->labels.ptr[j].value->str);
+            }
 
             n++;
             if (n == index->set.num)
@@ -234,4 +299,35 @@ mdb_series_list_t *index_get_series(mdb_index_t *index)
     }
 
     return sl;
+}
+
+mql_timeseries_set_t *index_get_series_ids(mdb_index_t *index, metric_id_set_t *ids)
+{
+    if (ids == NULL)
+        return NULL;
+
+    mql_timeseries_set_t *set = mql_timeseries_set_alloc(ids->num);
+    if (set == NULL)
+        return NULL;
+
+    for (size_t i=0, n=0; i < ids->num; i++) {
+        metric_id_t id = ids->ptr[i];
+        if (id >= index->set.num)
+            continue;
+        index_metric_t *m = index->set.ptr[id];
+        if (m != NULL) {
+            set->ptr[n]->name = (m->name != NULL) ? strdup(m->name->str) : NULL;
+//            label_set_clone(&set->ptr[n]->labels, m->label);
+            for (size_t j = 0; j <  m->labels.num; j++) {
+                label_set_add(&set->ptr[n]->labels, true, m->labels.ptr[j].name->str,
+                                                          m->labels.ptr[j].value->str);
+            }
+            set->ptr[n]->sid = (void *)&m->sid;
+            n++;
+        }
+    }
+
+    /* The entries without metric are skipped by the caller (sid == NULL). */
+
+    return set;
 }

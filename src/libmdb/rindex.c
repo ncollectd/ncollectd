@@ -11,6 +11,7 @@
 #include "libmetric/metric_match.h"
 #include "libmdb/metric_id.h"
 #include "libmdb/rindex.h"
+#include "libmql/util.h"
 
 #include <regex.h>
 
@@ -32,14 +33,17 @@ static int rindex_append_value(__attribute__((unused)) rindex_metric_t *mcm,
 }
 #endif
 
-static void rindex_label_value_free(void *arg, __attribute__((unused)) void *unused)
+static void rindex_label_value_free(void *arg, void *data)
 {
     rindex_label_value_t *mclv = arg;
-
     if (mclv == NULL)
         return;
 
-    free(mclv->lvalue);
+    rindex_t *rindex = data;
+    if (rindex == NULL)
+        return;
+
+    strpool_unref(rindex->strpool, mclv->lvalue);
     metric_id_set_destroy(&mclv->ids);
     free(mclv);
 }
@@ -48,14 +52,14 @@ static int rindex_label_value_find_cmp(const void *a, const void *b)
 {
     const char *str = (const char *)a;
     const rindex_label_value_t *mclv = (const rindex_label_value_t *)b;
-    return strcmp(str, mclv->lvalue);
+    return strcmp(str, mclv->lvalue->str);
 }
 
 static int rindex_label_value_insert_cmp(const void *a, const void *b)
 {
     const rindex_label_value_t *mclva = (const rindex_label_value_t *)a;
     const rindex_label_value_t *mclvb = (const rindex_label_value_t *)b;
-    return strcmp(mclva->lvalue, mclvb->lvalue);
+    return strcmp(mclva->lvalue->str, mclvb->lvalue->str);
 }
 
 static inline rindex_label_value_t *rindex_label_value_get(htable_t *hvalue, char *value)
@@ -64,7 +68,7 @@ static inline rindex_label_value_t *rindex_label_value_get(htable_t *hvalue, cha
     return htable_find(hvalue, hash, value, rindex_label_value_find_cmp);
 }
 
-static rindex_label_value_t *rindex_label_value_getsert(htable_t *hvalue, char *value)
+static rindex_label_value_t *rindex_label_value_getsert(rindex_t *rindex, htable_t *hvalue, char *value)
 {
     htable_hash_t hash = htable_hash(value, HTABLE_HASH_INIT);
     rindex_label_value_t *mclv = htable_find(hvalue, hash, value, rindex_label_value_find_cmp);
@@ -75,9 +79,9 @@ static rindex_label_value_t *rindex_label_value_getsert(htable_t *hvalue, char *
             return NULL;
         }
 
-        mclv->lvalue = strdup(value);
+        mclv->lvalue = strpool_ref(rindex->strpool, value);
         if (mclv->lvalue == NULL) {
-//            ERROR("strdup failed");
+//            ERROR("strpool ref failed");
             free(mclv);
             return NULL;
         }
@@ -92,15 +96,19 @@ static rindex_label_value_t *rindex_label_value_getsert(htable_t *hvalue, char *
     return mclv;
 }
 
-static void rindex_label_free(void *arg, __attribute__((unused)) void *unused)
+static void rindex_label_free(void *arg, void *data)
 {
     rindex_label_t *mcl = arg;
 
     if (arg == NULL)
         return;
 
-    free(mcl->lname);
-    htable_destroy(&mcl->values, rindex_label_value_free, NULL);
+    rindex_t *rindex = data;
+    if (rindex == NULL)
+        return;
+
+    strpool_unref(rindex->strpool, mcl->lname);
+    htable_destroy(&mcl->values, rindex_label_value_free, data);
     metric_id_set_destroy(&mcl->ids);
     free(mcl);
 }
@@ -109,14 +117,14 @@ static int rindex_label_find_cmp(const void *a, const void *b)
 {
     const char *str = (const char *)a;
     const rindex_label_t *mcl = (const rindex_label_t *)b;
-    return strcmp(str, mcl->lname);
+    return strcmp(str, mcl->lname->str);
 }
 
 static int rindex_label_insert_cmp(const void *a, const void *b)
 {
     const rindex_label_t *mcla = (const rindex_label_t *)a;
     const rindex_label_t *mclb = (const rindex_label_t *)b;
-    return strcmp(mcla->lname, mclb->lname);
+    return strcmp(mcla->lname->str, mclb->lname->str);
 }
 
 static inline rindex_label_t *rindex_label_get(htable_t *hlabel, char *name)
@@ -126,7 +134,7 @@ static inline rindex_label_t *rindex_label_get(htable_t *hlabel, char *name)
     return htable_find(hlabel, hash, name, rindex_label_find_cmp);
 }
 
-static rindex_label_t *rindex_label_getsert(htable_t *hlabel, char *name)
+static rindex_label_t *rindex_label_getsert(rindex_t *rindex, htable_t *hlabel, char *name)
 {
     htable_hash_t hash = htable_hash(name, HTABLE_HASH_INIT);
     rindex_label_t *mcl = htable_find(hlabel, hash, name, rindex_label_find_cmp);
@@ -137,9 +145,9 @@ static rindex_label_t *rindex_label_getsert(htable_t *hlabel, char *name)
             return NULL;
         }
 
-        mcl->lname = strdup(name);
+        mcl->lname = strpool_ref(rindex->strpool, name);
         if (mcl->lname == NULL) {
-//            ERROR("strdup failed");
+//            ERROR("strpool_ref failed");
             free(mcl);
             return NULL;
         }
@@ -156,15 +164,19 @@ static rindex_label_t *rindex_label_getsert(htable_t *hlabel, char *name)
     return mcl;
 }
 
-static void rindex_name_free(void *arg, __attribute__((unused)) void *unused)
+static void rindex_name_free(void *arg, void *data)
 {
     rindex_name_t *mcm = arg;
 
     if (mcm == NULL)
         return;
 
-    free(mcm->name);
-    htable_destroy(&mcm->labels, rindex_label_free, NULL);
+    rindex_t *rindex = data;
+    if (rindex == NULL)
+        return;
+
+    strpool_unref(rindex->strpool, mcm->name);
+    htable_destroy(&mcm->labels, rindex_label_free, data);
     metric_id_set_destroy(&mcm->ids);
     free(mcm);
 }
@@ -173,14 +185,14 @@ static int rindex_name_find_cmp(const void *a, const void *b)
 {
     const char *str = (const char *)a;
     const rindex_name_t *mcm = (const rindex_name_t *)b;
-    return strcmp(str, mcm->name);
+    return strcmp(str, mcm->name->str);
 }
 
 static int rindex_name_insert_cmp(const void *a, const void *b)
 {
     const rindex_name_t *mcma = (const rindex_name_t *)a;
     const rindex_name_t *mcmb = (const rindex_name_t *)b;
-    return strcmp(mcma->name, mcmb->name);
+    return strcmp(mcma->name->str, mcmb->name->str);
 }
 
 static inline rindex_name_t *rindex_name_get(rindex_t *mc, char *name)
@@ -200,9 +212,9 @@ static rindex_name_t *rindex_name_getsert(rindex_t *mc, const char *name)
 //            ERROR("calloc failed");
             return NULL;
         }
-        mcn->name = strdup(name); // FIXME strpool
+        mcn->name = strpool_ref(mc->strpool, name); // FIXME strpool
         if (mcn->name == NULL) {
-//            ERROR("strndup failed");
+//            ERROR("strpool_ref failed");
             free(mcn);
             return NULL;
         }
@@ -245,10 +257,10 @@ int rindex_insert(rindex_t *rindex, metric_id_t id, const char *metric, const la
         return -1;
     }
 
-    for (size_t n = 0 ; n  < label->num; n++) {
+    for (size_t n = 0 ; (label != NULL) && (n < label->num); n++) {
         label_pair_t *pair = &label->ptr[n];
 
-        rindex_label_t *mcl = rindex_label_getsert(&mcn->labels, pair->name);
+        rindex_label_t *mcl = rindex_label_getsert(rindex, &mcn->labels, pair->name);
         if (mcl == NULL)
             return -1;
 
@@ -257,7 +269,7 @@ int rindex_insert(rindex_t *rindex, metric_id_t id, const char *metric, const la
             return -1;
         }
 
-        rindex_label_value_t *mclv = rindex_label_value_getsert(&mcl->values, pair->value);
+        rindex_label_value_t *mclv = rindex_label_value_getsert(rindex, &mcl->values, pair->value);
         if (mclv == NULL)
             return -1;
 
@@ -287,9 +299,11 @@ static int rindex_insert_value(rindex_t *mc, metric_family_t *fam, metric_t *m,
 #endif
 
 
-int rindex_init(rindex_t *rindex)
+int rindex_init(rindex_t *rindex, strpool_t *strpool)
 {
+    rindex->strpool = strpool;
     htable_init(&rindex->name_table, HTABLE_NAME_SIZE);
+    rindex->strpool = strpool;
 //    htable_init(&rindex->family_table, HTABLE_FAMILY_SIZE);
 //    htable_init(&rindex->metric_table, HTABLE_METRIC_SIZE);
     return 0;
@@ -297,7 +311,7 @@ int rindex_init(rindex_t *rindex)
 
 int rindex_destroy(rindex_t *rindex)
 {
-    htable_destroy(&rindex->name_table, rindex_name_free, NULL);
+    htable_destroy(&rindex->name_table, rindex_name_free, rindex);
 //    htable_destroy(&rindex->family_table, rindex_family_free);
 //    htable_destroy(&rindex->metric_table, rindex_metric_free);
     return 0;
@@ -315,7 +329,7 @@ strlist_t *rindex_get_metrics(rindex_t *rindex)
     for (size_t i=0;  i < rindex->name_table.size; i++) {
         rindex_name_t *mn = rindex->name_table.tbl[i].data;
         if ((mn != NULL) && (mn->name != NULL)) {
-            strlist_append(sl, mn->name);
+            strlist_append(sl, mn->name->str);
         }
     }
 
@@ -340,7 +354,7 @@ strlist_t *rindex_get_metric_labels(rindex_t *rindex, char *metric)
     for (size_t i = 0;  i < mn->labels.size;  i++) {
         rindex_label_t *ml = mn->labels.tbl[i].data;
         if ((ml != NULL) && (ml->lname != NULL))
-            strlist_append(sl, ml->lname);
+            strlist_append(sl, ml->lname->str);
     }
 
     return sl;
@@ -368,125 +382,96 @@ strlist_t *rindex_get_metric_label_value(rindex_t *rindex, char *metric, char *l
     for (size_t i = 0;  i < ml->values.size;  i++) {
         rindex_label_value_t *mlv =  ml->values.tbl[i].data;
         if ((mlv != NULL) && (mlv->lvalue != NULL))
-            strlist_append(sl, mlv->lvalue);
+            strlist_append(sl, mlv->lvalue->str);
     }
 
     return sl;
 }
 
-static inline int rindex_id_intersect(metric_id_set_t *a, metric_id_set_t *b)
+/* Restrict the ids with an equal matcher that has a list of values: the ids
+ * of the series that have any of them. An empty value in the list is the
+ * series without the label, that are not in the index of its values: the
+ * ids are not restricted then, the caller filters them. */
+static int rindex_match_label_list(metric_id_set_t *result, rindex_label_t *mcl,
+                                                            metric_match_pair_t *pair)
 {
-    if (metric_id_size(a) == 0) {
-        metric_id_set_clone(a, b);
-    } else {
-        metric_id_set_t c = {0};
-        metric_id_set_swap(&c, a);
-        metric_id_set_intersect(a, &c, b);
-        metric_id_set_destroy(&c);
+    for (size_t i = 0; i <= pair->list_num; i++) {
+        const char *value = (i == 0) ? pair->value.string : pair->list[i - 1].string;
+        if ((value == NULL) || (value[0] == '\0'))
+            return 0;
     }
-    return 0;
+
+    metric_id_set_t ids = {0};
+
+    for (size_t i = 0; (mcl != NULL) && (i <= pair->list_num); i++) {
+        char *value = (i == 0) ? pair->value.string : pair->list[i - 1].string;
+        rindex_label_value_t *mclv = rindex_label_value_get(&mcl->values, value);
+        if (mclv == NULL)
+            continue;
+
+        metric_id_set_t prev = {0};
+        metric_id_set_swap(&prev, &ids);
+        int status = metric_id_set_union(&ids, &prev, &mclv->ids);
+        metric_id_set_destroy(&prev);
+        if (status != 0) {
+            metric_id_set_destroy(&ids);
+            return status;
+        }
+    }
+
+    metric_id_set_t prev = {0};
+    metric_id_set_swap(&prev, result);
+    int status = metric_id_set_intersect(result, &prev, &ids);
+    metric_id_set_destroy(&prev);
+    metric_id_set_destroy(&ids);
+
+    return status;
 }
 
-static int rindex_match_metric_labels(metric_id_set_t *result, rindex_name_t *mcm,
+/* Restrict the ids of a metric name with the equal matchers of the labels.
+ * The rest of matchers are not evaluated here: the result is a superset of the
+ * metrics that match, that must be filtered with the labels of every metric. */
+static int rindex_match_metric_labels(metric_id_set_t *result, rindex_name_t *mcn,
                                                                metric_match_set_t *match)
 {
+    int status = metric_id_set_clone(result, &mcn->ids);
+    if (status != 0)
+        return status;
+
     if (match == NULL)
         return 0;
 
     for (size_t i = 0; i < match->num; i++) {
         metric_match_pair_t *pair = match->ptr[i];
-        if (pair == NULL)
+        if ((pair == NULL) || (pair->op != METRIC_MATCH_OP_EQL))
             continue;
 
-        rindex_label_t *mcl = rindex_label_get(&mcm->labels, pair->name);
+        rindex_label_t *mcl = rindex_label_get(&mcn->labels, pair->name);
 
-        switch (pair->op) {
-        case METRIC_MATCH_OP_NONE:
-            break;
-        case METRIC_MATCH_OP_EQL:
-            if (mcl == NULL) {
-                metric_id_set_destroy(result);
-            } else {
-                rindex_label_value_t *mclv = rindex_label_value_get(&mcl->values,
-                                                                    pair->value.string);
-                if (mclv == NULL) {
-                    metric_id_set_destroy(result);
-                } else {
-                    rindex_id_intersect(result, &mclv->ids);
-                }
-            }
-            break;
-        case METRIC_MATCH_OP_NEQ:
-            if (mcl != NULL) {
-                rindex_label_value_t *mclv = rindex_label_value_get(&mcl->values,
-                                                                    pair->value.string);
-                if (mclv != NULL) {
-                    metric_id_set_t diff = {0};
-                    metric_id_set_difference(&diff, &mcl->ids, &mclv->ids);
-                    rindex_id_intersect(result, &diff);
-                    metric_id_set_destroy(&diff);
-                }
-            }
-            break;
-        case METRIC_MATCH_OP_EQL_REGEX:
-            if (mcl == NULL) {
-                metric_id_set_destroy(result);
-            } else {
-                metric_id_set_t dst = {0};
-                metric_id_set_t cresult = {0};
-                for (size_t j=0; j < mcl->values.size; j++) {
-                    if (mcl->values.tbl[j].data != NULL) {
-                        rindex_label_value_t *mclv = mcl->values.tbl[j].data;
-                        if (regexec(pair->value.regex, mclv->lvalue, 0, NULL, REG_NOSUB)) {
-                            metric_id_set_clone(&cresult, &dst);
-                            metric_id_set_union(&dst, &cresult, &mclv->ids);
-                            metric_id_set_destroy(&cresult);
-                        }
-                    }
-                }
-                rindex_id_intersect(result, &dst);
-                metric_id_set_destroy(&dst);
-            }
-            break;
-        case METRIC_MATCH_OP_NEQ_REGEX:
-            if (mcl != NULL) {
-                metric_id_set_t dst = {0};
-                metric_id_set_t cresult = {0};
-                for (size_t j=0; j < mcl->values.size; j++) {
-                    if (mcl->values.tbl[j].data != NULL) {
-                        rindex_label_value_t *mclv = mcl->values.tbl[j].data;
-                        if (!regexec(pair->value.regex, mclv->lvalue, 0, NULL, REG_NOSUB)) {
-                            metric_id_set_clone(&cresult, &dst);
-                            metric_id_set_union(&dst, &cresult, &mclv->ids);
-                            metric_id_set_destroy(&cresult);
-                        }
-                    }
-                }
-                if (metric_id_size(&dst) > 0) {
-                    metric_id_set_t diff = {0};
-                    metric_id_set_difference(&diff, &mcl->ids, &dst);
-                    rindex_id_intersect(result, &diff);
-                    metric_id_set_destroy(&diff);
-                }
-                metric_id_set_destroy(&dst);
-            }
-            break;
-        case METRIC_MATCH_OP_EXISTS:
-            if (mcl == NULL) {
-                metric_id_set_destroy(result);
-            } else {
-                rindex_id_intersect(result, &mcl->ids);
-            }
-            break;
-        case METRIC_MATCH_OP_NEXISTS:
-            if (mcl != NULL) {
-                metric_id_set_t diff = {0};
-                metric_id_set_difference(&diff, result, &mcl->ids);
-                rindex_id_intersect(result, &diff);
-                metric_id_set_destroy(&diff);
-            }
-            break;
+        if (pair->list_num > 0) {
+            status = rindex_match_label_list(result, mcl, pair);
+            if (status != 0)
+                return status;
+            if (metric_id_size(result) == 0)
+                break;
+            continue;
         }
+
+        rindex_label_value_t *mclv = NULL;
+        if (mcl != NULL)
+            mclv = rindex_label_value_get(&mcl->values, pair->value.string);
+
+        if (mclv == NULL) {
+            metric_id_set_reset(result);
+            return 0;
+        }
+
+        metric_id_set_t prev = {0};
+        metric_id_set_swap(&prev, result);
+        status = metric_id_set_intersect(result, &prev, &mclv->ids);
+        metric_id_set_destroy(&prev);
+        if (status != 0)
+            return status;
 
         if (metric_id_size(result) == 0)
             break;
@@ -495,52 +480,82 @@ static int rindex_match_metric_labels(metric_id_set_t *result, rindex_name_t *mc
     return 0;
 }
 
+static bool rindex_match_name(metric_match_set_t *match, const char *name)
+{
+    for (size_t i = 0; i < match->num; i++) {
+        metric_match_pair_t *pair = match->ptr[i];
+        if (pair == NULL)
+            continue;
+        if (!mql_match_value(pair, name))
+            return false;
+    }
+
+    return true;
+}
+
+/* Add to the result the ids of a metric name that can match the labels. */
+static int rindex_search_name(metric_id_set_t *result, rindex_name_t *mcn,
+                                                       metric_match_set_t *labels)
+{
+    metric_id_set_t ids = {0};
+    int status = rindex_match_metric_labels(&ids, mcn, labels);
+    if (status != 0) {
+        metric_id_set_destroy(&ids);
+        return status;
+    }
+
+    if (metric_id_size(&ids) > 0) {
+        metric_id_set_t prev = {0};
+        metric_id_set_swap(&prev, result);
+        status = metric_id_set_union(result, &prev, &ids);
+        metric_id_set_destroy(&prev);
+    }
+    metric_id_set_destroy(&ids);
+
+    return status;
+}
+
+/* Search the ids of the metrics that can match.
+ * The result is a sorted superset: the metric name and the equal matchers of
+ * the labels are resolved with the index, the caller must check the rest. */
 int rindex_search(rindex_t *rindex, metric_id_set_t *result, const metric_match_t *match)
 {
-    if (result == NULL)
+    if ((result == NULL) || (match == NULL))
         return 0;
 
-    metric_id_set_destroy(result);
+    metric_id_set_reset(result);
 
-    if ((match->name == NULL) || (match->name->num == 0))
-        return 0;
+    bool has_name = (match->name != NULL) && (match->name->num > 0);
 
-    if ((match->name->num == 1) && (match->name->ptr[0]->op == METRIC_MATCH_OP_EQL)) {
-        rindex_name_t *mcm = rindex_name_get(rindex, match->name->ptr[0]->value.string);
-        if (mcm == NULL) {
-            metric_id_set_destroy(result);
-        } else {
-            rindex_match_metric_labels(result, mcm, match->labels);
+    if (has_name && (match->name->num == 1) && (match->name->ptr[0] != NULL) &&
+        (match->name->ptr[0]->op == METRIC_MATCH_OP_EQL)) {
+        /* The exact names, one or a list of them, are searched in the index.
+           The same name can be twice in the list: the union has it once. */
+        metric_match_pair_t *pair = match->name->ptr[0];
+        for (size_t i = 0; i <= pair->list_num; i++) {
+            char *name = (i == 0) ? pair->value.string : pair->list[i - 1].string;
+            rindex_name_t *mcn = (name != NULL) ? rindex_name_get(rindex, name) : NULL;
+            if (mcn == NULL)
+                continue;
+            int status = rindex_search_name(result, mcn, match->labels);
+            if (status != 0)
+                return status;
         }
         return 0;
     }
 
-    for (size_t i = 0; i < match->name->num; i++) {
-        metric_match_pair_t *pair = match->name->ptr[i];
-        if (pair == NULL)
+    /* There is no exact name: walk all the metric names. */
+    for (size_t i = 0; i < rindex->name_table.size; i++) {
+        rindex_name_t *mcn = rindex->name_table.tbl[i].data;
+        if ((mcn == NULL) || (mcn->name == NULL))
             continue;
-        switch(pair->op) {
-        case METRIC_MATCH_OP_NONE:
-            break;
-        case METRIC_MATCH_OP_EQL:
-            // FIXME
-            break;
-        case METRIC_MATCH_OP_NEQ:
-            // FIXME
-            break;
-        case METRIC_MATCH_OP_EQL_REGEX:
-            // FIXME
-            break;
-        case METRIC_MATCH_OP_NEQ_REGEX:
-            // FIXME
-            break;
-        case METRIC_MATCH_OP_EXISTS:
-            // FIXME
-            break;
-        case METRIC_MATCH_OP_NEXISTS:
-            // FIXME
-            break;
-        }
+
+        if (has_name && !rindex_match_name(match->name, mcn->name->str))
+            continue;
+
+        int status = rindex_search_name(result, mcn, match->labels);
+        if (status != 0)
+            return status;
     }
 
     return 0;

@@ -9,9 +9,13 @@
 #include "libutils/time.h"
 #include "libmdb/metric_id.h"
 #include "libmdb/strlist.h"
-#include "libmdb/family_metric_list.h"
+#include "libmdb/fam_list.h"
 #include "libmdb/family.h"
 #include "libmdb/series_list.h"
+#include "libmdb/values_list.h"
+#include "libmql/cfunction.h"
+#include "libmql/value.h"
+#include "libmql/source.h"
 
 typedef enum {
     MDB_VALUE_TYPE_GAUGE_FLOAT64 = 0,
@@ -45,14 +49,44 @@ typedef struct {
 #define MDB_VALUE_INFO \
     (mdb_value_t){.type = MDB_VALUE_TYPE_INFO}
 
+/* Default time that a selector without range looks back for the last sample.
+ * The last sample before a range is the base of rate, increase, delta, irate,
+ * idelta, changes and resets when it is less old than this at the start of
+ * their range: one that is exactly the lookback old is not used. */
+#define MDB_DEFAULT_LOOKBACK MQL_DEFAULT_LOOKBACK
+
+/* Default maximum time of the evaluation of a query, in milliseconds. */
+#define MDB_DEFAULT_QUERY_TIMEOUT MQL_DEFAULT_QUERY_TIMEOUT
+
 typedef struct {
     char *path;
+    size_t memory_points; /* points per metric kept in memory, 0 for the default */
+    uint64_t lookback;    /* lookback in milliseconds, 0 for the default */
+    uint64_t query_timeout; /* maximum time of the evaluation of a query in
+                               milliseconds, 0 for the default */
 } mdb_config_t;
 
 struct mdb_s;
 typedef struct mdb_s mdb_t;
 
+/* The number of points in memory must be set before mdb_init, the lookback
+ * and the timeout of the queries can be changed at any time. */
 int mdb_config(mdb_t *mdb, mdb_config_t *config);
+
+/* Default lookback of the queries in milliseconds, used by the queries that
+ * do not say their own one (see mql_eval). */
+uint64_t mdb_get_lookback(mdb_t *mdb);
+
+void mdb_set_lookback(mdb_t *mdb, uint64_t lookback);
+
+/* Maximum time of the evaluation of a query in milliseconds: a query that
+ * needs more fails. The memory of a query is limited by its budget of samples
+ * (see mql_max_samples), this limits its work. 0 sets the default,
+ * MDB_DEFAULT_QUERY_TIMEOUT. A change applies to the queries that start
+ * after it. */
+uint64_t mdb_get_query_timeout(mdb_t *mdb);
+
+void mdb_set_query_timeout(mdb_t *mdb, uint64_t timeout);
 
 mdb_t *mdb_alloc(void);
 
@@ -68,11 +102,11 @@ int mdb_replay_journal(mdb_t *mdb);
 
 int mdb_shutdown(mdb_t *mdb);
 
-int mdb_insert_metric_id(mdb_t *mdb, metric_id_t id, cdtime_t time, cdtime_t interval,
+int mdb_insert_metric_id(mdb_t *mdb, metric_id_t id, uint64_t time, uint64_t interval,
                                      mdb_value_t value);
 
-int mdb_insert_metric(mdb_t *mdb, const char *metric, const label_set_t *labels,
-                                  cdtime_t time, cdtime_t interval, mdb_value_t value);
+int mdb_insert_metric(mdb_t *mdb, char *metric, label_set_t *labels,
+                                  uint64_t time, uint64_t interval, mdb_value_t value);
 
 int mdb_insert_metric_family(mdb_t *mdb, metric_family_t *fam);
 
@@ -91,23 +125,38 @@ strlist_t *mdb_get_metric_label(mdb_t *mdb, char *metric);
 strlist_t *mdb_get_metric_label_value(mdb_t *mdb, char *metric, char *label);
 
 
-#if 0
-mdb_stmt_t *mdb_query_prepare(mdb_t *mdb, const char *query);
+/* The database as the source of the series of the queries of the language,
+ * see libmql/source.h: mql_eval(mdb_source(mdb), ...). Its lookback and its
+ * timeout are the ones of the database when every query starts. It is valid
+ * until mdb_free. */
+const mql_source_t *mdb_source(mdb_t *mdb);
 
-mdb_query_exec(mdb_t *mdb, const char *query, cdtime_t start, cdtime_t end, cdtime_t step);
+/* Fetch the series that match, with one value: the result of the consolidation
+ * function cf over the points in (time - range, time].
+ * cfarg is the parameter of the consolidation functions that need one.
+ * With range 0 the range is the step, or the interval of the metric if it
+ * is bigger.
+ * The last point before the range is the base of some consolidation functions
+ * (rate, delta ...) when it is less old than lookback at the start of the
+ * range, 0 for no limit.
+ * The bitmap "valid" of every series has the values that have a result.
+ * A regular expression of the matchers must match all the value: it is
+ * compiled with mql_regex_compile, like mql_label_matcher does, and not with
+ * REG_NOSUB, that never matches here (see mql_regex_match). */
+mql_timeseries_set_t *mdb_fetch(mdb_t *mdb, mql_cf_e cf, double cfarg, const metric_match_t *match,
+                                uint64_t range, uint64_t lookback, uint64_t time, uint64_t step);
 
-mdb_query_exec_prepared(mdb_t *mdb, mdb_stmt_t *stmt, cdtime_t start, cdtime_t end, cdtime_t step);
-
-void mdb_stmt_free(mdb_stmt_t *stmt);
-
-int mdb_stmt_dump(mdb_stmt_t *stmt, FILE *stream);
-
-mql_value_t *mql_eval(mql_eval_ctx_t *ctx, mql_node_t *node);
-
-#endif
-
-mdb_series_list_t *mdb_fetch(mdb_t *mdb, const metric_match_t *match, cdtime_t time);
-
-mdb_series_list_t *mdb_fetch_range(mdb_t *mdb, const metric_match_t *match,
-                                   cdtime_t start, cdtime_t end, cdtime_t step);
-
+/* Same as mdb_fetch with one value per step from start to end (both included).
+ * If it returns NULL the reason is left in error (if it is not NULL): ERANGE
+ * if a series has no range (the range, the step and the interval of the
+ * series are 0), ENOMEM if there is no memory or the budget does not have
+ * enough samples, ENOTSUP if the storage cannot be read, EIO if the search
+ * in the indexes fails, ETIMEDOUT if the deadline passes and EINVAL if the
+ * arguments are not valid. A series that cannot be read is an error, it is
+ * never returned without samples.
+ * The budget has the limits of the query: its samples and its deadline. */
+mql_timeseries_set_t *mdb_fetch_range(mdb_t *mdb, struct mql_budget *budget,
+                                      mql_cf_e cf, double cfarg,
+                                      const metric_match_t *match, uint64_t range,
+                                      uint64_t lookback, uint64_t start, uint64_t end,
+                                      uint64_t step, int *error);

@@ -141,17 +141,17 @@ static bool handle_null (__attribute__((unused)) void *ctx)
 }
 
 static const xson_callbacks_t callbacks = {
-    .xson_null        = handle_null,        /* null        = */
-    .xson_boolean     = handle_boolean,     /* boolean     = */
-    .xson_integer     = NULL,               /* integer     = */
-    .xson_double      = handle_double,      /* double      = */
-    .xson_number      = NULL,               /* number      = */
-    .xson_string      = handle_string,      /* string      = */
-    .xson_start_map   = handle_start_map,   /* start map   = */
-    .xson_map_key     = handle_map_key,     /* map key     = */
-    .xson_end_map     = handle_end_map,     /* end map     = */
-    .xson_start_array = handle_start_array, /* start array = */
-    .xson_end_array   = handle_end_array    /* end array   = */
+    .xson_null        = handle_null,
+    .xson_boolean     = handle_boolean,
+    .xson_integer     = NULL,
+    .xson_double      = handle_double,
+    .xson_number      = NULL,
+    .xson_string      = handle_string,
+    .xson_start_map   = handle_start_map,
+    .xson_map_key     = handle_map_key,
+    .xson_end_map     = handle_end_map,
+    .xson_start_array = handle_start_array,
+    .xson_end_array   = handle_end_array
 };
 
 void mdb_series_list_free(mdb_series_list_t *list)
@@ -297,7 +297,7 @@ int mdb_series_list_to_table(mdb_series_list_t *list, table_style_type_t style, 
         status |= table_row_begin(&tbl);
         status |= table_row_cell(&tbl, list->ptr[i].name);
 
-
+        strbuf_reset(&lbuf);
         for (size_t j = 0; j < list->ptr[i].labels.num ; j++) {
             if (j != 0)
                 strbuf_putchar(&lbuf, ',');
@@ -307,7 +307,6 @@ int mdb_series_list_to_table(mdb_series_list_t *list, table_style_type_t style, 
             strbuf_putchar(&lbuf, '"');
         }
         status |= table_row_cell(&tbl, lbuf.ptr);
-        strbuf_reset(&lbuf);
 
         status |= table_row_end(&tbl);
     }

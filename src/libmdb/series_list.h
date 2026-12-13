@@ -5,18 +5,11 @@
 #pragma once
 
 #include "libmetric/label_set.h"
-#include "libmdb/table.h"
-
-typedef struct {
-    int64_t timestamp;
-    double  value;
-} mdb_point_t;
+#include "libutils/table.h"
 
 typedef struct {
     char *name;
     label_set_t labels;
-    size_t num;
-    mdb_point_t points[];
 } mdb_series_t;
 
 typedef struct {

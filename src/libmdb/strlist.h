@@ -6,7 +6,7 @@
 
 #include "libutils/strbuf.h"
 #include "libutils/strlist.h"
-#include "libmdb/table.h"
+#include "libutils/table.h"
 
 strlist_t *mdb_strlist_parse(const char *data, size_t len);
 
