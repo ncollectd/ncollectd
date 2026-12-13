@@ -22,12 +22,20 @@ void metric_match_pair_free(metric_match_pair_t *pair)
         case METRIC_MATCH_OP_EQL:
         case METRIC_MATCH_OP_NEQ:
             free(pair->value.string);
+            for (size_t i = 0; i < pair->list_num; i++)
+                free(pair->list[i].string);
             break;
         case METRIC_MATCH_OP_EQL_REGEX:
         case METRIC_MATCH_OP_NEQ_REGEX:
             if (pair->value.regex != NULL) {
                 regfree(pair->value.regex);
                 free(pair->value.regex);
+            }
+            for (size_t i = 0; i < pair->list_num; i++) {
+                if (pair->list[i].regex != NULL) {
+                    regfree(pair->list[i].regex);
+                    free(pair->list[i].regex);
+                }
             }
             break;
         case METRIC_MATCH_OP_EXISTS:
@@ -36,6 +44,7 @@ void metric_match_pair_free(metric_match_pair_t *pair)
             break;
     }
 
+    free(pair->list);
     free(pair);
 }
 
@@ -49,10 +58,6 @@ metric_match_pair_t *metric_match_pair_alloc(const char *name, metric_match_op_t
         return NULL;
 
     pair->name = strdup(name);
-    if (pair->name == NULL) {
-        free(pair);
-        return NULL;
-    }
     pair->op = op;
 
     switch(op) {
@@ -74,34 +79,20 @@ metric_match_pair_t *metric_match_pair_alloc(const char *name, metric_match_op_t
         }
         break;
     case METRIC_MATCH_OP_EQL_REGEX:
-    case METRIC_MATCH_OP_NEQ_REGEX: {
-        if (value == NULL) {
-            free(pair->name);
-            free(pair);
-            return NULL;
-        }
-        char *anchored = ssnprintf_alloc("^(%s)$", value); // FIXME ¿?
-        if (anchored == NULL) {
-            free(pair->name);
-            free(pair);
-            return NULL;
-        }
+    case METRIC_MATCH_OP_NEQ_REGEX:
         pair->value.regex = calloc(1, sizeof(*(pair->value.regex)));
         if (pair->value.regex == NULL) {
-            free(anchored);
             metric_match_pair_free(pair);
             return NULL;
         }
-        int status = regcomp(pair->value.regex, anchored, REG_EXTENDED|REG_NOSUB);
-        free(anchored);
+        int status = regcomp(pair->value.regex, value, REG_EXTENDED|REG_NOSUB);
         if (status != 0) {
-            free(pair->value.regex);
-            pair->value.regex = NULL;
             metric_match_pair_free(pair);
             return NULL;
         }
-    }   break;
+        break;
     case METRIC_MATCH_OP_EXISTS:
+
         break;
     case METRIC_MATCH_OP_NEXISTS:
         break;
@@ -206,47 +197,43 @@ static int parse_label_value(strbuf_t *buf, const char **inout)
 {
     const char *ptr = *inout;
 
-    if (*ptr != '"')
-        return -1;
+    if (ptr[0] != '"')
+        return EINVAL;
     ptr++;
 
-    while (*ptr != '"') {
-        switch(*ptr) {
-        case '\0':
-        case '\n':
-            return -1;
-            break;
-        case '\\':
-            ptr++;
-            switch(*ptr) {
-            case 'n':
-                strbuf_putchar(buf, '\n');
-                break;
-            case 'r':
-                strbuf_putchar(buf, '\r');
-                break;
-            case 't':
-                strbuf_putchar(buf, '\t');
-                break;
-            case '\\':
-            case '"':
-                strbuf_putchar(buf, *ptr);
-                break;
-            default:
-                return -1;
-                break;
-            }
-            break;
-        default:
-            strbuf_putchar(buf, *ptr);
-            break;
+    while (ptr[0] != '"') {
+        size_t valid_len = strcspn(ptr, "\\\"\n");
+        if (valid_len != 0) {
+            strbuf_printn(buf, ptr, valid_len);
+            ptr += valid_len;
+            continue;
         }
-        ptr++;
+
+        if ((ptr[0] == 0) || (ptr[0] == '\n')) {
+            return EINVAL;
+        }
+
+        assert(ptr[0] == '\\');
+        if (ptr[1] == 0)
+            return EINVAL;
+
+        char tmp[2] = {ptr[1], 0};
+        if (tmp[0] == 'n') {
+            tmp[0] = '\n';
+        } else if (tmp[0] == 'r') {
+            tmp[0] = '\r';
+        } else if (tmp[0] == 't') {
+            tmp[0] = '\t';
+        }
+
+        strbuf_print(buf, tmp);
+
+        ptr += 2;
     }
 
+    assert(ptr[0] == '"');
     ptr++;
     *inout = ptr;
-
     return 0;
 }
 
@@ -256,8 +243,6 @@ int metric_match_unmarshal(metric_match_t *match, char const *str)
     char const *ptr = str;
 
     size_t name_len = metric_valid_len(ptr);
-    if (name_len > METRIC_NAME_MAX_LEN)
-        return EINVAL;
     if (name_len != 0) {
         char name[name_len + 1];
         strncpy(name, ptr, name_len);
@@ -275,21 +260,19 @@ int metric_match_unmarshal(metric_match_t *match, char const *str)
             return status;
 
         /* metric name without labels */
-        if ((*ptr == '\0') || (*ptr == ' '))
+        if ((ptr[0] == '\0') || (ptr[0] == ' '))
             return 0;
     }
 
-    if (*ptr != '{')
+    if (ptr[0] != '{')
         return EINVAL;
 
     strbuf_t value = STRBUF_CREATE;
-    strbuf_resize(&value, 256);
-
-    while ((*ptr == '{') || (*ptr == ',')) {
+    while ((ptr[0] == '{') || (ptr[0] == ',')) {
         ptr++;
 
         size_t key_len = label_valid_name_len(ptr);
-        if ((key_len == 0) || (key_len > METRIC_NAME_MAX_LEN)) {
+        if (key_len == 0) {
             ret = EINVAL;
             break;
         }
@@ -300,19 +283,19 @@ int metric_match_unmarshal(metric_match_t *match, char const *str)
         ptr += key_len;
 
         metric_match_op_t op;
-        if (*ptr == '=') {
+        if (ptr[0] == '=') {
             op = METRIC_MATCH_OP_EQL;
             ptr++;
-            if (*ptr == '~') {
+            if (ptr[0] == '~') {
                 op = METRIC_MATCH_OP_EQL_REGEX;
                 ptr++;
             }
-        } else if (*ptr == '!') {
+        } else if (ptr[0] == '!') {
             ptr++;
-            if (*ptr == '~') {
+            if (ptr[0] == '~') {
                 op = METRIC_MATCH_OP_NEQ_REGEX;
                 ptr++;
-            } else if (*ptr == '=') {
+            } else if (ptr[0] == '=') {
                 op = METRIC_MATCH_OP_NEQ;
                 ptr++;
             } else {
@@ -331,7 +314,12 @@ int metric_match_unmarshal(metric_match_t *match, char const *str)
             break;
         }
 
-        if ((value.ptr == NULL) || (*(value.ptr) == '\0')) {
+        if (value.ptr == NULL) {
+            ret = -1;
+            break;
+        }
+
+        if (value.ptr[0] == '\0') {
             if (op == METRIC_MATCH_OP_EQL) {
                 op = METRIC_MATCH_OP_NEXISTS;
             } else if (op == METRIC_MATCH_OP_NEQ) {
@@ -367,12 +355,12 @@ int metric_match_unmarshal(metric_match_t *match, char const *str)
             }
         }
     }
-
     strbuf_destroy(&value);
+
     if (ret != 0)
         return ret;
 
-    if (*ptr != '}')
+    if (ptr[0] != '}')
         return EINVAL;
 
     return 0;
