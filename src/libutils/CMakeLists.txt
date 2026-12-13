@@ -12,6 +12,7 @@ set(LIBUTILS_SRC avltree.c avltree.h
                  time.c time.h
                  tail.c tail.h
                  strlist.c strlist.h
+                 table.c table.h
                  exclist.c exclist.h
                  htable.c htable.h
                  config.c config.h
