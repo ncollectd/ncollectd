@@ -30,19 +30,17 @@
 \fBcpu-map\fP {
     \fBbind\fP \fIthread-name\fP|/\fIthread-regex\fP/ \fIcpu\fP
 }
-\fBmetric-queue\fP | \fBnotification-queue\fP {
-    \fBmemory\fP {
-        \fBlimit-high\fP \fIhigh\fP
-        \fBlimit-low\fP \fIlow\fP
-    }
-    \fBjournal\fP {
-        \fBpath\fP \fI/path/to/journal\fP
-        \fBchecksum\fP \fItrue|false\fP
-        \fBcompress\fP \fItrue|false\fP
-        \fBretention-size\fP \fIsize\fP
-        \fBretention-time\fP \fIseconds\fP
-        \fBsegment-size\fP \fIbytes\fP
-    }
+\fBmetric-queue\fP | \fBnotification-queue\fP \fBmemory\fP {
+    \fBlimit-high\fP \fIhigh\fP
+    \fBlimit-low\fP \fIlow\fP
+}
+\fBmetric-queue\fP | \fBnotification-queue\fP \fBjournal\fP {
+    \fBpath\fP \fI/path/to/journal\fP
+    \fBmax-size\fP \fIsize\fP
+    \fBmax-age\fP \fIseconds\fP
+    \fBsegment-size\fP \fIsize\fP
+    \fBsync\fP \fInone|periodic|always\fP
+    \fBcompress\fP \fInone|lz4\fP
 }
 \fBcontrol-socket\fP {
     \fBpath\fP \fI/path/to/socket\fP
@@ -461,21 +459,31 @@ saturation of the disk) the queue will grow.
 In order to avoid running into memory issues in such a case, the size
 of the queue is limited.
 .Pp
-The metrics queue is configured in the \fBmetric-queue\fP block and the
-notification queue is configured in the \fBnotification-queue\fP block.
-Both blocks accept the same options.
-A queue is either kept in \fBmemory\fP (the default) or stored on disk in a
-\fBjournal\fP, if both blocks are present the last one is used.
+The metrics queue is configured with \fBmetric-queue\fP and the
+notification queue is configured with \fBnotification-queue\fP.
+Both take as argument the kind of queue, \fBmemory\fP or \fBjournal\fP,
+followed by an optional block with the options of that kind of queue.
+Each of them can only be set once; if it is not set the queue is kept in
+memory with the default limits.
 .Bd -literal
-    metric-queue {
-        memory {
-            limit-high 100000
-            limit-low 80000
-        }
+    metric-queue memory {
+        limit-high 100000
+        limit-low 80000
+    }
+
+    notification-queue journal {
+        path "/var/lib/ncollectd/notifications"
+        max-size 1GiB
+        segment-size 10MiB
     }
 .Ed
+.Pp
+To use the default values the block can be omitted:
+.Bd -literal
+    metric-queue journal
+.Ed
 .Bl -tag -width Ds
-.It \fBmemory\fP
+.It \fBmetric-queue\fP | \fBnotification-queue\fP \fBmemory\fP
 The queue is kept in memory, its content is lost when the daemon stops.
 .Bl -tag -width Ds
 .It \fBlimit-high\fP \fIhigh\fP
@@ -510,34 +518,52 @@ out the values to set \fBlimit-high\fP and \fBlimit-low\fP to: the metrics
 report the length of the queues and \f(CWncollectd_write_queue_dropped\fP and
 \f(CWncollectd_notify_queue_dropped\fP the number of dropped elements.
 .El
-.It \fBjournal\fP
+.It \fBmetric-queue\fP | \fBnotification-queue\fP \fBjournal\fP
 The queue is stored on disk as a journal of segment files, so the elements
 that have not been processed by a plugin are kept if the daemon is restarted.
 The support for the journal is experimental.
+.Pp
+The options that take a \fIsize\fP accept a number of bytes optionally
+followed by a unit: \fBB\fP, \fBkB\fP, \fBMB\fP, \fBGB\fP, \fBTB\fP
+(powers of 1000) or \fBKiB\fP, \fBMiB\fP, \fBGiB\fP, \fBTiB\fP (powers of
+1024), for example \fB10MiB\fP.
 .Bl -tag -width Ds
 .It \fBpath\fP \fI/path/to/journal\fP
 Directory where the journal is stored.
 The default is the directory \fImetrics\fP for the metric queue and the
 directory \fInotifications\fP for the notification queue, inside the default
 base directory.
-.It \fBchecksum\fP \fItrue|false\fP
-Store a checksum with each element written to the journal, which is verified
-when the element is read.
-The default is \fBtrue\fP.
-.It \fBcompress\fP \fItrue|false\fP
-Compress the elements written to the journal.
-This option is accepted but it is currently ignored: the journal is not
-compressed.
-.It \fBretention-size\fP \fIsize\fP
-Limit of the journal size to keep.
-The default is \fB10\fP.
-.It \fBretention-time\fP \fIseconds\fP
-Limit of the age of the data to keep in the journal.
+.It \fBmax-size\fP \fIsize\fP
+Maximum size on disk of the elements pending to be processed by the plugins.
+The default is \fB1GiB\fP.
+This limit is not enforced yet: the journal grows while there is a plugin
+that has not processed its elements.
+.It \fBmax-age\fP \fIseconds\fP
+Maximum age of the elements pending to be processed by the plugins.
 The default is \fB86400\fP seconds.
-.It \fBsegment-size\fP \fIbytes\fP
-Size in bytes of a segment file of the journal, when a segment reaches this
+This limit is not enforced yet.
+.It \fBsegment-size\fP \fIsize\fP
+Size of a segment file of the journal, when a segment reaches this
 size a new one is started.
-The default is \fB10485760\fP (10 MiB).
+A segment is removed when all the plugins have processed its elements.
+It must be greater than zero and less than \fB4GiB\fP,
+the default is \fB10MiB\fP.
+.It \fBsync\fP \fInone|periodic|always\fP
+How the journal is synchronized to disk.
+With \fBalways\fP the position of each plugin in the journal and the metadata
+of the journal are synchronized to disk every time they are written,
+which is slower.
+With \fBnone\fP they are not synchronized explicitly and it is left to the
+operating system.
+\fBperiodic\fP is the default, it currently behaves as \fBnone\fP.
+In all the cases the elements are only synchronized to disk when their
+segment file is closed, so the most recent elements can be lost or processed again after
+a system crash or a power loss.
+.It \fBcompress\fP \fInone|lz4\fP
+Compress the elements written to the journal.
+The default is \fBnone\fP.
+The compression is set when the journal is created, to change it in an
+existing journal the directory of the journal must be removed.
 .El
 .El
 .Ss LOAD PLUGIN

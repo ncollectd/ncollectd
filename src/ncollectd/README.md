@@ -29,19 +29,17 @@ NCOLLECTD.CONF(5) - File Formats Manual
 	cpu-map {
 	    bind thread-name|/thread-regex/ cpu
 	}
-	metric-queue | notification-queue {
-	    memory {
-	        limit-high high
-	        limit-low low
-	    }
-	    journal {
-	        path /path/to/journal
-	        checksum true|false
-	        compress true|false
-	        retention-size size
-	        retention-time seconds
-	        segment-size bytes
-	    }
+	metric-queue | notification-queue memory {
+	    limit-high high
+	    limit-low low
+	}
+	metric-queue | notification-queue journal {
+	    path /path/to/journal
+	    max-size size
+	    max-age seconds
+	    segment-size size
+	    sync none|periodic|always
+	    compress none|lz4
 	}
 	control-socket {
 	    path /path/to/socket
@@ -516,20 +514,29 @@ saturation of the disk) the queue will grow.
 In order to avoid running into memory issues in such a case, the size
 of the queue is limited.
 
-The metrics queue is configured in the **metric-queue** block and the
-notification queue is configured in the **notification-queue** block.
-Both blocks accept the same options.
-A queue is either kept in **memory** (the default) or stored on disk in a
-**journal**, if both blocks are present the last one is used.
+The metrics queue is configured with **metric-queue** and the
+notification queue is configured with **notification-queue**.
+Both take as argument the kind of queue, **memory** or **journal**,
+followed by an optional block with the options of that kind of queue.
+Each of them can only be set once; if it is not set the queue is kept in
+memory with the default limits.
 
-	    metric-queue {
-	        memory {
-	            limit-high 100000
-	            limit-low 80000
-	        }
+	    metric-queue memory {
+	        limit-high 100000
+	        limit-low 80000
+	    }
+	
+	    notification-queue journal {
+	        path "/var/lib/ncollectd/notifications"
+	        max-size 1GiB
+	        segment-size 10MiB
 	    }
 
-**memory**
+To use the default values the block can be omitted:
+
+	    metric-queue journal
+
+**metric-queue** | **notification-queue** **memory**
 
 > The queue is kept in memory, its content is lost when the daemon stops.
 
@@ -567,11 +574,16 @@ A queue is either kept in **memory** (the default) or stored on disk in a
 > > report the length of the queues and ncollectd\_write\_queue\_dropped and
 > > ncollectd\_notify\_queue\_dropped the number of dropped elements.
 
-**journal**
+**metric-queue** | **notification-queue** **journal**
 
 > The queue is stored on disk as a journal of segment files, so the elements
 > that have not been processed by a plugin are kept if the daemon is restarted.
 > The support for the journal is experimental.
+
+> The options that take a *size* accept a number of bytes optionally
+> followed by a unit: **B**, **kB**, **MB**, **GB**, **TB**
+> (powers of 1000) or **KiB**, **MiB**, **GiB**, **TiB** (powers of
+> 1024\), for example **10MiB**.
 
 > **path** */path/to/journal*
 
@@ -580,33 +592,46 @@ A queue is either kept in **memory** (the default) or stored on disk in a
 > > directory *notifications* for the notification queue, inside the default
 > > base directory.
 
-> **checksum** *true|false*
+> **max-size** *size*
 
-> > Store a checksum with each element written to the journal, which is verified
-> > when the element is read.
-> > The default is **true**.
+> > Maximum size on disk of the elements pending to be processed by the plugins.
+> > The default is **1GiB**.
+> > This limit is not enforced yet: the journal grows while there is a plugin
+> > that has not processed its elements.
 
-> **compress** *true|false*
+> **max-age** *seconds*
+
+> > Maximum age of the elements pending to be processed by the plugins.
+> > The default is **86400** seconds.
+> > This limit is not enforced yet.
+
+> **segment-size** *size*
+
+> > Size of a segment file of the journal, when a segment reaches this
+> > size a new one is started.
+> > A segment is removed when all the plugins have processed its elements.
+> > It must be greater than zero and less than **4GiB**,
+> > the default is **10MiB**.
+
+> **sync** *none|periodic|always*
+
+> > How the journal is synchronized to disk.
+> > With **always** the position of each plugin in the journal and the metadata
+> > of the journal are synchronized to disk every time they are written,
+> > which is slower.
+> > With **none** they are not synchronized explicitly and it is left to the
+> > operating system.
+> > **periodic** is the default, it currently behaves as **none**.
+> > In all the cases the elements are only synchronized to disk when their
+> > segment file is closed, so the most recent elements can be lost or processed again after
+> > a system crash or a power loss.
+
+> **compress** *none|lz4*
 
 > > Compress the elements written to the journal.
-> > This option is accepted but it is currently ignored: the journal is not
-> > compressed.
-
-> **retention-size** *size*
-
-> > Limit of the journal size to keep.
-> > The default is **10**.
-
-> **retention-time** *seconds*
-
-> > Limit of the age of the data to keep in the journal.
-> > The default is **86400** seconds.
-
-> **segment-size** *bytes*
-
-> > Size in bytes of a segment file of the journal, when a segment reaches this
-> > size a new one is started.
-> > The default is **10485760** (10 MiB).
+> > The default is **none**.
+> > The compression is set when the journal is created, to change it in an
+> > existing journal the directory of the journal must be removed.
 
 ## LOAD PLUGIN
 

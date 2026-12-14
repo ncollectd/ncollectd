@@ -64,6 +64,13 @@ int cf_util_get_service(const config_item_t *ci, char **ret_string);
 
 int cf_util_get_cdtime(const config_item_t *ci, cdtime_t *ret_value);
 
+/* Assures the config option is a size in bytes and returns it in "ret_value".
+ * The size is a non-negative number optionally followed by a unit:
+ * B, kB, MB, GB, TB (powers of 1000) or KiB, MiB, GiB, TiB (powers of 1024).
+ * The number and the unit can be written together (10MiB), as two arguments
+ * (10 MiB) or as a quoted string ("10MiB"). */
+int cf_util_get_size(const config_item_t *ci, uint64_t *ret_value);
+
 int cf_util_get_label(const config_item_t *ci, label_set_t *labels);
 
 typedef enum {

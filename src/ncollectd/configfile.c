@@ -65,10 +65,16 @@ typedef enum {
     QUEUE_NOTIFICATIONS
 } queue_type_t;
 
-#define QUEUE_METRICS_MEMORY_LIMIT_HIGH       50000
-#define QUEUE_METRICS_MEMORY_LIMIT_LOW        25000
-#define QUEUE_NOTIFICATIONS_MEMORY_LIMIT_HIGH  1000
-#define QUEUE_NOTIFICATIONS_MEMORY_LIMIT_LOW    500
+#define QUEUE_METRICS_MEMORY_LIMIT_HIGH       100000
+#define QUEUE_METRICS_MEMORY_LIMIT_LOW         75000
+#define QUEUE_NOTIFICATIONS_MEMORY_LIMIT_HIGH   1000
+#define QUEUE_NOTIFICATIONS_MEMORY_LIMIT_LOW     500
+
+#define QUEUE_METRICS_JOURNAL_PATH        PKGLOCALSTATEDIR "/metrics"
+#define QUEUE_NOTIFICATIONS_JOURNAL_PATH  PKGLOCALSTATEDIR "/notifications"
+#define QUEUE_JOURNAL_MAX_SIZE            (100ULL*1024*1024)
+#define QUEUE_JOURNAL_MAX_AGE             TIME_T_TO_CDTIME_T(60*60*24)
+#define QUEUE_JOURNAL_SEGMENT_SIZE        (10ULL*1024*1024)
 
 static char **plugin_ctx_names;
 static size_t plugin_ctx_names_num;
@@ -87,10 +93,12 @@ static int dispatch_block_notifications_queue(const config_item_t *ci);
 static cf_callback_t *callback_head;
 
 static cf_map_t cf_value_map[] = {
-    { "plugin-dir",  dispatch_plugindir        },
-    { "load-plugin", NULL                      },
-    { "plugin",      NULL                      },
-    { "label",       dispatch_label            }
+    { "plugin-dir",          dispatch_plugindir                 },
+    { "load-plugin"          NULL                               },
+    { "plugin",              NULL                               },
+    { "label",               dispatch_label                     },
+    { "metric-queue",        dispatch_block_metric_queue        },
+    { "notification-queue",  dispatch_block_notifications_queue }
 };
 static int cf_value_map_num = STATIC_ARRAY_SIZE(cf_value_map);
 
@@ -546,8 +554,8 @@ static int dispatch_block_queue_memory(const config_item_t *ci, queue_type_t typ
             queue->memory.limit_low = value;
             limit_low_set = true;
         } else {
-            ERROR("Unknown memory option '%s' in %s:%d",
-                  child->key, cf_get_file(child), cf_get_lineno(child));
+            ERROR("Unknown option '%s' in '%s memory' block in %s:%d",
+                  child->key, ci->key, cf_get_file(child), cf_get_lineno(child));
             status = -1;
         }
 
@@ -560,12 +568,14 @@ static int dispatch_block_queue_memory(const config_item_t *ci, queue_type_t typ
         return -1;
 
     if (queue->memory.limit_high < 0) {
-        ERROR("queue 'limit-high' must be positive or zero.");
+        ERROR("'limit-high' in '%s memory' block in %s:%d must be positive or zero.",
+              ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
     if (queue->memory.limit_low < 0) {
-        ERROR("queue 'limit-low' must be positive or zero.");
+        ERROR("'limit-low' in '%s memory' block in %s:%d must be positive or zero.",
+              ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
@@ -573,7 +583,55 @@ static int dispatch_block_queue_memory(const config_item_t *ci, queue_type_t typ
         queue->memory.limit_low = queue->memory.limit_high / 2;
 
     if (queue->memory.limit_low > queue->memory.limit_high) {
-        ERROR("queue 'limit-low' must not be larger than 'limit-high'.");
+        ERROR("'limit-low' must not be larger than 'limit-high' in '%s memory' block in %s:%d.",
+              ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    return 0;
+}
+
+static int dispatch_queue_journal_sync(const config_item_t *ci, cf_queue_sync_t *sync)
+{
+    if ((ci->values_num != 1) || (ci->values[0].type != CONFIG_TYPE_STRING)) {
+        ERROR("The '%s' option in %s:%d requires exactly one string argument.",
+              ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    const char *value = ci->values[0].value.string;
+    if (strcasecmp(value, "none") == 0) {
+        *sync = CF_QUEUE_SYNC_NONE;
+    } else if (strcasecmp(value, "periodic") == 0) {
+        *sync = CF_QUEUE_SYNC_PERIODIC;
+    } else if (strcasecmp(value, "always") == 0) {
+        *sync = CF_QUEUE_SYNC_ALWAYS;
+    } else {
+        ERROR("Invalid value '%s' for the '%s' option in %s:%d, "
+              "expected 'none', 'periodic' or 'always'.",
+              value, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    return 0;
+}
+
+static int dispatch_queue_journal_compress(const config_item_t *ci, cf_queue_compress_t *compress)
+{
+    if ((ci->values_num != 1) || (ci->values[0].type != CONFIG_TYPE_STRING)) {
+        ERROR("The '%s' option in %s:%d requires exactly one string argument.",
+              ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    const char *value = ci->values[0].value.string;
+    if (strcasecmp(value, "none") == 0) {
+        *compress = CF_QUEUE_COMPRESS_NONE;
+    } else if (strcasecmp(value, "lz4") == 0) {
+        *compress = CF_QUEUE_COMPRESS_LZ4;
+    } else {
+        ERROR("Invalid value '%s' for the '%s' option in %s:%d, expected 'none' or 'lz4'.",
+              value, ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
@@ -584,31 +642,18 @@ static int dispatch_block_queue_journal(const config_item_t *ci, queue_type_t ty
 {
     queue->type = CF_QUEUE_JOURNAL;
 
-    if (type == QUEUE_METRICS) {
-        free(queue->journal.path);
-        queue->journal.path = strdup(PKGLOCALSTATEDIR "/metrics");
-        if (queue->journal.path == NULL) {
-            ERROR("configfile: strdup failed.");
-            return -1;
-        }
-        queue->journal.checksum = true;
-        queue->journal.compress = 0;
-        queue->journal.retention_size = 10;
-        queue->journal.retention_time = TIME_T_TO_CDTIME_T(60*60*24);
-        queue->journal.segment_size = 1024*1024*10;
-    } else {
-        free(queue->journal.path);
-        queue->journal.path = strdup(PKGLOCALSTATEDIR "/notifications");
-        if (queue->journal.path == NULL) {
-            ERROR("configfile: strdup failed.");
-            return -1;
-        }
-        queue->journal.checksum = true;
-        queue->journal.compress = 0;
-        queue->journal.retention_size = 10;
-        queue->journal.retention_time = TIME_T_TO_CDTIME_T(60*60*24);
-        queue->journal.segment_size = 1024*1024*10;
+    free(queue->journal.path);
+    queue->journal.path = strdup(type == QUEUE_METRICS ? QUEUE_METRICS_JOURNAL_PATH
+                                                       : QUEUE_NOTIFICATIONS_JOURNAL_PATH);
+    if (queue->journal.path == NULL) {
+        ERROR("configfile: strdup failed.");
+        return -1;
     }
+    queue->journal.max_size = QUEUE_JOURNAL_MAX_SIZE;
+    queue->journal.max_age = QUEUE_JOURNAL_MAX_AGE;
+    queue->journal.segment_size = QUEUE_JOURNAL_SEGMENT_SIZE;
+    queue->journal.sync = CF_QUEUE_SYNC_PERIODIC;
+    queue->journal.compress = CF_QUEUE_COMPRESS_NONE;
 
     int status = 0;
     for (int i = 0; i < ci->children_num; ++i) {
@@ -616,23 +661,25 @@ static int dispatch_block_queue_journal(const config_item_t *ci, queue_type_t ty
 
         if (strcasecmp("path", child->key) == 0) {
             status = cf_util_get_string(child, &queue->journal.path);
-        } else if (strcasecmp("checksum", child->key) == 0) {
-            status = cf_util_get_boolean(child, &queue->journal.checksum);
-        } else if (strcasecmp("compress", child->key) == 0) {
-            // FIXME
-        } else if (strcasecmp("retention-size", child->key) == 0) {
-            int value = 0;
-            status = cf_util_get_int(child, &value);
-            queue->journal.retention_size = value;
-        } else if (strcasecmp("retention-time", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &queue->journal.retention_time);
+        } else if (strcasecmp("max-size", child->key) == 0) {
+            status = cf_util_get_size(child, &queue->journal.max_size);
+        } else if (strcasecmp("max-age", child->key) == 0) {
+            status = cf_util_get_cdtime(child, &queue->journal.max_age);
         } else if (strcasecmp("segment-size", child->key) == 0) {
-            int value = 0;
-            status = cf_util_get_int(child, &value);
-            queue->journal.segment_size = value;
+            status = cf_util_get_size(child, &queue->journal.segment_size);
+            if ((status == 0) && ((queue->journal.segment_size == 0) ||
+                                  (queue->journal.segment_size > UINT32_MAX))) {
+                ERROR("The '%s' option in %s:%d must be greater than zero and less than 4GiB.",
+                      child->key, cf_get_file(child), cf_get_lineno(child));
+                status = -1;
+            }
+        } else if (strcasecmp("sync", child->key) == 0) {
+            status = dispatch_queue_journal_sync(child, &queue->journal.sync);
+        } else if (strcasecmp("compress", child->key) == 0) {
+            status = dispatch_queue_journal_compress(child, &queue->journal.compress);
         } else {
-            ERROR("Unknown journal option '%s' in %s:%d",
-                  child->key, cf_get_file(child), cf_get_lineno(child));
+            ERROR("Unknown option '%s' in '%s journal' block in %s:%d",
+                  child->key, ci->key, cf_get_file(child), cf_get_lineno(child));
             status = -1;
         }
 
@@ -648,26 +695,35 @@ static int dispatch_block_queue_journal(const config_item_t *ci, queue_type_t ty
 
 static int dispatch_block_queue(const config_item_t *ci, queue_type_t type, cf_queue_t *queue)
 {
+    if ((ci->values_num != 1) || (ci->values[0].type != CONFIG_TYPE_STRING)) {
+        ERROR("'%s' in %s:%d requires the kind of queue as argument: 'memory' or 'journal'.",
+              ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    if (queue->defined) {
+        ERROR("'%s' in %s:%d is already defined, it can only be set once.",
+              ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    const char *kind = ci->values[0].value.string;
+
     int status = 0;
-    for (int i = 0; i < ci->children_num; ++i) {
-        const config_item_t *child = ci->children + i;
-
-        if (strcasecmp("memory", child->key) == 0) {
-            status = dispatch_block_queue_memory(child, type, queue);
-        } else if (strcasecmp("journal", child->key) == 0) {
-            status = dispatch_block_queue_journal(child, type, queue);
-        } else {
-            ERROR("Unknown http-server option '%s' in %s:%d",
-                  child->key, cf_get_file(child), cf_get_lineno(child));
-            status = -1;
-        }
-
-        if (status != 0)
-            break;
+    if (strcasecmp("memory", kind) == 0) {
+        status = dispatch_block_queue_memory(ci, type, queue);
+    } else if (strcasecmp("journal", kind) == 0) {
+        status = dispatch_block_queue_journal(ci, type, queue);
+    } else {
+        ERROR("Unknown kind of queue '%s' for '%s' in %s:%d, expected 'memory' or 'journal'.",
+              kind, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        status = -1;
     }
 
     if (status != 0)
         return -1;
+
+    queue->defined = true;
 
     return 0;
 }
@@ -1303,10 +1359,12 @@ int cf_config_plugins(config_item_t *conf)
 void global_options_init (void)
 {
     cf_queue_metric.type = CF_QUEUE_MEMORY;
+    cf_queue_metric.defined = false;
     cf_queue_metric.memory.limit_high = QUEUE_METRICS_MEMORY_LIMIT_HIGH;
     cf_queue_metric.memory.limit_low = QUEUE_METRICS_MEMORY_LIMIT_LOW;
 
     cf_queue_notification.type = CF_QUEUE_MEMORY;
+    cf_queue_notification.defined = false;
     cf_queue_notification.memory.limit_high = QUEUE_NOTIFICATIONS_MEMORY_LIMIT_HIGH;
     cf_queue_notification.memory.limit_low = QUEUE_NOTIFICATIONS_MEMORY_LIMIT_LOW;
 }

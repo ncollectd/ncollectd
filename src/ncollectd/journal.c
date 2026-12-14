@@ -2169,6 +2169,23 @@ journal_ctx_t *journal_get_writer(journal_t *j)
         SYS_FAIL(JOURNAL_ERR_META_OPEN);
     }
 
+    /* The metastore of an existing journal keeps the values it was created
+     * with: the safety and the segment size can be changed, the compression
+     * cannot because the messages already written depend on it. */
+    if (ctx->meta->hdr_magic != j->meta.hdr_magic)
+        WARNING("journal '%s': the compression cannot be changed in an existing journal, "
+                "keeping the journal %s.", j->path,
+                IS_COMPRESS_MAGIC(ctx) ? "compressed" : "uncompressed");
+
+    if ((ctx->meta->safety != j->meta.safety) || (ctx->meta->unit_limit != j->meta.unit_limit)) {
+        ctx->meta->safety = j->meta.safety;
+        ctx->meta->unit_limit = j->meta.unit_limit;
+        if (journal_save_metastore(ctx, false) != 0) {
+            ERROR("journal_get_writer call to journal_save_metastore failed");
+            SYS_FAIL(JOURNAL_ERR_CREATE_META);
+        }
+    }
+
 finish:
     pthread_mutex_unlock(&ctx->write_lock);
     if (ctx->last_error == JOURNAL_ERR_SUCCESS)
@@ -2237,41 +2254,56 @@ static int journal_close_checkpoint(journal_ctx_t *ctx)
     return 0;
 }
 
-int journal_config_checksum(journal_t *j, bool checksum)
+int journal_config_compress(journal_t *j, journal_compression_t compress)
 {
-    j->checksum = checksum;
+    /* The compression is part of the header magic, that is stored in the
+     * metastore when the journal is created. */
+    switch (compress) {
+    case JOURNAL_COMPRESSION_NULL:
+        j->meta.hdr_magic = DEFAULT_HDR_MAGIC;
+        break;
+    case JOURNAL_COMPRESSION_LZ4:
+        j->meta.hdr_magic = DEFAULT_HDR_MAGIC_COMPRESSION | JOURNAL_COMPRESSION_LZ4;
+        break;
+    default:
+        return -1;
+    }
 
     return 0;
 }
 
-int journal_config_compress(journal_t *j, bool compress)
+int journal_config_safety(journal_t *j, journal_safety_t safety)
 {
-    j->compress = compress;
+    if ((safety != JOURNAL_UNSAFE) && (safety != JOURNAL_ALMOST_SAFE) && (safety != JOURNAL_SAFE))
+        return -1;
+
+    j->meta.safety = safety;
 
     return 0;
 }
 
-int journal_config_retention_size(journal_t *j, off_t retention_size)
+/* FIXME: max_size and max_age are not enforced yet. */
+int journal_config_max_size(journal_t *j, uint64_t max_size)
 {
-    j->retention_size = retention_size;
+    j->max_size = max_size;
 
     return 0;
 }
 
-int journal_config_retention_time(journal_t *j, cdtime_t retention_time)
+int journal_config_max_age(journal_t *j, cdtime_t max_age)
 {
-    j->retention_time = retention_time;
+    j->max_age = max_age;
+
     return 0;
 }
 
-int journal_config_segment_size(journal_t *j, off_t segment_size)
+int journal_config_segment_size(journal_t *j, uint64_t segment_size)
 {
-    j->segment_size = segment_size;
+    /* The segment size is stored in the metastore as unit_limit. */
+    if ((segment_size == 0) || (segment_size > UINT32_MAX))
+        return -1;
 
-    /* The segment size is stored in the metastore as unit_limit when the
-     * journal is created, existing journals keep their value. */
-    if ((segment_size > 0) && ((uint64_t)segment_size <= UINT32_MAX))
-        j->meta.unit_limit = segment_size;
+    j->meta.unit_limit = segment_size;
 
     return 0;
 }

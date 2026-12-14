@@ -22,19 +22,31 @@ typedef enum {
     CF_QUEUE_JOURNAL
 } cf_queue_type_t;
 
+typedef enum {
+    CF_QUEUE_SYNC_NONE,
+    CF_QUEUE_SYNC_PERIODIC,
+    CF_QUEUE_SYNC_ALWAYS
+} cf_queue_sync_t;
+
+typedef enum {
+    CF_QUEUE_COMPRESS_NONE,
+    CF_QUEUE_COMPRESS_LZ4
+} cf_queue_compress_t;
+
 typedef struct {
     cf_queue_type_t type;
+    bool defined;
     struct {
         long limit_high;
         long limit_low;
     } memory;
     struct {
         char *path;
-        bool checksum;
-        int compress;
-        off_t retention_size;
-        cdtime_t retention_time;
-        off_t segment_size;
+        uint64_t max_size;
+        cdtime_t max_age;
+        uint64_t segment_size;
+        cf_queue_sync_t sync;
+        cf_queue_compress_t compress;
     } journal;
 } cf_queue_t;
 
