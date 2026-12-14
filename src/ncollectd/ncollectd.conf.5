@@ -24,10 +24,13 @@
 \fBlabel\fP \fIkey\fP \fIvalue\fP
 \fBplugin-dir\fP \fI/path/to/plugins\fP
 \fBinclude\fP \fI/path/to/config\fP
+\fBinclude\fP \fI/path/to/config\fP {
+    \fBfilter\fP \fIpattern\fP
+}
 \fBcpu-map\fP {
     \fBbind\fP \fIthread-name\fP|/\fIthread-regex\fP/ \fIcpu\fP
 }
-\fBmetric-queue\fP {
+\fBmetric-queue\fP | \fBnotification-queue\fP {
     \fBmemory\fP {
         \fBlimit-high\fP \fIhigh\fP
         \fBlimit-low\fP \fIlow\fP
@@ -35,24 +38,10 @@
     \fBjournal\fP {
         \fBpath\fP \fI/path/to/journal\fP
         \fBchecksum\fP \fItrue|false\fP
-        \fBcompress\fP
-        \fBretention-size\fP
-        \fBsegment-size\fP
-        \fBretention-time\fP
-    }
-}
-\fBnotification-queue\fP {
-    \fBmemory\fP {
-        \fBlimit-high\fP \fIhigh\fP
-        \fBlimit-low\fP \fIlow\fP
-    }
-    \fBjournal\fP {
-        \fBpath\fP \fI/path/to/journal\fP
-        \fBchecksum\fP \fItrue|false\fP
-        \fBcompress\fP
-        \fBretention-size\fP
-        \fBsegment-size\fP
-        \fBretention-time\fP
+        \fBcompress\fP \fItrue|false\fP
+        \fBretention-size\fP \fIsize\fP
+        \fBretention-time\fP \fIseconds\fP
+        \fBsegment-size\fP \fIbytes\fP
     }
 }
 \fBcontrol-socket\fP {
@@ -78,7 +67,9 @@
     \fBstop\fP
     \fBreturn\fP
     \fBcall\fP \fIfilter-name\fP
-    \fBwrite\fP \fIplugin\fP ...
+    \fBwrite\fP [\fIplugin\fP] ...
+    \fBscale\fP \fIfactor\fP
+    \fBshift\fP \fIoffset\fP
     \fBmetric-rename\fP \fIname\fP
     \fBlabel-set\fP \fIlabel\fP \fIvalue\fP
     \fBlabel-unset\fP \fIlabel\fP
@@ -120,28 +111,95 @@ The most significant option is \fBload-plugin\fP, which controls which
 plugins to load.
 These plugins ultimately define ncollectd's behavior.
 If the \fBauto-load-plugin\fP option has been enabled, the explicit
-\fBload-plugin\fP lines may be omitted for all plugins with a configuration
-block, i. e. \fBplugin\fP block.
+\fBload-plugin\fP lines may be omitted for all plugins with a \fBplugin\fP
+statement or block.
 .Pp
 Each line of the config file contains either an option (a key and a list of
-one or more values) or a block begin with \f(CW{\fP and end with \f(CW}\fP.
+zero or more values) or the begin of a block: a key, a list of zero or more
+values and an opening brace (\f(CW{\fP).
+A block ends with a closing brace (\f(CW}\fP) and contains options and
+other blocks.
+The opening brace may also be placed in the line that follows the key.
 Empty lines and everything after a non-quoted hash-symbol (\f(CW#\fP) are
 ignored.
-\fIKeys\fP are unquoted strings, consisting only of alphanumeric characters
-and the underscore character (\f(CW_\fP) or minus character (\f(CW-\fP).
+.Bl -tag -width Ds
+.It \fBKeys\fP
+are unquoted strings that begin with a letter and consist only of
+alphanumeric characters, the underscore character (\f(CW_\fP) and the minus
+character (\f(CW-\fP).
 Keys are handled case insensitive by \fIncollectd\fP itself and all
 plugins included with it.
-\fIValues\fP can either be an \fIunquoted string\fP, a \fIquoted string\fP
-(enclosed in double-quotes) a \fInumber\fP or a \fIboolean\fP expression.
-\fIUnquoted strings\fP consist of only alphanumeric characters and
-underscores (\f(CW_\fP) and do not need to be quoted.
-\fIQuoted strings\fP are enclosed in double quotes (\f(CW"\fP).
-You can use the backslash character (\f(CW\\\fP) to include double quotes
-as part of the string.
-\fINumbers\fP can be specified in decimal and floating point format
-(using a dot \f(CW.\fP as decimal separator), hexadecimal when using the
-\f(CW0x\fP prefix and octal with a leading zero (\f(CW0\fP).
-\fIBoolean\fP values are either \fBtrue\fP or \fBfalse\fP.
+.It \fBValues\fP
+can either be an \fIunquoted string\fP, a \fIsingle-quoted string\fP,
+a \fIdouble-quoted string\fP, a \fIhere document\fP, an \fIIP and port\fP,
+a \fInumber\fP, a \fIregular expression\fP or a \fIboolean\fP expression.
+.Bl -tag -width Ds
+.It \fBUnquoted strings\fP
+begin with a letter and consist of only alphanumeric characters,
+underscores (\f(CW_\fP) and minus characters (\f(CW-\fP) and do not need to be
+quoted.
+Any other string, for example a path, and the strings that would otherwise
+be read as a boolean must be quoted.
+.It \fBSingle-quoted strings\fP
+are enclosed in single quotes (\f(CW'\fP).
+You can use the backslash character (\f(CW\\\fP) to include single quotes
+as part of the string, no other escape sequence is interpreted.
+.It \fBDouble-quoted strings\fP
+are enclosed in double quotes (\f(CW"\fP).
+The following escape sequences for special characters are allowed:
+.Bl -bullet -offset indent
+.It
+\f(CW\\"\fP double-quote
+.It
+\f(CW\\\\\fP backslash
+.It
+\f(CW\\a\fP bell
+.It
+\f(CW\\b\fP backspace
+.It
+\f(CW\\f\fP form feed
+.It
+\f(CW\\v\fP vertical tab
+.It
+\f(CW\\n\fP linefeed
+.It
+\f(CW\\r\fP carriage return
+.It
+\f(CW\\t\fP horizontal tab
+.It
+\f(CW\\[0-7]{1,3}\fP a character in octal notation
+.It
+\f(CW\\x[0-9A-Fa-f]{1,2}\fP a character in hexadecimal notation
+.El
+.Pp
+A backslash followed by any other character is kept as it is.
+.It \fBHere documents\fP
+are enclosed with three single quotes (\f(CW'''\fP).
+Is a text block that preserve the line breaks, indents, and other whitespace
+within the text.
+No escape sequence is interpreted.
+.It \fBRegular expressions\fP
+are enclosed with slash (\f(CW/\fP).
+You can use the backslash character (\f(CW\\\fP) to include a slash
+as part of the regex.
+The regular expressions are POSIX extended regular expressions, see
+.Xr regex 7 .
+.It \fBIP and port\fP
+IPv4 or IPv6 address optionally followed by a colon (\f(CW:\fP) and
+a port number.
+To add a port to an IPv6 address the address must be enclosed in brackets,
+for example \f(CW[::1]:8080\fP.
+The plugins receive these values as strings.
+.It \fBNumbers\fP
+can be specified in decimal, floating point format
+(using a dot (\f(CW.\fP) as decimal separator and an optional exponent),
+hexadecimal when using the \f(CW0x\fP prefix and octal with a leading zero
+(\f(CW0\fP).
+.It \fBBoolean\fP
+values are either \fBtrue\fP, \fByes\fP or \fBon\fP for true and
+\fBfalse\fP, \fBno\fP or \fBoff\fP for false.
+.El
+.El
 .Pp
 Lines may be wrapped by using \f(CW\\\fP as the last character before
 the newline.
@@ -151,20 +209,38 @@ However, those are treated special in that whitespace at the beginning of
 the following lines will be ignored, which allows for nicely
 indenting the wrapped lines.
 .Pp
-The configuration is read and processed in order, i. e. from top to bottom.o
-So the plugins are loaded in the order listed in this config file.
+The configuration is processed in two steps.
+First all the global options and the \fBfilter\fP, \fBcontrol-socket\fP,
+\fBcpu-map\fP, \fBmetric-queue\fP and \fBnotification-queue\fP blocks are
+read, so their position relative to the plugins does not matter.
+An unknown global option is an error and the daemon will not start.
+Then the \fBload-plugin\fP and \fBplugin\fP statements are processed in
+order, i. e. from top to bottom, so the plugins are loaded in the order listed
+in this config file.
 It is a good idea to load any logging plugins first in order to catch messages
 from plugins during configuration.
 Also, unless \fBauto-load-plugin\fP is enabled, the \fBload-plugin\fP option
 \fImust\fP occur \fIbefore\fP the appropriate \fBplugin\fP block.
+.Pp
+The configuration can be checked with the \fB\-t\fP option of
+.Xr ncollectd 1 .
 .Ss GLOBAL OPTIONS
+The global options take exactly one argument, with the exception of
+\fBlabel\fP.
+If a global option is set more than once the last value is used.
 .Bl -tag -width Ds
 .It \fBbase-dir\fP \fI/path/to/base\fP
 Sets the base directory.
 This is also the working directory for the daemon.
+The directory is created if it does not exist, unless the \fB-B\fP
+command-line option is used.
+The default is set at build time and is shown by \f(CWncollectd -h\fP.
 .It \fBpid-file\fP \fI/path/to/pid\fP
 Sets where to write the PID file to.
 This file is overwritten when it exists and deleted when the program is stopped.
+The file is locked while the daemon is running, so a second daemon using
+the same PID file will refuse to start.
+The PID file is only written when the daemon forks to the background.
 Some init-scripts might override this setting using the \fB-P\fP command-line
 option.
 .It \fBhostname\fP \fIhostname.domain\fP
@@ -172,16 +248,20 @@ Sets the hostname that identifies a host.
 If you omit this setting, the hostname will be determined using the
 .Xr gethostname 2
 system call.
+The hostname is added to all metrics as the label \fBhostname\fP.
 .It \fBfqdn-lookup\fP \fItrue|false\fP
 If \fBhostname\fP is determined automatically this setting controls whether
 or not the daemon should try to figure out the "fully qualified domain name",
 FQDN.
 This is done using a lookup of the name returned by \f(CWgethostname\fP.
+If the lookup fails the daemon will not start.
 This option is enabled by default.
 .It \fBinterval\fP \fIseconds\fP
 Configures the interval in which to query the read plugins.
 Obviously smaller values lead to a higher system load produced by ncollectd,
 while higher values lead to more coarse statistics.
+The value may have decimals.
+The default value is \fB10\fP seconds.
 .It \fBread-threads\fP \fIthreads\fP
 Number of threads to start for reading plugins.
 The default value is \fB5\fP, but you may want to increase this if you have
@@ -189,55 +269,30 @@ more than five plugins that take a long time to read.
 Mostly those are plugins that do network-IO.
 Setting this to a value higher than the number of registered read callbacks
 is not recommended.
-.It \fBwrite-queue-limit-high\fP \fIhigh\fP
-.It \fBwrite-queue-limit-low\fP \fIlow\fP
-Metrics are read by the \fIread threads\fP and then put into a queue to be
-handled by the \fIwrite plugin's thread\fP.
-If one of the \fIwrite plugins\fP is slow (e.g. network timeouts, I/O
-saturation of the disk) this queue will grow.
-In order to avoid running into memory issues in such a case, you can limit
-the size of this queue.
-.Pp
-By default, there is no limit and memory may grow indefinitely.
-.Pp
-You can set the limits using \fBwrite-queue-limit-high\fP and
-\fBwrite-queue-limit-low\fP.
-Each of them takes a numerical argument which is the number of metrics in the
-queue.
-If there are \fIhigh num\fP metrics in the queue, any new metrics \fIwill\fP be
-dropped.
-If there are less than \fIlow num\fP metrics in the queue, all new metrics
-\fIwill\fP be enqueued.
-If the number of metrics currently in the queue is between \fIlow num\fP and
-\fIhigh num\fP, the metric is dropped with a probability that is
-proportional to the number of metrics in the queue (i. e. it increases linearly
-until it reaches 100%.)
-.Pp
-If \fBwrite-queue-limit-high\fP is set to non-zero and
-\fBwrite-queue-limit-low\fP is unset, the latter will default to half of
-\fBwrite-queue-limit-high\fP.
-.Pp
-If you do not want to randomly drop values when the queue size is between
-\fIlow num\fP and \fIhigh num\fP, set \fBwrite-queue-limit-high\fP and
-\fBwrite-queue-limit-low\fP to the same value.
-.Pp
-Enabling the \fBcollect-internal-stats\fP option is of great help to figure
-out the values to set \fBwrite-queue-limit-high\fP and
-\fBwrite-queue-limit-low\fP to.
 .It \fBauto-load-plugin\fP \fItrue|false\fP
 When set to \fBfalse\fP (the default), each plugin needs to be loaded
-explicitly, using the \fBload-plugin\fP statement documented above.
-If a \fBplugin\fP block is encountered and no configuration
-handling callback for this plugin has been registered, a warning is logged
-and the block is ignored.
+explicitly, using the \fBload-plugin\fP statement documented below.
+If a \fBplugin\fP statement or block is encountered and the plugin has not
+been loaded an error is logged and the daemon will not start.
 .Pp
 When set to \fBtrue\fP, explicit \fBload-plugin\fP statements are not required.
-Each \fBplugin\fP block acts as if it was immediately preceded by a
-\fBload-plugin\fP statement. \fBload-plugin\fP statements are still required
-for plugins that don't provide any configuration, e.g. the \fIload plugin\fP.
+Each \fBplugin\fP statement or block acts as if it was immediately preceded
+by a \fBload-plugin\fP statement.
+For the plugins that don't need any configuration, e.g. the \fIload plugin\fP,
+a \fBplugin\fP statement without a block is enough:
+.Bd -literal
+    plugin load
+.Ed
+.Pp
+\fBload-plugin\fP statements are still required to set the \fBload-plugin\fP
+options of a plugin.
 .It \fBcollect-internal-stats\fP \fItrue|false\fP
 When set to \fItrue\fP, various statistics about the \fBncollectd\fP daemon
-will be collected.
+will be collected as metrics with the \f(CWncollectd_\fP prefix: the uptime of
+the daemon, the number of metrics and notifications dispatched, the length of
+the queues and the number of dropped elements, the size of the cache, and for
+each read, write and notification plugin the number of calls, the failures
+and the time and CPU used.
 Defaults to \fIfalse\fP.
 .It \fBpre-cache-filter\fP \fIpre-cache\fP
 .It \fBpost-cache-filter\fP \fIpost-cache\fP
@@ -245,34 +300,61 @@ Configure the name of the \fBpre-cache-filter\fP and the
 \fBpost-cache-filter\fP.
 The argument is the name of a \fIfilter\fP that should be executed before
 and/or after the values have been added to the cache.
+The default names are \fBpre-cache\fP and \fBpost-cache\fP: if a global filter
+with one of these names is defined it is used without the need to set
+these options.
 Please see \fBFILTER CONFIGURATION\fP below on information on filters and
 how these setting change the daemon's behavior.
 .It \fBmax-read-interval\fP \fIseconds\fP
 A read plugin doubles the interval between queries after each failed attempt
-to get data.
+to get data, and restores it after the first successful read.
 This options limits the maximum value of the interval.
+The interval is never less than the interval configured for the plugin.
 The default value is \fB86400\fP.
 .It \fBnormalize-interval\fP \fItrue|false\fP
-When set to \fBtrue\fP will normalize the time in which collect metrics as
-a multiple of the interval.
+When set to \fBtrue\fP the time at which the metrics are collected is
+aligned to a multiple of the interval, for example with an interval of
+10 seconds the plugins are read at the seconds 0, 10, 20, etc. of each minute.
 The default value is \fBfalse\fP.
 .It \fBproc-path\fP \fI/path/to/proc\fP
+Only for Linux.
+Set the path to the \fBproc\fP filesystem to \fI/path/to/proc\fP.
+Useful if you run ncollectd inside a container and you want to access
+to the host \fBproc\fP filesystem.
+The default value is \f(CW/proc\fP.
 .It \fBsys-path\fP \fI/path/to/sys\fP
-.It \fBcpu-map\fP
-.Bl -tag -width Ds
-.It \fBbind\fP \fIthread-name\fP|/\fIthread-regex\fP/ \fIcpu\fP
-Bind a thread to a specific cpu.
-.El
-.It \fBcontrol-socket\fP
-.Bl -tag -width Ds
-.It \fBpath\fP \fI/path/to/socket\fP
-.It \fBgroup\fP \fIgroup-name\fP
-.It \fBperms\fP \fIperms-octal\fP
-.It \fBsocket\fP \fItrue|false\fP
-.El
+Only for Linux.
+Set the path to the \fBsys\fP filesystem to \fI/path/to/sys\fP.
+Useful if you run ncollectd inside a container and you want to access
+to the host \fBsys\fP filesystem.
+The default value is \f(CW/sys\fP.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
+Append the label \fIkey\fP=\fIvalue\fP to all metrics.
+The option can be repeated to set several labels.
+If a metric already has a label with the same \fIkey\fP, the label of the
+metric is kept.
 .It \fBplugin-dir\fP \fI/path/to/plugins\fP
 Path to the plugins (shared objects) of ncollectd.
+The default is set at build time and is shown by \f(CWncollectd -h\fP.
+.It \fBcpu-map\fP
+Binds threads of the daemon to a CPU.
+This is only available in the systems that support setting the CPU affinity
+of a thread.
+.Bl -tag -width Ds
+.It \fBbind\fP \fIthread-name\fP|/\fIthread-regex\fP/ \fIcpu\fP
+Bind the threads whose name is \fIthread-name\fP or matches the regular
+expression \fIthread-regex\fP to the cpu number \fIcpu\fP.
+The first \fBbind\fP that matches the thread name is used.
+The read threads are named \f(CWreader#N\fP, where \fIN\fP is the number of
+the thread starting from 0, and the threads of the write and notification
+plugins have the name of the plugin instance.
+.Bd -literal
+    cpu-map {
+        bind /^reader#/ 0
+        bind "write_http/influx" 1
+    }
+.Ed
+.El
 .It \fBinclude\fP \fI/path/to/config\fP
 If \fI/path/to/config\fP points to a file, includes that file.
 If \fI/path/to/config\fP points to a directory, recursively includes all files
@@ -308,23 +390,164 @@ function).
 Thus, you can e. g. use numbered prefixes to specify the order in which the
 files are loaded.
 .Pp
-To prevent loops and shooting yourself in the foot in interesting ways the
-nesting is limited to a depth of 8 levels, which should be sufficient for
-most uses.
-Since symlinks are followed it is still possible to crash the daemon
-by looping symlinks.
-In our opinion significant stupidity should result in an appropriate amount
-of pain.
+The files and directories whose name starts with a dot (\f(CW.\fP) are
+skipped when a directory is included.
+.Pp
+To prevent loops the nesting is limited to a depth of 8 levels, counting
+both the nested \fBinclude\fP statements and the subdirectories, which should
+be sufficient for most uses.
+If a file cannot be read or parsed the daemon will not start.
 .Pp
 It is no problem to have a block like \f(CWplugin foo\fP in more than one
-file, but you cannot include files from within blocks.
+file, but you cannot include files from within blocks: \fBinclude\fP is only
+allowed at the top level of a config file.
+.El
+.Ss CONTROL SOCKET
+The \fBcontrol-socket\fP block creates a UNIX domain socket that serves a
+small HTTP API (\fI/api/v1/...\fP), which is used by
+.Xr ncollectdctl 1
+to query and control the daemon.
+If there is no \fBcontrol-socket\fP block in the configuration the socket
+is not created.
+If the socket cannot be created a warning is logged and the daemon continues
+without it.
+.Pp
+The API has no authentication of its own: access control relies only on the
+file system permissions of the socket.
+Any process that can connect to the socket can list the known series and
+plugins, query the last values of the metrics, and can inject metrics
+(\fI/api/v1/write\fP) and notifications
+(\fI/api/v1/notification\fP), which are dispatched to all write and
+notification plugins (including plugins that execute programs).
+Restrict \fBgroup\fP and \fBperms\fP to trusted users only.
+Query strings in the request path are not supported.
+.Bl -tag -width Ds
+.It \fBpath\fP \fI/path/to/socket\fP
+Sets the path to the socket file which is to be created.
+The default is set at build time, usually
+\fI/var/run/ncollectd-unixsock\fP.
+.It \fBgroup\fP \fIgroup-name\fP
+If running as root change the group of the UNIX-socket after it has been
+created.
+Defaults to \fBncollectd\fP.
+.It \fBperms\fP \fIperms-octal\fP
+Change the file permissions of the UNIX-socket after it has been created.
+The permissions must be given as a numeric, octal value as you would pass to
+.Xr chmod 1 .
+Defaults to \fB0770\fP.
+.It \fBdelete\fP \fItrue|false\fP
+If set to \fItrue\fP, delete the socket file before calling
+.Xr bind 2 ,
+if a file with the given name already exists.
+If \fIncollectd\fP crashes, a socket file may be left over,
+preventing the daemon from opening a new socket when restarted.
+Since this is potentially dangerous, this defaults to \fIfalse\fP.
+.El
+.Ss QUEUES
+Metrics are read by the \fIread threads\fP, pass through the filters and are
+then put into the metric queue.
+Each instance of a \fIwrite plugin\fP has its own thread, that takes the
+metrics from the queue and hands them to the plugin.
+.Pp
+This is the same for notifications; once they are generated, they are put
+into the notification queue to be handled by the thread of each instance
+of a \fInotification plugin\fP.
+.Pp
+The queue is shared by all the plugins and each plugin has its own position
+in it, an element is removed from the queue when all the plugins have
+processed it.
+If one of the \fIwrite plugins\fP is slow (e.g. network timeouts, I/O
+saturation of the disk) the queue will grow.
+In order to avoid running into memory issues in such a case, the size
+of the queue is limited.
+.Pp
+The metrics queue is configured in the \fBmetric-queue\fP block and the
+notification queue is configured in the \fBnotification-queue\fP block.
+Both blocks accept the same options.
+A queue is either kept in \fBmemory\fP (the default) or stored on disk in a
+\fBjournal\fP, if both blocks are present the last one is used.
+.Bd -literal
+    metric-queue {
+        memory {
+            limit-high 100000
+            limit-low 80000
+        }
+    }
+.Ed
+.Bl -tag -width Ds
+.It \fBmemory\fP
+The queue is kept in memory, its content is lost when the daemon stops.
+.Bl -tag -width Ds
+.It \fBlimit-high\fP \fIhigh\fP
+.It \fBlimit-low\fP \fIlow\fP
+You can set the limits using \fBlimit-high\fP and \fBlimit-low\fP.
+Each of them takes a numerical argument which is a number of elements in
+the queue: an element of the metric queue is a group of metrics of the same
+metric family dispatched together by a plugin, and an element of the
+notification queue is a notification.
+.Pp
+The limits are applied to the plugin with more pending elements, i. e. the
+slowest one.
+When this plugin has more than \fIhigh\fP pending elements, elements chosen
+at random among its pending ones are dropped until the limit is met.
+The newest \fIlow\fP elements of the queue are never dropped, so the plugins
+that never have more than \fIlow\fP pending elements do not lose data,
+regardless of what the other plugins do.
+The dropped elements are lost for all the plugins that have not processed
+them yet.
+.Pp
+If \fBlimit-high\fP is set to zero the size of the queue is not limited.
+If \fBlimit-low\fP is not set, it will default to half of \fBlimit-high\fP.
+\fBlimit-low\fP cannot be greater than \fBlimit-high\fP.
+.Pp
+The default values for the metric queue are \fB50000\fP for \fBlimit-high\fP
+and \fB25000\fP for \fBlimit-low\fP.
+For the notification queue the defaults are \fB1000\fP and \fB500\fP.
+.Pp
+Enabling the \fBcollect-internal-stats\fP option is of great help to figure
+out the values to set \fBlimit-high\fP and \fBlimit-low\fP to: the metrics
+\f(CWncollectd_write_queue_length\fP and \f(CWncollectd_notify_queue_length\fP
+report the length of the queues and \f(CWncollectd_write_queue_dropped\fP and
+\f(CWncollectd_notify_queue_dropped\fP the number of dropped elements.
+.El
+.It \fBjournal\fP
+The queue is stored on disk as a journal of segment files, so the elements
+that have not been processed by a plugin are kept if the daemon is restarted.
+The support for the journal is experimental.
+.Bl -tag -width Ds
+.It \fBpath\fP \fI/path/to/journal\fP
+Directory where the journal is stored.
+The default is the directory \fImetrics\fP for the metric queue and the
+directory \fInotifications\fP for the notification queue, inside the default
+base directory.
+.It \fBchecksum\fP \fItrue|false\fP
+Store a checksum with each element written to the journal, which is verified
+when the element is read.
+The default is \fBtrue\fP.
+.It \fBcompress\fP \fItrue|false\fP
+Compress the elements written to the journal.
+This option is accepted but it is currently ignored: the journal is not
+compressed.
+.It \fBretention-size\fP \fIsize\fP
+Limit of the journal size to keep.
+The default is \fB10\fP.
+.It \fBretention-time\fP \fIseconds\fP
+Limit of the age of the data to keep in the journal.
+The default is \fB86400\fP seconds.
+.It \fBsegment-size\fP \fIbytes\fP
+Size in bytes of a segment file of the journal, when a segment reaches this
+size a new one is started.
+The default is \fB10485760\fP (10 MiB).
+.El
 .El
 .Ss LOAD PLUGIN
 .Bl -tag -width Ds
 .It \fBload-plugin\fP \fIplugin-name\fP
-Loads the plugin \fIplugin-name\fP.
+Loads the plugin \fIplugin-name\fP from the file \fIplugin-name\fP.so
+in the directory set with \fBplugin-dir\fP.
 This is required to load plugins, unless the \fBauto-load-plugin\fP option
-is enabled (see below).
+is enabled (see above).
+If the plugin cannot be loaded the daemon will not start.
 .Pp
 Only the first \fBload-plugin\fP statement or block for a given plugin name has
 any effect.
@@ -356,12 +579,13 @@ The following options are valid inside \fBload-plugin\fP blocks:
 .It \fBinterval\fP \fIseconds\fP
 Sets a plugin-specific interval for collecting metrics.
 This overrides the global \fBinterval\fP setting.
-If a plugin provides its own support for specifying an interval, that setting
+If a plugin provides its own support for specifying an interval, usually an
+\fBinterval\fP option inside its \fBinstance\fP blocks, that setting
 will take precedence.
 .It \fBnormalize-interval\fP \fItrue|false\fP
-When set to \fBtrue\fP will normalize the time in which collect metrics as
-a multiple of the interval for this plugin.
-The default value is \fBfalse\fP.
+When set to \fBtrue\fP the time at which the metrics of this plugin are
+collected is aligned to a multiple of its interval.
+The default is the value of the global \fBnormalize-interval\fP option.
 .It \fBglobals\fP \fItrue|false\fP
 If enabled, ncollectd will export all global symbols of the plugin (and of all
 libraries loaded as dependencies of the plugin) and, thus, makes those symbols
@@ -370,7 +594,7 @@ that is supported by your system.
 .Pp
 This is useful (or possibly even required), e.g., when loading a plugin that
 embeds some scripting language into the daemon (e.g. the \fIPerl\fP and
-\fIPython plugins\fP).
+\fIPython plugins\fP) or a library that loads its own plugins.
 Scripting languages usually provide means to load extensions written in C.
 Those extensions require symbols provided by the interpreter, which is loaded
 as a dependency of the respective ncollectd plugin.
@@ -381,80 +605,240 @@ or
 ) for details.
 .Pp
 By default, this is disabled.
-As a special exception, if the plugin name is either \f(CWperl\fP or
-\f(CWpython\fP, the default is changed to enabled in order to keep
-the average user from ever having to deal with this low level linking stuff.
+As a special exception, if the plugin name is \f(CWperl\fP,
+\f(CWpython\fP, \f(CWlua\fP or \f(CWjavascript\fP, it is always enabled in
+order to keep the average user from ever having to deal with this low level
+linking stuff.
 .El
 .El
 .Ss PLUGIN OPTIONS
 Some plugins may register own options.
-These options must be enclosed in a \fBplugin\fP section.
+These options must be enclosed in a \fBplugin\fP block:
+.Bd -literal
+    plugin \fIplugin-name\fP {
+        ...
+    }
+.Ed
+.Pp
 Which options exist depends on the plugin used.
+The \fBplugin\fP block of a plugin can appear more than once, each block is
+handed to the plugin in order.
+A \fBplugin\fP block with options for a plugin that does not accept any
+configuration is an error.
+.Pp
+Many plugins are configured with one or more \fBinstance\fP blocks, one
+for each thing to monitor (a server, a database, etc.) or destination to
+write to.
+The name of the plugin and the name of the instance, joined by a slash
+(\f(CWplugin/instance\fP), identify the instance in the daemon: it is the name
+to use in the \fBwrite\fP statement of a filter or in the \fBcpu-map\fP block.
+These blocks usually accept the options \fBinterval\fP, to set the interval
+of the instance, \fBlabel\fP, to add a label to the metrics of the instance,
+and \fBfilter\fP, to set a local filter (see \fBFILTER CONFIGURATION\fP
+below).
+.Pp
 Some plugins require external configuration, too.
 The \fBapache plugin\fP, for example, required \f(CWmod_status\fP to be
 configured in the webserver you're going to collect data from.
-These plugins are listed below as well, even if they don't require any
-configuration within ncollectd's configuration file.
 .Pp
-A list of all plugins and a short summary for each plugin can be found in the
-F<README> file shipped with the sourcecode and hopefully binary packets as
-well.
+A list of all plugins and a short summary for each plugin can be found in
+.Xr ncollectd-plugins 5
+man page.
+Each plugin has a man page with the description of the configuration
+options and examples, the name of the man page of each plugin follows
+the schema: \fIncollectd-PLUGIN_NAME\fP(5).
 .Ss FILTER CONFIGURATION
+Filters allow to modify, drop or route the metrics after they have been
+dispatched by a read plugin and before they are handed to the write plugins.
+A filter is a list of statements that are executed in order for each metric.
+.Pp
+There are two type of filters \fBglobal\fP and \fBlocal\fP:
+.Bl -tag -width Ds
+.It \fBglobal\fP
+The global filters are defined outside the plugin configuration and
+must have a name.
+If there are several \fBfilter\fP blocks with the same name, their statements
+are appended in the order in which they are read.
+These filters are used for the pre-cache and post-cache filters, and
+can be called from other global filters with the \fBcall\fP statement.
+.Pp
 After the values are passed from the "read" plugins to the dispatch functions,
-the pre-cache chain is run first.
+the pre-cache filter is run first.
 The values are added to the internal cache afterwards.
-The post-cache chain is run after the values have been added to the cache.
+The post-cache filter is run after the values have been added to the cache.
 So why is it such a huge deal if filters are run before or after the
 values have been added to this cache?
 .Pp
 Filters that change the metric should be executed before the metrics are added
 to the cache, so that the name in the cache matches the name that is used in
 the "write" plugins.
-If you change the identifier after the value list has been added to the cache,
+If you change the metric name or labels after it has been added to the cache,
 this may easily lead to confusion, but it's not forbidden of course.
+.Pp
+The post-cache filter decides to which write plugins the metrics are sent.
+If there is no post-cache filter the metrics are sent to all the write
+plugins.
+If a post-cache filter is defined the metrics are \fIonly\fP sent to the write
+plugins with the \fBwrite\fP statement: a metric that reaches the end of the
+post-cache filter without being written is discarded.
+.It \fBlocal\fP
+The local filters are defined inside the plugin configuration, when
+the \fBfilter\fP option is supported in the plugin configuration, and
+does not have a name.
+A local filter is only applied to the metrics dispatched by the plugin, or
+the plugin instance, where it is defined, and it is run before the pre-cache
+filter.
+The \fBcall\fP and \fBwrite\fP statements are forbidden inside this filters.
+.El
+.Pp
+For example, the following configuration removes a label from all the
+metrics, does not store the metrics of the loop devices and sends the
+metrics of the \fBcpu\fP plugin only to one of the write plugins:
+.Bd -literal
+    filter pre-cache {
+        label-unset "instance"
+        if '{__name__=~"^system_disk_",device=~"^loop"}' {
+            drop
+        }
+    }
+    filter post-cache {
+        if '{__name__=~"^system_cpu_"}' {
+            write "write_http/local"
+            stop
+        }
+        write
+    }
+.Ed
+.Pp
+In the \fIname\fP of \fBmetric-rename\fP, the \fIvalue\fP of \fBlabel-set\fP,
+the \fIlabel-to\fP of \fBlabel-rename\fP and the \fIreplace\fP string of the
+substitution statements the strings can include references to the label values
+with \f(CW${\fP\fIlabel-key\fP\f(CW}\fP, or to the metric name
+with \f(CW${__name__}\fP.
+If the label does not exist the reference is replaced by an empty string.
+Inside a substitution or a match statement the sub-expressions of the regular
+expression can be referenced with \f(CW$1\fP to \f(CW$9\fP, or
+\f(CW${1}\fP to \f(CW${9}\fP.
+Use \f(CW$$\fP to include a dollar sign.
+.Pp
+The \fImatch\fP argument of the conditional statements is a string with a
+metric selector: an optional metric name followed by an optional list of
+label matchers enclosed in braces and separated by commas.
+A label matcher is a label name, an operator and a double-quoted value.
+The operators are \f(CW=\fP (equal), \f(CW!=\fP (not equal), \f(CW=~\fP (matches
+the regular expression) and \f(CW!~\fP (does not match the regular expression).
+An empty value matches the metrics that do not have the label, i. e.
+\f(CWlabel=""\fP is true if the label does not exist and \f(CWlabel!=""\fP is
+true if the label exists.
+The metric name given before the braces must be equal to the name of the
+metric, to match the name with a regular expression use the special label
+\f(CW__name__\fP inside the braces.
+As the selector contains double quotes it is easier to write it as a
+single-quoted string:
+.Bd -literal
+    if 'system_cpu_usage_seconds{cpu="0",state!="idle"}' {
+        ...
+    }
+.Ed
+.Pp
+The statements allowed inside a filter block are:
 .Bl -tag -width Ds
 .It \fBdrop\fP
 The drop statement causes the metric to be dropped and all processing to be
 stopped immediately.
 .It \fBstop\fP
-The stop statement causes all processing of the metric to be stopped
-immediately.
+The stop statement causes the processing of the filter to be stopped
+immediately, including the filters that called this filter.
+The metric is not dropped: it continues to the next step of the processing.
 .It \fBreturn\fP
 Causes processing in the current filter to be aborted, but processing of the
 value generally will continue.
 This means that if the \fIfilter\fP was called via \fBcall\fP, the next filter
-statement after the jump will be executed.
+statement after the \fBcall\fP will be executed.
 If the filter was not called by another filter, control will be returned to the
 daemon.
 .It \fBcall\fP \fIfilter-name\fP
+Only for \fBglobal\fP filter.
 The \fBcall\fP statement can be used to "call" another filter, i. e.
 process the metric with another filter.
 When the called filter finishes, usually the next statement after the call
 is executed.
+The called filter must be defined before the filter that calls it.
+The calls can be nested up to 16 levels.
 .It \fBwrite\fP [\fIplugin\fP] ...
+Only for \fBglobal\fP filter.
 Sends the metric to "write" plugins.
+Without arguments the metric is sent to all the write plugins.
 Can be specified the name of the write plugin to which the data should be sent.
 The name of the write plugin may be given multiple times to send the data to
 more than one write plugin.
 If the plugin supports multiple instances, the plugin's instance(s) must also
-be specified.
+be specified, as \fIplugin\fP/\fIinstance\fP.
+The processing of the filter continues after the \fBwrite\fP statement.
+.It \fBscale\fP \fIfactor\fP
+Multiply the value of the metric by the number \fIfactor\fP.
+Only applies to metrics of type gauge, counter or unknown.
+.It \fBshift\fP \fIoffset\fP
+Add the number \fIoffset\fP to the value of the metric.
+Only applies to metrics of type gauge or unknown.
 .It \fBmetric-rename\fP \fIname\fP
+Change the metric name to \fIname\fP.
+The renamed metric is moved to a metric family with the new name and the
+same type.
 .It \fBlabel-set\fP \fIlabel\fP \fIvalue\fP
+Set the label \fIlabel\fP=\fIvalue\fP in the metric.
+If the label key exists it will be overwritten.
 .It \fBlabel-unset\fP \fIlabel\fP
+Remove the label with the key \fIlabel\fP in the metric if it exists.
 .It \fBlabel-rename\fP \fIlabel-from\fP \fIlabel-to\fP
+If the label key \fIlabel-from\fP exists in the metric it will be
+renamed to \fIlabel-to\fP.
 .It \fBlabel-allow\fP [\fIlabel\fP|\fI/regex/\fP] ...
+Only allow labels in the metric that match the list of labels or regex,
+the other labels will be removed.
 .It \fBlabel-ignore\fP [\fIlabel\fP|\fI/regex/\fP]  ...
+Remove labels in the metric that match the list of labels or regex.
 .It \fBmetric-sub\fP \fI/regex/\fP \fIreplace\fP
+The first matching substring of the regular expression \fI/regex/\fP in the
+metric name will be replaced for string \fIreplace\fP.
 .It \fBmetric-gsub\fP \fI/regex/\fP \fIreplace\fP
+For each substring matching of the regular expression \fI/regex/\fP in the
+metric name will be replaced for string \fIreplace\fP.
 .It \fBlabel-sub\fP \fI/regex/\fP \fIreplace\fP
+For each label key of the metric, the first matching substring of \fI/regex/\fP
+will be replaced for string \fIreplace\fP.
 .It \fBlabel-gsub\fP \fI/regex/\fP \fIreplace\fP
+For each label key of the metric, all matching substrings of \fI/regex/\fP
+will be replaced for string \fIreplace\fP.
 .It \fBlabel-value-sub\fP \fIlabel\fP \fI/regex/\fP \fIreplace\fP
+If label with key \fIlabel\fP exists in the metric the first matching substring
+of the regular expression \fI/regex/\fP in the label value will be replaced
+for string \fIreplace\fP.
 .It \fBlabel-value-gsub\fP \fIlabel\fP \fI/regex/\fP \fIreplace\fP
+If label with key \fIlabel\fP exists in the metric, all matching substrings
+of the regular expression \fI/regex/\fP in the label value will be replaced
+for string \fIreplace\fP.
 .It \fBif\fP \fImatch\fP
+If the metric matches the metric selector \fImatch\fP the following block
+will be executed.
 .It \fBunless\fP \fImatch\fP
+If the metric does not match the metric selector \fImatch\fP the following
+block will be executed.
 .It \fBelif\fP \fImatch\fP
+Requires that the previous statement be \fBif\fP or \fBunless\fP.
+If none of the previous conditions was true and the metric matches the metric
+selector \fImatch\fP the following block will be executed.
 .It \fBelse\fP
+Requires that the previous statement be \fBif\fP, \fBunless\fP or \fBelif\fP.
+If none of the previous \fBif\fP, \fBunless\fP or \fBelif\fP conditions was
+true the following block will be executed.
 .It \fBmetric-match\fP \fI/regex/\fP
+If the metric name matches the \fI/regex/\fP, the following block will
+be executed.
+Each matching sub-expressions in the \fI/regex/\fP may be referenced
+by its position: $1, $2, and so on.
+.Pp
+The statements allowed in this block are:
 .Bl -tag -width Ds
 .It \fBmetric-rename\fP \fIname\fP
 .It \fBlabel-set\fP \fIlabel\fP \fIvalue\fP
@@ -462,6 +846,12 @@ be specified.
 .It \fBlabel-rename\fP \fIlabel-from\fP \fIlabel-to\fP
 .El
 .It \fBlabel-value-match\fP \fIlabel\fP \fI/regex/\fP
+If the metric has a label with the key \fIlabel\fP and the value matches the
+\fI/regex/\fP, the following block will be executed.
+Each matching sub-expressions in the \fI/regex/\fP may be referenced
+by its position: $1, $2, and so on.
+.Pp
+The statements allowed in this block are:
 .Bl -tag -width Ds
 .It \fBmetric-rename\fP \fIname\fP
 .It \fBlabel-set\fP \fIlabel\fP \fIvalue\fP
@@ -470,11 +860,50 @@ be specified.
 .El
 .El
 .Ss INCLUDE AND EXCLUDE LISTS
-\fBInclude/Exclude lists\fP are a generic framework to either ignore some metrics or report
-specific metrics only.
+\fBInclude/Exclude lists\fP are a generic framework to either ignore some
+values or report specific values only.
+They are used by many plugins to select, for example, the devices,
+interfaces or mount points to collect.
 .Bl -tag -width Ds
 .It \fBselect\fP [\fIincl|include|excl|exclude\fP] \fIstring\fP
 .It \fBselect\fP [\fIincl|include|excl|exclude\fP] \fI/regex/\fP
+The \fBselect\fP is a configuration key supported by the plugin, like:
+\fBdevice\fP, \fBmount-point\fP or \fBfs-type\fP.
+If \fIincl|include|excl|exclude\fP is not specified it will be \fIinclude\fP.
+The selector can appear multiple times for the same key.
+A \fIstring\fP must be equal to the whole value, while a \fI/regex/\fP can
+match any part of the value unless it is anchored.
+.Bl -tag -width Ds
+.It \fIincl|include\fP
+Include the value that match the \fIstring\fP or \fI/regex/\fP.
+The short form \fIinc\fP is also accepted.
+.It \fIexcl|exclude\fP
+Exclude the value that match the \fIstring\fP or \fI/regex/\fP.
+The short form \fIex\fP is also accepted.
 .El
+.El
+.Pp
+If there are no rules all the values are selected.
+.Pp
+If there are only include rules and no exclude rules the selector will match
+if at least one of the includes match.
+.Pp
+If there are only exclude rules and no include rules the selector will fail
+if any of the exclude rules match.
+.Pp
+If there are include and exclude rules the selector will match if at least one
+of the include rules match and none of the exclude rules match.
+.Pp
+For example, to collect all the disks whose name starts with \f(CWsd\fP,
+except \f(CWsda\fP:
+.Bd -literal
+    plugin disk {
+        disk include /^sd/
+        disk exclude "sda"
+    }
+.Ed
 .Sh "SEE ALSO"
-.Xr ncollectd 1
+.Xr ncollectd 1 ,
+.Xr ncollectdctl 1 ,
+.Xr ncollectd-plugins 5 ,
+.Xr regex 7
