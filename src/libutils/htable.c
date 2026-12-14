@@ -10,9 +10,11 @@ void htable_destroy(htable_t *ht, htable_free_cb free_cb, void *arg)
     if (ht == NULL)
         return;
 
-    for (size_t n=0; n < ht->size; n++) {
-        if (ht->tbl[n].data != NULL)
-            free_cb(ht->tbl[n].data, arg);
+    if (free_cb != NULL) {
+        for (size_t n=0; n < ht->size; n++) {
+            if (ht->tbl[n].data != NULL)
+                free_cb(ht->tbl[n].data, arg);
+        }
     }
 
     free(ht->tbl);
@@ -124,4 +126,3 @@ void *htable_find(htable_t *ht, htable_hash_t hash, const void *cmp_data, htable
 
     return NULL;
 }
-

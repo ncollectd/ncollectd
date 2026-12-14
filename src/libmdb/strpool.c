@@ -22,6 +22,19 @@ static int strpool_cmp(const void *a, const void *b)
     return strcmp(((const strpool_ref_t *)a)->str, ((const strpool_ref_t *)b)->str);
 }
 
+static void htable_strpool_free(void *strpool_ref, __attribute__((unused)) void *data)
+{
+    strpool_ref_t *ref = strpool_ref;
+
+    if (ref == NULL)
+        return;
+
+    if (ref->count > 0)
+        return;
+
+    free(ref);   
+}
+
 strpool_t *strpool_alloc(size_t size)
 {
     strpool_t *strpool = calloc(1, sizeof(*strpool));
@@ -37,7 +50,7 @@ strpool_t *strpool_alloc(size_t size)
 
 void strpool_free(strpool_t *strpool)
 {
-    htable_destroy(&strpool->table, NULL, NULL);
+    htable_destroy(&strpool->table, htablehtable__strpool_free, NULL);
     free(strpool);
 }
 
@@ -71,21 +84,20 @@ strpool_ref_t *strpool_ref(strpool_t *strpool, const char *str)
     return ref;
 }
 
-void strpool_unref(strpool_t *strpool, strpool_ref_t *ref)
+void strpool_unref(__attribute__((unused)) strpool_t *strpool, strpool_ref_t *ref)
 {
     if (ref == NULL)
         return;
 
     ref->count--;
+#if 0
     if (ref->count > 0)
         return;
 
-    (void)strpool;
-//    htable_hash_t hash = htable_hash(str, HTABLE_HASH_INIT);
-    // FIXME
-//  strpool_ref_t *str_ref = htable_remove(&strpool->table, hash, str, strpool_cmp);
-//    if (str_ref == NULL)
-//        return;
+    strpool_ref_t *str_ref = htable_remove(&strpool->table, hash, str, strpool_cmp);
+    if (str_ref == NULL)
+        return;
 
     free(ref);
+#endif
 }
