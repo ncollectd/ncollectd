@@ -1,0 +1,8 @@
+ncollectd is a small daemon which collects system information periodically
+and provides mechanisms to monitor and store the values in a variety of
+ways. It reads the statistics of the system and of many network services
+through plugins and sends the metrics to several destinations.
+
+Since the daemon does not need to start up every time it wants to update
+the values it is very fast and easy on the system, and the statistics are
+very fine grained: they are read every 10 seconds by default.
