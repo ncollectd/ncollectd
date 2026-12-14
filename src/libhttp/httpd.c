@@ -605,7 +605,7 @@ int httpd_open_unix_socket(httpd_listen_t *httpd_listen, char const *file, int b
         if ((status != 0) && (errno != ENOENT)) {
             WARNING("Deleting socket file \"%s\" failed: %s", sa.sun_path, STRERRNO);
         } else if (status == 0) {
-            INFO("Successfully deleted socket file \"%s\".", sa.sun_path);
+            DEBUG("Successfully deleted socket file \"%s\".", sa.sun_path);
         }
     }
 
