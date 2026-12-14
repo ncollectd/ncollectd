@@ -94,7 +94,7 @@ static cf_callback_t *callback_head;
 
 static cf_map_t cf_value_map[] = {
     { "plugin-dir",          dispatch_plugindir                 },
-    { "load-plugin"          NULL                               },
+    { "load-plugin",         NULL                               },
     { "plugin",              NULL                               },
     { "label",               dispatch_label                     },
     { "metric-queue",        dispatch_block_metric_queue        },
