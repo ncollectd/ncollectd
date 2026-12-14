@@ -9,7 +9,7 @@
 #include "plugin.h"
 #include "libutils/common.h"
 #include "libutils/time.h"
-#include "libutils/exclist.h"
+#include "libutils/avltree.h"
 
 #ifdef HAVE_SYS_IOCTL_H
 #include <sys/ioctl.h>
@@ -25,13 +25,62 @@
 #endif
 
 typedef struct {
+    char *key;
+    char *name;
+    metric_type_t type;
+    char *help;
+    char *unit;
+    label_set_t labels;
+} interface_map_t;
+
+typedef struct {
     char *device;
-    exclist_t gauge;
+    bool mapped_only;
+    c_avl_tree_t *map;
     plugin_filter_t *filter;
 } interface_t;
 
 static interface_t *interfaces;
 static size_t interfaces_num;
+
+static void interface_map_free(interface_map_t *map)
+{
+    if (map == NULL)
+        return;
+
+    free(map->key);
+    free(map->name);
+    free(map->help);
+    free(map->unit);
+    label_set_reset(&map->labels);
+
+    free(map);
+}
+
+static void interface_reset(interface_t *iface)
+{
+    if (iface == NULL)
+        return;
+
+    free(iface->device);
+    iface->device = NULL;
+
+    if (iface->map != NULL) {
+        while (true) {
+            char *key;
+            interface_map_t *map;
+            int status = c_avl_pick(iface->map, (void *)&key, (void *)&map);
+            if (status != 0)
+                break;
+            interface_map_free(map);
+        }
+        c_avl_destroy(iface->map);
+        iface->map = NULL;
+    }
+
+    plugin_filter_free(iface->filter);
+    iface->filter = NULL;
+}
 
 static void ethstat_submit_value(interface_t *interface, const char *name, uint64_t value,
                                                          cdtime_t ts)
@@ -61,16 +110,13 @@ static void ethstat_submit_value(interface_t *interface, const char *name, uint6
     if (n == prefix_len)
         return;
 
-    bool is_gauge = (exclist_size(&interface->gauge) > 0) &&
-                    exclist_match(&interface->gauge, name);
-
     metric_family_t fam = {
         .name = fam_name,
-        .type = is_gauge ? METRIC_TYPE_GAUGE : METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_COUNTER,
     };
 
-    metric_family_append(&fam, is_gauge ? VALUE_GAUGE((double)value) : VALUE_COUNTER(value),
-                         NULL, &LABEL_PAIR_CONST("device", interface->device), NULL);
+    metric_family_append(&fam, VALUE_COUNTER(value), NULL,
+                         &LABEL_PAIR_CONST("device", interface->device), NULL);
 
     plugin_dispatch_metric_family_filtered(&fam, interface->filter, ts);
 }
@@ -164,8 +210,36 @@ static int ethstat_read_interface(interface_t *interface)
             continue;
 
         PLUGIN_DEBUG("device = '%s': %s = %" PRIu64, interface->device, stat_name,
-                                                     (uint64_t)stats->data[i]);
-        ethstat_submit_value(interface, stat_name, (uint64_t)stats->data[i], ts);
+                                                (uint64_t)stats->data[i]);
+
+        interface_map_t *map = NULL;
+        status = c_avl_get(interface->map, stat_name, (void *)&map);
+        if (status == 0) {
+            if (map != NULL) {
+                metric_family_t fam = {
+                    .name = map->name,
+                    .type = map->type,
+                    .help = map->help,
+                    .unit = map->unit
+                };
+
+                value_t value = {0};
+                if (fam.type == METRIC_TYPE_GAUGE) {
+                    value = VALUE_GAUGE(stats->data[i]);
+                } if (fam.type == METRIC_TYPE_COUNTER) {
+                    value = VALUE_COUNTER(stats->data[i]);
+                }
+
+                metric_family_append(&fam, value, &map->labels,
+                                     &LABEL_PAIR_CONST("device", interface->device), NULL);
+
+                plugin_dispatch_metric_family_filtered(&fam, interface->filter, ts);
+            }
+        } else {
+            if (!interface->mapped_only)
+                ethstat_submit_value(interface, stat_name, (uint64_t)stats->data[i], ts);
+        }
+
     }
 
     close(fd);
@@ -183,6 +257,63 @@ static int ethstat_read(void)
     return 0;
 }
 
+static int ethstat_config_interface_map(const config_item_t *ci, interface_t *iface)
+{
+    interface_map_t *map = calloc(1, sizeof(*map));
+    if (map == NULL)
+        return -1;
+
+    int status = cf_util_get_string(ci, &map->key);
+    if (status != 0)
+        return status;
+
+    map->type = METRIC_TYPE_COUNTER;
+
+    for (int i = 0; i < ci->children_num; i++) {
+        config_item_t *child = ci->children + i;
+
+        if (strcasecmp("metric", child->key) == 0) {
+            status = cf_util_get_string(child, &map->name);
+        } else if (strcasecmp("type", child->key) == 0) {
+            int allow = CONFIG_METRIC_GAUGE | CONFIG_METRIC_COUNTER;
+            status = cf_util_get_metric_type(child, allow, &map->type);
+        } else if (strcasecmp("help", child->key) == 0) {
+            status = cf_util_get_string(child, &map->help);
+        } else if (strcasecmp("unit", child->key) == 0) {
+            status = cf_util_get_string(child, &map->unit);
+        } else if (strcasecmp("label", child->key) == 0) {
+            status = cf_util_get_label(child, &map->labels);
+        } else {
+            PLUGIN_ERROR("The configuration option '%s' in %s:%d is not allowed here.",
+                         child->key, cf_get_file(child), cf_get_lineno(child));
+            status = -1;
+        }
+
+        if (status != 0)
+            break;
+    }
+
+    if (status != 0) {
+        interface_map_free(map);
+        return -1;
+    }
+
+    if (map->name == NULL) {
+        PLUGIN_ERROR("Missing metric name.");
+        interface_map_free(map);
+        return -1;
+    }
+
+    status = c_avl_insert(iface->map, map->key, map);
+    if (unlikely(status != 0)) {
+        PLUGIN_ERROR("avl_insert failed.");
+        interface_map_free(map);
+        return -1;
+    }
+
+    return 0;
+}
+
 static int ethstat_config_interface(const config_item_t *ci)
 {
     interface_t *tmp = realloc(interfaces, sizeof(*interfaces) * (interfaces_num + 1));
@@ -191,8 +322,11 @@ static int ethstat_config_interface(const config_item_t *ci)
     interfaces = tmp;
     interface_t *interface = &interfaces[interfaces_num];
     interface->device = NULL;
-    interface->gauge = (exclist_t){0};
     interface->filter = NULL;
+    interface->mapped_only = false;
+    interface->map = c_avl_create((int (*)(const void *, const void *))strcmp);
+    if (interface->map == NULL)
+        return -1;
 
     int status = cf_util_get_string(ci, &interface->device);
     if (status != 0)
@@ -201,8 +335,10 @@ static int ethstat_config_interface(const config_item_t *ci)
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
-        if (strcasecmp("gauge", child->key) == 0) {
-            status = cf_util_exclist(child, &interface->gauge);
+        if (strcasecmp("map", child->key) == 0) {
+            status = ethstat_config_interface_map(child, interface);
+        } else if (strcasecmp("mapped-only", child->key) == 0) {
+            status = cf_util_get_boolean(child, &interface->mapped_only);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &interface->filter);
         } else {
@@ -216,9 +352,7 @@ static int ethstat_config_interface(const config_item_t *ci)
     }
 
     if (status != 0) {
-        free(interface->device);
-        exclist_reset(&interface->gauge);
-        plugin_filter_free(interface->filter);
+        interface_reset(interface);
         return -1;
     }
 
@@ -257,9 +391,7 @@ static int ethstat_shutdown(void)
         return 0;
 
     for (size_t i = 0; i < interfaces_num; i++) {
-        free(interfaces[i].device);
-        exclist_reset(&interfaces[i].gauge);
-        plugin_filter_free(interfaces[i].filter);
+        interface_reset(&interfaces[i]);
     }
 
     free(interfaces);
