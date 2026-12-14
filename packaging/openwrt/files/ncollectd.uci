@@ -1,0 +1,51 @@
+config globals 'globals'
+	# Use a hand written ncollectd.conf(5) instead of this file.
+	#option alt_config_file '/etc/ncollectd.conf'
+	option interval '10'
+	#option hostname 'router'
+	#option fqdn_lookup '0'
+	#option base_dir '/var/lib/ncollectd'
+	#option read_threads '2'
+	#option write_threads '1'
+	#option write_queue_limit_high '10000'
+	#option write_queue_limit_low '8000'
+	#option collect_internal_stats '0'
+	#option socket_file '/var/run/ncollectd-unixsock'
+	#list label 'site=home'
+	#list include '/etc/ncollectd.d/*.conf'
+
+# A 'plugin' section loads the plugin with the same name when it is enabled
+# and its ncollectd-mod-<name> package is installed. The lines of the
+# 'line' list are copied into the block of the plugin, see the manual page
+# of each plugin (ncollectd-<name>(5)) for its options.
+
+config plugin 'log_file'
+	option enable '1'
+	list line 'log-level info'
+	list line 'file STDOUT'
+	list line 'format text "!all" message severity'
+
+config plugin 'cpu'
+	option enable '1'
+
+config plugin 'interface'
+	option enable '1'
+
+config plugin 'load'
+	option enable '1'
+
+config plugin 'memory'
+	option enable '1'
+
+#config plugin 'ping'
+#	option enable '0'
+#	list line 'host "192.0.2.1"'
+
+#config plugin 'write_http'
+#	option enable '0'
+#	list line 'instance "remote" {'
+#	list line '    url "https://metrics.example.org/write"'
+#	list line '}'
+
+#config plugin 'write_exporter'
+#	option enable '0'
