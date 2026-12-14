@@ -50,7 +50,7 @@ strpool_t *strpool_alloc(size_t size)
 
 void strpool_free(strpool_t *strpool)
 {
-    htable_destroy(&strpool->table, htablehtable__strpool_free, NULL);
+    htable_destroy(&strpool->table, htable_strpool_free, NULL);
     free(strpool);
 }
 
