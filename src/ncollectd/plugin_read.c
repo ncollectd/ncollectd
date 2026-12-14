@@ -54,6 +54,9 @@ typedef struct read_func_s read_func_t;
 #ifndef DEFAULT_MAX_READ_INTERVAL
 #define DEFAULT_MAX_READ_INTERVAL TIME_T_TO_CDTIME_T_STATIC(86400)
 #endif
+
+#define DEFAULT_READ_THREADS 5
+
 static c_heap_t *read_heap;
 static llist_t *read_list;
 static atomic_int read_loop = 1;
@@ -616,15 +619,7 @@ int plugin_init_read(void)
 
     /* Start read-threads */
     if (read_heap != NULL) {
-        const char *rt = global_option_get("read-threads");
-        char *endptr = NULL;
-        errno = 0;
-        long num = (rt != NULL) ? strtol(rt, &endptr, 10) : 5;
-        if ((rt != NULL) && ((errno != 0) || (endptr == rt) || (*endptr != '\0') ||
-                             ((num <= 0) && (num != -1)))) {
-            ERROR("Invalid value '%s' for 'read-threads', using 5.", rt);
-            num = 5;
-        }
+        long num = global_option_get_long("read-threads", DEFAULT_READ_THREADS);
         if (num != -1)
             start_read_threads((size_t)num);
     }
