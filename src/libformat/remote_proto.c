@@ -68,7 +68,8 @@ static size_t remote_labels_merge(buf_t *buf, int field, char *metric, char *met
             if ((pair == NULL) || (strcmp("__name__", pair->name) != 0))
                 continue;
         } else {
-            len += remote_label_pair(buf, field, pair->name, pair->value, NULL, status);
+            if (pair != NULL)
+                len += remote_label_pair(buf, field, pair->name, pair->value, NULL, status);
         }
 
         if (pair == pair1)

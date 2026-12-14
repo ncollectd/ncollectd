@@ -3592,6 +3592,8 @@ int run_container_cardinality(const run_container_t *run);
 /* Card > 0?, see run_container_empty for the reverse */
 static inline bool run_container_nonzero_cardinality(
     const run_container_t *run) {
+    if (run == NULL)
+        return false;
     return run->n_runs > 0;  // runs never empty
 }
 

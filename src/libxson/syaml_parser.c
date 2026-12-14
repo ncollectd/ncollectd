@@ -192,7 +192,10 @@ static json_status_t block_push(syaml_parser_t *hand, unsigned char type, int in
             return status;
     } else {
         /* the new block is the value that the parent block was waiting for */
-        block_top(hand)->state = SYAML_BLOCK_GOT_VAL;
+        syaml_block_t *block = block_top(hand);
+        if (block == NULL)
+            return parse_error(hand, "internal error: block top is NULL");
+        block->state = SYAML_BLOCK_GOT_VAL;
     }
 
     if (type == SYAML_BLOCK_MAP) {
@@ -226,6 +229,8 @@ static json_status_t block_push(syaml_parser_t *hand, unsigned char type, int in
 static json_status_t block_pop(syaml_parser_t *hand)
 {
     syaml_block_t *block = block_top(hand);
+    if (block == NULL)
+        return parse_error(hand, "internal error: block top is NULL");
 
     if (block->state == SYAML_BLOCK_NEED_VAL) {
         /* a key or a sequence entry without value */
@@ -312,6 +317,8 @@ static json_status_t parse_key(syaml_parser_t *hand, const unsigned char *buf, s
         return status;
 
     block = block_top(hand);
+    if (block == NULL)
+        return parse_error(hand, "internal error: block top is NULL");
 
     if (hand->callbacks && hand->callbacks->xson_map_key) {
         _CC_CHK(hand->callbacks->xson_map_key(hand->ctx, (const char *)buf, buf_len));
@@ -355,7 +362,11 @@ static json_status_t parse_seq_entry(syaml_parser_t *hand)
     if (status != JSON_STATUS_OK)
         return status;
 
-    block_top(hand)->state = SYAML_BLOCK_NEED_VAL;
+    block = block_top(hand);
+    if (block == NULL)
+        return parse_error(hand, "internal error: block top is NULL");
+    block->state = SYAML_BLOCK_NEED_VAL;
+
     return JSON_STATUS_OK;
 }
 
@@ -364,6 +375,8 @@ static json_status_t value_begin(syaml_parser_t *hand)
 {
     int col = (int)hand->scanner.tok_col;
     syaml_block_t *block = block_top(hand);
+    if (block == NULL)
+        return parse_error(hand, "internal error: block top is NULL");
 
     if (hand->state == SYAML_PARSER_STATE_DOCUMENT_END)
         return parse_error(hand, "expected '---' after the document end marker");

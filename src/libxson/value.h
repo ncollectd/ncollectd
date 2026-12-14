@@ -210,11 +210,17 @@ static inline bool xson_value_is_false(xson_value_t *val)
 
 static inline bool xson_value_is_array(xson_value_t *val)
 {
+    if (val == NULL)
+        return false;
+
     return val->type == XSON_TYPE_ARRAY;
 }
 
 static inline bool xson_value_is_object(xson_value_t *val)
 {
+    if (val == NULL)
+        return false;
+
     return val->type == XSON_TYPE_OBJECT;
 }
 
