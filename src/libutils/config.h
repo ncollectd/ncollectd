@@ -16,7 +16,7 @@ static inline char *cf_get_file(const config_item_t *ci)
 
 static inline int cf_get_lineno(const config_item_t *ci)
 {
-    return ci->lineno - 1;
+    return ci->lineno;
 }
 
 /* Assures the config option is a string, duplicates it and returns the copy in
