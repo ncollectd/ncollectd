@@ -1,0 +1,29 @@
+#!/sbin/openrc-run
+# Distributed under the terms of the GNU General Public License v2
+
+: "${NCOLLECTD_CONFIG:=/etc/ncollectd.conf}"
+
+command="/usr/sbin/ncollectd"
+pidfile="/run/ncollectd.pid"
+command_args="-C ${NCOLLECTD_CONFIG} -P ${pidfile} ${NCOLLECTD_ARGS}"
+required_files="${NCOLLECTD_CONFIG}"
+retry="${NCOLLECTD_TERMTIMEOUT:-TERM/25/KILL/5}"
+extra_commands="configtest"
+description_configtest="Check the syntax of the configuration file"
+
+depend() {
+	need localmount
+	use net logger dns
+	after firewall
+}
+
+configtest() {
+	ebegin "Checking ${NCOLLECTD_CONFIG}"
+	"${command}" -t -C "${NCOLLECTD_CONFIG}" >/dev/null
+	eend $? "The configuration file is not valid"
+}
+
+start_pre() {
+	checkpath --directory --mode 0755 /var/lib/ncollectd
+	configtest
+}
