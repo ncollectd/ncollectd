@@ -1,0 +1,10 @@
+# /etc/conf.d/ncollectd: configuration of /etc/init.d/ncollectd
+
+# Configuration file of the daemon.
+#NCOLLECTD_CONFIG="/etc/ncollectd.conf"
+
+# Additional command line options, see ncollectd(1).
+#NCOLLECTD_ARGS=""
+
+# How long to wait for the daemon to flush its queues before killing it.
+#NCOLLECTD_TERMTIMEOUT="TERM/25/KILL/5"

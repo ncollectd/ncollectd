@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>info@ncollectd.org</email>
+		<name>ncollectd</name>
+	</maintainer>
+	<longdescription lang="en">
+		ncollectd is a small daemon which collects system information
+		periodically and provides mechanisms to monitor and store the values
+		in a variety of ways.
+	</longdescription>
+	<use>
+		<flag name="amqp">Build the write_amqp plugin (<pkg>net-libs/rabbitmq-c</pkg>)</flag>
+		<flag name="btrfs">Build the btrfs plugin</flag>
+		<flag name="curl">Build the plugins that query HTTP endpoints: apache, ats, bind, docker, haproxy, http, jolokia, nginx, nginx_vts, podman, redfish, scraper, squid and write_http</flag>
+		<flag name="dns">Build the dns plugin (<pkg>net-dns/c-ares</pkg>)</flag>
+		<flag name="ipmi">Build the ipmi plugin (<pkg>sys-libs/openipmi</pkg>)</flag>
+		<flag name="iptables">Build the iptables plugin</flag>
+		<flag name="kafka">Build the kafka and write_kafka plugins</flag>
+		<flag name="ldap">Build the ds389, ldap and openldap plugins</flag>
+		<flag name="lm-sensors">Build the sensors plugin</flag>
+		<flag name="lua">Build the lua plugin, which embeds a Lua interpreter</flag>
+		<flag name="modbus">Build the modbus plugin</flag>
+		<flag name="mongodb">Build the mongodb and write_mongodb plugins</flag>
+		<flag name="mqtt">Build the mosquitto and write_mqtt plugins</flag>
+		<flag name="mssql">Build the mssql plugin (<pkg>dev-db/freetds</pkg>)</flag>
+		<flag name="mysql">Build the mysql and proxysql plugins</flag>
+		<flag name="nftables">Build the nftables plugin</flag>
+		<flag name="nut">Build the nut plugin</flag>
+		<flag name="odbc">Build the odbc plugin</flag>
+		<flag name="pcap">Build the pcap plugin</flag>
+		<flag name="perl">Build the perl plugin, which embeds a Perl interpreter</flag>
+		<flag name="postgres">Build the pgbouncer, pgpool, postgresql and write_postgresql plugins</flag>
+		<flag name="exporter">Build the write_exporter plugin (<pkg>net-libs/libmicrohttpd</pkg>)</flag>
+		<flag name="python">Build the python plugin, which embeds a Python interpreter</flag>
+		<flag name="redis">Build the redis and write_redis plugins</flag>
+		<flag name="sigrok">Build the sigrok plugin</flag>
+		<flag name="smart">Build the smart plugin (<pkg>dev-libs/libatasmart</pkg>)</flag>
+		<flag name="smtp">Build the notify_email plugin (<pkg>net-libs/libesmtp</pkg>)</flag>
+		<flag name="snmp">Build the snmp and notify_snmp plugins</flag>
+		<flag name="systemd">Build the certmonger, journal, log_systemd, logind, sssd and systemd plugins</flag>
+		<flag name="udev">Build the mmc plugin and resolve device names in the disk plugin</flag>
+		<flag name="varnish">Build the varnish plugin</flag>
+		<flag name="virt">Build the virt plugin (<pkg>app-emulation/libvirt</pkg>)</flag>
+		<flag name="xml">Build the match_xpath plugin, needed by bind and virt too</flag>
+	</use>
+	<upstream>
+		<bugs-to>https://github.com/ncollectd/ncollectd/issues</bugs-to>
+		<remote-id type="github">ncollectd/ncollectd</remote-id>
+	</upstream>
+</pkgmetadata>

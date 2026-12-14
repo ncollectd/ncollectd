@@ -1,0 +1,15 @@
+[Unit]
+Description=Statistics collection and monitoring daemon
+Documentation=man:ncollectd(1) man:ncollectd.conf(5)
+After=local-fs.target network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/ncollectd.conf
+
+[Service]
+Type=notify
+ExecStartPre=/usr/sbin/ncollectd -t
+ExecStart=/usr/sbin/ncollectd
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
