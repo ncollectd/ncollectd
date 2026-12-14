@@ -9,7 +9,14 @@ NCOLLECTD-ETHSTAT(5) - File Formats Manual
 	load-plugin ethstat
 	plugin ethstat {
 	    interface name {
-	        gauge [incl|include|excl|exclude] stat-name
+	        mapped-only true|false
+	        map stat-name {
+	            metric metric-name
+	            type gauge|counter
+	            help help
+	            units units
+	            label key value
+	        }
 	        filter {
 	            ...
 	        }
@@ -27,15 +34,40 @@ The plugin supports the following options:
 **interface** *name*
 
 > Collect statistical information about interface *name*.
-> All the statistics are reported as counters unless selected with the
-> **gauge** option.
+> All the statistics are reported as counters unless configure with the
+> **map** option and **type** *gauge*.
 
-> **gauge** \[*incl|include|excl|exclude*] *stat-name*
+> **mapped-only** *true|false*
 
-> > Report the statistics whose driver name match *stat-name* as gauges
-> > instead of counters.
-> > *stat-name* can be a string or a regular expression.
-> > This option can be given multiple times.
+> > When set to true, only metrics in the map list will be collected,
+> > all other metrics will be ignored. Defaults to *false*.
+
+> **map** *stat-name*
+
+> > Map the ethtool stat name to a metric.
+> > By default will submit values as counter and the name of the metric
+> > as reported by the driver prefixed by system\_ethstat\_.
+
+> > **metric** *metric-name*
+
+> > > Set the metric name
+
+> > **type** *gauge|counter*
+
+> > > The **type** that's used for this stat value.
+
+> > **help** *help*
+
+> > > Set the help text for the metric.
+
+> > **units** *units*
+
+> > > Set the units text for the metric.
+
+> > **label** *key* *value*
+
+> > > Append the label *key*=*value* to the submitting metrics.
+> > > Can appear multiple times in the map block.
 
 > **filter**
 

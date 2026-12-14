@@ -10,7 +10,14 @@
 \fBload-plugin\fP ethstat
 \fBplugin\fP ethstat {
     \fBinterface\fP \fIname\fP {
-        \fBgauge\fP [\fIincl|include|excl|exclude\fP] \fIstat-name\fP
+        \fBmapped-only\fP \fItrue|false\fP
+        \fBmap\fP \fIstat-name\fP {
+            \fBmetric\fP \fImetric-name\fP
+            \fBtype\fP \fIgauge|counter\fP
+            \fBhelp\fP \fIhelp\fP
+            \fBunits\fP \fIunits\fP
+            \fBlabel\fP \fIkey\fP \fIvalue\fP
+        }
         \fBfilter\fP {
             ...
         }
@@ -26,14 +33,29 @@ The plugin supports the following options:
 .Bl -tag -width Ds
 .It \fBinterface\fP \fIname\fP
 Collect statistical information about interface \fIname\fP.
-All the statistics are reported as counters unless selected with the
-\fBgauge\fP option.
+All the statistics are reported as counters unless configure with the
+\fBmap\fP option and \fPtype\fP \fIgauge\fP.
 .Bl -tag -width Ds
-.It \fBgauge\fP [\fIincl|include|excl|exclude\fP] \fIstat-name\fP
-Report the statistics whose driver name match \fIstat-name\fP as gauges
-instead of counters.
-\fIstat-name\fP can be a string or a regular expression.
-This option can be given multiple times.
+.It \fBmapped-only\fP \fItrue|false\fP
+When set to true, only metrics in the map list will be collected,
+all other metrics will be ignored. Defaults to \fIfalse\fP.
+.It \fBmap\fP \fIstat-name\fP 
+Map the ethtool stat name to a metric. 
+By default will submit values as counter and the name of the metric
+as reported by the driver prefixed by \f(CWsystem_ethstat_\fP.
+.Bl -tag -width Ds
+.It \fBmetric\fP \fImetric-name\fP
+Set the metric name
+.It \fBtype\fP \fIgauge|counter\fP
+The \fBtype\fP that's used for this stat value.
+.It \fBhelp\fP \fIhelp\fP
+Set the help text for the metric.
+.It \fBunits\fP \fIunits\fP
+Set the units text for the metric.
+.It \fBlabel\fP \fIkey\fP \fIvalue\fP
+Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+Can appear multiple times in the map block.
+.El
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in
