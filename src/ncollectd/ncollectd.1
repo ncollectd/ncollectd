@@ -7,17 +7,32 @@
 .Nd System statistics collection daemon
 .Sh SYNOPSIS
 .Nm ncollectd
-.Op Fl tTfh
+.Op Fl BdfhtT
 .Op Fl C Ar config-file
 .Op Fl P Ar pid-file
 .Sh DESCRIPTION
-\fBncollectd\fP is a daemon that receives system statistics and makes them
-available in a number of ways.
-The main daemon itself doesn't have any real functionality apart from loading,
-querying and submitting to plugins.
-For a description of available plugins please see \fBPLUGINS\fP below.
+\fBncollectd\fP is a daemon that collects system and application metrics
+periodically and makes them available in a number of ways.
+The main daemon itself doesn't have any real functionality apart from loading
+the plugins, calling them periodically to read the metrics and sending the
+collected metrics and notifications to the plugins that store or forward them.
+For a description of the kinds of plugins please see \fBPLUGINS\fP below.
+.Pp
+Unless told otherwise \fBncollectd\fP forks to the background, detaches
+from the session, writes its PID to the pid file and redirects the standard
+file descriptors to \fI/dev/null\fP.
+If no log plugin has been loaded, the log messages are written to the
+standard error while \fBncollectd\fP runs in the foreground and are sent to
+.Xr syslog 3
+once it has forked to the background.
+.Pp
+On Linux, when \fBncollectd\fP is started by \fIsystemd\fP (the environment
+variable \f(CWNOTIFY_SOCKET\fP is set) or by \fIupstart\fP (the environment
+variable \f(CWUPSTART_JOB\fP is set to \f(CWncollectd\fP), it stays in the
+foreground as if the \fB\-f\fP option was given and signals its readiness to
+the supervisor when the initialization of the plugins has finished.
 .Sh OPTIONS
-Most of ncollectd's configuration is done using using a configfile.
+Most of ncollectd's configuration is done using a config file.
 See
 .Xr ncollectd.conf 5
 for an in-depth description of all options.
@@ -26,14 +41,26 @@ for an in-depth description of all options.
 Specify an alternative config file.
 This is the place to go when you wish to change \fBncollectd\fP's behavior.
 The path may be relative to the current working directory.
+The default config file is set at build time and is shown by the \fB\-h\fP
+option.
 .It \fB\-t\fR
 Test the configuration only.
-The program immediately exits after parsing the config file.
+The program exits immediately after parsing the config file, loading the
+plugins and handing them their configuration.
+The plugins are not initialized and no metric is read.
 A return code not equal to zero indicates an error.
 .It \fB\-T\fR
 Test the plugin read callbacks only.
-The program immediately exits after invoking the read callbacks once.
-A return code not equal to zero indicates an error.
+The plugins are configured and initialized, every read callback is invoked
+once and the program exits.
+This option implies \fB\-f\fP.
+A return code not equal to zero indicates that a plugin failed to initialize,
+to read or to shut down.
+.It \fB\-d\fR
+Dump the configuration to the standard output, as it was parsed and after
+all the \fBinclude\fP statements have been resolved.
+The daemon continues its start up after the dump, use it together with
+\fB\-t\fP to only check and print the configuration.
 .It \fB\-P\fR \fI\,pid\-file\/\fR
 Specify an alternative pid file.
 This overwrites any settings in the config file.
@@ -48,35 +75,78 @@ to create the directory.
 Don't fork to the background.
 \fIncollectd\fR will also \fB\,not\/\fR close standard file descriptors,
 detach from the session nor write a pid file.
-This is mainly thought for 'supervising' init replacements such as \fIrunit\fP.
-If using \fIupstart\fP or \fIsystemd\fP though.
+This is mainly thought for 'supervising' init replacements such as \fIrunit\fP
+and for running inside a container.
+It is not needed with \fIupstart\fP or \fIsystemd\fP, which are detected
+automatically.
 .It \fB\-h\fR
-Output usage information and exit.
+Output usage information and the built-in defaults (config file, pid file,
+plugin directory and data directory) and exit.
 .El
 .Sh PLUGINS
 As noted above, the real power of ncollectd lies within its plugins.
-A (hopefully complete) list of plugins and short descriptions can be found
-in the \f(CWREADME\fP file that is distributed with the sourcecode.
+A list of all plugins and a short summary for each plugin can be found in
+.Xr ncollectd-plugins 5
+man page.
+Each plugin has a man page with the description of the configuration
+options and examples, the name of the man page of each plugin follows
+the schema: \fIncollectd-PLUGIN_NAME\fP(5).
 .Pp
-There are two big groups of plugins, \fIinput\fP and \fIoutput\fP plugins:
+A plugin registers one or more callbacks in the daemon, and according to
+them the plugins can be classified in the following groups:
 .Bl -tag -width Ds
-.It \fBinput\fP
-Input plugins are queried periodically.
+.It \fBread\fP
+Read plugins are queried periodically, each one with its own interval,
+by a pool of read threads.
 They somehow acquire the current value of whatever they where designed to
 work with and submit these values back to the daemon, i. e. they "dispatch"
-the values.
+the metrics.
 As an example, the \f(CWcpu plugin\fP reads the current cpu-counters of time
 spent in the various modes (user, system, nice, ...) and dispatches these
 counters to the daemon.
-.It \fBoutput\fP
-Output plugins get the dispatched values from the daemon and does something
-with them, can handle notifications and logging.
+If the read fails the interval of the plugin is doubled, up to a limit,
+until it succeeds again.
+.It \fBwrite\fP
+Write plugins get the dispatched metrics from the daemon and do something
+with them: write them to a file, send them over the network, expose them to
+be scraped, etc.
+The dispatched metrics pass through the optional filters, are stored in
+an internal cache with the last value of each metric and are then put in a
+queue.
+Each write plugin instance has its own thread that consumes the queue, so a
+slow write plugin does not block the other ones.
+.It \fBnotification\fP
+Notification plugins receive the notifications (events with a severity)
+generated by other plugins and send them to the outside world, for example
+as an email or as a SNMP trap.
+Notifications have their own queue and each notification plugin instance has
+its own thread.
+.It \fBlog\fP
+Log plugins receive the log messages of the daemon and of the other plugins
+and write them to a file, syslog, etc.
+.It \fBmatch\fP
+Match plugins don't work on their own, they are used by some read plugins
+(for example \fBtail\fP or \fBhttp\fP) to parse text in a given format and
+build metrics from it.
 .El
+.Pp
+A plugin can belong to more than one group, for example the plugins that
+embed a scripting language can register any kind of callback.
 .Sh SIGNALS
 \fB\,ncollectd\/\fR accepts the following signals:
 .Bl -tag -width Ds
 .It \fB\,SIGINT\/\fR, \fB\,SIGTERM\/\fR
 These signals cause \fBncollectd\fP to shut down all plugins and terminate.
 .El
+.Pp
+The configuration is only read at start up, \fBncollectd\fP must be
+restarted to apply the changes done in the config file.
+.Sh EXIT STATUS
+\fBncollectd\fP exits with status 0 on success, and with a non zero status
+if the configuration is not valid, the daemon cannot start, or one or more
+plugins fail to initialize or to shut down.
 .Sh "SEE ALSO"
+.Xr ncollectdctl 1 ,
+.Xr ncollectdmon 1 ,
+.Xr ncollectd-plugins 5 ,
 .Xr ncollectd.conf 5
