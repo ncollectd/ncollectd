@@ -7405,7 +7405,7 @@ void bitset_container_offset(const bitset_container_t *c, container_t **loc,
 
     if (hic == NULL) {
         // Both hic and loc can't be NULL, so bc is never NULL here
-        if (bc->cardinality == 0) {
+        if ((bc != NULL) && (bc->cardinality == 0)) {
             bitset_container_free(bc);
         }
         return;
