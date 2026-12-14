@@ -1,6 +1,6 @@
 FROM debian:testing
 ENV DEBIAN_FRONTEND=noninteractive
-# libipmctl-dev
+# libipmctl-dev libnutclient-dev libupsclient-dev
 RUN apt-get update && \
     apt-get install --yes --no-install-recommends build-essential:native \
         git dpkg-dev fakeroot gcc cpp make cmake flex bison gperf pkgconf libc-ares-dev \
@@ -8,10 +8,10 @@ RUN apt-get update && \
         libnftnl-dev libpcap-dev librabbitmq-dev librdkafka-dev libvirt-dev \
         libxml2-dev libsensors-dev liblua5.4-dev libmariadb-dev libsnmp-dev \
         libopenipmi-dev libldap-dev libssl-dev libpq-dev unixodbc-dev \
-        libvarnishapi-dev xfslibs-dev libcups2-dev libsystemd-dev \
+        libvinylapi-dev xfslibs-dev libcups2-dev libsystemd-dev \
         libesmtp-dev libmosquitto-dev libmongoc-dev libqpid-proton11-dev \
-        libsigrok-dev libmodbus-dev libgps-dev libhiredis-dev libnutclient-dev \
-        libiptc-dev libmnl-dev libupsclient-dev libbtrfs-dev \
+        libsigrok-dev libmodbus-dev libgps-dev libhiredis-dev \
+        libiptc-dev libmnl-dev libbtrfs-dev \
         libxen-dev libmemcached-dev intel-cmt-cat javahelper libcap-dev libperl-dev \
         python3-dev libslurm-dev freetds-dev && \
     apt-get clean autoclean && \
