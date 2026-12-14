@@ -16,10 +16,16 @@ interval     10
 #max-read-interval    86400
 #timeout              2
 #read-threads         5
-#write-threads        5
 
-#write-queue-limit-high  1000000
-#write-queue-limit-low    800000
+#metric-queue memory {
+#    limit-high  50000
+#    limit-low   25000
+#}
+
+#notification-queue memory {
+#    limit-high  1000
+#    limit-low    500
+#}
 
 #proc-path  "/proc"
 #sys-path   "/sys"
@@ -29,10 +35,12 @@ interval     10
 
 #normalize-interval false
 
-#socket-file  "@CMAKE_INSTALL_LOCALSTATEDIR@/run/@CMAKE_PROJECT_NAME@-unixsock"
-#socket-group  ncollectd
-#socket-perms  "0770"
-#socket-delete "false"
+#control-socket {
+#    path "@CMAKE_INSTALL_LOCALSTATEDIR@/run/@CMAKE_PROJECT_NAME@-unixsock"
+#    group "root"
+#    perms "0770"
+#    delete true
+#}
 
 #label  "key" "value"
 
@@ -48,4 +56,3 @@ plugin cpu
 plugin interface
 plugin load
 plugin memory
-

@@ -503,6 +503,20 @@ int plugin_register_notification(const char *group, const char *name,
     return 0;
 }
 
+/* periodic maps to JOURNAL_ALMOST_SAFE, which for now does not sync either. */
+static journal_safety_t cf_queue_sync_to_safety(cf_queue_sync_t sync)
+{
+    switch (sync) {
+    case CF_QUEUE_SYNC_NONE:
+        return JOURNAL_UNSAFE;
+    case CF_QUEUE_SYNC_ALWAYS:
+        return JOURNAL_SAFE;
+    case CF_QUEUE_SYNC_PERIODIC:
+    default:
+        return JOURNAL_ALMOST_SAFE;
+    }
+}
+
 int plugin_config_notify(void)
 {
     cf_queue_t *notification_queue = global_option_get_notification_queue();
@@ -524,10 +538,12 @@ int plugin_config_notify(void)
             return -1;
         }
 
-        journal_config_checksum(notify_journal, notification_queue->journal.checksum);
-        journal_config_compress(notify_journal, notification_queue->journal.compress);
-        journal_config_retention_size(notify_journal, notification_queue->journal.retention_size);
-        journal_config_retention_time(notify_journal, notification_queue->journal.retention_time);
+        journal_config_compress(notify_journal,
+                                notification_queue->journal.compress == CF_QUEUE_COMPRESS_LZ4
+                                ? JOURNAL_COMPRESSION_LZ4 : JOURNAL_COMPRESSION_NULL);
+        journal_config_safety(notify_journal, cf_queue_sync_to_safety(notification_queue->journal.sync));
+        journal_config_max_size(notify_journal, notification_queue->journal.max_size);
+        journal_config_max_age(notify_journal, notification_queue->journal.max_age);
         journal_config_segment_size(notify_journal, notification_queue->journal.segment_size);
 
         notify_journal->free_thread_cb = notify_journal_thread_free;

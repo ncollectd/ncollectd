@@ -100,11 +100,8 @@ typedef struct {
     char *path;
     int  file_mode;
 
-    bool checksum;
-    int compress;
-    off_t retention_size;
-    cdtime_t retention_time;
-    off_t segment_size;
+    uint64_t max_size;
+    cdtime_t max_age;
 
     journal_meta_info_t meta;
 
@@ -215,11 +212,15 @@ void journal_close(journal_t *j);
 
 int journal_init(journal_t *j);
 
-int journal_config_checksum(journal_t *j, bool checksum);
-int journal_config_compress(journal_t *j, bool compress);
-int journal_config_retention_size(journal_t *j, off_t retention_size);
-int journal_config_retention_time(journal_t *j, cdtime_t retention_time);
-int journal_config_segment_size(journal_t *j, off_t segment_size);
+/* These must be called before journal_init() and journal_get_writer().
+ * The compression is only set when the journal is created, the safety and
+ * the segment size are also applied to an existing journal when the writer
+ * is opened. */
+int journal_config_compress(journal_t *j, journal_compression_t compress);
+int journal_config_safety(journal_t *j, journal_safety_t safety);
+int journal_config_max_size(journal_t *j, uint64_t max_size);
+int journal_config_max_age(journal_t *j, cdtime_t max_age);
+int journal_config_segment_size(journal_t *j, uint64_t segment_size);
 
 journal_ctx_t *journal_get_writer(journal_t *j);
 journal_ctx_t *journal_get_reader(journal_t *j, const char *subscriber);
