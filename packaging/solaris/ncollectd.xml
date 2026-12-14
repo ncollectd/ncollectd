@@ -1,0 +1,74 @@
+<?xml version="1.0"?>
+<!DOCTYPE service_bundle SYSTEM "/usr/share/lib/xml/dtd/service_bundle.dtd.1">
+<!--
+    SMF manifest of ncollectd.
+
+    The daemon runs in the foreground (-f) as a "child" service: SMF
+    supervises the process and restarts it if it dies, so neither a PID
+    file nor ncollectdmon is needed. What the log_file plugin writes to
+    STDOUT ends in the log of the service (svcs -L ncollectd).
+
+    The service is delivered disabled:
+
+        svcadm enable ncollectd
+-->
+<service_bundle type="manifest" name="ncollectd">
+
+  <service name="application/ncollectd" type="service" version="1">
+
+    <create_default_instance enabled="false"/>
+    <single_instance/>
+
+    <dependency name="filesystem" grouping="require_all" restart_on="none"
+                type="service">
+      <service_fmri value="svc:/system/filesystem/local"/>
+    </dependency>
+
+    <dependency name="network" grouping="require_all" restart_on="none"
+                type="service">
+      <service_fmri value="svc:/milestone/network:default"/>
+    </dependency>
+
+    <dependency name="name-services" grouping="optional_all"
+                restart_on="none" type="service">
+      <service_fmri value="svc:/milestone/name-services"/>
+    </dependency>
+
+    <dependency name="config-file" grouping="require_all" restart_on="none"
+                type="path">
+      <service_fmri value="file://localhost/etc/ncollectd.conf"/>
+    </dependency>
+
+    <exec_method type="method" name="start"
+                 exec="/usr/sbin/ncollectd -f -C %{config/file}"
+                 timeout_seconds="60"/>
+
+    <!-- The write queues are flushed on shutdown, give them some time. -->
+    <exec_method type="method" name="stop" exec=":kill"
+                 timeout_seconds="120"/>
+
+    <property_group name="startd" type="framework">
+      <propval name="duration" type="astring" value="child"/>
+      <propval name="ignore_error" type="astring" value="core,signal"/>
+    </property_group>
+
+    <property_group name="config" type="application">
+      <propval name="file" type="astring" value="/etc/ncollectd.conf"/>
+    </property_group>
+
+    <stability value="Evolving"/>
+
+    <template>
+      <common_name>
+        <loctext xml:lang="C">ncollectd statistics collection daemon</loctext>
+      </common_name>
+      <documentation>
+        <manpage title="ncollectd" section="1" manpath="/usr/share/man"/>
+        <manpage title="ncollectd.conf" section="5" manpath="/usr/share/man"/>
+        <doc_link name="ncollectd.org" uri="https://ncollectd.org/"/>
+      </documentation>
+    </template>
+
+  </service>
+
+</service_bundle>
