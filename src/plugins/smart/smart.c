@@ -168,7 +168,7 @@ static int get_vendor_id(const char *dev)
         return -1;
     }
 
-    int fd = open(dev, O_RDWR);
+    int fd = open(dev, O_RDONLY);
     if (unlikely(fd < 0)) {
         PLUGIN_ERROR("open(%s) failed: %s", dev, STRERRNO);
         free(vid);
@@ -205,7 +205,7 @@ static int smart_read_nvme_disk(const char *dev, metric_family_t *fams, label_se
         return -1;
     }
 
-    int fd = open(dev, O_RDWR);
+    int fd = open(dev, O_RDONLY);
     if (unlikely(fd < 0)) {
         PLUGIN_ERROR("open(%s) failed: %s.", dev, STRERRNO);
         free(smart_log);
@@ -330,7 +330,7 @@ static int smart_read_nvme_intel_disk(const char *dev, metric_family_t *fams, la
         return -1;
     }
 
-    int fd = open(dev, O_RDWR);
+    int fd = open(dev, O_RDONLY);
     if (unlikely(fd < 0)) {
         PLUGIN_ERROR("open(%s) failed: %s.", dev, STRERRNO);
         free(intel_smart_log);
