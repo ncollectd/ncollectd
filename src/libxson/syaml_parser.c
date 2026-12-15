@@ -375,8 +375,6 @@ static json_status_t value_begin(syaml_parser_t *hand)
 {
     int col = (int)hand->scanner.tok_col;
     syaml_block_t *block = block_top(hand);
-    if (block == NULL)
-        return parse_error(hand, "internal error: block top is NULL");
 
     if (hand->state == SYAML_PARSER_STATE_DOCUMENT_END)
         return parse_error(hand, "expected '---' after the document end marker");

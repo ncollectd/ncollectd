@@ -9,6 +9,7 @@
 #include "configfile.h"
 #include "plugin_internal.h"
 #include "httpd.h"
+#include "notify_rules.h"
 #include "libutils/common.h"
 
 #include <netdb.h>
@@ -294,6 +295,11 @@ static int configure_ncollectd(struct cmdline_config *config)
      * something wrong.
      */
     if (init_global_variables() != 0) {
+        config_free(conf);
+        return -1;
+    }
+
+    if (notify_rules_finalize(cf_get_default_interval()) != 0) {
         config_free(conf);
         return -1;
     }

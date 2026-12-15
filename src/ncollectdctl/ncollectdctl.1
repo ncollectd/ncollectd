@@ -78,6 +78,35 @@ Path to the UNIX socket opened by ncollectd.
 .It \fB\-t\fR \fI\,TIMESTAMP\/\fR, \fB\-\-time\fR=\fI\,TIMESTAMP\/\fR
 .It \fB\-h\fR, \fB\-\-help\fR
 .El
+.It \fBnotification-rules\fP \fB[OPTIONS]\fP
+List the notification rules of the ncollectd daemon and the state of their
+instances, see the \fBNOTIFICATION RULES\fP section of
+.Xr ncollectd.conf 5 .
+The table and text formats have a line per instance with the group and the
+name of the rule, the severity that was notified (\fBok\fP, \fBwarning\fP
+or \fBfailure\fP), the state of the instance (\fBinactive\fP,
+\fBpending\fP, \fBfiring\fP, \fBmissing\fP or \fBdisabled\fP), the last
+value, the selector of the \fBmatch\fP block that is applied to the series
+(\f(CW-\fP if it has the options of the rule) and the labels of the series.
+The series returned by the query that are disabled are listed too, with the
+state \fBdisabled\fP and without severity.
+A rule without instances has a line without them, and a rule whose last
+evaluation failed has a line with the state \fBerror\fP and the reason.
+The other formats have all the data returned by the daemon: for every rule
+its query, interval, step, number of evaluations and failures, times of the
+last and the next evaluation and the last error, and for every instance the
+\fBmatch\fP block that is applied (its selector, if it is in the rule or in
+an override, and its file and line), the state and the thresholds of the
+\fBwarning\fP and \fBfailure\fP levels and the times when it was last seen
+and notified.
+.Bl -tag -width Ds
+.It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR
+Path to the UNIX socket opened by ncollectd.
+.It \fB\-o\fR \fI\,FORMAT\/\fR, \fB\-\-output\fR=\fI\,FORMAT\/\fR
+See \fBOUTPUT FORMAT\fP section.
+.It \fB\-h\fR, \fB\-\-help\fR
+Display usage information for this command and exit.
+.El
 .It \fBseries\fP \fB[OPTIONS]\fP
 .Bl -tag -width Ds
 .It \fB\-u\fR \fI\,PATH\/\fR, \fB\-\-unix-socket\fR=\fI\,PATH\/\fR

@@ -23,7 +23,6 @@
 \fBsys-path\fP \fI/path/to/sys\fP
 \fBlabel\fP \fIkey\fP \fIvalue\fP
 \fBplugin-dir\fP \fI/path/to/plugins\fP
-\fBinclude\fP \fI/path/to/config\fP
 \fBinclude\fP \fI/path/to/config\fP {
     \fBfilter\fP \fIpattern\fP
 }
@@ -47,6 +46,44 @@
     \fBgroup\fP \fIgroup-name\fP
     \fBperms\fP \fIperms-octal\fP
     \fBdelete\fP \fItrue|false\fP
+}
+\fBnotification-rules\fP \fIgroup-name\fP {
+    \fBinterval\fP \fIduration\fP
+    \fBstep\fP \fIduration\fP
+    \fBstart-delay\fP \fIduration\fP
+    \fBlabel\fP \fIname\fP \fItemplate\fP
+    \fBrule\fP \fIrule-name\fP {
+        \fBexpr\fP \fIquery\fP
+        \fBinterval\fP \fIduration\fP
+        \fBstep\fP \fIduration\fP
+        \fBstart-delay\fP \fIduration\fP
+        \fBwarning\fP | \fBfailure\fP {
+            \fBabove\fP \fIvalue\fP
+            \fBbelow\fP \fIvalue\fP
+            \fBhysteresis\fP \fIvalue\fP
+            \fBfor\fP \fIduration\fP
+            \fBdisable\fP \fItrue|false\fP
+        }
+        \fBseverity\fP \fIwarning|failure\fP
+        \fBfor\fP \fIduration\fP
+        \fBkeep-firing-for\fP \fIduration\fP
+        \fBrefresh\fP \fIduration\fP
+        \fBon-missing\fP \fIok|keep|warning|failure\fP
+        \fBmissing-after\fP \fIduration\fP
+        \fBmissing-expire\fP \fIduration\fP
+        \fBon-error\fP \fIkeep|warning|failure\fP
+        \fBdisable\fP \fItrue|false\fP
+        \fBlabel\fP \fIname\fP \fItemplate\fP
+        \fBannotation\fP \fIname\fP \fItemplate\fP
+        \fBmatch\fP \fImatch\fP {
+            ...
+        }
+    }
+    \fBoverride\fP \fIrule-name\fP {
+        \fBmatch\fP \fImatch\fP {
+            ...
+        }
+    }
 }
 \fBfilter\fP \fIfilter-name\fP {
     \fBif\fP \fImatch\fP {
@@ -209,7 +246,8 @@ indenting the wrapped lines.
 .Pp
 The configuration is processed in two steps.
 First all the global options and the \fBfilter\fP, \fBcontrol-socket\fP,
-\fBcpu-map\fP, \fBmetric-queue\fP and \fBnotification-queue\fP blocks are
+\fBcpu-map\fP, \fBmetric-queue\fP, \fBnotification-queue\fP and
+\fBnotification-rules\fP blocks are
 read, so their position relative to the plugins does not matter.
 An unknown global option is an error and the daemon will not start.
 Then the \fBload-plugin\fP and \fBplugin\fP statements are processed in
@@ -885,6 +923,252 @@ The statements allowed in this block are:
 .It \fBlabel-rename\fP \fIlabel-from\fP \fIlabel-to\fP
 .El
 .El
+.Ss NOTIFICATION RULES
+The \fBnotification-rules\fP blocks define rules that generate notifications
+from the metrics collected by the daemon.
+A rule has a query, written in the language described in
+.Xr ncollectd-mql 5 ,
+that is evaluated periodically over the metrics kept by the daemon.
+Every series of the result of the query is an \fIinstance\fP of the rule,
+identified by its labels, with its own state: a rule over the used space of
+the filesystems has one instance per filesystem.
+A notification is sent when the severity of an instance changes:
+\fBwarning\fP or \fBfailure\fP when it fulfills the condition of the rule and
+\fBok\fP when it does not fulfill it anymore.
+The notifications are processed by the plugins that receive notifications,
+like any other one.
+.Pp
+There are two kinds of rules.
+In a rule with \fBwarning\fP or \fBfailure\fP blocks the query returns a
+value and the blocks have the thresholds that it is compared with:
+.Bd -literal
+    notification-rules system {
+        interval 30
+        label team "ops"
+
+        rule disk_used_high {
+            expr 'system_df_used_bytes / (system_df_used_bytes + system_df_free_bytes) * 100'
+            warning {
+                above 85
+                for 10m
+            }
+            failure {
+                above 90
+                for 2m
+            }
+            annotation summary "{{mountpoint}} of {{hostname}} is {{value}}% full"
+
+            match '{mountpoint="/home"}' {
+                failure {
+                    above 95
+                }
+            }
+            match '{mountpoint=~"/mnt/.*"}' {
+                disable true
+            }
+        }
+    }
+.Ed
+.Pp
+In a rule without those blocks the query is the whole condition: every
+series that it returns fulfills it, with the severity of the option
+\fBseverity\fP.
+.Bd -literal
+    notification-rules system {
+        rule load_high {
+            expr 'system_load_5m > system_cpu_count and system_memory_available_bytes < 512 * 1024 ^ 2'
+            severity warning
+            for 5m
+        }
+        rule host_silent {
+            expr 'absent(system_uptime_seconds{hostname="web1"}[5m])'
+        }
+    }
+.Ed
+.Pp
+The argument of the block is the name of the group.
+A group has the labels and the default values of \fBinterval\fP, \fBstep\fP
+and \fBstart-delay\fP of its rules.
+Several blocks with the same name are the same group.
+Every rule is evaluated with its own interval, and all the rules are
+evaluated by a single thread, one after another.
+.Pp
+A \fIduration\fP is a number of seconds or a number with units, like
+\f(CW30s\fP, \f(CW5m\fP or \f(CW1h30m\fP, with or without quotes.
+.Pp
+The options of a group are:
+.Bl -tag -width Ds
+.It \fBinterval\fP \fIduration\fP
+How often the rules of the group are evaluated, if they do not set their own
+\fBinterval\fP.
+The default is the global \fBinterval\fP.
+.It \fBstep\fP \fIduration\fP
+The step of the queries of the rules of the group that do not set their own
+\fBstep\fP or \fBinterval\fP.
+.It \fBstart-delay\fP \fIduration\fP
+The delay of the first evaluation of the rules of the group that do not set
+their own \fBstart-delay\fP.
+.It \fBlabel\fP \fIname\fP \fItemplate\fP
+Adds a label to the notifications of all the rules of the group.
+.It \fBrule\fP \fIrule-name\fP
+Defines a rule.
+The name of the rule is the name of its notifications and must be unique
+among all the groups.
+.It \fBoverride\fP \fIrule-name\fP
+Adds \fBmatch\fP blocks to a rule defined in another place, see below.
+.El
+.Pp
+The options of a rule are:
+.Bl -tag -width Ds
+.It \fBexpr\fP \fIquery\fP
+The query of the rule.
+It is mandatory and it is checked when the configuration is read.
+Use single quotes to not have to escape the double quotes of the query.
+See 
+.Xr ncollectd-mql 5 .
+.It \fBinterval\fP \fIduration\fP
+How often the rule is evaluated.
+The default is the \fBinterval\fP of the group.
+.It \fBstep\fP \fIduration\fP
+The step of the query: a selector without range reads the samples of the
+last step, or of the interval of the metric if it is bigger.
+The default is the \fBstep\fP of the group, if the rule does not set its own
+\fBinterval\fP, or two times the \fBinterval\fP of the rule, so a sample
+that arrives a bit late is not taken as missing.
+.It \fBstart-delay\fP \fIduration\fP
+How long after the start of the daemon the rule is evaluated for the first
+time.
+A rule whose query reads a range of time, like the rate of the last 5
+minutes, should wait until the daemon has collected the samples of that
+range: before that the query has only a part of them, or none.
+The default is the \fBstart-delay\fP of the group or, without it, the
+\fBinterval\fP of the rule.
+.It \fBwarning\fP | \fBfailure\fP
+The thresholds of a severity.
+When both are fulfilled the severity of the instance is \fBfailure\fP.
+.Bl -tag -width Ds
+.It \fBabove\fP \fIvalue\fP
+The level is fulfilled when the value is greater than \fIvalue\fP.
+.It \fBbelow\fP \fIvalue\fP
+The level is fulfilled when the value is less than \fIvalue\fP.
+With both \fBabove\fP and \fBbelow\fP it is fulfilled when the value is
+out of the range.
+One of them is mandatory.
+.It \fBhysteresis\fP \fIvalue\fP
+Once the level is firing, it only stops being fulfilled when the value
+is less than \fBabove\fP minus \fIvalue\fP, or greater than \fBbelow\fP
+plus \fIvalue\fP.
+It avoids a notification every time that a value moves around the threshold.
+.It \fBfor\fP \fIduration\fP
+The \fBfor\fP of this level, instead of the one of the rule.
+.It \fBdisable\fP \fItrue|false\fP
+Removes the level: it is useful in a \fBmatch\fP block.
+.El
+.It \fBseverity\fP \fIwarning|failure\fP
+The severity of a rule without \fBwarning\fP or \fBfailure\fP blocks.
+The default is \fBfailure\fP.
+.It \fBfor\fP \fIduration\fP
+How long the condition must be fulfilled, in consecutive evaluations, before
+the notification is sent.
+The default is 0: it is sent in the first evaluation that fulfills it.
+.It \fBkeep-firing-for\fP \fIduration\fP
+How long the instance keeps its severity after the condition is not fulfilled
+anymore.
+The default is 0.
+.It \fBrefresh\fP \fIduration\fP
+Sends again the notification of an instance that is not \fBok\fP when this
+time has passed since the last one.
+By default a notification is only sent when the severity changes.
+.It \fBon-missing\fP \fIok|keep|warning|failure\fP
+What to do when the series of an instance is not in the result of the query
+anymore, for example because the metric is not collected.
+With \fBok\fP, the default, the condition is not fulfilled: an instance that
+was firing sends the notification \fBok\fP.
+With \fBkeep\fP the instance keeps the severity that it had.
+With \fBwarning\fP or \fBfailure\fP a notification with that severity and
+the annotation \f(CWreason\fP with the value \f(CWmissing\fP is sent, unless
+the instance already had a higher severity.
+When the series is back the instance is evaluated as usual.
+Only for the rules with \fBwarning\fP or \fBfailure\fP blocks: in the other
+ones a series that is not returned is how the condition ends.
+The instances are not kept when the daemon is restarted.
+.It \fBmissing-after\fP \fIduration\fP
+How long the series must be missing before \fBon-missing\fP is applied.
+The default is 0.
+.It \fBmissing-expire\fP \fIduration\fP
+An instance whose series has been missing this time is forgotten, with a
+notification \fBok\fP if it was not.
+The default is one day.
+.It \fBon-error\fP \fIkeep|warning|failure\fP
+What to do when the query fails, for example because it takes too long.
+The error is always logged and the instances keep their state.
+With \fBwarning\fP or \fBfailure\fP a notification of the rule, without the
+labels of a series and with the annotations \f(CWreason\fP (with the value
+\f(CWerror\fP) and \f(CWmessage\fP, is also sent, and a notification \fBok\fP
+when the query works again.
+The default is \fBkeep\fP.
+.It \fBdisable\fP \fItrue|false\fP
+The series are ignored.
+.It \fBlabel\fP \fIname\fP \fItemplate\fP
+.It \fBannotation\fP \fIname\fP \fItemplate\fP
+Adds a label or an annotation to the notifications of the rule.
+A notification has the labels of its series, the ones of the group and the
+ones of the rule, and the annotation \f(CWvalue\fP with the value of the
+series.
+A label whose value is empty is not added.
+.Pp
+The value is a mustache template with these variables: the labels of the
+series by their names, \f(CWvalue\fP, \f(CWthreshold\fP (the threshold that
+was crossed), \f(CWseverity\fP, \f(CWrule\fP, \f(CWgroup\fP and
+\f(CWreason\fP.
+A label of the series with the name of one of the variables is
+\f(CW{{labels.\fP\fIname\fP\f(CW}}\fP.
+The sections are conditions on a label or a variable:
+\f(CW{{#zone}}in {{zone}}{{/zone}}\fP is only written when the series has
+the label and \f(CW{{^zone}}...{{/zone}}\fP when it does not.
+.It \fBmatch\fP \fImatch\fP
+The options for the series that match, instead of the ones of the rule.
+\fImatch\fP is a selector of labels like the ones of the filters:
+\f(CW'{mountpoint="/home", hostname=~"db.*"}'\fP.
+The block accepts the options of a rule except \fBexpr\fP, \fBinterval\fP,
+\fBstep\fP, \fBstart-delay\fP, \fBon-error\fP and \fBmatch\fP, and the
+options that it does not set are the ones of the rule.
+A \fBwarning\fP or \fBfailure\fP block replaces the whole block of the rule.
+.Pp
+Only the first block that matches a series is applied.
+.El
+.Pp
+An \fBoverride\fP block adds \fBmatch\fP blocks to a rule from another group,
+that can be in another file: the general rules can be shared and every host
+only sets what is different.
+.Bd -literal
+    notification-rules site {
+        override disk_used_high {
+            match '{mountpoint="/srv/backup"}' {
+                failure {
+                    above 98
+                }
+            }
+        }
+    }
+.Ed
+.Pp
+The \fBmatch\fP blocks of the overrides are tried before the ones of the
+rule, the ones of the last override first.
+The rule must exist, but it can be defined after the override.
+.Pp
+The rules and the state of their instances are listed by the command
+\fBnotification-rules\fP of
+.Xr ncollectdctl 1 ,
+that reads them from \f(CW/api/v1/notification_rules\fP in the control
+socket.
+.Pp
+With the \fBcollect-internal-stats\fP option the daemon reports, for every
+rule, the number of instances with every severity in
+\f(CWncollectd_notification_rule_state\fP and the evaluations, the ones that
+failed and their time in \f(CWncollectd_notification_rule_evaluations\fP,
+\f(CWncollectd_notification_rule_evaluation_failures\fP and
+\f(CWncollectd_notification_rule_evaluation_time_seconds\fP.
 .Ss INCLUDE AND EXCLUDE LISTS
 \fBInclude/Exclude lists\fP are a generic framework to either ignore some
 values or report specific values only.

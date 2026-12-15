@@ -47,6 +47,44 @@ NCOLLECTD.CONF(5) - File Formats Manual
 	    perms perms-octal
 	    delete true|false
 	}
+	notification-rules group-name {
+	    interval duration
+	    step duration
+	    start-delay duration
+	    label name template
+	    rule rule-name {
+	        expr query
+	        interval duration
+	        step duration
+	        start-delay duration
+	        warning | failure {
+	            above value
+	            below value
+	            hysteresis value
+	            for duration
+	            disable true|false
+	        }
+	        severity warning|failure
+	        for duration
+	        keep-firing-for duration
+	        refresh duration
+	        on-missing ok|keep|warning|failure
+	        missing-after duration
+	        missing-expire duration
+	        on-error keep|warning|failure
+	        disable true|false
+	        label name template
+	        annotation name template
+	        match match {
+	            ...
+	        }
+	    }
+	    override rule-name {
+	        match match {
+	            ...
+	        }
+	    }
+	}
 	filter filter-name {
 	    if match {
 	        ...
@@ -223,7 +261,8 @@ indenting the wrapped lines.
 
 The configuration is processed in two steps.
 First all the global options and the **filter**, **control-socket**,
-**cpu-map**, **metric-queue** and **notification-queue** blocks are
+**cpu-map**, **metric-queue**, **notification-queue** and
+**notification-rules** blocks are
 read, so their position relative to the plugins does not matter.
 An unknown global option is an error and the daemon will not start.
 Then the **load-plugin** and **plugin** statements are processed in
@@ -1009,6 +1048,298 @@ The statements allowed inside a filter block are:
 > **label-unset** *label*
 
 > **label-rename** *label-from* *label-to*
+
+## NOTIFICATION RULES
+
+The **notification-rules** blocks define rules that generate notifications
+from the metrics collected by the daemon.
+A rule has a query, written in the language described in
+ncollectd-mql(5),
+that is evaluated periodically over the metrics kept by the daemon.
+Every series of the result of the query is an *instance* of the rule,
+identified by its labels, with its own state: a rule over the used space of
+the filesystems has one instance per filesystem.
+A notification is sent when the severity of an instance changes:
+**warning** or **failure** when it fulfills the condition of the rule and
+**ok** when it does not fulfill it anymore.
+The notifications are processed by the plugins that receive notifications,
+like any other one.
+
+There are two kinds of rules.
+In a rule with **warning** or **failure** blocks the query returns a
+value and the blocks have the thresholds that it is compared with:
+
+	    notification-rules system {
+	        interval 30
+	        label team "ops"
+	
+	        rule disk_used_high {
+	            expr 'system_df_used_bytes / (system_df_used_bytes + system_df_free_bytes) * 100'
+	            warning {
+	                above 85
+	                for 10m
+	            }
+	            failure {
+	                above 90
+	                for 2m
+	            }
+	            annotation summary "{{mountpoint}} of {{hostname}} is {{value}}% full"
+	
+	            match '{mountpoint="/home"}' {
+	                failure {
+	                    above 95
+	                }
+	            }
+	            match '{mountpoint=~"/mnt/.*"}' {
+	                disable true
+	            }
+	        }
+	    }
+
+In a rule without those blocks the query is the whole condition: every
+series that it returns fulfills it, with the severity of the option
+**severity**.
+
+	    notification-rules system {
+	        rule load_high {
+	            expr 'system_load_5m > system_cpu_count and system_memory_available_bytes < 512 * 1024 ^ 2'
+	            severity warning
+	            for 5m
+	        }
+	        rule host_silent {
+	            expr 'absent(system_uptime_seconds{hostname="web1"}[5m])'
+	        }
+	    }
+
+The argument of the block is the name of the group.
+A group has the labels and the default values of **interval**, **step**
+and **start-delay** of its rules.
+Several blocks with the same name are the same group.
+Every rule is evaluated with its own interval, and all the rules are
+evaluated by a single thread, one after another.
+
+A *duration* is a number of seconds or a number with units, like
+30s, 5m or 1h30m, with or without quotes.
+
+The options of a group are:
+
+**interval** *duration*
+
+> How often the rules of the group are evaluated, if they do not set their own
+> **interval**.
+> The default is the global **interval**.
+
+**step** *duration*
+
+> The step of the queries of the rules of the group that do not set their own
+> **step** or **interval**.
+
+**start-delay** *duration*
+
+> The delay of the first evaluation of the rules of the group that do not set
+> their own **start-delay**.
+
+**label** *name* *template*
+
+> Adds a label to the notifications of all the rules of the group.
+
+**rule** *rule-name*
+
+> Defines a rule.
+> The name of the rule is the name of its notifications and must be unique
+> among all the groups.
+
+**override** *rule-name*
+
+> Adds **match** blocks to a rule defined in another place, see below.
+
+The options of a rule are:
+
+**expr** *query*
+
+> The query of the rule.
+> It is mandatory and it is checked when the configuration is read.
+> Use single quotes to not have to escape the double quotes of the query.
+
+**interval** *duration*
+
+> How often the rule is evaluated.
+> The default is the **interval** of the group.
+
+**step** *duration*
+
+> The step of the query: a selector without range reads the samples of the
+> last step, or of the interval of the metric if it is bigger.
+> The default is the **step** of the group, if the rule does not set its own
+> **interval**, or two times the **interval** of the rule, so a sample
+> that arrives a bit late is not taken as missing.
+
+**start-delay** *duration*
+
+> How long after the start of the daemon the rule is evaluated for the first
+> time.
+> A rule whose query reads a range of time, like the rate of the last 5
+> minutes, should wait until the daemon has collected the samples of that
+> range: before that the query has only a part of them, or none.
+> The default is the **start-delay** of the group or, without it, the
+> **interval** of the rule.
+
+**warning** | **failure**
+
+> The thresholds of a severity.
+> When both are fulfilled the severity of the instance is **failure**.
+
+> **above** *value*
+
+> > The level is fulfilled when the value is greater than *value*.
+
+> **below** *value*
+
+> > The level is fulfilled when the value is less than *value*.
+> > With both **above** and **below** it is fulfilled when the value is
+> > out of the range.
+> > One of them is mandatory.
+
+> **hysteresis** *value*
+
+> > Once the level is firing, it only stops being fulfilled when the value
+> > is less than **above** minus *value*, or greater than **below**
+> > plus *value*.
+> > It avoids a notification every time that a value moves around the threshold.
+
+> **for** *duration*
+
+> > The **for** of this level, instead of the one of the rule.
+
+> **disable** *true|false*
+
+> > Removes the level: it is useful in a **match** block.
+
+**severity** *warning|failure*
+
+> The severity of a rule without **warning** or **failure** blocks.
+> The default is **failure**.
+
+**for** *duration*
+
+> How long the condition must be fulfilled, in consecutive evaluations, before
+> the notification is sent.
+> The default is 0: it is sent in the first evaluation that fulfills it.
+
+**keep-firing-for** *duration*
+
+> How long the instance keeps its severity after the condition is not fulfilled
+> anymore.
+> The default is 0.
+
+**refresh** *duration*
+
+> Sends again the notification of an instance that is not **ok** when this
+> time has passed since the last one.
+> By default a notification is only sent when the severity changes.
+
+**on-missing** *ok|keep|warning|failure*
+
+> What to do when the series of an instance is not in the result of the query
+> anymore, for example because the metric is not collected.
+> With **ok**, the default, the condition is not fulfilled: an instance that
+> was firing sends the notification **ok**.
+> With **keep** the instance keeps the severity that it had.
+> With **warning** or **failure** a notification with that severity and
+> the annotation reason with the value missing is sent, unless
+> the instance already had a higher severity.
+> When the series is back the instance is evaluated as usual.
+> Only for the rules with **warning** or **failure** blocks: in the other
+> ones a series that is not returned is how the condition ends.
+> The instances are not kept when the daemon is restarted.
+
+**missing-after** *duration*
+
+> How long the series must be missing before **on-missing** is applied.
+> The default is 0.
+
+**missing-expire** *duration*
+
+> An instance whose series has been missing this time is forgotten, with a
+> notification **ok** if it was not.
+> The default is one day.
+
+**on-error** *keep|warning|failure*
+
+> What to do when the query fails, for example because it takes too long.
+> The error is always logged and the instances keep their state.
+> With **warning** or **failure** a notification of the rule, without the
+> labels of a series and with the annotations reason (with the value
+> error) and message, is also sent, and a notification **ok**
+> when the query works again.
+> The default is **keep**.
+
+**disable** *true|false*
+
+> The series are ignored.
+
+**label** *name* *template*
+
+**annotation** *name* *template*
+
+> Adds a label or an annotation to the notifications of the rule.
+> A notification has the labels of its series, the ones of the group and the
+> ones of the rule, and the annotation value with the value of the
+> series.
+> A label whose value is empty is not added.
+
+> The value is a mustache template with these variables: the labels of the
+> series by their names, value, threshold (the threshold that
+> was crossed), severity, rule, group and
+> reason.
+> A label of the series with the name of one of the variables is
+> {{labels.*name*}}.
+> The sections are conditions on a label or a variable:
+> {{#zone}}in {{zone}}{{/zone}} is only written when the series has
+> the label and {{^zone}}...{{/zone}} when it does not.
+
+**match** *match*
+
+> The options for the series that match, instead of the ones of the rule.
+> *match* is a selector of labels like the ones of the filters:
+> '{mountpoint="/home", hostname=~"db.\*"}'.
+> The block accepts the options of a rule except **expr**, **interval**,
+> **step**, **start-delay**, **on-error** and **match**, and the
+> options that it does not set are the ones of the rule.
+> A **warning** or **failure** block replaces the whole block of the rule.
+
+> Only the first block that matches a series is applied.
+
+An **override** block adds **match** blocks to a rule from another group,
+that can be in another file: the general rules can be shared and every host
+only sets what is different.
+
+	    notification-rules site {
+	        override disk_used_high {
+	            match '{mountpoint="/srv/backup"}' {
+	                failure {
+	                    above 98
+	                }
+	            }
+	        }
+	    }
+
+The **match** blocks of the overrides are tried before the ones of the
+rule, the ones of the last override first.
+The rule must exist, but it can be defined after the override.
+
+The rules and the state of their instances are listed by the command
+**notification-rules** of
+ncollectdctl(1),
+that reads them from /api/v1/notification\_rules in the control
+socket.
+
+With the **collect-internal-stats** option the daemon reports, for every
+rule, the number of instances with every severity in
+ncollectd\_notification\_rule\_state and the evaluations, the ones that
+failed and their time in ncollectd\_notification\_rule\_evaluations,
+ncollectd\_notification\_rule\_evaluation\_failures and
+ncollectd\_notification\_rule\_evaluation\_time\_seconds.
 
 ## INCLUDE AND EXCLUDE LISTS
 

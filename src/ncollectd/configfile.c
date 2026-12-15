@@ -8,6 +8,7 @@
 #include "configfile.h"
 #include "filter.h"
 #include "plugin_internal.h"
+#include "notify_rules.h"
 #include "libutils/common.h"
 #include "libutils/config.h"
 #include "libmetric/label_set.h"
@@ -94,7 +95,7 @@ static cf_callback_t *callback_head;
 
 static cf_map_t cf_value_map[] = {
     { "plugin-dir",          dispatch_plugindir                 },
-    { "load-plugin"          NULL                               },
+    { "load-plugin",         NULL                               },
     { "plugin",              NULL                               },
     { "label",               dispatch_label                     },
     { "metric-queue",        dispatch_block_metric_queue        },
@@ -109,7 +110,8 @@ static cf_map_t cf_block_map[] = {
     { "control-socket",      dispatch_block_control_socket      },
     { "cpu-map",             dispatch_block_cpumap              },
     { "metric-queue",        dispatch_block_metric_queue        },
-    { "notification-queue",  dispatch_block_notifications_queue }
+    { "notification-queue",  dispatch_block_notifications_queue },
+    { "notification-rules",  notify_rules_config                }
 };
 static int cf_block_map_num = STATIC_ARRAY_SIZE(cf_block_map);
 

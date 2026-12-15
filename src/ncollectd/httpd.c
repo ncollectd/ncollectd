@@ -9,6 +9,7 @@
 #include "libutils/strbuf.h"
 #include "libutils/strlist.h"
 #include "libhttp/httpd.h"
+#include "notify_rules.h"
 #include "libxson/render.h"
 #include "libmdb/mdb.h"
 #include "libmql/mql.h"
@@ -756,6 +757,27 @@ static int httpd_request(httpd_client_t *client,
                 goto error_500;
 
             status = handle_strlist(client, http_version, &buf, sl);
+            free(xpath);
+            strbuf_destroy(&buf);
+            return status;
+        }
+        break;
+    case 18:
+        if (strcmp(pfields[2], "notification_rules") == 0) {
+            if (http_method != HTTP_METHOD_GET)
+                goto error_501;
+
+            if (notify_rules_to_json(&buf, false) != 0)
+                goto error_500;
+
+            http_header_t rheaders[] = {
+                { .header_name = HTTP_HEADER_CONTENT_TYPE, .value = "application/json" }
+            };
+            http_header_set_t rheader_set = {
+                .num = STATIC_ARRAY_SIZE(rheaders), .ptr = rheaders
+            };
+            status = httpd_response(client, http_version, HTTP_STATUS_200, &rheader_set,
+                                    buf.ptr, strbuf_len(&buf));
             free(xpath);
             strbuf_destroy(&buf);
             return status;

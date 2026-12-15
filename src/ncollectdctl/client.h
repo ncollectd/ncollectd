@@ -6,6 +6,7 @@
 #include "libmdb/series_list.h"
 #include "libmdb/values_list.h"
 #include "libmdb/fam_list.h"
+#include "libxson/value.h"
 
 struct client_s;
 typedef struct client_s client_t;
@@ -40,3 +41,7 @@ strlist_t *client_get_metrics(client_t *client);
 strlist_t *client_get_metric_labels(client_t *client, char *metric);
 
 strlist_t *client_get_metric_label_values(client_t *client, char *metric, char *label);
+
+/* The notification rules with their state: an array with an object per rule,
+ * that must be freed with xson_value_free. */
+xson_value_t *client_get_notification_rules(client_t *client);
