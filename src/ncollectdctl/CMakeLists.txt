@@ -3,6 +3,7 @@ set(NCOLLECTDCTL_SRC ncollectdctl.c
                      plugins.c
                      write.c
                      notification.c
+                     notification_rules.c
                      query.c
                      metrics.c
                      client.c client.h)

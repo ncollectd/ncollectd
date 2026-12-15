@@ -12,6 +12,7 @@
 #include "libformat/notification_json.h"
 
 #include "ncollectdctl/client.h"
+#include "libxson/tree.h"
 
 struct client_s {
     char *path;
@@ -522,4 +523,34 @@ int client_post_notification(client_t *client, notification_t *n)
     strbuf_destroy(&buf);
 
     return 0;
+}
+
+xson_value_t *client_get_notification_rules(client_t *client)
+{
+    if (client == NULL)
+        return NULL;
+
+    char *content = NULL;
+    size_t content_length = 0;
+
+    int status = client_http_get(client, "/api/v1/notification_rules", &content, &content_length);
+    if (status != 0)
+        return NULL;
+
+    if ((content_length == 0) || (content == NULL)) {
+        free(content);
+        return NULL;
+    }
+
+    /* the parser needs a string */
+    char *str = strndup(content, content_length);
+    free(content);
+    if (str == NULL)
+        return NULL;
+
+    char errbuf[256] = "";
+    xson_value_t *rules = xson_tree_parser(str, errbuf, sizeof(errbuf));
+    free(str);
+
+    return rules;
 }

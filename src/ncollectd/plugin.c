@@ -14,6 +14,7 @@
 #include "configfile.h"
 #include "plugin_internal.h"
 #include "plugin_match.h"
+#include "notify_rules.h"
 #include "libutils/avltree.h"
 #include "libutils/common.h"
 #include "libutils/heap.h"
@@ -144,6 +145,22 @@ static metric_family_t internal_fams[FAM_NCOLLECTD_MAX] = {
         .name = "ncollectd_cache_size",
         .type = METRIC_TYPE_GAUGE,
     },
+    [FAM_NCOLLECTD_NOTIFICATION_RULE_STATE] = {
+        .name = "ncollectd_notification_rule_state",
+        .type = METRIC_TYPE_GAUGE,
+    },
+    [FAM_NCOLLECTD_NOTIFICATION_RULE_EVALUATIONS] = {
+        .name = "ncollectd_notification_rule_evaluations",
+        .type = METRIC_TYPE_COUNTER,
+    },
+    [FAM_NCOLLECTD_NOTIFICATION_RULE_EVALUATION_FAILURES] = {
+        .name = "ncollectd_notification_rule_evaluation_failures",
+        .type = METRIC_TYPE_COUNTER,
+    },
+    [FAM_NCOLLECTD_NOTIFICATION_RULE_EVALUATION_TIME_SECONDS] = {
+        .name = "ncollectd_notification_rule_evaluation_time_seconds",
+        .type = METRIC_TYPE_COUNTER,
+    },
 };
 
 static const char *plugin_get_dir(void)
@@ -167,6 +184,7 @@ static int plugin_update_internal_statistics(__attribute__((unused)) user_data_t
     plugin_write_stats(internal_fams);
     plugin_notify_stats(internal_fams);
     plugin_read_stats(internal_fams);
+    notify_rules_stats(internal_fams);
 
 //  TODO cache metrics
 
@@ -657,6 +675,10 @@ int plugin_init_all(void)
     if (status != 0)
         return -1;
 
+    status = notify_rules_init();
+    if (status != 0)
+        return -1;
+
     if (IS_TRUE(global_option_get("collect-internal-stats")))
         plugin_register_complex_read("ncollectd", NULL, plugin_update_internal_statistics,
                                      cf_get_default_interval(), NULL);
@@ -704,6 +726,8 @@ int plugin_shutdown_all(void)
     cf_unregister_all();
 
     stop_read_threads();
+
+    notify_rules_shutdown();
 
     /* ask all plugins to write out the state they kept. */
     /* blocks until all write threads have shut down. */

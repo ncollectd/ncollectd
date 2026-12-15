@@ -323,6 +323,7 @@ add_custom_target(dist
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 add_subdirectory(src/libutils)
+add_subdirectory(src/libmustache)
 add_subdirectory(src/libmetric)
 add_subdirectory(src/libxson)
 add_subdirectory(src/libformat)

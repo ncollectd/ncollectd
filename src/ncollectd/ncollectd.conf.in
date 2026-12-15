@@ -44,6 +44,27 @@ interval     10
 
 #label  "key" "value"
 
+#notification-rules system {
+#    interval 30
+#    rule disk_used_high {
+#        expr 'system_df_used_bytes / (system_df_used_bytes + system_df_free_bytes) * 100'
+#        warning {
+#            above 85
+#            for 10m
+#        }
+#        failure {
+#            above 90
+#            for 2m
+#        }
+#        annotation summary "{{mountpoint}} of {{hostname}} is {{value}}% full"
+#        match '{mountpoint="/home"}' {
+#            failure {
+#                above 95
+#            }
+#        }
+#    }
+#}
+
 plugin log_file {
     log-level info
     file STDOUT

@@ -18,6 +18,7 @@ extern int cmd_loggers(int argc, char **argv);
 extern int cmd_notifiers(int argc, char **argv);
 extern int cmd_write(int argc, char **argv);
 extern int cmd_notification(int argc, char **argv);
+extern int cmd_notification_rules(int argc, char **argv);
 extern int cmd_query(int argc, char **argv);
 extern int cmd_query_range(int argc, char **argv);
 extern int cmd_series(int argc, char **argv);
@@ -227,21 +228,22 @@ typedef struct {
 } cmd_t;
 
 static cmd_t cmds[] = {
-    { "readers",        cmd_readers,        "List plugins with the read callback."   },
-    { "writers",        cmd_writers,        "List plugins with the write callback."  },
-    { "loggers",        cmd_loggers,        "List plugins with the log callback."    },
-    { "notifiers",      cmd_notifiers,      "List plugins with the notify callback." },
-    { "write",          cmd_write,          "Send metrics to the daemon."            },
-    { "notification",   cmd_notification,   "Send notification to the daemon."       },
-    { "query",          cmd_query,          "Evaluate query."                        },
-    { "query-range",    cmd_query_range,    "Evaluate query in a time range."        },
-    { "series",         cmd_series,         "List series."                           },
-    { "families",       cmd_families,       "List family metrics."                   },
-    { "metrics",        cmd_metrics,        "List metrics."                          },
-    { "labels",         cmd_labels,         "List the labels of a metric."           },
-    { "label-values",   cmd_label_values,   "List the values of a label in a metric."},
-    { "graph",          cmd_graph,          ""                                       },
-    { "help",           cmd_help,           ""                                       }
+    { "readers",            cmd_readers,            "List plugins with the read callback."         },
+    { "writers",            cmd_writers,            "List plugins with the write callback."        },
+    { "loggers",            cmd_loggers,            "List plugins with the log callback."          },
+    { "notifiers",          cmd_notifiers,          "List plugins with the notify callback."       },
+    { "write",              cmd_write,              "Send metrics to the daemon."                  },
+    { "notification",       cmd_notification,       "Send notification to the daemon."             },
+    { "notification-rules", cmd_notification_rules, "List the notification rules and their state." },
+    { "query",              cmd_query,              "Evaluate query."                              },
+    { "query-range",        cmd_query_range,        "Evaluate query in a time range."              },
+    { "series",             cmd_series,             "List series."                                 },
+    { "families",           cmd_families,           "List family metrics."                         },
+    { "metrics",            cmd_metrics,            "List metrics."                                },
+    { "labels",             cmd_labels,             "List the labels of a metric."                 },
+    { "label-values",       cmd_label_values,       "List the values of a label in a metric."      },
+    { "graph",              cmd_graph,              ""                                             },
+    { "help",               cmd_help,               ""                                             }
 };
 size_t cmds_size = STATIC_ARRAY_SIZE(cmds);
 

@@ -14,11 +14,12 @@ set(NCOLLECTD_SRC ../plugin.h
                   plugin_read.c
                   plugin_write.c
                   plugin_notify.c
+                  notify_rules.c notify_rules.h
                   httpd.c httpd.h)
 
 add_executable(ncollectd ${NCOLLECTD_SRC})
 
-set(NCOLLECTD_LIBS libhttp libmetric libutils libmdb libmql libformat libxson libutils libconfig libcompress)
+set(NCOLLECTD_LIBS libhttp libmetric libutils libmdb libmql libmustache libformat libxson libutils libconfig libcompress)
 if(BUILD_LINUX)
     find_package(LibCap)
     if(LIBCAP_FOUND)
@@ -49,6 +50,12 @@ install(CODE "
              DESTINATION \"${NCOLLECTD_CONFIG_INSTALL_DIR}\")
     endif()
 ")
+
+add_executable(test_notify_rules EXCLUDE_FROM_ALL notify_rules_test.c notify_rules.c)
+target_link_libraries(test_notify_rules libmdb libmql libmustache libtest libconfig libmetric
+                                        libxson libutils m Threads::Threads)
+add_dependencies(build_tests test_notify_rules)
+add_test(NAME test_notify_rules COMMAND test_notify_rules)
 
 # if BUILD_FEATURE_DAEMON
 # ncollectd_CPPFLAGS += -DPIDFILE='"${localstatedir}/run/${PACKAGE_NAME}.pid"'
