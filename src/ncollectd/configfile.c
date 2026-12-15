@@ -123,7 +123,6 @@ static cf_global_option_t cf_global_options[] = {
     { "interval",                   NULL, 0, NULL             },
     { "read-threads",               NULL, 0, "5"              },
     { "notification-rules-threads", NULL, 0, "1"              },
-    { "timeout",                    NULL, 0, "2"              },
     { "auto-load-plugin",           NULL, 0, "false"          },
     { "collect-internal-stats",     NULL, 0, "false"          },
     { "pre-cache-filter",           NULL, 0, "pre-cache"      },
