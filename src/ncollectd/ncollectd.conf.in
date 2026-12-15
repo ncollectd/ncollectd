@@ -16,6 +16,7 @@ interval     10
 #max-read-interval    86400
 #timeout              2
 #read-threads         5
+#notification-rules-threads 1
 
 #metric-queue memory {
 #    limit-high  50000

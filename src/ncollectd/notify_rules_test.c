@@ -15,6 +15,8 @@
 #include "notify_rules.h"
 
 #include <errno.h>
+#include <pthread.h>
+#include <time.h>
 
 /* The globals of the daemon used by notify_rules.c */
 mdb_t *mdb;
@@ -24,6 +26,17 @@ cdtime_t cf_get_default_interval(void);
 cdtime_t cf_get_default_interval(void)
 {
     return TIME_T_TO_CDTIME_T(10);
+}
+
+static long threads_option = 1;
+
+long global_option_get_long(const char *option, long default_value);
+
+long global_option_get_long(const char *option, long default_value)
+{
+    if (strcmp(option, "notification-rules-threads") == 0)
+        return threads_option;
+    return default_value;
 }
 
 #define SENT_MAX 64
@@ -716,6 +729,132 @@ DEF_TEST(rule_interval)
     return 0;
 }
 
+/* The time of the evaluations does not drift when they are late, the ones that
+ * were lost are not recovered and the order is the one of the configuration */
+DEF_TEST(schedule)
+{
+    OK(setup("notification-rules system {\n"
+             "    interval 10\n"
+             "    rule c {\n"
+             "        expr 'load > 10'\n"
+             "        refresh 10\n"
+             "    }\n"
+             "    rule a {\n"
+             "        expr 'load > 10'\n"
+             "        refresh 10\n"
+             "    }\n"
+             "    rule b {\n"
+             "        expr 'load > 10'\n"
+             "        refresh 10\n"
+             "    }\n"
+             "}\n") == 0);
+
+    OK(notify_rules_start(TIME_T_TO_CDTIME_T(1000)) == TIME_T_TO_CDTIME_T(1010));
+
+    static const uint64_t times[][2] = { {1010, 1020}, {1023, 1030}, {1030, 1040}, {1065, 1070} };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(times); i++) {
+        put("load", NULL, NULL, times[i][0] - (times[i][0] % 10), 11);
+        sent_reset();
+        cdtime_t next = notify_rules_eval(mdb_source(mdb), TIME_T_TO_CDTIME_T(times[i][0]));
+        OK(next == TIME_T_TO_CDTIME_T(times[i][1]));
+        EXPECT_EQ_INT(3, sent_num);
+        EXPECT_EQ_STR("c", sent[0]->name);
+        EXPECT_EQ_STR("a", sent[1]->name);
+        EXPECT_EQ_STR("b", sent[2]->name);
+        OK(sent[0]->time == TIME_T_TO_CDTIME_T(times[i][1] - 10));
+    }
+
+    return 0;
+}
+
+static pthread_mutex_t block_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t block_cond = PTHREAD_COND_INITIALIZER;
+static int block_fast;       /* notifications of the rule "fast" */
+static int block_slow;       /* evaluations of the rule "slow" at the same time */
+static bool block_overlap;
+static bool block_timeout;
+static bool block_done;
+
+/* The rule "slow" does not finish until the rule "fast" has been evaluated
+ * three times */
+static int block_dispatch(const notification_t *n)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += 20;
+
+    pthread_mutex_lock(&block_lock);
+    if (strcmp(n->name, "fast") == 0) {
+        block_fast++;
+        pthread_cond_broadcast(&block_cond);
+    } else {
+        if (++block_slow > 1)
+            block_overlap = true;
+        while ((block_fast < 3) && !block_timeout) {
+            if (pthread_cond_timedwait(&block_cond, &block_lock, &ts) != 0)
+                block_timeout = true;
+        }
+        block_slow--;
+        block_done = true;
+        pthread_cond_broadcast(&block_cond);
+    }
+    pthread_mutex_unlock(&block_lock);
+
+    return 0;
+}
+
+DEF_TEST(threads)
+{
+    OK(setup("notification-rules system {\n"
+             "    interval 1\n"
+             "    step 1m\n"
+             "    start-delay 0\n"
+             "    rule slow {\n"
+             "        expr 'load > 10'\n"
+             "        refresh 1\n"
+             "    }\n"
+             "    rule fast {\n"
+             "        expr 'load > 10'\n"
+             "        refresh 1\n"
+             "    }\n"
+             "}\n") == 0);
+    notify_rules_set_dispatch(block_dispatch);
+    put("load", NULL, NULL, (uint64_t)time(NULL), 11);
+
+    /* it is limited to the number of rules */
+    threads_option = 8;
+    OK(notify_rules_init() == 0);
+
+    pthread_mutex_lock(&block_lock);
+    while (!block_done)
+        pthread_cond_wait(&block_cond, &block_lock);
+    pthread_mutex_unlock(&block_lock);
+
+    strbuf_t buf = STRBUF_CREATE;
+    OK(notify_rules_to_json(&buf, false) == 0);
+    OK(strstr(buf.ptr, "\"rule\":\"slow\"") != NULL);
+    strbuf_destroy(&buf);
+
+    notify_rules_shutdown();
+
+    OK(!block_timeout);
+    OK(!block_overlap);
+    OK(block_fast >= 3);
+
+    /* it can start again, and an invalid number of threads is one thread */
+    OK(setup("notification-rules system {\n"
+             "    rule high {\n"
+             "        expr 'load > 10'\n"
+             "    }\n"
+             "}\n") == 0);
+    threads_option = 0;
+    OK(notify_rules_init() == 0);
+    notify_rules_shutdown();
+    threads_option = 1;
+
+    return 0;
+}
+
 DEF_TEST(rule_step)
 {
     OK(setup("notification-rules system {\n"
@@ -898,6 +1037,8 @@ int main(void)
     RUN_TEST(error);
     RUN_TEST(interval);
     RUN_TEST(rule_interval);
+    RUN_TEST(schedule);
+    RUN_TEST(threads);
     RUN_TEST(rule_step);
     RUN_TEST(config_errors);
 

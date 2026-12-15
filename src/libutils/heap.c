@@ -179,3 +179,15 @@ void *c_heap_get_root(c_heap_t *h)
 
     return ret;
 }
+
+void *c_heap_peek_root(c_heap_t *h)
+{
+    if (h == NULL)
+        return NULL;
+
+    pthread_mutex_lock(&h->lock);
+    void *ret = h->list_len > 0 ? h->list[0] : NULL;
+    pthread_mutex_unlock(&h->lock);
+
+    return ret;
+}
