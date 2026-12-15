@@ -13,7 +13,6 @@
  */
 char *hostname_g;
 cdtime_t interval_g;
-int timeout_g;
 label_set_t labels_g;
 
 void hostname_set(char const *hostname)

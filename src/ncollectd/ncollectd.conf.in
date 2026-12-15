@@ -11,11 +11,10 @@ auto-load-plugin  true
 
 collect-internal-stats true
 
-interval     10
+interval  5
 
-#max-read-interval    86400
-#timeout              2
-#read-threads         5
+#max-read-interval          86400
+#read-threads               5
 #notification-rules-threads 1
 
 #metric-queue memory {

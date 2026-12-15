@@ -85,17 +85,6 @@ static int init_global_variables(void)
     assert(interval_g > 0);
     DEBUG("interval_g = %.3f;", CDTIME_T_TO_DOUBLE(interval_g));
 
-    const char *str = global_option_get("timeout");
-    if (str == NULL)
-        str = "2";
-    timeout_g = atoi(str);
-    if (timeout_g <= 1) {
-        fprintf(stderr, "Cannot set the timeout to a correct value.\n"
-                        "Please check your settings.\n");
-        return -1;
-    }
-    DEBUG("timeout_g = %i;", timeout_g);
-
     if (init_hostname() != 0)
         return -1;
     DEBUG("hostname_g = %s;", hostname_g);

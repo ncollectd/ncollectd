@@ -11,5 +11,4 @@ void hostname_set(char const *hostname);
 
 extern char *hostname_g;
 extern cdtime_t interval_g;
-extern int timeout_g;
 extern label_set_t labels_g;
