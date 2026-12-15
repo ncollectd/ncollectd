@@ -13,6 +13,7 @@
 #include "libutils/time.h"
 #include "libutils/strbuf.h"
 #include "libutils/avltree.h"
+#include "libutils/heap.h"
 #include "libutils/config.h"
 #include "libmetric/metric_match.h"
 #include "libmql/mql.h"
@@ -51,6 +52,8 @@ typedef enum {
     NR_PENDING,
     NR_FIRING
 } nr_state_t;
+
+#define NR_THREADS_DEFAULT 1
 
 #define NR_MISSING_EXPIRE_DEFAULT TIME_T_TO_CDTIME_T_STATIC(86400)
 
@@ -162,6 +165,9 @@ typedef struct {
 struct nr_group_s;
 
 typedef struct nr_rule_s {
+    /* The state of the rule (instances, times and stats) is written by the
+     * thread that evaluates it and read by the ones that report it. */
+    pthread_mutex_t lock;
     char *name;
     char *expr;
     mql_node_t *root;
@@ -175,7 +181,8 @@ typedef struct nr_rule_s {
     cdtime_t interval;
     cdtime_t step;
     cdtime_t start_delay;
-    cdtime_t next_eval;
+    cdtime_t next_eval;     /* it is the key of the heap: only changes out of it */
+    size_t order;           /* the position in the configuration */
     nr_params_t params;
     nr_effective_t eff;
     nr_error_t on_error;
@@ -219,14 +226,20 @@ static bool nr_finalized;
 
 static notify_rules_dispatch_cb nr_dispatch_cb;
 
-/* The state of the rules (instances, times and stats) is written by the
- * thread that evaluates them and read by the ones that report it. */
-static pthread_mutex_t nr_stats_lock = PTHREAD_MUTEX_INITIALIZER;
+/* The list of groups and rules, for the threads that report their state while
+ * the daemon stops. It is taken before the lock of a rule. The threads that
+ * evaluate the rules do not need it: they finish before the rules are freed. */
+static pthread_mutex_t nr_rules_lock = PTHREAD_MUTEX_INITIALIZER;
 
+/* The rules of all the groups ordered by the time of their next evaluation,
+ * except the ones that are being evaluated. The rules belong to their group. */
+static c_heap_t *nr_heap;
+
+/* The threads look at the heap with this lock */
 static pthread_mutex_t nr_thread_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t nr_thread_cond = PTHREAD_COND_INITIALIZER;
-static pthread_t nr_thread_id;
-static bool nr_thread_running;
+static pthread_t *nr_threads;
+static size_t nr_threads_num;
 static bool nr_thread_loop;
 
 typedef struct {
@@ -547,6 +560,7 @@ static void nr_rule_free(nr_rule_t *rule)
     nr_effective_reset(&rule->eff);
     nr_cases_free(rule->cases, rule->cases_num);
     free(rule->search);
+    pthread_mutex_destroy(&rule->lock);
     free(rule);
 }
 
@@ -564,6 +578,9 @@ static nr_rule_t *nr_rule_find(const char *name)
 
 void notify_rules_free(void)
 {
+    c_heap_destroy(nr_heap);
+    nr_heap = NULL;
+
     nr_group_t *group = nr_groups;
     while (group != NULL) {
         nr_group_t *next_group = group->next;
@@ -713,6 +730,20 @@ static int nr_case_check(const nr_rule_t *rule, const nr_case_t *c)
     return 0;
 }
 
+/* The rules are evaluated in the order of their time, and the ones with the same
+ * time in the order of the configuration. */
+static int nr_rule_compare(const void *arg0, const void *arg1)
+{
+    const nr_rule_t *rule0 = arg0;
+    const nr_rule_t *rule1 = arg1;
+
+    if (rule0->next_eval != rule1->next_eval)
+        return rule0->next_eval < rule1->next_eval ? -1 : 1;
+    if (rule0->order != rule1->order)
+        return rule0->order < rule1->order ? -1 : 1;
+    return 0;
+}
+
 int notify_rules_finalize(cdtime_t default_interval)
 {
     if (nr_finalized)
@@ -799,6 +830,24 @@ int notify_rules_finalize(cdtime_t default_interval)
                     return -1;
                 if (nr_effective_build(&c->eff, rule, &c->params) != 0)
                     return -1;
+            }
+        }
+    }
+
+    c_heap_destroy(nr_heap);
+    nr_heap = c_heap_create(nr_rule_compare);
+    if (nr_heap == NULL) {
+        ERROR("c_heap_create failed.");
+        return -1;
+    }
+
+    size_t order = 0;
+    for (nr_group_t *group = nr_groups; group != NULL; group = group->next) {
+        for (nr_rule_t *rule = group->rules; rule != NULL; rule = rule->next) {
+            rule->order = order++;
+            if (c_heap_insert(nr_heap, rule) != 0) {
+                ERROR("c_heap_insert failed.");
+                return -1;
             }
         }
     }
@@ -1134,7 +1183,7 @@ static void nr_rule_eval(nr_rule_t *rule, const mql_source_t *source, cdtime_t n
     }
 
     /* The query is evaluated without the lock: it can take a long time */
-    pthread_mutex_lock(&nr_stats_lock);
+    pthread_mutex_lock(&rule->lock);
 
     rule->last_eval = now;
 
@@ -1146,7 +1195,7 @@ static void nr_rule_eval(nr_rule_t *rule, const mql_source_t *source, cdtime_t n
         rule->stat_evaluations++;
         rule->stat_failures++;
         rule->stat_time += cdtime() - start;
-        pthread_mutex_unlock(&nr_stats_lock);
+        pthread_mutex_unlock(&rule->lock);
         return;
     }
 
@@ -1238,46 +1287,70 @@ static void nr_rule_eval(nr_rule_t *rule, const mql_source_t *source, cdtime_t n
     rule->stat_time += cdtime() - start;
     for (size_t i = 0; i < NR_LEVELS; i++)
         rule->stat_state[i] = stat_state[i];
-    pthread_mutex_unlock(&nr_stats_lock);
+    pthread_mutex_unlock(&rule->lock);
+}
+
+static void nr_rule_schedule(nr_rule_t *rule)
+{
+    if (c_heap_insert(nr_heap, rule) != 0)
+        ERROR("Failed to schedule the rule '%s': it will not be evaluated anymore.", rule->name);
+}
+
+/* Evaluate a rule whose time has come. The rule is not in the heap, so no
+ * other thread can evaluate it or look at its time to order the heap.
+ *
+ * The time of the evaluation is the scheduled one, not the current one: the
+ * time between evaluations is always a multiple of the interval, and neither
+ * the rule drifts nor a "for" needs one more evaluation because a thread woke
+ * up a bit earlier than the previous time. The evaluations that were lost are
+ * not recovered, only the last one is done. */
+static void nr_rule_run(nr_rule_t *rule, const mql_source_t *source, cdtime_t now)
+{
+    cdtime_t when = now;
+    if (rule->next_eval != 0)
+        when = now - ((now - rule->next_eval) % rule->interval);
+
+    nr_rule_eval(rule, source, when);
+
+    pthread_mutex_lock(&rule->lock);
+    rule->next_eval = when + rule->interval;
+    pthread_mutex_unlock(&rule->lock);
+}
+
+static cdtime_t nr_next_eval(void)
+{
+    const nr_rule_t *rule = c_heap_peek_root(nr_heap);
+    return rule == NULL ? 0 : rule->next_eval;
 }
 
 cdtime_t notify_rules_eval(const mql_source_t *source, cdtime_t now)
 {
-    cdtime_t next = 0;
+    nr_rule_t *rule = NULL;
 
-    for (nr_group_t *group = nr_groups; group != NULL; group = group->next) {
-        for (nr_rule_t *rule = group->rules; rule != NULL; rule = rule->next) {
-            if (now >= rule->next_eval) {
-                nr_rule_eval(rule, source, now);
-                /* The evaluations that were lost are not recovered */
-                pthread_mutex_lock(&nr_stats_lock);
-                rule->next_eval = now + rule->interval;
-                pthread_mutex_unlock(&nr_stats_lock);
-            }
-
-            if ((next == 0) || (rule->next_eval < next))
-                next = rule->next_eval;
-        }
+    while (((rule = c_heap_peek_root(nr_heap)) != NULL) && (now >= rule->next_eval)) {
+        rule = c_heap_get_root(nr_heap);
+        nr_rule_run(rule, source, now);
+        nr_rule_schedule(rule);
     }
 
-    return next;
+    return nr_next_eval();
 }
 
 cdtime_t notify_rules_start(cdtime_t now)
 {
-    cdtime_t next = 0;
+    /* The time of a rule cannot change while it is in the heap */
+    while (c_heap_get_root(nr_heap) != NULL);
 
     for (nr_group_t *group = nr_groups; group != NULL; group = group->next) {
         for (nr_rule_t *rule = group->rules; rule != NULL; rule = rule->next) {
-            pthread_mutex_lock(&nr_stats_lock);
+            pthread_mutex_lock(&rule->lock);
             rule->next_eval = now + rule->start_delay;
-            pthread_mutex_unlock(&nr_stats_lock);
-            if ((next == 0) || (rule->next_eval < next))
-                next = rule->next_eval;
+            pthread_mutex_unlock(&rule->lock);
+            nr_rule_schedule(rule);
         }
     }
 
-    return next;
+    return nr_next_eval();
 }
 
 void notify_rules_set_dispatch(notify_rules_dispatch_cb cb)
@@ -1289,23 +1362,32 @@ static void *nr_thread(__attribute__((unused)) void *arg)
 {
     pthread_mutex_lock(&nr_thread_lock);
 
-    cdtime_t now = cdtime();
-    cdtime_t next = notify_rules_start(now);
-
     while (nr_thread_loop) {
-        now = cdtime();
-        if (next > now) {
-            struct timespec ts = CDTIME_T_TO_TIMESPEC(next);
+        /* The rule stays in the heap until its time comes: a thread that
+         * sleeps can take any other rule that has to be evaluated before. */
+        nr_rule_t *rule = c_heap_peek_root(nr_heap);
+        if (rule == NULL) {
+            /* The other threads are evaluating all the rules */
+            pthread_cond_wait(&nr_thread_cond, &nr_thread_lock);
+            continue;
+        }
+
+        cdtime_t now = cdtime();
+        if (rule->next_eval > now) {
+            struct timespec ts = CDTIME_T_TO_TIMESPEC(rule->next_eval);
             pthread_cond_timedwait(&nr_thread_cond, &nr_thread_lock, &ts);
             continue;
         }
 
+        rule = c_heap_get_root(nr_heap);
         pthread_mutex_unlock(&nr_thread_lock);
-        next = notify_rules_eval(mdb_source(mdb), now);
-        pthread_mutex_lock(&nr_thread_lock);
 
-        if (next == 0)
-            break;
+        nr_rule_run(rule, mdb_source(mdb), now);
+
+        pthread_mutex_lock(&nr_thread_lock);
+        nr_rule_schedule(rule);
+        /* It can be before the rule that the other threads are waiting for */
+        pthread_cond_broadcast(&nr_thread_cond);
     }
 
     pthread_mutex_unlock(&nr_thread_lock);
@@ -1318,13 +1400,13 @@ int notify_rules_init(void)
     if (notify_rules_finalize(cf_get_default_interval()) != 0)
         return -1;
 
-    bool has_rules = false;
+    size_t rules_num = 0;
     for (nr_group_t *group = nr_groups; group != NULL; group = group->next) {
-        if (group->rules != NULL)
-            has_rules = true;
+        for (nr_rule_t *rule = group->rules; rule != NULL; rule = rule->next)
+            rules_num++;
     }
 
-    if (!has_rules)
+    if (rules_num == 0)
         return 0;
 
     if (mdb == NULL) {
@@ -1332,17 +1414,46 @@ int notify_rules_init(void)
         return -1;
     }
 
-    pthread_mutex_lock(&nr_thread_lock);
-    nr_thread_loop = true;
-    int status = plugin_thread_create(&nr_thread_id, nr_thread, NULL, "notify-rules");
-    if (status != 0) {
-        nr_thread_loop = false;
-        pthread_mutex_unlock(&nr_thread_lock);
-        ERROR("Failed to start the thread of the notification rules.");
+    long num = global_option_get_long("notification-rules-threads", NR_THREADS_DEFAULT);
+    if (num < 1) {
+        WARNING("The option 'notification-rules-threads' must be at least 1, using %d.",
+                NR_THREADS_DEFAULT);
+        num = NR_THREADS_DEFAULT;
+    }
+    /* A rule is never evaluated by two threads at the same time */
+    size_t threads_num = (size_t)num < rules_num ? (size_t)num : rules_num;
+
+    nr_threads = calloc(threads_num, sizeof(*nr_threads));
+    if (nr_threads == NULL) {
+        ERROR("calloc failed.");
         return -1;
     }
-    nr_thread_running = true;
+
+    notify_rules_start(cdtime());
+
+    pthread_mutex_lock(&nr_thread_lock);
+    nr_thread_loop = true;
     pthread_mutex_unlock(&nr_thread_lock);
+
+    for (nr_threads_num = 0; nr_threads_num < threads_num; nr_threads_num++) {
+        char name[THREAD_NAME_MAX];
+        ssnprintf(name, sizeof(name), "notify-rules#%" PRIsz, nr_threads_num);
+
+        int status = plugin_thread_create(&nr_threads[nr_threads_num], nr_thread, NULL, name);
+        if (status != 0) {
+            ERROR("Failed to start the thread %" PRIsz " of %" PRIsz
+                  " of the notification rules: %s.",
+                  nr_threads_num + 1, threads_num, STRERROR(status));
+            break;
+        }
+    }
+
+    /* With fewer threads the rules are evaluated anyway */
+    if (nr_threads_num == 0) {
+        free(nr_threads);
+        nr_threads = NULL;
+        return -1;
+    }
 
     return 0;
 }
@@ -1640,6 +1751,7 @@ static int nr_config_rule(const config_item_t *ci, nr_group_t *group)
         return -1;
     }
 
+    pthread_mutex_init(&rule->lock, NULL);
     rule->group = group;
     rule->error_notified = NOTIF_OKAY;
     rule->name = strdup(name);
@@ -1870,26 +1982,29 @@ int notify_rules_config(const config_item_t *ci)
 void notify_rules_shutdown(void)
 {
     pthread_mutex_lock(&nr_thread_lock);
-    bool running = nr_thread_running;
     nr_thread_loop = false;
-    nr_thread_running = false;
     pthread_cond_broadcast(&nr_thread_cond);
     pthread_mutex_unlock(&nr_thread_lock);
 
-    if (running)
-        pthread_join(nr_thread_id, NULL);
+    /* Only the rules that are being evaluated are waited for */
+    for (size_t i = 0; i < nr_threads_num; i++)
+        pthread_join(nr_threads[i], NULL);
+    free(nr_threads);
+    nr_threads = NULL;
+    nr_threads_num = 0;
 
-    pthread_mutex_lock(&nr_stats_lock);
+    pthread_mutex_lock(&nr_rules_lock);
     notify_rules_free();
-    pthread_mutex_unlock(&nr_stats_lock);
+    pthread_mutex_unlock(&nr_rules_lock);
 }
 
 void notify_rules_stats(metric_family_t *fams)
 {
-    pthread_mutex_lock(&nr_stats_lock);
+    pthread_mutex_lock(&nr_rules_lock);
 
     for (nr_group_t *group = nr_groups; group != NULL; group = group->next) {
         for (nr_rule_t *rule = group->rules; rule != NULL; rule = rule->next) {
+            pthread_mutex_lock(&rule->lock);
             metric_family_append(&fams[FAM_NCOLLECTD_NOTIFICATION_RULE_STATE],
                                  VALUE_GAUGE(rule->stat_state[NR_WARNING]), NULL,
                                  &LABEL_PAIR_CONST("group", group->name),
@@ -1912,10 +2027,11 @@ void notify_rules_stats(metric_family_t *fams)
                                  VALUE_COUNTER_FLOAT64(CDTIME_T_TO_DOUBLE(rule->stat_time)), NULL,
                                  &LABEL_PAIR_CONST("group", group->name),
                                  &LABEL_PAIR_CONST("rule", rule->name), NULL);
+            pthread_mutex_unlock(&rule->lock);
         }
     }
 
-    pthread_mutex_unlock(&nr_stats_lock);
+    pthread_mutex_unlock(&nr_rules_lock);
 }
 
 static const char *nr_state_name(nr_state_t state)
@@ -2084,16 +2200,19 @@ int notify_rules_to_json(strbuf_t *buf, bool pretty)
     xson_render_init(&r, buf, XSON_RENDER_TYPE_JSON,
                      pretty ? XSON_RENDER_OPTION_JSON_BEAUTIFY : 0);
 
-    pthread_mutex_lock(&nr_stats_lock);
+    pthread_mutex_lock(&nr_rules_lock);
 
     xson_render_status_t rstatus = xson_render_array_open(&r);
     for (nr_group_t *group = nr_groups; group != NULL; group = group->next) {
-        for (nr_rule_t *rule = group->rules; rule != NULL; rule = rule->next)
+        for (nr_rule_t *rule = group->rules; rule != NULL; rule = rule->next) {
+            pthread_mutex_lock(&rule->lock);
             rstatus |= nr_render_rule(&r, rule);
+            pthread_mutex_unlock(&rule->lock);
+        }
     }
     rstatus |= xson_render_array_close(&r);
 
-    pthread_mutex_unlock(&nr_stats_lock);
+    pthread_mutex_unlock(&nr_rules_lock);
 
     return rstatus != XSON_RENDER_STATUS_OK ? -1 : 0;
 }

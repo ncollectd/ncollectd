@@ -13,6 +13,7 @@
 \fBfqdn-lookup\fP \fItrue|false\fP
 \fBinterval\fP \fIseconds\fP
 \fBread-threads\fP \fIthreads\fP
+\fBnotification-rules-threads\fP \fIthreads\fP
 \fBauto-load-plugin\fP \fItrue|false\fP
 \fBcollect-internal-stats\fP \fItrue|false\fP
 \fBpre-cache-filter\fP \fIpre-cache\fP
@@ -305,6 +306,13 @@ more than five plugins that take a long time to read.
 Mostly those are plugins that do network-IO.
 Setting this to a value higher than the number of registered read callbacks
 is not recommended.
+.It \fBnotification-rules-threads\fP \fIthreads\fP
+Number of threads to start for evaluating the rules of the
+\fBnotification-rules\fP blocks.
+The default value is \fB1\fP: the rules are evaluated one after another.
+With more threads a rule with a slow query does not delay the other ones, but
+the order of the notifications of different rules is not defined.
+No more threads than rules are started.
 .It \fBauto-load-plugin\fP \fItrue|false\fP
 When set to \fBfalse\fP (the default), each plugin needs to be loaded
 explicitly, using the \fBload-plugin\fP statement documented below.
@@ -382,7 +390,8 @@ Bind the threads whose name is \fIthread-name\fP or matches the regular
 expression \fIthread-regex\fP to the cpu number \fIcpu\fP.
 The first \fBbind\fP that matches the thread name is used.
 The read threads are named \f(CWreader#N\fP, where \fIN\fP is the number of
-the thread starting from 0, and the threads of the write and notification
+the thread starting from 0, the threads that evaluate the notification rules
+\f(CWnotify-rules#N\fP, and the threads of the write and notification
 plugins have the name of the plugin instance.
 .Bd -literal
     cpu-map {
@@ -990,8 +999,8 @@ The argument of the block is the name of the group.
 A group has the labels and the default values of \fBinterval\fP, \fBstep\fP
 and \fBstart-delay\fP of its rules.
 Several blocks with the same name are the same group.
-Every rule is evaluated with its own interval, and all the rules are
-evaluated by a single thread, one after another.
+Every rule is evaluated with its own interval, by one of the threads set with
+the global option \fBnotification-rules-threads\fP.
 .Pp
 A \fIduration\fP is a number of seconds or a number with units, like
 \f(CW30s\fP, \f(CW5m\fP or \f(CW1h30m\fP, with or without quotes.

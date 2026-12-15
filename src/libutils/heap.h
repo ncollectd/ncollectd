@@ -72,3 +72,17 @@ int c_heap_insert(c_heap_t *h, void *ptr);
  *   elements in the heap (or an error occurred).
  */
 void *c_heap_get_root(c_heap_t *h);
+
+/*
+ * NAME
+ *   c_heap_peek_root
+ *
+ * DESCRIPTION
+ *   Returns the value at the root of the heap, like `c_heap_get_root', but
+ *   does not remove it from the heap.
+ *
+ * RETURN VALUE
+ *   The pointer passed to `c_heap_insert' or NULL if there are no
+ *   elements in the heap (or an error occurred).
+ */
+void *c_heap_peek_root(c_heap_t *h);

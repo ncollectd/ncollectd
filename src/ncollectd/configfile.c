@@ -116,21 +116,22 @@ static cf_map_t cf_block_map[] = {
 static int cf_block_map_num = STATIC_ARRAY_SIZE(cf_block_map);
 
 static cf_global_option_t cf_global_options[] = {
-    { "base-dir",               NULL, 0, PKGLOCALSTATEDIR },
-    { "pid-file",               NULL, 0, PIDFILE          },
-    { "hostname",               NULL, 0, NULL             },
-    { "fqdn-lookup",            NULL, 0, "true"           },
-    { "interval",               NULL, 0, NULL             },
-    { "read-threads",           NULL, 0, "5"              },
-    { "timeout",                NULL, 0, "2"              },
-    { "auto-load-plugin",       NULL, 0, "false"          },
-    { "collect-internal-stats", NULL, 0, "false"          },
-    { "pre-cache-filter",       NULL, 0, "pre-cache"      },
-    { "post-cache-filter",      NULL, 0, "post-cache"     },
-    { "max-read-interval",      NULL, 0, "86400"          },
-    { "normalize-interval",     NULL, 0, "false"          },
-    { "proc-path",              NULL, 0, "/proc"          },
-    { "sys-path",               NULL, 0, "/sys"           },
+    { "base-dir",                   NULL, 0, PKGLOCALSTATEDIR },
+    { "pid-file",                   NULL, 0, PIDFILE          },
+    { "hostname",                   NULL, 0, NULL             },
+    { "fqdn-lookup",                NULL, 0, "true"           },
+    { "interval",                   NULL, 0, NULL             },
+    { "read-threads",               NULL, 0, "5"              },
+    { "notification-rules-threads", NULL, 0, "1"              },
+    { "timeout",                    NULL, 0, "2"              },
+    { "auto-load-plugin",           NULL, 0, "false"          },
+    { "collect-internal-stats",     NULL, 0, "false"          },
+    { "pre-cache-filter",           NULL, 0, "pre-cache"      },
+    { "post-cache-filter",          NULL, 0, "post-cache"     },
+    { "max-read-interval",          NULL, 0, "86400"          },
+    { "normalize-interval",         NULL, 0, "false"          },
+    { "proc-path",                  NULL, 0, "/proc"          },
+    { "sys-path",                   NULL, 0, "/sys"           },
 };
 static int cf_global_options_num = STATIC_ARRAY_SIZE(cf_global_options);
 

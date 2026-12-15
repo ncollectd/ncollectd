@@ -30,6 +30,8 @@ DEF_TEST(simple)
 
     for (int i = 0; i < 5; i++) {
         int *ret = NULL;
+        CHECK_NOT_NULL(ret = c_heap_peek_root(h));
+        OK(*ret == i);
         CHECK_NOT_NULL(ret = c_heap_get_root(h));
         OK(*ret == i);
     }
@@ -42,9 +44,14 @@ DEF_TEST(simple)
 
     for (int i = 0; i < 10; i++) {
         int *ret = NULL;
+        CHECK_NOT_NULL(ret = c_heap_peek_root(h));
+        OK(*ret == i);
         CHECK_NOT_NULL(ret = c_heap_get_root(h));
         OK(*ret == i);
     }
+
+    OK(c_heap_peek_root(h) == NULL);
+    OK(c_heap_get_root(h) == NULL);
 
     c_heap_destroy(h);
     return 0;

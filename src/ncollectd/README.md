@@ -12,6 +12,7 @@ NCOLLECTD.CONF(5) - File Formats Manual
 	fqdn-lookup true|false
 	interval seconds
 	read-threads threads
+	notification-rules-threads threads
 	auto-load-plugin true|false
 	collect-internal-stats true|false
 	pre-cache-filter pre-cache
@@ -334,6 +335,15 @@ If a global option is set more than once the last value is used.
 > Setting this to a value higher than the number of registered read callbacks
 > is not recommended.
 
+**notification-rules-threads** *threads*
+
+> Number of threads to start for evaluating the rules of the
+> **notification-rules** blocks.
+> The default value is **1**: the rules are evaluated one after another.
+> With more threads a rule with a slow query does not delay the other ones, but
+> the order of the notifications of different rules is not defined.
+> No more threads than rules are started.
+
 **auto-load-plugin** *true|false*
 
 > When set to **false** (the default), each plugin needs to be loaded
@@ -431,7 +441,8 @@ If a global option is set more than once the last value is used.
 > > expression *thread-regex* to the cpu number *cpu*.
 > > The first **bind** that matches the thread name is used.
 > > The read threads are named reader#N, where *N* is the number of
-> > the thread starting from 0, and the threads of the write and notification
+> > the thread starting from 0, the threads that evaluate the notification rules
+> > notify-rules#N, and the threads of the write and notification
 > > plugins have the name of the plugin instance.
 
 > > >     cpu-map {
@@ -1115,8 +1126,8 @@ The argument of the block is the name of the group.
 A group has the labels and the default values of **interval**, **step**
 and **start-delay** of its rules.
 Several blocks with the same name are the same group.
-Every rule is evaluated with its own interval, and all the rules are
-evaluated by a single thread, one after another.
+Every rule is evaluated with its own interval, by one of the threads set with
+the global option **notification-rules-threads**.
 
 A *duration* is a number of seconds or a number with units, like
 30s, 5m or 1h30m, with or without quotes.

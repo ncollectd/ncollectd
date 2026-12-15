@@ -32,18 +32,20 @@ int notify_rules_finalize(cdtime_t default_interval);
  * rules. Without it the rules are evaluated in the first notify_rules_eval. */
 cdtime_t notify_rules_start(cdtime_t now);
 
-/* Evaluate the rules whose time has come, with the series of the source.
- * Returns the time of the next evaluation, 0 if there are no rules. */
+/* Evaluate the rules whose time has come, with the series of the source, one
+ * after another in the calling thread: it is not for when the threads of
+ * notify_rules_init are running. Returns the time of the next evaluation, 0 if there are no rules. */
 cdtime_t notify_rules_eval(const mql_source_t *source, cdtime_t now);
 
 /* Where the notifications are sent, plugin_dispatch_notification if it is
  * not set. */
 void notify_rules_set_dispatch(notify_rules_dispatch_cb cb);
 
-/* Finalize the configuration and start the thread that evaluates the rules. */
+/* Finalize the configuration and start the threads that evaluate the rules, as
+ * many as the global option "notification-rules-threads". */
 int notify_rules_init(void);
 
-/* Stop the thread and free the rules. */
+/* Stop the threads and free the rules. */
 void notify_rules_shutdown(void);
 
 /* Free the rules and their state. */
