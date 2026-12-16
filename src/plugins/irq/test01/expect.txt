@@ -3479,8 +3479,6 @@ system_interrupts_total{cpu="20",hostname="localhost.localdomain",irq="MCP"} 104
 system_interrupts_total{cpu="21",hostname="localhost.localdomain",irq="MCP"} 10499
 system_interrupts_total{cpu="22",hostname="localhost.localdomain",irq="MCP"} 10499
 system_interrupts_total{cpu="23",hostname="localhost.localdomain",irq="MCP"} 10499
-system_interrupts_total{cpu="0",hostname="localhost.localdomain",irq="ERR"} 0
-system_interrupts_total{cpu="0",hostname="localhost.localdomain",irq="MIS"} 0
 system_interrupts_total{cpu="0",hostname="localhost.localdomain",irq="PIN"} 0
 system_interrupts_total{cpu="1",hostname="localhost.localdomain",irq="PIN"} 0
 system_interrupts_total{cpu="2",hostname="localhost.localdomain",irq="PIN"} 0
@@ -3553,3 +3551,7 @@ system_interrupts_total{cpu="20",hostname="localhost.localdomain",irq="PIW"} 0
 system_interrupts_total{cpu="21",hostname="localhost.localdomain",irq="PIW"} 0
 system_interrupts_total{cpu="22",hostname="localhost.localdomain",irq="PIW"} 0
 system_interrupts_total{cpu="23",hostname="localhost.localdomain",irq="PIW"} 0
+# TYPE system_interrupts_errors counter
+system_interrupts_errors_total{hostname="localhost.localdomain"} 3
+# TYPE system_interrupts_misrouted counter
+system_interrupts_misrouted_total{hostname="localhost.localdomain"} 7
