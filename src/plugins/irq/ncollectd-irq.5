@@ -16,6 +16,13 @@
 The \fBirq\fP plugin collects the number of times each interrupt
 has been handled by the operating system.
 .Pp
+On Linux the \fBERR\fP (\fBErr\fP on ARM) and \fBMIS\fP lines of
+\fI/proc/interrupts\fP hold a single value for the whole system, not a value
+per CPU.
+They are reported without the \fBcpu\fP label in the metrics
+\fBsystem_interrupts_errors\fP and \fBsystem_interrupts_misrouted\fP.
+These lines can also be selected with the \fBirq\fP option by their names.
+.Pp
 The plugin has the following options:
 .Bl -tag -width Ds
 .It \fBirq\fP [\fIincl|include|excl|exclude\fP] \fIirq\fP

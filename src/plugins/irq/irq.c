@@ -21,10 +21,35 @@
 #include <sys/types.h>
 #endif
 
-static metric_family_t fam = {
-    .name = "system_interrupts",
-    .type = METRIC_TYPE_COUNTER,
-    .help = "The total number of interrupts per CPU per IO device.",
+enum {
+    FAM_IRQ_INTERRUPTS,
+#ifdef KERNEL_LINUX
+    FAM_IRQ_ERRORS,
+    FAM_IRQ_MISROUTED,
+#endif
+    FAM_IRQ_MAX,
+};
+
+static metric_family_t fams[FAM_IRQ_MAX] = {
+    [FAM_IRQ_INTERRUPTS] = {
+        .name = "system_interrupts",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "The total number of interrupts per CPU per IO device.",
+    },
+#ifdef KERNEL_LINUX
+    [FAM_IRQ_ERRORS] = {
+        .name = "system_interrupts_errors",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "The total number of erroneous or spurious interrupts in the whole system "
+                "(ERR or Err line of /proc/interrupts).",
+    },
+    [FAM_IRQ_MISROUTED] = {
+        .name = "system_interrupts_misrouted",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "The total number of misrouted IO-APIC interrupts in the whole system "
+                "(MIS line of /proc/interrupts).",
+    },
+#endif
 };
 
 #ifdef KERNEL_LINUX
@@ -102,13 +127,28 @@ static int irq_read(void)
         if (!exclist_match(&excl_irq, irq_name))
             continue;
 
+        /* The ERR (Err on arm) and MIS lines have a single value for the whole
+         * system, not a value per CPU. */
+        int fam_global = -1;
+        if ((strcmp(irq_name, "ERR") == 0) || (strcmp(irq_name, "Err") == 0))
+            fam_global = FAM_IRQ_ERRORS;
+        else if (strcmp(irq_name, "MIS") == 0)
+            fam_global = FAM_IRQ_MISROUTED;
+
+        if (fam_global >= 0) {
+            uint64_t value;
+            if (strtouint(fields[1], &value) == 0)
+                metric_family_append(&fams[fam_global], VALUE_COUNTER(value), NULL, NULL);
+            continue;
+        }
+
         for (int i = 1; i <= irq_values_to_parse; i++) {
             /* Per-CPU value */
             uint64_t value;
-            int status = parse_uinteger(fields[i], &value);
+            int status = strtouint(fields[i], &value);
             if (status != 0)
                 break;
-            metric_family_append(&fam, VALUE_COUNTER(value), NULL,
+            metric_family_append(&fams[FAM_IRQ_INTERRUPTS], VALUE_COUNTER(value), NULL,
                                  &LABEL_PAIR_CONST("irq", irq_name),
                                  &LABEL_PAIR_CONST("cpu", cpu_fields[i - 1]),
                                  NULL);
@@ -158,7 +198,7 @@ static int irq_read(void)
         snprintf(irqname, 80, "%s-%s", evs->ev_strings, evs->ev_strings + evs->ev_grouplen + 1);
 
         if (exclist_match(&excl_irq, irqname)) {
-            metric_family_append(&fam, VALUE_COUNTER(evs->ev_count), NULL,
+            metric_family_append(&fams[FAM_IRQ_INTERRUPTS], VALUE_COUNTER(evs->ev_count), NULL,
                                  &LABEL_PAIR_CONST("irq", irqname), NULL);
         }
 
@@ -168,7 +208,7 @@ static int irq_read(void)
     free(buf);
 #endif
 
-    plugin_dispatch_metric_family(&fam, 0);
+    plugin_dispatch_metric_family_array(fams, FAM_IRQ_MAX, 0);
     return 0;
 }
 

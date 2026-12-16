@@ -16,6 +16,13 @@ NCOLLECTD-IRQ(5) - File Formats Manual
 The **irq** plugin collects the number of times each interrupt
 has been handled by the operating system.
 
+On Linux the **ERR** (**Err** on ARM) and **MIS** lines of
+*/proc/interrupts* hold a single value for the whole system, not a value
+per CPU.
+They are reported without the **cpu** label in the metrics
+**system\_interrupts\_errors** and **system\_interrupts\_misrouted**.
+These lines can also be selected with the **irq** option by their names.
+
 The plugin has the following options:
 
 **irq** \[*incl|include|excl|exclude*] *irq*
