@@ -12,10 +12,12 @@ typedef struct {
 } config_file_t;
 
 typedef enum {
-    CONFIG_TYPE_STRING,
-    CONFIG_TYPE_NUMBER,
-    CONFIG_TYPE_BOOLEAN,
-    CONFIG_TYPE_REGEX
+    CONFIG_TYPE_STRING   = 0x02,
+    CONFIG_TYPE_NUMBER   = 0x04,
+    CONFIG_TYPE_BOOLEAN  = 0x08,
+    CONFIG_TYPE_REGEX    = 0x0f,
+    CONFIG_TYPE_DURATION = 0x10,
+    CONFIG_TYPE_SIZE     = 0x20
 } config_type_t;
 
 typedef struct {

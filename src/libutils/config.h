@@ -16,7 +16,7 @@ static inline char *cf_get_file(const config_item_t *ci)
 
 static inline int cf_get_lineno(const config_item_t *ci)
 {
-    return ci->lineno - 1;
+    return ci->lineno;
 }
 
 /* Assures the config option is a string, duplicates it and returns the copy in
@@ -62,13 +62,12 @@ int cf_util_get_port_number(const config_item_t *ci, int *ret_port);
  * assigning a new value. */
 int cf_util_get_service(const config_item_t *ci, char **ret_string);
 
+/* Assures the config option is a time and returns it in "ret_value".
+ * The time is a non-negative number of seconds or a duration (1h30m). */
 int cf_util_get_cdtime(const config_item_t *ci, cdtime_t *ret_value);
 
-/* Assures the config option is a size in bytes and returns it in "ret_value".
- * The size is a non-negative number optionally followed by a unit:
- * B, kB, MB, GB, TB (powers of 1000) or KiB, MiB, GiB, TiB (powers of 1024).
- * The number and the unit can be written together (10MiB), as two arguments
- * (10 MiB) or as a quoted string ("10MiB"). */
+/* Assures the config option is a size and returns it in "ret_value".
+ * The size is a non-negative number of bytes or a size with unit (10MiB). */
 int cf_util_get_size(const config_item_t *ci, uint64_t *ret_value);
 
 int cf_util_get_label(const config_item_t *ci, label_set_t *labels);

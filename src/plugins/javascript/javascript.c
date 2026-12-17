@@ -109,6 +109,8 @@ static JSValue qjs_from_config(JSContext *ctx, config_item_t *ci)
             jvalue = JS_NewString(ctx, value->value.string);
             break;
         case CONFIG_TYPE_NUMBER:
+        case CONFIG_TYPE_DURATION:
+        case CONFIG_TYPE_SIZE:
             jvalue = JS_NewFloat64(ctx, value->value.number);
             break;
         case CONFIG_TYPE_BOOLEAN:

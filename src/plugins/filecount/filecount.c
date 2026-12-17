@@ -301,132 +301,6 @@ static int fc_read(void)
  * - Total size
  */
 
-static int fc_config_add_dir_mtime(fc_directory_conf_t *dir, config_item_t *ci)
-{
-    if ((ci->values_num != 1) ||
-        ((ci->values[0].type != CONFIG_TYPE_STRING) &&
-        (ci->values[0].type != CONFIG_TYPE_NUMBER))) {
-        PLUGIN_ERROR("The 'mtime' config option needs exactly one string or numeric argument.");
-        return -1;
-    }
-
-    if (ci->values[0].type == CONFIG_TYPE_NUMBER) {
-        dir->mtime = (int64_t)ci->values[0].value.number;
-        return 0;
-    }
-
-    errno = 0;
-    char *endptr = NULL;
-    double temp = strtod(ci->values[0].value.string, &endptr);
-    if ((errno != 0) || (endptr == NULL) || (endptr == ci->values[0].value.string)) {
-        PLUGIN_ERROR("Converting `%s' to a number failed.", ci->values[0].value.string);
-        return -1;
-    }
-
-    switch (*endptr) {
-    case 0:
-    case 's':
-    case 'S':
-        break;
-
-    case 'm':
-    case 'M':
-        temp *= 60;
-        break;
-
-    case 'h':
-    case 'H':
-        temp *= 3600;
-        break;
-
-    case 'd':
-    case 'D':
-        temp *= 86400;
-        break;
-
-    case 'w':
-    case 'W':
-        temp *= 7 * 86400;
-        break;
-
-    case 'y':
-    case 'Y':
-        temp *= 31557600; /* == 365.25 * 86400 */
-        break;
-
-    default:
-        PLUGIN_ERROR("Invalid suffix for 'mtime': `%c'", *endptr);
-        return -1;
-    }
-
-    dir->mtime = (int64_t)temp;
-
-    return 0;
-}
-
-static int fc_config_add_dir_size(fc_directory_conf_t *dir, config_item_t *ci)
-{
-    if ((ci->values_num != 1) ||
-        ((ci->values[0].type != CONFIG_TYPE_STRING) &&
-        (ci->values[0].type != CONFIG_TYPE_NUMBER))) {
-        PLUGIN_ERROR("The 'size' config option needs exactly one string or numeric argument.");
-        return -1;
-    }
-
-    if (ci->values[0].type == CONFIG_TYPE_NUMBER) {
-        dir->size = (int64_t)ci->values[0].value.number;
-        return 0;
-    }
-
-    errno = 0;
-    char *endptr = NULL;
-    double temp = strtod(ci->values[0].value.string, &endptr);
-    if ((errno != 0) || (endptr == NULL) || (endptr == ci->values[0].value.string)) {
-        PLUGIN_ERROR("Converting '%s' to a number failed.", ci->values[0].value.string);
-        return -1;
-    }
-
-    switch (*endptr) {
-    case 0:
-    case 'b':
-    case 'B':
-        break;
-
-    case 'k':
-    case 'K':
-        temp *= 1000.0;
-        break;
-
-    case 'm':
-    case 'M':
-        temp *= 1000.0 * 1000.0;
-        break;
-
-    case 'g':
-    case 'G':
-        temp *= 1000.0 * 1000.0 * 1000.0;
-        break;
-
-    case 't':
-    case 'T':
-        temp *= 1000.0 * 1000.0 * 1000.0 * 1000.0;
-        break;
-
-    case 'p':
-    case 'P':
-        temp *= 1000.0 * 1000.0 * 1000.0 * 1000.0 * 1000.0;
-        break;
-
-    default:
-        PLUGIN_ERROR("Invalid suffix for 'size': `%c'", *endptr);
-        return -1;
-    }
-
-    dir->size = (int64_t)temp;
-
-    return 0;
-}
-
 static int fc_config_add_dir_option(fc_directory_conf_t *dir, config_item_t *ci, int bit)
 {
     if ((ci->values_num != 1) || (ci->values[0].type != CONFIG_TYPE_BOOLEAN)) {
@@ -534,9 +408,15 @@ static int fc_config_add_dir(config_item_t *ci)
         } else if (strcasecmp("name", option->key) == 0) {
             status = cf_util_get_string(option, &dir->name);
         } else if (strcasecmp("mtime", option->key) == 0) {
-            status = fc_config_add_dir_mtime(dir, option);
+            cdtime_t mtime = 0;
+            status = cf_util_get_cdtime(option, &mtime);
+            if (status == 0)
+                dir->mtime = CDTIME_T_TO_TIME_T(mtime);
         } else if (strcasecmp("size", option->key) == 0) {
-            status = fc_config_add_dir_size(dir, option);
+            uint64_t size;
+            status = cf_util_get_size(option, &size);
+            if (status == 0)
+                dir->size = size;
         } else if (strcasecmp("recursive", option->key) == 0) {
             status = fc_config_add_dir_option(dir, option, FC_RECURSIVE);
         } else if (strcasecmp("include-hidden", option->key) == 0) {

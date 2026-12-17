@@ -231,6 +231,7 @@ The scraper plugin collect metrics from a http endpoint.
 **max-size** *bytes*
 
 > Maximum size in bytes of the response (or of the file/socket data).
+> It can have a unit, for example *10MiB*.
 > If the limit is exceeded the read is aborted and no metrics are submitted.
 > By default (or if set to *0*) there is no limit.
 

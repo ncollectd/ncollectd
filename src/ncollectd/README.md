@@ -173,6 +173,8 @@ ignored.
 > can either be an *unquoted string*, a *single-quoted string*,
 > a *double-quoted string*, a *here document*, an *IP and port*,
 > a *number*, a *regular expression* or a *boolean* expression.
+> A value must be followed by a white space, the end of the line,
+> a brace ({ or }) or a comment.
 
 > **Unquoted strings**
 
@@ -181,6 +183,8 @@ ignored.
 > > quoted.
 > > Any other string, for example a path, and the strings that would otherwise
 > > be read as a boolean must be quoted.
+> > Unquoted text that is not a valid value as a whole, like 3com,
+> > 10k, foo.bar or /var/log, is a syntax error.
 
 > **Single-quoted strings**
 
@@ -226,7 +230,7 @@ ignored.
 
 > **Regular expressions**
 
-> > are enclosed with slash (/).
+> > are enclosed with slash (/) and must be in a single line.
 > > You can use the backslash character (&#92;) to include a slash
 > > as part of the regex.
 > > The regular expressions are POSIX extended regular expressions, see
@@ -246,6 +250,31 @@ ignored.
 > > (using a dot (.) as decimal separator and an optional exponent),
 > > hexadecimal when using the 0x prefix and octal with a leading zero
 > > (0).
+
+> **Durations**
+
+> > are decimal numbers, with an optional fraction, followed by a unit
+> > without spaces, for example 10s or 1.5h.
+> > The units are:
+> > y (365 days), w (weeks), d (days), h (hours),
+> > m (minutes), s (seconds) or ms (milliseconds).
+> > Several units can be combined from the biggest to the smallest,
+> > using every unit only once, for example 1h30m.
+> > An invalid duration, like 1h30 or 5minutes, is a syntax error.
+> > They are only accepted by the options that take a time, where 5m is
+> > the same as 300; a quoted duration ("5m") is a string.
+> > The plugins for scripting languages receive them as a number of seconds.
+
+> **Sizes**
+
+> > are decimal numbers, with an optional fraction, followed by a unit
+> > without spaces, for example 10MiB or 1.5GB.
+> > The units are: B, kB, MB, GB, TB
+> > (powers of 1000) or KiB, MiB, GiB, TiB
+> > (powers of 1024), in upper or lower case.
+> > They are only accepted by the options that take a size, where 1KiB is
+> > the same as 1024; a quoted size ("1KiB") is a string.
+> > The plugins for scripting languages receive them as a number of bytes.
 
 > **Boolean**
 
@@ -633,7 +662,7 @@ To use the default values the block can be omitted:
 > The options that take a *size* accept a number of bytes optionally
 > followed by a unit: **B**, **kB**, **MB**, **GB**, **TB**
 > (powers of 1000) or **KiB**, **MiB**, **GiB**, **TiB** (powers of
-> 1024\), for example **10MiB**.
+> 1024\), without spaces or quotes, for example **10MiB**.
 
 > **path** */path/to/journal*
 
@@ -1130,7 +1159,7 @@ Every rule is evaluated with its own interval, by one of the threads set with
 the global option **notification-rules-threads**.
 
 A *duration* is a number of seconds or a number with units, like
-30s, 5m or 1h30m, with or without quotes.
+30s, 5m or 1h30m, without spaces or quotes.
 
 The options of a group are:
 

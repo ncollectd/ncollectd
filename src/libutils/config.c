@@ -9,6 +9,7 @@
 #include "log.h"
 #include "libutils/config.h"
 #include "libutils/common.h"
+#include "libutils/size.h"
 #include "libmetric/notification.h"
 
 /* Assures the config option is a string, duplicates it and returns the copy in
@@ -351,8 +352,10 @@ int cf_util_get_cdtime(const config_item_t *ci, cdtime_t *ret_value)
     if ((ci == NULL) || (ret_value == NULL))
         return EINVAL;
 
-    if ((ci->values_num != 1) || (ci->values[0].type != CONFIG_TYPE_NUMBER)) {
-        PLUGIN_ERROR("The '%s' option in %s:%d requires exactly one numeric argument.",
+    if ((ci->values_num != 1) || ((ci->values[0].type != CONFIG_TYPE_NUMBER) &&
+                                  (ci->values[0].type != CONFIG_TYPE_DURATION))) {
+        PLUGIN_ERROR("The '%s' option in %s:%d requires exactly one argument: "
+                     "a number of seconds or a duration.",
                       ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
@@ -376,84 +379,28 @@ int cf_util_get_cdtime(const config_item_t *ci, cdtime_t *ret_value)
     return 0;
 }
 
-static int cf_util_size_unit(const char *unit, double *ret_factor)
-{
-    static const struct {
-        const char *name;
-        double factor;
-    } units[] = {
-        { "B",   1.0                                },
-        { "kB",  1000.0                             },
-        { "MB",  1000.0 * 1000.0                    },
-        { "GB",  1000.0 * 1000.0 * 1000.0           },
-        { "TB",  1000.0 * 1000.0 * 1000.0 * 1000.0  },
-        { "KiB", 1024.0                             },
-        { "MiB", 1024.0 * 1024.0                    },
-        { "GiB", 1024.0 * 1024.0 * 1024.0           },
-        { "TiB", 1024.0 * 1024.0 * 1024.0 * 1024.0  },
-    };
-
-    for (size_t i = 0; i < STATIC_ARRAY_SIZE(units); i++) {
-        if (strcasecmp(unit, units[i].name) == 0) {
-            *ret_factor = units[i].factor;
-            return 0;
-        }
-    }
-
-    return -1;
-}
-
 int cf_util_get_size(const config_item_t *ci, uint64_t *ret_value)
 {
     if ((ci == NULL) || (ret_value == NULL))
         return EINVAL;
 
-    double number = 0.0;
-    const char *unit = NULL;
-
-    if ((ci->values_num == 1) && (ci->values[0].type == CONFIG_TYPE_NUMBER)) {
-        number = ci->values[0].value.number;
-    } else if ((ci->values_num == 2) && (ci->values[0].type == CONFIG_TYPE_NUMBER) &&
-                                        (ci->values[1].type == CONFIG_TYPE_STRING)) {
-        number = ci->values[0].value.number;
-        unit = ci->values[1].value.string;
-    } else if ((ci->values_num == 1) && (ci->values[0].type == CONFIG_TYPE_STRING)) {
-        char *endptr = NULL;
-        errno = 0;
-        number = strtod(ci->values[0].value.string, &endptr);
-        if ((errno != 0) || (endptr == ci->values[0].value.string)) {
-            PLUGIN_ERROR("The '%s' option in %s:%d requires a size: "
-                         "a number with an optional unit.",
-                         ci->key, cf_get_file(ci), cf_get_lineno(ci));
-            return -1;
-        }
-        while ((*endptr == ' ') || (*endptr == '\t'))
-            endptr++;
-        if (*endptr != '\0')
-            unit = endptr;
-    } else {
-        PLUGIN_ERROR("The '%s' option in %s:%d requires a size: "
-                     "a number with an optional unit.",
+    if ((ci->values_num != 1) || ((ci->values[0].type != CONFIG_TYPE_NUMBER) &&
+                                  (ci->values[0].type != CONFIG_TYPE_SIZE))) {
+        PLUGIN_ERROR("The '%s' option in %s:%d requires exactly one argument: "
+                     "a number of bytes or a size.",
                      ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
-    double factor = 1.0;
-    if ((unit != NULL) && (cf_util_size_unit(unit, &factor) != 0)) {
-        PLUGIN_ERROR("Unknown unit '%s' in the '%s' option in %s:%d, "
-                     "expected one of: B, kB, MB, GB, TB, KiB, MiB, GiB or TiB.",
-                     unit, ci->key, cf_get_file(ci), cf_get_lineno(ci));
-        return -1;
-    }
+    double number = ci->values[0].value.number;
 
-    if (!isfinite(number) || (number < 0.0)) {
+    if (number < 0.0) {
         PLUGIN_ERROR("The size of the '%s' option in %s:%d must not be negative.",
                      ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
-    number *= factor;
-    if (number >= (double)(1ULL << 63)) {
+    if (!isfinite(number) || (number >= SIZE_MAX_BYTES)) {
         PLUGIN_ERROR("The size of the '%s' option in %s:%d is out of range.",
                      ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;

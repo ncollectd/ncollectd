@@ -1407,6 +1407,8 @@ static PyObject *cpy_config_to_pyconfig(config_item_t *ci, PyObject *parent)
             PyTuple_SET_ITEM(values, i, cpy_string_to_unicode_or_bytes(ci->values[i].value.string));
             break;
         case CONFIG_TYPE_NUMBER:
+        case CONFIG_TYPE_DURATION:
+        case CONFIG_TYPE_SIZE:
             PyTuple_SET_ITEM(values, i, PyFloat_FromDouble(ci->values[i].value.number));
             break;
         case CONFIG_TYPE_BOOLEAN:

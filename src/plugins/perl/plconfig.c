@@ -52,6 +52,8 @@ SV *cpl_config_to_sv(pTHX_ const config_item_t *ci, SV *parent)
             av_push(values, newSVpv(value->value.string, 0));
             break;
         case CONFIG_TYPE_NUMBER:
+        case CONFIG_TYPE_DURATION:
+        case CONFIG_TYPE_SIZE:
             av_push(values, newSVnv(value->value.number));
             break;
         case CONFIG_TYPE_BOOLEAN:

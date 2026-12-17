@@ -382,14 +382,20 @@ int cf_util_exec_cmd(config_item_t *ci, cexec_t *pm)
             pm->argv[i] = strdup(ci->values[i].value.string);
         } else {
             if (ci->values[i].type == CONFIG_TYPE_NUMBER) {
-                snprintf(buffer, sizeof(buffer), "%lf", ci->values[i].value.number);
+                size_t len = dtoa(ci->values[i].value.number, buffer, sizeof(buffer) - 1);
+                buffer[len] = '\0';
             } else if (ci->values[i].type == CONFIG_TYPE_BOOLEAN) {
                 if (ci->values[i].value.boolean)
                     sstrncpy(buffer, "true", sizeof(buffer));
                 else
                     sstrncpy(buffer, "false", sizeof(buffer));
             } else {
-                buffer[0] = '\0';
+                /* The text of a regex, a duration or a size is not kept as it
+                 * was written. */
+                PLUGIN_ERROR("The argument %d of the '%s' option in %s:%d must be quoted: it is "
+                             "a regular expression, a duration or a size.",
+                             i + 1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+                return -1;
             }
 
             pm->argv[i] = strdup(buffer);

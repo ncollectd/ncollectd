@@ -382,7 +382,7 @@ DEF_TEST(keep_firing_and_refresh)
              "            above 10\n"
              "        }\n"
              "        keep-firing-for 20\n"
-             "        refresh \"30s\"\n"
+             "        refresh 30s\n"
              "    }\n"
              "}\n") == 0);
 
@@ -988,9 +988,27 @@ DEF_TEST(config_errors)
     OK1(setup("notification-rules a {\n"
               "    rule r {\n"
               "        expr 'load > 1'\n"
-              "        for \"5x\"\n"
+              "        for 5x\n"
               "    }\n"
               "}\n") != 0, "invalid duration");
+    OK1(setup("notification-rules a {\n"
+              "    rule r {\n"
+              "        expr 'load > 1'\n"
+              "        for \"5m\"\n"
+              "    }\n"
+              "}\n") != 0, "quoted duration");
+    OK1(setup("notification-rules a {\n"
+              "    rule r {\n"
+              "        expr 'load > 1'\n"
+              "        for 5 m\n"
+              "    }\n"
+              "}\n") != 0, "duration with a space");
+    OK1(setup("notification-rules a {\n"
+              "    rule r {\n"
+              "        expr 'load > 1'\n"
+              "        for 5kB\n"
+              "    }\n"
+              "}\n") != 0, "size as duration");
 
     OK1(setup("notification-rules a {\n"
               "    rule r {\n"
@@ -1018,7 +1036,7 @@ DEF_TEST(config_errors)
               "    rule r {\n"
               "        expr 'load > 1'\n"
               "        for 5m\n"
-              "        keep-firing-for \"1h30m\"\n"
+              "        keep-firing-for 1h30m\n"
               "        refresh 3600\n"
               "    }\n"
               "}\n") == 0, "durations");

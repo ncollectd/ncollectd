@@ -42,10 +42,10 @@ the following options:
 > The program to execute it may be followed by optional arguments that are
 > passed to the program.
 > This option is mandatory.
-> Please note that due to the configuration parsing numbers and boolean
-> values may be changed.
-> If you want to be absolutely sure that something is passed as-is please
-> enclose it in quotes.
+> It is recommended to enclose the arguments in quotes, so they are passed as they
+> are written: the numbers without quotes are passed in decimal, for example
+> 0x10 is passed as 16, and the booleans as true or false.
+> The regular expressions, the durations and the sizes must be quoted.
 
 **user** *username*
 

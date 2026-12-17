@@ -132,6 +132,8 @@ static int luac_push_config_values(lua_State *L, const config_item_t *ci)
             lua_pushstring(L, value->value.string);
             break;
         case CONFIG_TYPE_NUMBER:
+        case CONFIG_TYPE_DURATION:
+        case CONFIG_TYPE_SIZE:
             lua_pushnumber(L, value->value.number);
             break;
         case CONFIG_TYPE_BOOLEAN:

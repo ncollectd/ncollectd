@@ -35,6 +35,13 @@ notifications to the outside world.
 
 > **cmd** *program* \[*args*] ...
 
+> > The program to execute, it may be followed by optional arguments that are
+> > passed to the program.
+> > It is recommended to enclose the arguments in quotes, so they are passed as they
+> > are written: the numbers without quotes are passed in decimal, for example
+> > 0x10 is passed as 16, and the booleans as true or false.
+> > The regular expressions, the durations and the sizes must be quoted.
+
 > **user** *username*
 
 > > Execute the executable **cmd** as user *user*.

@@ -43,10 +43,14 @@ static config_file_t *get_file_ref(void *scanner);
     statement_list_t sl;
 }
 
-%token <number> NUMBER
+%token <number> NUMBER DURATION SIZE
 %token <boolean> BTRUE BFALSE
 %token <string> SQUOTED_STRING DQUOTED_STRING UNQUOTED_STRING HEREDOC_STRING REGEX
 %token OPENBRAC CLOSEBRAC EOL
+%token INVALID_DURATION "invalid duration"
+%token INVALID_SIZE "invalid size"
+%token INVALID_VALUE "invalid unquoted value"
+%token TRAILING_TEXT "text after the end of a value"
 
 %type <string> string
 %type <string> regex
@@ -98,6 +102,8 @@ regex:
 
 argument:
     NUMBER          {$$.value.number = $1; $$.type = CONFIG_TYPE_NUMBER;}
+    | DURATION      {$$.value.number = $1; $$.type = CONFIG_TYPE_DURATION;}
+    | SIZE          {$$.value.number = $1; $$.type = CONFIG_TYPE_SIZE;}
     | BTRUE         {$$.value.boolean = 1; $$.type = CONFIG_TYPE_BOOLEAN;}
     | BFALSE        {$$.value.boolean = 0; $$.type = CONFIG_TYPE_BOOLEAN;}
     | string        {$$.value.string = $1; $$.type = CONFIG_TYPE_STRING;}

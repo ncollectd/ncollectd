@@ -1458,44 +1458,9 @@ int notify_rules_init(void)
     return 0;
 }
 
-/* A duration is a number of seconds, a string with units ("5m", "1h30m") or
- * a number followed by the units without quotes (5m), that the parser of the
- * configuration reads as two values. */
-static int nr_config_duration(const config_item_t *ci, cdtime_t *ret_value)
-{
-    char buf[128];
-    const char *str = NULL;
-
-    if ((ci->values_num == 1) && (ci->values[0].type == CONFIG_TYPE_NUMBER)) {
-        return cf_util_get_cdtime(ci, ret_value);
-    } else if ((ci->values_num == 1) && (ci->values[0].type == CONFIG_TYPE_STRING)) {
-        str = ci->values[0].value.string;
-    } else if ((ci->values_num == 2) && (ci->values[0].type == CONFIG_TYPE_NUMBER) &&
-                                        (ci->values[1].type == CONFIG_TYPE_STRING)) {
-        ssnprintf(buf, sizeof(buf), "%.15g%s", ci->values[0].value.number,
-                                               ci->values[1].value.string);
-        str = buf;
-    } else {
-        ERROR("The '%s' option in %s:%d requires a duration: a number of seconds "
-              "or a string like \"5m\".", ci->key, cf_get_file(ci), cf_get_lineno(ci));
-        return -1;
-    }
-
-    int64_t ms = 0;
-    if ((mql_parse_duration(str, &ms) != 0) || (ms < 0)) {
-        ERROR("The '%s' option in %s:%d has an invalid duration: '%s'.",
-              ci->key, cf_get_file(ci), cf_get_lineno(ci), str);
-        return -1;
-    }
-
-    *ret_value = MS_TO_CDTIME_T((uint64_t)ms);
-
-    return 0;
-}
-
 static int nr_config_interval(const config_item_t *ci, cdtime_t *ret_value)
 {
-    int status = nr_config_duration(ci, ret_value);
+    int status = cf_util_get_cdtime(ci, ret_value);
     if ((status == 0) && (*ret_value == 0)) {
         ERROR("The '%s' option in %s:%d must be greater than 0.",
               ci->key, cf_get_file(ci), cf_get_lineno(ci));
@@ -1591,7 +1556,7 @@ static int nr_config_level(const config_item_t *ci, nr_level_t *level)
                 status = -1;
             }
         } else if (strcasecmp(child->key, "for") == 0) {
-            status = nr_config_duration(child, &level->for_time);
+            status = cf_util_get_cdtime(child, &level->for_time);
             level->has_for = true;
         } else if (strcasecmp(child->key, "disable") == 0) {
             status = cf_util_get_boolean(child, &level->disable);
@@ -1625,13 +1590,13 @@ static int nr_config_params(const config_item_t *ci, nr_params_t *params)
     } else if (strcasecmp(ci->key, "failure") == 0) {
         status = nr_config_level(ci, &params->level[NR_FAILURE]);
     } else if (strcasecmp(ci->key, "for") == 0) {
-        status = nr_config_duration(ci, &params->for_time);
+        status = cf_util_get_cdtime(ci, &params->for_time);
         params->has_for = true;
     } else if (strcasecmp(ci->key, "keep-firing-for") == 0) {
-        status = nr_config_duration(ci, &params->keep_firing_for);
+        status = cf_util_get_cdtime(ci, &params->keep_firing_for);
         params->has_keep_firing_for = true;
     } else if (strcasecmp(ci->key, "refresh") == 0) {
-        status = nr_config_duration(ci, &params->refresh);
+        status = cf_util_get_cdtime(ci, &params->refresh);
         params->has_refresh = true;
     } else if (strcasecmp(ci->key, "severity") == 0) {
         status = cf_util_get_severity(ci, &params->severity);
@@ -1648,10 +1613,10 @@ static int nr_config_params(const config_item_t *ci, nr_params_t *params)
         status = nr_config_on_missing(ci, &params->on_missing);
         params->has_on_missing = true;
     } else if (strcasecmp(ci->key, "missing-after") == 0) {
-        status = nr_config_duration(ci, &params->missing_after);
+        status = cf_util_get_cdtime(ci, &params->missing_after);
         params->has_missing_after = true;
     } else if (strcasecmp(ci->key, "missing-expire") == 0) {
-        status = nr_config_duration(ci, &params->missing_expire);
+        status = cf_util_get_cdtime(ci, &params->missing_expire);
         params->has_missing_expire = true;
     } else if (strcasecmp(ci->key, "label") == 0) {
         status = nr_config_template(ci, &params->labels, &params->labels_num);
@@ -1771,9 +1736,9 @@ static int nr_config_rule(const config_item_t *ci, nr_group_t *group)
         } else if (strcasecmp(child->key, "interval") == 0) {
             status = nr_config_interval(child, &rule->cf_interval);
         } else if (strcasecmp(child->key, "step") == 0) {
-            status = nr_config_duration(child, &rule->cf_step);
+            status = cf_util_get_cdtime(child, &rule->cf_step);
         } else if (strcasecmp(child->key, "start-delay") == 0) {
-            status = nr_config_duration(child, &rule->cf_start_delay);
+            status = cf_util_get_cdtime(child, &rule->cf_start_delay);
             rule->has_start_delay = true;
         } else if (strcasecmp(child->key, "on-error") == 0) {
             status = nr_config_on_error(child, &rule->on_error);
@@ -1956,9 +1921,9 @@ int notify_rules_config(const config_item_t *ci)
         if (strcasecmp(child->key, "interval") == 0) {
             status = nr_config_interval(child, &group->interval);
         } else if (strcasecmp(child->key, "step") == 0) {
-            status = nr_config_duration(child, &group->step);
+            status = cf_util_get_cdtime(child, &group->step);
         } else if (strcasecmp(child->key, "start-delay") == 0) {
-            status = nr_config_duration(child, &group->start_delay);
+            status = cf_util_get_cdtime(child, &group->start_delay);
             group->has_start_delay = true;
         } else if (strcasecmp(child->key, "label") == 0) {
             status = nr_config_template(child, &group->labels, &group->labels_num);

@@ -693,10 +693,7 @@ static int scraper_config_target(config_item_t *ci)
         } else if (strcasecmp("metric-prefix", child->key) == 0) {
             status = cf_util_get_string(child, &target->metric_prefix);
         } else if (strcasecmp("max-size", child->key) == 0) {
-            unsigned int max_size = 0;
-            status = cf_util_get_unsigned_int(child, &max_size);
-            if (status == 0)
-                target->max_size = max_size;
+            status = cf_util_get_size(child, &target->max_size);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &target->filter);
         } else {
