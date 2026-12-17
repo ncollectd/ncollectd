@@ -2,9 +2,11 @@ set(LIBUTILS_SRC avltree.c avltree.h
                  buf.c buf.h buf_pb.h
                  common.c common.h
                  dtoa.c dtoa.h
+                 duration.c duration.h
                  heap.c heap.h
                  itoa.c itoa.h
                  mount.c mount.h
+                 size.c size.h
                  strbuf.c strbuf.h
                  llist.c llist.h
                  complain.c complain.h
@@ -65,6 +67,16 @@ add_executable(test_libutils_itoa EXCLUDE_FROM_ALL itoa_test.c)
 target_link_libraries(test_libutils_itoa libutils libtest)
 add_dependencies(build_tests test_libutils_itoa)
 add_test(NAME test_libutils_itoa COMMAND test_libutils_itoa)
+
+add_executable(test_libutils_duration EXCLUDE_FROM_ALL duration_test.c)
+target_link_libraries(test_libutils_duration libutils libtest)
+add_dependencies(build_tests test_libutils_duration)
+add_test(NAME test_libutils_duration COMMAND test_libutils_duration)
+
+add_executable(test_libutils_size EXCLUDE_FROM_ALL size_test.c)
+target_link_libraries(test_libutils_size libutils libtest)
+add_dependencies(build_tests test_libutils_size)
+add_test(NAME test_libutils_size COMMAND test_libutils_size)
 
 add_executable(test_libutils_dtoa EXCLUDE_FROM_ALL dtoa_test.c)
 target_link_libraries(test_libutils_dtoa libutils libtest m)

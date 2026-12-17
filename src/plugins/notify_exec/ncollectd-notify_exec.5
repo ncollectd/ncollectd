@@ -33,6 +33,12 @@ block: notifications received while the program is still running are
 discarded.
 .Bl -tag -width Ds
 .It \fBcmd\fP \fIprogram\fP [\fIargs\fP] ...
+The program to execute, it may be followed by optional arguments that are
+passed to the program.
+It is recommended to enclose the arguments in quotes, so they are passed as they
+are written: the numbers without quotes are passed in decimal, for example
+\f(CW0x10\fP is passed as \f(CW16\fP, and the booleans as \f(CWtrue\fP or \f(CWfalse\fP.
+The regular expressions, the durations and the sizes must be quoted.
 .It \fBuser\fP \fIusername\fP
 Execute the executable \fBcmd\fP as user \fIuser\fP.
 .It \fBgroup\fP \fIgroupname\fP

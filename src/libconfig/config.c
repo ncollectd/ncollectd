@@ -164,6 +164,8 @@ config_item_t *config_clone(const config_item_t *ci_orig) /* FIXME */
                 }
                 break;
             case CONFIG_TYPE_NUMBER:
+            case CONFIG_TYPE_DURATION:
+            case CONFIG_TYPE_SIZE:
             case CONFIG_TYPE_BOOLEAN:
                 ci_copy->values[i].value = ci_orig->values[i].value;
                 break;
@@ -225,6 +227,17 @@ static void config_dump_config_item(strbuf_t *buf, int level, config_item_t *ci)
         case CONFIG_TYPE_NUMBER:
             strbuf_putchar(buf, ' ');
             strbuf_putdouble(buf, ci->values[i].value.number);
+            break;
+        /* With the unit, to keep the type if the dump is read again. */
+        case CONFIG_TYPE_DURATION:
+            strbuf_putchar(buf, ' ');
+            strbuf_putdouble(buf, ci->values[i].value.number);
+            strbuf_putchar(buf, 's');
+            break;
+        case CONFIG_TYPE_SIZE:
+            strbuf_putchar(buf, ' ');
+            strbuf_putdouble(buf, ci->values[i].value.number);
+            strbuf_putchar(buf, 'B');
             break;
         case CONFIG_TYPE_BOOLEAN:
             strbuf_putchar(buf, ' ');
@@ -296,6 +309,8 @@ void config_free_all(config_item_t *ci)
                 free(ci->values[i].value.string);
                 break;
             case CONFIG_TYPE_NUMBER:
+            case CONFIG_TYPE_DURATION:
+            case CONFIG_TYPE_SIZE:
             case CONFIG_TYPE_BOOLEAN:
                 break;
             }

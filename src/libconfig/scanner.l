@@ -14,6 +14,8 @@
 #include "libconfig/config.h"
 #include "libconfig/aux_types.h"
 #include "libconfig/parser.h"
+#include "libutils/duration.h"
+#include "libutils/size.h"
 
 static void ml_append (yyscan_t yyscanner, char *string);
 
@@ -49,7 +51,7 @@ static void ml_append (yyscan_t yyscanner, char *string);
 WHITE_SPACE [\ \t\b]
 NON_WHITE_SPACE [^\ \t\b]
 EOL (\r\n|\n)
-REGEX ([^/]+|\\.)*
+REGEX ([^/\r\n]+|\\.)*
 HEREDOC_STRING ([^']|'([^']|'[^']))*
 DQUOTED_STRING ([^\\"]+|\\.)*
 SQUOTED_STRING ([^']+|\\.)*
@@ -59,6 +61,10 @@ OCT_NUMBER 0[0-7]+
 DEC_NUMBER [\+\-]?[0-9]+
 FLOAT_NUMBER [\+\-]?([0-9]*\.[0-9]+([eE][\+\-]?[0-9]+)?|[0-9]+[eE][\+\-]?[0-9]+)
 NUMBER ({FLOAT_NUMBER}|{HEX_NUMBER}|{DEC_NUMBER})
+DURATION_UNIT (ms|s|m|h|d|w|y)
+DURATION [\+\-]?(([0-9]+(\.[0-9]*)?|\.[0-9]+){DURATION_UNIT})+
+SIZE_UNIT (?i:[kmgt]?b|[kmgt]ib)
+SIZE [\+\-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][\+\-]?[0-9]+)?{SIZE_UNIT}
 BOOL_TRUE (true|yes|on)
 BOOL_FALSE (false|no|off)
 COMMENT #.*
@@ -76,6 +82,12 @@ HEX16 ([0-9A-Fa-f]{1,4})
 V6_PART ({HEX16}:{HEX16}|{IPV4_ADDR})
 IPV6_BASE ({HEX16}:){6}{V6_PART}|::({HEX16}:){5}{V6_PART}|({HEX16})?::({HEX16}:){4}{V6_PART}|(({HEX16}:){0,1}{HEX16})?::({HEX16}:){3}{V6_PART}|(({HEX16}:){0,2}{HEX16})?::({HEX16}:){2}{V6_PART}|(({HEX16}:){0,3}{HEX16})?::{HEX16}:{V6_PART}|(({HEX16}:){0,4}{HEX16})?::{V6_PART}|(({HEX16}:){0,5}{HEX16})?::{HEX16}|(({HEX16}:){0,6}{HEX16})?::
 IPV6_ADDR ({IPV6_BASE})|(\[{IPV6_BASE}\](:{PORT})?)
+
+/* Every value ends with a delimiter: a white space, the end of the line, a brace,
+ * a comment or the backslash of a continued line. */
+NO_DELIM [^\ \t\b\r\n\{\}#\\]
+/* All the text up to the next delimiter. */
+WORD [^\ \t\b\r\n\{\}#\\"']{NO_DELIM}*
 
 %%
 {WHITE_SPACE}       |
@@ -125,13 +137,53 @@ IPV6_ADDR ({IPV6_BASE})|(\[{IPV6_BASE}\](:{PORT})?)
 {IPV4_ADDR}         { yylval->string = yytext; return (UNQUOTED_STRING); }
 {IPV6_ADDR}         { yylval->string = yytext; return (UNQUOTED_STRING); }
 
+{DURATION}          {
+    /* A duration like 5m or 1h30m, in seconds. */
+    const char *str = yytext;
+    double sign = 1.0;
+    if ((*str == '+') || (*str == '-')) {
+        if (*str == '-')
+            sign = -1.0;
+        str++;
+    }
+    double seconds = 0.0;
+    if (duration_parse_seconds(str, &seconds) != 0)
+        return (INVALID_DURATION);
+    yylval->number = sign * seconds;
+    return (DURATION);
+}
+
+{SIZE}              {
+    /* A size like 10MiB, in bytes. */
+    const char *str = yytext;
+    double sign = 1.0;
+    if ((*str == '+') || (*str == '-')) {
+        if (*str == '-')
+            sign = -1.0;
+        str++;
+    }
+    double bytes = 0.0;
+    if (size_parse_bytes(str, &bytes) != 0)
+        return (INVALID_SIZE);
+    yylval->number = sign * bytes;
+    return (SIZE);
+}
+
 {OCT_NUMBER}        { yylval->number = (double)strtoll (yytext, NULL, 8); return (NUMBER); }
 {NUMBER}            { yylval->number = strtod (yytext, NULL); return (NUMBER); }
 
 "/"{REGEX}"/"       { yylval->string = yytext; return (REGEX); }
 {UNQUOTED_STRING}   { yylval->string = yytext; return (UNQUOTED_STRING); }
 
+    /* This must be after all the rules of the unquoted values. The longest match
+     * wins, and the first rule if the length is the same: a valid value matches
+     * its own rule and only what is not valid as a whole, like 3com, 1h30 or
+     * /var/log, gets here instead of being split in several values. */
+{WORD}              { return (INVALID_VALUE); }
+"/"{REGEX}"/"{NO_DELIM}+ { return (TRAILING_TEXT); }
+
 \"{DQUOTED_STRING}\" { yylval->string = yytext; return (DQUOTED_STRING); }
+\"{DQUOTED_STRING}\"{NO_DELIM}+ { return (TRAILING_TEXT); }
 
 \"{DQUOTED_STRING}\\{EOL} {
     size_t len = strlen (yytext);
@@ -162,6 +214,11 @@ IPV6_ADDR ({IPV6_BASE})|(\[{IPV6_BASE}\](:{PORT})?)
     yytext[len] = '\0';
 
     ml_append(yyscanner, yytext);
+}
+
+<DQUOTED_ML>{NON_WHITE_SPACE}{DQUOTED_STRING}\"{NO_DELIM}+ {
+    BEGIN (INITIAL);
+    return (TRAILING_TEXT);
 }
 
 <DQUOTED_ML>{NON_WHITE_SPACE}{DQUOTED_STRING}\" {
@@ -220,6 +277,10 @@ IPV6_ADDR ({IPV6_BASE})|(\[{IPV6_BASE}\](:{PORT})?)
     yylval->string = yytext;
     return (HEREDOC_STRING);
 }
+
+    /* After the here documents: they begin like an empty string. */
+"'"{SQUOTED_STRING}"'"{NO_DELIM}+        { return (TRAILING_TEXT); }
+"'''"{HEREDOC_STRING}"'''"{NO_DELIM}+    { return (TRAILING_TEXT); }
 
 "'''"{HEREDOC_STRING}{EOL} {
     yyextra->ml_pos = 0;

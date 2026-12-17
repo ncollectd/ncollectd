@@ -57,10 +57,10 @@ child-processes upon which they have to quit.
 .It \fBcmd\fP \fIprogram\fP [\fIargs\fP] ...
 The program to execute it may be followed by optional arguments that are passed
 to the program.
-Please note that due to the configuration parsing numbers and boolean values
-may be changed.
-If you want to be absolutely sure that something is passed as-is please
-enclose it in quotes.
+It is recommended to enclose the arguments in quotes, so they are passed as they
+are written: the numbers without quotes are passed in decimal, for example
+\f(CW0x10\fP is passed as \f(CW16\fP, and the booleans as \f(CWtrue\fP or \f(CWfalse\fP.
+The regular expressions, the durations and the sizes must be quoted.
 .It \fBuser\fP \fIusername\fP
 Execute the executable \fBcmd\fP as user \fIusername\fP.
 .It \fBgroup\fP \fIgroupname\fP

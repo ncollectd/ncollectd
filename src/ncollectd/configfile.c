@@ -46,6 +46,7 @@ typedef struct cf_global_option_s {
     char *value;
     bool from_cli; /* value set from CLI */
     const char *def;
+    int type;
 } cf_global_option_t;
 
 typedef struct {
@@ -116,21 +117,21 @@ static cf_map_t cf_block_map[] = {
 static int cf_block_map_num = STATIC_ARRAY_SIZE(cf_block_map);
 
 static cf_global_option_t cf_global_options[] = {
-    { "base-dir",                   NULL, 0, PKGLOCALSTATEDIR },
-    { "pid-file",                   NULL, 0, PIDFILE          },
-    { "hostname",                   NULL, 0, NULL             },
-    { "fqdn-lookup",                NULL, 0, "true"           },
-    { "interval",                   NULL, 0, NULL             },
-    { "read-threads",               NULL, 0, "5"              },
-    { "notification-rules-threads", NULL, 0, "1"              },
-    { "auto-load-plugin",           NULL, 0, "false"          },
-    { "collect-internal-stats",     NULL, 0, "false"          },
-    { "pre-cache-filter",           NULL, 0, "pre-cache"      },
-    { "post-cache-filter",          NULL, 0, "post-cache"     },
-    { "max-read-interval",          NULL, 0, "86400"          },
-    { "normalize-interval",         NULL, 0, "false"          },
-    { "proc-path",                  NULL, 0, "/proc"          },
-    { "sys-path",                   NULL, 0, "/sys"           },
+    { "base-dir",                   NULL, 0, PKGLOCALSTATEDIR, CONFIG_TYPE_STRING },
+    { "pid-file",                   NULL, 0, PIDFILE         , CONFIG_TYPE_STRING },
+    { "hostname",                   NULL, 0, NULL            , CONFIG_TYPE_STRING },
+    { "fqdn-lookup",                NULL, 0, "true"          , CONFIG_TYPE_BOOLEAN },
+    { "interval",                   NULL, 0, NULL            , CONFIG_TYPE_NUMBER | CONFIG_TYPE_DURATION },
+    { "read-threads",               NULL, 0, "5"             , CONFIG_TYPE_NUMBER },
+    { "notification-rules-threads", NULL, 0, "1"             , CONFIG_TYPE_NUMBER },
+    { "auto-load-plugin",           NULL, 0, "false"         , CONFIG_TYPE_STRING },
+    { "collect-internal-stats",     NULL, 0, "false"         , CONFIG_TYPE_STRING },
+    { "pre-cache-filter",           NULL, 0, "pre-cache"     , CONFIG_TYPE_STRING },
+    { "post-cache-filter",          NULL, 0, "post-cache"    , CONFIG_TYPE_STRING },
+    { "max-read-interval",          NULL, 0, "86400"         , CONFIG_TYPE_NUMBER | CONFIG_TYPE_DURATION },
+    { "normalize-interval",         NULL, 0, "false"         , CONFIG_TYPE_BOOLEAN},
+    { "proc-path",                  NULL, 0, "/proc"         , CONFIG_TYPE_STRING },
+    { "sys-path",                   NULL, 0, "/sys"          , CONFIG_TYPE_STRING }
 };
 static int cf_global_options_num = STATIC_ARRAY_SIZE(cf_global_options);
 
@@ -157,7 +158,7 @@ static char *plugin_name_alloc(const char *name)
     return plugin_name;
 }
 
-static int dispatch_global_option(const config_item_t *ci)
+static int dispatch_global_option(const config_item_t *ci, int type)
 {
     if (ci->values_num != 1) {
         ERROR("configfile: Global option '%s' in %s:%d needs exactly one argument.",
@@ -165,20 +166,24 @@ static int dispatch_global_option(const config_item_t *ci)
         return -1;
     }
 
-    if (ci->values[0].type == CONFIG_TYPE_STRING) {
-        return global_option_set(ci->key, ci->values[0].value.string, 0);
-    } else if (ci->values[0].type == CONFIG_TYPE_NUMBER) {
-        char tmp[128];
-        ssnprintf(tmp, sizeof(tmp), "%lf", ci->values[0].value.number);
-        return global_option_set(ci->key, tmp, 0);
-    } else if (ci->values[0].type == CONFIG_TYPE_BOOLEAN) {
-        if (ci->values[0].value.boolean)
-            return global_option_set(ci->key, "true", 0);
-        else
-            return global_option_set(ci->key, "false", 0);
+    if (ci->values[0].type & type) {
+        switch(ci->values[0].type) {
+        case CONFIG_TYPE_STRING:
+            return global_option_set(ci->key, ci->values[0].value.string, 0);
+        case CONFIG_TYPE_NUMBER:
+        case CONFIG_TYPE_DURATION: {
+            char tmp[128];
+            ssnprintf(tmp, sizeof(tmp), "%lf", ci->values[0].value.number);
+            return global_option_set(ci->key, tmp, 0);
+        }
+        case CONFIG_TYPE_BOOLEAN:
+            return global_option_set(ci->key, ci->values[0].value.boolean ? "true" : "false", 0);
+        default:
+            break;
+        }
     }
 
-    ERROR("configfile: Global option '%s' argument has unknown type in %s:%d.",
+    ERROR("configfile: Global option '%s' argument has an invalid type in %s:%d.",
           ci->key, cf_get_file(ci), cf_get_lineno(ci));
 
     return -1;
@@ -272,7 +277,7 @@ static int dispatch_value(config_item_t *ci)
 
     for (int i = 0; i < cf_global_options_num; i++) {
         if (strcasecmp(cf_global_options[i].key, ci->key) == 0) {
-            return dispatch_global_option(ci);
+            return dispatch_global_option(ci, cf_global_options[i].type);
         }
     }
 

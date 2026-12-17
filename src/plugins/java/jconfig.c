@@ -24,12 +24,15 @@ jobject ctoj_config_value(JNIEnv *jvm_env, config_value_t ocvalue)
     jmethodID m_ocvalue_constructor = NULL;
     jobject o_argument = NULL;
 
-    if (ocvalue.type == CONFIG_TYPE_BOOLEAN) {
+    switch (ocvalue.type) {
+    case CONFIG_TYPE_BOOLEAN: {
         jboolean tmp_boolean = (ocvalue.value.boolean == 0) ? JNI_FALSE : JNI_TRUE;
         m_ocvalue_constructor = gref.config_value.constructor_bool;
         return (*jvm_env)->NewObject(jvm_env, gref.config_value.class, m_ocvalue_constructor,
                                               tmp_boolean);
-    } else if ((ocvalue.type == CONFIG_TYPE_STRING) || (ocvalue.type == CONFIG_TYPE_REGEX)) {
+    }   break;
+    case CONFIG_TYPE_STRING:
+    case  CONFIG_TYPE_REGEX: {
         /* A regex is passed as a string, like the other language bindings do. */
         m_ocvalue_constructor = gref.config_value.constructor_string;
         o_argument = (*jvm_env)->NewStringUTF(jvm_env, ocvalue.value.string);
@@ -37,14 +40,19 @@ jobject ctoj_config_value(JNIEnv *jvm_env, config_value_t ocvalue)
             PLUGIN_ERROR("Creating a String object failed.");
             return NULL;
         }
-    } else if (ocvalue.type == CONFIG_TYPE_NUMBER) {
+    }   break;
+    case CONFIG_TYPE_NUMBER:
+    case CONFIG_TYPE_DURATION:
+    case CONFIG_TYPE_SIZE: {
+        /* A duration is passed as its seconds and a size as its bytes. */
         m_ocvalue_constructor = gref.config_value.constructor_number;
         o_argument = ctoj_jdouble_to_number(jvm_env, (jdouble)ocvalue.value.number);
         if (o_argument == NULL) {
             PLUGIN_ERROR("Creating a Number object failed.");
             return NULL;
         }
-    } else {
+    }   break;
+    default:
         return NULL;
     }
 

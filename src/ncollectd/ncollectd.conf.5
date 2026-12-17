@@ -169,6 +169,8 @@ plugins included with it.
 can either be an \fIunquoted string\fP, a \fIsingle-quoted string\fP,
 a \fIdouble-quoted string\fP, a \fIhere document\fP, an \fIIP and port\fP,
 a \fInumber\fP, a \fIregular expression\fP or a \fIboolean\fP expression.
+A value must be followed by a white space, the end of the line,
+a brace (\f(CW{\fP or \f(CW}\fP) or a comment.
 .Bl -tag -width Ds
 .It \fBUnquoted strings\fP
 begin with a letter and consist of only alphanumeric characters,
@@ -176,6 +178,8 @@ underscores (\f(CW_\fP) and minus characters (\f(CW-\fP) and do not need to be
 quoted.
 Any other string, for example a path, and the strings that would otherwise
 be read as a boolean must be quoted.
+Unquoted text that is not a valid value as a whole, like \f(CW3com\fP,
+\f(CW10k\fP, \f(CWfoo.bar\fP or \f(CW/var/log\fP, is a syntax error.
 .It \fBSingle-quoted strings\fP
 are enclosed in single quotes (\f(CW'\fP).
 You can use the backslash character (\f(CW\\\fP) to include single quotes
@@ -215,7 +219,7 @@ Is a text block that preserve the line breaks, indents, and other whitespace
 within the text.
 No escape sequence is interpreted.
 .It \fBRegular expressions\fP
-are enclosed with slash (\f(CW/\fP).
+are enclosed with slash (\f(CW/\fP) and must be in a single line.
 You can use the backslash character (\f(CW\\\fP) to include a slash
 as part of the regex.
 The regular expressions are POSIX extended regular expressions, see
@@ -231,6 +235,27 @@ can be specified in decimal, floating point format
 (using a dot (\f(CW.\fP) as decimal separator and an optional exponent),
 hexadecimal when using the \f(CW0x\fP prefix and octal with a leading zero
 (\f(CW0\fP).
+.It \fBDurations\fP
+are decimal numbers, with an optional fraction, followed by a unit
+without spaces, for example \f(CW10s\fP or \f(CW1.5h\fP.
+The units are:
+\f(CWy\fP (365 days), \f(CWw\fP (weeks), \f(CWd\fP (days), \f(CWh\fP (hours),
+\f(CWm\fP (minutes), \f(CWs\fP (seconds) or \f(CWms\fP (milliseconds).
+Several units can be combined from the biggest to the smallest,
+using every unit only once, for example \f(CW1h30m\fP.
+An invalid duration, like \f(CW1h30\fP or \f(CW5minutes\fP, is a syntax error.
+They are only accepted by the options that take a time, where \f(CW5m\fP is
+the same as \f(CW300\fP; a quoted duration (\f(CW"5m"\fP) is a string.
+The plugins for scripting languages receive them as a number of seconds.
+.It \fBSizes\fP
+are decimal numbers, with an optional fraction, followed by a unit
+without spaces, for example \f(CW10MiB\fP or \f(CW1.5GB\fP.
+The units are: \f(CWB\fP, \f(CWkB\fP, \f(CWMB\fP, \f(CWGB\fP, \f(CWTB\fP
+(powers of 1000) or \f(CWKiB\fP, \f(CWMiB\fP, \f(CWGiB\fP, \f(CWTiB\fP
+(powers of 1024), in upper or lower case.
+They are only accepted by the options that take a size, where \f(CW1KiB\fP is
+the same as \f(CW1024\fP; a quoted size (\f(CW"1KiB"\fP) is a string.
+The plugins for scripting languages receive them as a number of bytes.
 .It \fBBoolean\fP
 values are either \fBtrue\fP, \fByes\fP or \fBon\fP for true and
 \fBfalse\fP, \fBno\fP or \fBoff\fP for false.
@@ -573,7 +598,7 @@ The support for the journal is experimental.
 The options that take a \fIsize\fP accept a number of bytes optionally
 followed by a unit: \fBB\fP, \fBkB\fP, \fBMB\fP, \fBGB\fP, \fBTB\fP
 (powers of 1000) or \fBKiB\fP, \fBMiB\fP, \fBGiB\fP, \fBTiB\fP (powers of
-1024), for example \fB10MiB\fP.
+1024), without spaces or quotes, for example \fB10MiB\fP.
 .Bl -tag -width Ds
 .It \fBpath\fP \fI/path/to/journal\fP
 Directory where the journal is stored.
@@ -1003,7 +1028,7 @@ Every rule is evaluated with its own interval, by one of the threads set with
 the global option \fBnotification-rules-threads\fP.
 .Pp
 A \fIduration\fP is a number of seconds or a number with units, like
-\f(CW30s\fP, \f(CW5m\fP or \f(CW1h30m\fP, with or without quotes.
+\f(CW30s\fP, \f(CW5m\fP or \f(CW1h30m\fP, without spaces or quotes.
 .Pp
 The options of a group are:
 .Bl -tag -width Ds
