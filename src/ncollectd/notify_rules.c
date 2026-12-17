@@ -175,12 +175,12 @@ typedef struct nr_rule_s {
     /* as they are configured: 0 or not set to use the ones of the group */
     cdtime_t cf_interval;
     cdtime_t cf_step;
-    cdtime_t cf_start_delay;
-    bool has_start_delay;
+    cdtime_t cf_delay;
+    bool has_delay;
     /* the ones that are used */
     cdtime_t interval;
     cdtime_t step;
-    cdtime_t start_delay;
+    cdtime_t delay;
     cdtime_t next_eval;     /* it is the key of the heap: only changes out of it */
     size_t order;           /* the position in the configuration */
     nr_params_t params;
@@ -209,8 +209,8 @@ typedef struct nr_group_s {
     /* the defaults of the rules of the group */
     cdtime_t interval;
     cdtime_t step;
-    cdtime_t start_delay;
-    bool has_start_delay;
+    cdtime_t delay;
+    bool has_delay;
     nr_template_t *labels;
     size_t labels_num;
     nr_rule_t *rules;
@@ -779,12 +779,12 @@ int notify_rules_finalize(cdtime_t default_interval)
 
             /* The first evaluation is after one interval, when the metrics
                have been read, if there is no delay configured. */
-            if (rule->has_start_delay)
-                rule->start_delay = rule->cf_start_delay;
-            else if (group->has_start_delay)
-                rule->start_delay = group->start_delay;
+            if (rule->has_delay)
+                rule->delay = rule->cf_delay;
+            else if (group->has_delay)
+                rule->delay = group->delay;
             else
-                rule->start_delay = rule->interval;
+                rule->delay = rule->interval;
 
             free(rule->search);
             rule->search = NULL;
@@ -1344,7 +1344,7 @@ cdtime_t notify_rules_start(cdtime_t now)
     for (nr_group_t *group = nr_groups; group != NULL; group = group->next) {
         for (nr_rule_t *rule = group->rules; rule != NULL; rule = rule->next) {
             pthread_mutex_lock(&rule->lock);
-            rule->next_eval = now + rule->start_delay;
+            rule->next_eval = now + rule->delay;
             pthread_mutex_unlock(&rule->lock);
             nr_rule_schedule(rule);
         }
@@ -1737,9 +1737,9 @@ static int nr_config_rule(const config_item_t *ci, nr_group_t *group)
             status = nr_config_interval(child, &rule->cf_interval);
         } else if (strcasecmp(child->key, "step") == 0) {
             status = cf_util_get_cdtime(child, &rule->cf_step);
-        } else if (strcasecmp(child->key, "start-delay") == 0) {
-            status = cf_util_get_cdtime(child, &rule->cf_start_delay);
-            rule->has_start_delay = true;
+        } else if (strcasecmp(child->key, "delay") == 0) {
+            status = cf_util_get_cdtime(child, &rule->cf_delay);
+            rule->has_delay = true;
         } else if (strcasecmp(child->key, "on-error") == 0) {
             status = nr_config_on_error(child, &rule->on_error);
         } else if (strcasecmp(child->key, "match") == 0) {
@@ -1922,9 +1922,9 @@ int notify_rules_config(const config_item_t *ci)
             status = nr_config_interval(child, &group->interval);
         } else if (strcasecmp(child->key, "step") == 0) {
             status = cf_util_get_cdtime(child, &group->step);
-        } else if (strcasecmp(child->key, "start-delay") == 0) {
-            status = cf_util_get_cdtime(child, &group->start_delay);
-            group->has_start_delay = true;
+        } else if (strcasecmp(child->key, "delay") == 0) {
+            status = cf_util_get_cdtime(child, &group->delay);
+            group->has_delay = true;
         } else if (strcasecmp(child->key, "label") == 0) {
             status = nr_config_template(child, &group->labels, &group->labels_num);
         } else if (strcasecmp(child->key, "rule") == 0) {

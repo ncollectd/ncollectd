@@ -7,10 +7,6 @@
 
 #include "libutils/duration.h"
 
-/* The longest duration: 2^34 seconds (about 544 years), the biggest value                          
- * that a cdtime_t can hold. */
-#define DURATION_MAX_SECONDS 0x1p34
-
 /* Units of a duration, from the biggest to the smallest, in milliseconds.
  * "ms" goes before "m" so that it is not read as minutes. */
 static const struct {

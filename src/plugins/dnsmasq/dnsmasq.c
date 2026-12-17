@@ -426,7 +426,7 @@ static int dnsmasq_config_instance(config_item_t *ci)
         return status;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *option = ci->children + i;
 
@@ -442,7 +442,7 @@ static int dnsmasq_config_instance(config_item_t *ci)
         } else if (strcasecmp("leases", option->key) == 0) {
             status = cf_util_get_string(option, &dnsi->leases);
         } else if (strcasecmp("interval", option->key) == 0) {
-            status = cf_util_get_cdtime(option, &interval);
+            status = cf_util_get_interval(option, &interval);
         }  else if (strcasecmp("label", option->key) == 0) {
             status = cf_util_get_label(option, &dnsi->labels);
         } else if (strcasecmp("filter", option->key) == 0) {
@@ -490,7 +490,7 @@ static int dnsmasq_config_instance(config_item_t *ci)
 
     label_set_add(&dnsi->labels, true, "instance", dnsi->name);
 
-    return plugin_register_complex_read("dnsmasq", dnsi->name, dnsmasq_read, interval,
+    return plugin_register_complex_read("dnsmasq", dnsi->name, dnsmasq_read, &interval,
                                         &(user_data_t){.data = dnsi, .free_func = dnsmasq_free});
 }
 

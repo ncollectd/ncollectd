@@ -15,7 +15,7 @@ NCOLLECTD-PING(5) - File Formats Manual
 	        device name
 	        ttl [1-255]
 	        ping-interval seconds
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        size size
 	        timeout seconds
 	        max-missed packets
@@ -72,10 +72,12 @@ Available configuration options for a **instance** block:
 > Fractional times, such as "1.24" are allowed.
 > Default to **1.0**.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
+> Sets the interval in which the values will be collected from this
 > instance.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **size** *size*
 

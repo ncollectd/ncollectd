@@ -18,7 +18,7 @@ NCOLLECTD-MQ(5) - File Formats Manual
 	        queue-manager manager
 	        connection-channel channel
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        filter {
 	            ...
 	        }
@@ -69,10 +69,12 @@ The **instance** block support the following options.
 
 > Append the label *key*=*value* to the submitting metrics.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected
+> Sets the interval in which the values will be collected
 > from this instance.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **filter**
 

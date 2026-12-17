@@ -1207,14 +1207,14 @@ static int recursor_config_instance(config_item_t *ci)
 
     recursor->version = RECURSOR_PROTOCOL_V3;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &recursor->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &recursor->timeout);
         } else if (strcasecmp("local-socket", child->key) == 0) {
@@ -1293,10 +1293,10 @@ static int recursor_config_instance(config_item_t *ci)
     }
 
     if (recursor->timeout == 0) {
-        if (interval == 0) {
+        if (interval.interval == 0) {
             recursor->timeout = plugin_get_interval() * 3 / 4;
         } else {
-            recursor->timeout = interval * 3 / 4;
+            recursor->timeout = interval.interval * 3 / 4;
         }
     }
 
@@ -1308,7 +1308,7 @@ static int recursor_config_instance(config_item_t *ci)
     }
 
     return plugin_register_complex_read("recursor", recursor->name,
-                                        recursor_read, interval,
+                                        recursor_read, &interval,
                                         &(user_data_t){ .data = recursor,
                                                         .free_func = recursor_free});
 }

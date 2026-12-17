@@ -29,7 +29,7 @@
         \fBdata-bit\fP \fI5|6|7|8\fP
         \fBstop-bit\fP \fI1|2\fP
         \fBuart-type\fP \fIRS485|RS422|RS232\fP
-        \fBinterval\fP \fIinterval\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBmetric-prefix\fP \fIprefix\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBslave\fP \fIslave\fP {
@@ -142,10 +142,12 @@ For Modbus/RTU, specifies the type of the serial device.
 RS232, RS422 and RS485 are supported.
 Defaults to RS232.
 Available only on Linux systems with libmodbus>=2.9.4.
-.It \fBinterval\fP \fIinterval\fP
-Sets the interval (in seconds) in which the values will be collected from this
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from this
 host.
 By default the global \fBinterval\fP setting will be used.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBmetric-prefix\fP \fIprefix\fP
 Prepends \fIprefix\fP to the metric name in the \fBdata\fP.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP

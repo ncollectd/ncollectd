@@ -14,7 +14,7 @@
         \fBlocal-socket\fP "\fIpath-to-socket\fP"
         \fBtimeout\fP \fIseconds\fP
         \fBlabel\fP "\fIkey\fP" "\fIvalue\fP"
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBprotocol\fP \fI1|2|3\fP
         \fBfilter\fP {
             ...
@@ -47,8 +47,10 @@ On Linux an abstract socket can be used prefixing the name with \f(CW@\fP.
 The \fBtimeout\fP option sets the overall timeout for the requests.
 .It \fBlabel\fP "\fIkey\fP" "\fIvalue\fP"
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected.
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBprotocol\fP \fI1|2|3\fP
 The PowerDNS Recursor has diferents protocols to query depending on the version:
 .Bl -tag -width Ds

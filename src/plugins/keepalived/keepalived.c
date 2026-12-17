@@ -636,7 +636,7 @@ static int keepalived_config_instance(config_item_t *ci)
         return -1;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     int status = 0;
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
@@ -648,7 +648,7 @@ static int keepalived_config_instance(config_item_t *ci)
         } else if (strcasecmp("pid-path", child->key) == 0) {
             status = cf_util_get_string(child, &kpd->pid_path);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &kpd->labels);
         } else if (strcasecmp("filter", child->key) == 0) {
@@ -696,7 +696,7 @@ static int keepalived_config_instance(config_item_t *ci)
 
     label_set_add(&kpd->labels, true, "instance", kpd->instance);
 
-    return plugin_register_complex_read("keepalived", kpd->instance, keepalived_read, interval,
+    return plugin_register_complex_read("keepalived", kpd->instance, keepalived_read, &interval,
                                         &(user_data_t){.data = kpd, .free_func = keepalived_free});
 }
 

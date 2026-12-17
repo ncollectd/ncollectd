@@ -15,7 +15,7 @@
         \fBtimeout\fP \fIseconds\fP
         \fBpause-connect\fP \fIseconds\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBfilter\fP {
             ...
         }
@@ -60,9 +60,11 @@ Pause to apply between attempts of connection to gpsd in seconds
 (default 5 sec, minimum 1 sec).
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected from
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from
 this instance.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in

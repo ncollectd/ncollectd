@@ -36,7 +36,7 @@ typedef enum {
 typedef struct {
     char *instance;
     cexec_t exec;
-    cdtime_t interval;
+    plugin_interval_t interval;
     cdtime_t timeout;
 
     char *notification;
@@ -266,7 +266,7 @@ static void *nagios_check_read_one(void *arg)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    cdtime_t timeout = pm->timeout > 0 ? pm->timeout : pm->interval;
+    cdtime_t timeout = pm->timeout > 0 ? pm->timeout : pm->interval.interval;
     if (timeout == 0)
         timeout = plugin_get_interval();
     cdtime_t deadline = cdtime() + timeout;
@@ -542,7 +542,7 @@ static int nagios_check_config_instance(config_item_t *ci)
         return -1;
     }
     pthread_mutex_init(&pm->lock, NULL);
-    pm->interval = plugin_get_interval();
+    pm->interval.interval = plugin_get_interval();
     pm->persist = false;
     pm->persist_ok = false;
 
@@ -565,7 +565,7 @@ static int nagios_check_config_instance(config_item_t *ci)
         } else if (strcasecmp("env", child->key) == 0) {
             status = cf_util_exec_append_env(child, &pm->exec);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &pm->interval);
+            status = cf_util_get_interval(child, &pm->interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &pm->timeout);
         } else if (strcasecmp("refresh", child->key) == 0) {
@@ -608,7 +608,7 @@ static int nagios_check_config_instance(config_item_t *ci)
         return -1;
     }
 
-    return plugin_register_complex_read("nagios_check", pm->instance, nagios_check_read, pm->interval,
+    return plugin_register_complex_read("nagios_check", pm->instance, nagios_check_read, &pm->interval,
                                         &(user_data_t){.data = pm, .free_func = nagios_check_free});
 }
 

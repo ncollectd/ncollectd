@@ -20,7 +20,7 @@ NCOLLECTD-PGBOUNCER(5) - File Formats Manual
 	        ssl-root-cert file
 	        ssl-cert file
 	        ssl-key file
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        timeout seconds
 	        label key value
 	        filter {
@@ -123,10 +123,12 @@ described below.
 
 > > File with the secret key used for the client certificate.
 
-> **interval** *seconds*
+> **interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
 > > Specify the interval with which the database should be queried.
 > > The default is to use the global **interval** setting.
+> > What is not set is inherited, see the description of **interval** in
+> > ncollectd.conf(5).
 
 > **timeout** *seconds*
 

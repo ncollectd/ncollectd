@@ -22,7 +22,7 @@ NCOLLECTD-PROXYSQL(5) - File Formats Manual
 	        ssl-ca-path "/path/to/cas/"
 	        ssl-cipher cyphers
 	        connect-timeout seconds
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        label key value
 	        filter {
 	            ...
@@ -115,10 +115,12 @@ Each block requires one string argument as the instance name.
 > Reading from and writing to the server time out after the
 > collection **interval**.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from
+> Sets the interval in which the values will be collected from
 > this proxysql server.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **label** *key* *value*
 

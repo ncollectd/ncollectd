@@ -1339,7 +1339,7 @@ static int haproxy_config_instance(config_item_t *ci)
         return -1;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     int status = 0;
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
@@ -1367,7 +1367,7 @@ static int haproxy_config_instance(config_item_t *ci)
         } else if (strcasecmp("header", child->key) == 0) {
             status = haproxy_config_append_string(child, "Header", &ha->headers);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &ha->timeout);
         } else if (strcasecmp("label", child->key) == 0) {
@@ -1408,7 +1408,7 @@ static int haproxy_config_instance(config_item_t *ci)
 
     label_set_add(&ha->labels, true, "instance", ha->instance);
 
-    return plugin_register_complex_read("haproxy", ha->instance, haproxy_read, interval,
+    return plugin_register_complex_read("haproxy", ha->instance, haproxy_read, &interval,
                                         &(user_data_t){.data = ha, .free_func = haproxy_free});
 }
 

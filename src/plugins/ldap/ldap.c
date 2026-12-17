@@ -732,7 +732,7 @@ static int ldap_config_instance(config_item_t *ci)
     st->verifyhost = true;
     st->version = LDAP_VERSION3;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -755,7 +755,7 @@ static int ldap_config_instance(config_item_t *ci)
         } else if (strcasecmp("version", child->key) == 0) {
             status = cf_util_get_int(child, &st->version);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("query", child->key) == 0) {
             status = ldap_config_add_query(child, st);
         } else if (strcasecmp("metric-prefix", child->key) == 0) {
@@ -798,11 +798,11 @@ static int ldap_config_instance(config_item_t *ci)
     }
 
     if (st->timeout == 0)
-        st->timeout = interval == 0 ? plugin_get_interval()/2 : interval/2;
+        st->timeout = interval.interval == 0 ? plugin_get_interval()/2 : interval.interval/2;
 
     label_set_add(&st->labels, true, "instance", st->name);
 
-    return plugin_register_complex_read("ldap", st->name, ldap_read_host, interval,
+    return plugin_register_complex_read("ldap", st->name, ldap_read_host, &interval,
                                         &(user_data_t){ .data = st, .free_func = ldap_free });
 }
 

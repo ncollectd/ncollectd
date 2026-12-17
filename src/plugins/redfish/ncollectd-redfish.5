@@ -51,7 +51,7 @@
         \fBheader\fP \fIheader\fP
         \fBproxy\fP \fIproxy-url\fP
         \fBproxy-tunnel\fP \fItrue|false\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBtimeout\fP \fIseconds\fP
         \fBmetric-prefix\fP \fIprefix\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
@@ -232,10 +232,12 @@ default depends on the distribution you use.
 Set the proxy URL to send requests through the HTTP proxy.
 .It \fBproxy-tunnel\fP \fItrue|false\fP
 If set to \fItrue\fP tunnel all operations through the HTTP proxy.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected from this
-instanced.
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from this
+instance.
 By default the global \fBinterval\fP setting will be used.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBtimeout\fP \fIseconds\fP
 The \fBtimeout\fP option sets the overall timeout for HTTP requests
 to \fBurl\fP, in seconds.

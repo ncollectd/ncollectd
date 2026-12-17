@@ -631,7 +631,7 @@ static int codbc_config_add_database(config_item_t *ci)
     }
 
     /* Fill the `codbc_database_t' structure.. */
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -657,7 +657,7 @@ static int codbc_config_add_database(config_item_t *ci)
         } else if (strcasecmp("ping-query", child->key) == 0) {
             status = cf_util_get_string(child, &db->ping_query);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &db->timeout);
         } else if (strcasecmp("filter", child->key) == 0) {
@@ -713,7 +713,7 @@ static int codbc_config_add_database(config_item_t *ci)
 
     label_set_add(&db->labels, true, "instance", db->name);
 
-    return plugin_register_complex_read("odbc", db->name, codbc_read_database, interval,
+    return plugin_register_complex_read("odbc", db->name, codbc_read_database, &interval,
                                         &(user_data_t){.data=db, .free_func=codbc_database_free });
 }
 

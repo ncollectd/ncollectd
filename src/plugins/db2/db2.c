@@ -618,7 +618,7 @@ static int db2_config_add_database(config_item_t *ci)
     }
 
     /* Fill the `db2_database_t' structure.. */
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -642,7 +642,7 @@ static int db2_config_add_database(config_item_t *ci)
             status = db_query_pick_from_list(child, queries, queries_num,
                                                      &db->queries, &db->queries_num);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &db->timeout);
         } else if (strcasecmp("filter", child->key) == 0) {
@@ -704,7 +704,7 @@ static int db2_config_add_database(config_item_t *ci)
         return -1;
     }
 
-    return plugin_register_complex_read("db2", db->name, db2_read_database, interval,
+    return plugin_register_complex_read("db2", db->name, db2_read_database, &interval,
                                         &(user_data_t){.data=db, .free_func=db2_database_free });
 }
 

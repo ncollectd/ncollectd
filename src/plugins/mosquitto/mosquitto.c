@@ -655,7 +655,7 @@ static int ncmosquitto_config_instance(config_item_t *ci)
     C_COMPLAIN_INIT(&conf->complaint_cantpublish);
     C_COMPLAIN_INIT(&conf->complaint_payload);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
         if (strcasecmp("host", child->key) == 0) {
@@ -698,7 +698,7 @@ static int ncmosquitto_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &conf->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &conf->filter);
         } else {
@@ -722,7 +722,7 @@ static int ncmosquitto_config_instance(config_item_t *ci)
         return -1;
     }
 
-    return plugin_register_complex_read("mosquitto", conf->name, ncmosquitto_read, interval,
+    return plugin_register_complex_read("mosquitto", conf->name, ncmosquitto_read, &interval,
                                         &(user_data_t){.data=conf, .free_func=ncmosquitto_free, });
 }
 

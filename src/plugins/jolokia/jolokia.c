@@ -1271,7 +1271,7 @@ static int jlk_config_add_instance(config_item_t *ci)
     jlk->verify_peer = true;
     jlk->verify_host = true;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -1298,7 +1298,7 @@ static int jlk_config_add_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &jlk->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("metric-prefix", child->key) == 0) {
             status = cf_util_get_string(child, &jlk->metric_prefix);
         } else if (strcasecmp("collect", child->key) == 0) {
@@ -1372,7 +1372,7 @@ static int jlk_config_add_instance(config_item_t *ci)
 
     label_set_add(&jlk->labels, true, "instance", jlk->instance);
 
-    return plugin_register_complex_read("jolokia", jlk->instance, jlk_read, interval,
+    return plugin_register_complex_read("jolokia", jlk->instance, jlk_read, &interval,
                                         &(user_data_t){.data=jlk, .free_func=jlk_free});
 }
 

@@ -560,7 +560,7 @@ static int ping_config_instance(config_item_t *ci)
     pthread_mutex_init(&inst->ping_lock, NULL);
     pthread_cond_init(&inst->ping_cond, NULL);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -602,7 +602,7 @@ static int ping_config_instance(config_item_t *ci)
                 status = -1;
             }
         } else if (strcasecmp(child->key, "interval") == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp(child->key, "size") == 0) {
             int size = 0;
             status = cf_util_get_int(child, &size);
@@ -705,7 +705,7 @@ static int ping_config_instance(config_item_t *ci)
         }
     }
 
-    return plugin_register_complex_read("ping", inst->name, ping_read, interval,
+    return plugin_register_complex_read("ping", inst->name, ping_read, &interval,
                         &(user_data_t){.data = inst, .free_func = ping_instance_free});
 }
 

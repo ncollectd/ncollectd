@@ -515,7 +515,7 @@ static int cr_config_router(config_item_t *ci)
     router_data->verify_peer = true;
     router_data->verify_host = true;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -534,7 +534,7 @@ static int cr_config_router(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &router_data->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &router_data->timeout);
         } else if (strcasecmp("ssl", child->key) == 0) {
@@ -590,15 +590,15 @@ static int cr_config_router(config_item_t *ci)
     }
 
     if (router_data->timeout == 0) {
-        if (interval == 0)
+        if (interval.interval == 0)
             router_data->timeout = plugin_get_interval() / 2;
         else
-            router_data->timeout = interval / 2;
+            router_data->timeout = interval.interval / 2;
     }
 
     label_set_add(&router_data->labels, true, "instance", router_data->name);
 
-    return plugin_register_complex_read("routeros", router_data->name, cr_read, interval,
+    return plugin_register_complex_read("routeros", router_data->name, cr_read, &interval,
                             &(user_data_t){.data=router_data, .free_func=cr_free_data});
 }
 

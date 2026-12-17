@@ -18,7 +18,7 @@
         \fBpassword\fP \fIpassword\fP
         \fBpassword-env\fP \fIenv-name\fP
         \fBssl-mode\fP \fIdisable|allow|prefer|require\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBtimeout\fP \fIseconds\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBfilter\fP {
@@ -72,9 +72,11 @@ If that fails, try without using SSL.
 .It \fBrequire\fP
 Use SSL only.
 .El
-.It \fBinterval\fP \fIseconds\fP
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Specify the interval with which the database should be queried.
 The default is to use the global \fBinterval\fP setting.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBtimeout\fP \fIseconds\fP
 Sets the connection timeout to connect to \fBpgpool\fP.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP

@@ -1425,7 +1425,7 @@ static int redfish_config_instance(config_item_t *ci)
         return -1;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
 
     instance->timeout = 0;
     instance->verify_peer = true;
@@ -1467,7 +1467,7 @@ static int redfish_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &instance->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &instance->timeout);
         } else if (strcasecmp(child->key, "filter") == 0) {
@@ -1507,7 +1507,7 @@ static int redfish_config_instance(config_item_t *ci)
 
         /* A timeout of zero would disable the curl timeout, use the interval. */
         if (instance->timeout == 0)
-            instance->timeout = (interval != 0) ? interval : plugin_get_interval();
+            instance->timeout = (interval.interval != 0) ? interval.interval : plugin_get_interval();
 
         if (instance->version == NULL) {
             instance->version = strdup(REDFISH_VERSION);
@@ -1528,7 +1528,7 @@ static int redfish_config_instance(config_item_t *ci)
 
     label_set_add(&instance->labels, true, "instance", instance->name);
 
-    return plugin_register_complex_read("redfish", instance->name, redfish_read, interval,
+    return plugin_register_complex_read("redfish", instance->name, redfish_read, &interval,
                                         &(user_data_t){.data = instance,
                                                        .free_func = redfish_instance_free});
 }

@@ -915,7 +915,7 @@ static int kafka_config_instance(config_item_t *ci)
     rd_kafka_conf_set_log_cb(ctx->conf, kafka_log);
 #endif
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = &ci->children[i];
 
@@ -924,7 +924,7 @@ static int kafka_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &ctx->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &ctx->filter);
         } else {
@@ -957,7 +957,7 @@ static int kafka_config_instance(config_item_t *ci)
 
     label_set_add(&ctx->labels, true, "instance", ctx->instance);
 
-    return plugin_register_complex_read ("kafka", ctx->instance, kafka_read, interval,
+    return plugin_register_complex_read ("kafka", ctx->instance, kafka_read, &interval,
                                          &(user_data_t){.data = ctx, .free_func = kafka_free});
 }
 

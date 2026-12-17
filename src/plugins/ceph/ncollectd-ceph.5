@@ -13,7 +13,7 @@
         \fBsocket-path\fP \fIadmin-socket\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBtimeout\fP \fIseconds\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBfilter\fP {
             ...
         }
@@ -54,9 +54,11 @@ Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 .It \fBtimeout\fP \fIseconds\fP
 Set the timeout to connect to the admin socket.
 Default to \fB1\fP.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected
 from this daemon.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in

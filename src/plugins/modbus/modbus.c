@@ -954,7 +954,7 @@ static int mb_config_stop_bit(config_item_t *ci, int *stop_bit)
 
 static int mb_config_add_host(config_item_t *ci)
 {
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     mb_host_t *host;
     int status;
 
@@ -1030,7 +1030,7 @@ static int mb_config_add_host(config_item_t *ci)
             status = -1;
 #endif
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("slave", child->key) == 0) {
             /* Don't set status: Gracefully continue if a slave fails. */
             mb_config_add_slave(host, child);
@@ -1063,7 +1063,7 @@ static int mb_config_add_host(config_item_t *ci)
         return status;
     }
 
-    return plugin_register_complex_read("modbus", host->host, mb_read, interval,
+    return plugin_register_complex_read("modbus", host->host, mb_read, &interval,
                                         &(user_data_t){.data=host, .free_func=host_free});
 }
 

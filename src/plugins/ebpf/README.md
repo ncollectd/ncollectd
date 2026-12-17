@@ -12,7 +12,7 @@ NCOLLECTD-EBPF(5) - File Formats Manual
 	        script script
 	        file file-path
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        buffer-pages pages
 	        metric map-name|agreggate-name {
 	            name metric-name
@@ -57,10 +57,12 @@ The following options are accepted within each **instance** block:
 
 > Append the label *key*=*value* to the submitting metrics.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from
+> Sets the interval in which the values will be collected from
 > this script.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **buffer-pages** *pages*
 

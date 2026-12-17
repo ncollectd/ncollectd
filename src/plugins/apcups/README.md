@@ -14,7 +14,7 @@ NCOLLECTD-APCUPS(5) - File Formats Manual
 	        persistent-connection true|false
 	        label "key" "value"
 	        timeout seconds
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	    }
 	}
 
@@ -66,10 +66,12 @@ The following options are accepted within each **instance** block:
 > **apcupsd** and for receiving its complete response.
 > By default, the configured **interval** is used to set the timeout.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected.
+> Sets the interval in which the values will be collected.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 # SEE ALSO
 

@@ -72,10 +72,29 @@ typedef struct {
     void (*free_func)(void *);
 } user_data_t;
 
+/* Options of plugin_interval_t that have been set. An option set to zero
+ * (jitter 0) is not the same as an option not set, which is inherited. */
+#define PLUGIN_INTERVAL_DELAY       (1 << 0)
+#define PLUGIN_INTERVAL_OFFSET      (1 << 1)
+#define PLUGIN_INTERVAL_JITTER      (1 << 2)
+#define PLUGIN_INTERVAL_NORMALIZE   (1 << 3)
+#define PLUGIN_INTERVAL_ALIGN_TIMESTAMP (1 << 4)
+
+/* When a read function is called. A zeroed struct has nothing set. */
+typedef struct plugin_interval_s {
+    cdtime_t interval;     /* time between reads, zero if it is not set */
+    cdtime_t delay;        /* delay of the first read */
+    cdtime_t offset;       /* fixed displacement of all the reads */
+    cdtime_t jitter;       /* maximum random delay added to each read */
+    bool normalize;        /* align the reads to multiples of the interval */
+    bool align_timestamp;  /* align the time of the metrics to multiples of the interval */
+    unsigned int set;      /* mask of PLUGIN_INTERVAL_* */
+} plugin_interval_t;
+
 typedef struct {
     char *name;
-    cdtime_t interval;
-    bool normalize_interval;
+    plugin_interval_t interval;
+    cdtime_t read_time;    /* scheduled time of the current read, zero outside of a read */
 } plugin_ctx_t;
 
 typedef struct {
@@ -142,7 +161,8 @@ int plugin_unregister(llist_t *list, const char *name);
 
 int plugin_register_read(const char *name, int (*callback)(void));
 int plugin_register_complex_read(const char *group, const char *name,
-                                 plugin_read_cb callback, cdtime_t interval,
+                                 plugin_read_cb callback,
+                                 const plugin_interval_t *interval,
                                  user_data_t const *user_data);
 int plugin_unregister_read(const char *name);
 void plugin_read_stats(metric_family_t *fams);
@@ -204,6 +224,10 @@ static inline int plugin_dispatch_metric_family(metric_family_t *fam, cdtime_t t
 int plugin_dispatch_notification(const notification_t *notif);
 
 cdtime_t plugin_get_interval(void);
+
+void plugin_interval_merge(plugin_interval_t *dst, const plugin_interval_t *src);
+
+cdtime_t plugin_align_timestamp(const plugin_ctx_t *ctx, cdtime_t time);
 
 int plugin_thread_create(pthread_t *thread, void *(*start_routine)(void *),
                          void *arg, char const *name);

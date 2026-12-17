@@ -15,7 +15,7 @@ NCOLLECTD-REDIS(5) - File Formats Manual
 	        timeout seconds
 	        password password
 	        password-env env-name
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        label key value
 	        query query-string {
 	            metric name
@@ -74,9 +74,11 @@ instance running in an specified host and port.
 > Get the *password* to authenticate when connecting to *redis* from the
 > environment variable *env-name*.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected.
+> Sets the interval in which the values will be collected.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **label** *key* *value*
 

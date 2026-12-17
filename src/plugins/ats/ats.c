@@ -714,7 +714,7 @@ static int ats_config_instance(config_item_t *ci)
     }
     assert(ats->instance != NULL);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -725,7 +725,7 @@ static int ats_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &ats->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp(child->key, "filter") == 0) {
             status = plugin_filter_configure(child, &ats->filter);
         } else {
@@ -751,7 +751,7 @@ static int ats_config_instance(config_item_t *ci)
 
     label_set_add(&ats->labels, true, "instance", ats->instance);
 
-    return plugin_register_complex_read("ats", ats->instance, ats_read, interval,
+    return plugin_register_complex_read("ats", ats->instance, ats_read, &interval,
                     &(user_data_t){ .data = ats, .free_func = ats_instance_free});
 }
 

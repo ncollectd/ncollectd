@@ -310,6 +310,7 @@ int create_register_callback(llist_t **list, const char *name, callback_func_t *
     memcpy(cf, icf, sizeof(*cf));
 
     cf->cf_ctx = plugin_get_ctx();
+    cf->cf_ctx.read_time = 0;
 
     return register_callback(list, name, cf);
 }
@@ -681,7 +682,7 @@ int plugin_init_all(void)
 
     if (IS_TRUE(global_option_get("collect-internal-stats")))
         plugin_register_complex_read("ncollectd", NULL, plugin_update_internal_statistics,
-                                     cf_get_default_interval(), NULL);
+                                     NULL, NULL);
 
     /* Calling all init callbacks before checking if read callbacks
      * are available allows the init callbacks to register the read
@@ -1038,7 +1039,7 @@ static void plugin_ctx_destructor(void *ctx)
     free(ctx);
 }
 
-static plugin_ctx_t ctx_init = {/* interval = */ 0};
+static plugin_ctx_t ctx_init = {0};
 
 static plugin_ctx_t *plugin_ctx_create(void)
 {
@@ -1096,7 +1097,7 @@ plugin_ctx_t plugin_set_ctx(plugin_ctx_t ctx)
 
 cdtime_t plugin_get_interval(void)
 {
-    cdtime_t interval = plugin_get_ctx().interval;
+    cdtime_t interval = plugin_get_ctx().interval.interval;
     if (interval > 0)
         return interval;
 
@@ -1133,6 +1134,8 @@ int plugin_thread_create(pthread_t *thread, void *(*start_routine)(void *),
         return ENOMEM;
 
     plugin_thread->ctx = plugin_get_ctx();
+    /* The thread can outlive the read that creates it. */
+    plugin_thread->ctx.read_time = 0;
     plugin_thread->start_routine = start_routine;
     plugin_thread->arg = arg;
 

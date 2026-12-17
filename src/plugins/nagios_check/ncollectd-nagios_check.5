@@ -13,7 +13,7 @@
         \fBuser\fP \fIusername\fP
         \fBgroup\fP \fIgroupname\fP
         \fBenv\fP \fIkey\fP \fIvalue\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBtimeout\fP \fIseconds\fP
         \fBrefresh\fP \fIseconds\fP
         \fBpersist\fP \fItrue|false\fP
@@ -58,10 +58,12 @@ If the daemon is run with superuser privileges, you must supply a non-root
 user here.
 .It \fBenv\fP \fIkey\fP \fIvalue\fP
 Set the eviroment variable \f(CWkey=value\fP for the executed program.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected from this
-instanced.
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from this
+instance.
 By default the global \fBinterval\fP setting will be used.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBtimeout\fP \fIseconds\fP
 Maximum time (in seconds) the check is allowed to run.
 If the check does not finish in time it is killed and a \fBFAILURE\fP

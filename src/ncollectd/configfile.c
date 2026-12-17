@@ -78,11 +78,15 @@ typedef enum {
 #define QUEUE_JOURNAL_MAX_AGE             TIME_T_TO_CDTIME_T(60*60*24)
 #define QUEUE_JOURNAL_SEGMENT_SIZE        (10ULL*1024*1024)
 
+/* delay, offset and jitter of the global interval. */
+static plugin_interval_t cf_default_interval;
+
 static char **plugin_ctx_names;
 static size_t plugin_ctx_names_num;
 
 /* Prototypes of callback functions */
 static int dispatch_plugindir(const config_item_t *ci);
+static int dispatch_interval(const config_item_t *ci);
 static int dispatch_label(const config_item_t *ci);
 static int dispatch_block_loadplugin(const config_item_t *ci);
 static int dispatch_block_plugin(const config_item_t *ci);
@@ -98,6 +102,7 @@ static cf_map_t cf_value_map[] = {
     { "plugin-dir",          dispatch_plugindir                 },
     { "load-plugin",         NULL                               },
     { "plugin",              NULL                               },
+    { "interval",            dispatch_interval                  },
     { "label",               dispatch_label                     },
     { "metric-queue",        dispatch_block_metric_queue        },
     { "notification-queue",  dispatch_block_notifications_queue }
@@ -107,6 +112,8 @@ static int cf_value_map_num = STATIC_ARRAY_SIZE(cf_value_map);
 static cf_map_t cf_block_map[] = {
     { "load-plugin",         NULL                               },
     { "plugin",              NULL                               },
+    /* Only to report the error, the options are in the same line. */
+    { "interval",            dispatch_interval                  },
     { "filter",              filter_global_configure            },
     { "control-socket",      dispatch_block_control_socket      },
     { "cpu-map",             dispatch_block_cpumap              },
@@ -124,12 +131,11 @@ static cf_global_option_t cf_global_options[] = {
     { "interval",                   NULL, 0, NULL            , CONFIG_TYPE_NUMBER | CONFIG_TYPE_DURATION },
     { "read-threads",               NULL, 0, "5"             , CONFIG_TYPE_NUMBER },
     { "notification-rules-threads", NULL, 0, "1"             , CONFIG_TYPE_NUMBER },
-    { "auto-load-plugin",           NULL, 0, "false"         , CONFIG_TYPE_STRING },
-    { "collect-internal-stats",     NULL, 0, "false"         , CONFIG_TYPE_STRING },
+    { "auto-load-plugin",           NULL, 0, "false"         , CONFIG_TYPE_BOOLEAN },
+    { "collect-internal-stats",     NULL, 0, "false"         , CONFIG_TYPE_BOOLEAN },
     { "pre-cache-filter",           NULL, 0, "pre-cache"     , CONFIG_TYPE_STRING },
     { "post-cache-filter",          NULL, 0, "post-cache"    , CONFIG_TYPE_STRING },
     { "max-read-interval",          NULL, 0, "86400"         , CONFIG_TYPE_NUMBER | CONFIG_TYPE_DURATION },
-    { "normalize-interval",         NULL, 0, "false"         , CONFIG_TYPE_BOOLEAN},
     { "proc-path",                  NULL, 0, "/proc"         , CONFIG_TYPE_STRING },
     { "sys-path",                   NULL, 0, "/sys"          , CONFIG_TYPE_STRING }
 };
@@ -189,6 +195,27 @@ static int dispatch_global_option(const config_item_t *ci, int type)
     return -1;
 }
 
+static int dispatch_interval(const config_item_t *ci)
+{
+    plugin_interval_t pi = {0};
+
+    int status = cf_util_get_interval(ci, &pi);
+    if (status != 0)
+        return status;
+
+    if (pi.interval != 0) {
+        char tmp[128];
+        ssnprintf(tmp, sizeof(tmp), "%.9f", CDTIME_T_TO_DOUBLE(pi.interval));
+        status = global_option_set("interval", tmp, 0);
+        if (status != 0)
+            return status;
+    }
+
+    plugin_interval_merge(&cf_default_interval, &pi);
+
+    return 0;
+}
+
 static int dispatch_plugindir(const config_item_t *ci)
 {
     assert(strcasecmp(ci->key, "plugin-dir") == 0);
@@ -217,17 +244,14 @@ static int dispatch_block_loadplugin(const config_item_t *ci)
 
     const char *name = ci->values[0].value.string;
 
-    bool normalize = IS_TRUE(global_option_get("normalize-interval"));
-
     char *plugin_name = plugin_name_alloc(name);
     if (plugin_name == NULL)
         return -1;
 
     /* default to the global interval set before loading this plugin */
     plugin_ctx_t ctx = {
-        .interval = cf_get_default_interval(),
+        .interval = cf_get_default_plugin_interval(),
         .name = plugin_name,
-        .normalize_interval = normalize,
     };
 
     int status = 0;
@@ -237,9 +261,7 @@ static int dispatch_block_loadplugin(const config_item_t *ci)
         if (strcasecmp("globals", child->key) == 0) {
             status = cf_util_get_boolean(child, &global);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &ctx.interval);
-        } else if (strcasecmp("normalize-interval", child->key) == 0) {
-            status = cf_util_get_boolean(child, &ctx.normalize_interval);
+            status = cf_util_get_interval(child, &ctx.interval);
         } else {
             ERROR("Unknown load-plugin option '%s' for plugin '%s' in %s:%d",
                   child->key, name, cf_get_file(child), cf_get_lineno(child));
@@ -313,9 +335,8 @@ static int dispatch_block_plugin(const config_item_t *ci)
             return -1;
 
         /* default to the global interval set before loading this plugin */
-        ctx.interval = cf_get_default_interval();
+        ctx.interval = cf_get_default_plugin_interval();
         ctx.name = plugin_name_dup;
-        ctx.normalize_interval = IS_TRUE(global_option_get("normalize-interval"));
 
         plugin_ctx_t old_ctx = plugin_set_ctx(ctx);
         int status = plugin_load(plugin_name, /* flags = */ false);
@@ -1251,6 +1272,15 @@ cf_control_socket_t *global_option_get_control_socket(void)
 cdtime_t cf_get_default_interval(void)
 {
     return global_option_get_time("interval", DOUBLE_TO_CDTIME_T(NCOLLECTD_DEFAULT_INTERVAL));
+}
+
+plugin_interval_t cf_get_default_plugin_interval(void)
+{
+    plugin_interval_t pi = cf_default_interval;
+
+    pi.interval = cf_get_default_interval();
+
+    return pi;
 }
 
 void cf_unregister_all(void)

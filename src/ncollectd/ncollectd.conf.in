@@ -12,6 +12,7 @@ auto-load-plugin  true
 collect-internal-stats true
 
 interval  5
+#interval  5 delay 0 offset 0 jitter 500ms normalize false align-timestamp false
 
 #max-read-interval          86400
 #read-threads               5
@@ -32,8 +33,6 @@ interval  5
 
 #pre-cache-filter   "pre-cache"
 #post-cache-filter  "post-cache"
-
-#normalize-interval false
 
 #control-socket {
 #    path "@CMAKE_INSTALL_LOCALSTATEDIR@/run/@CMAKE_PROJECT_NAME@-unixsock"

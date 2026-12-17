@@ -35,7 +35,7 @@ static user_data_t g_log_ud;
 static char *g_procpath;
 static char *g_syspath;
 
-#define TEST_DEFAULT_CTX { .interval = TIME_T_TO_CDTIME_T_STATIC(10) }
+#define TEST_DEFAULT_CTX { .interval = { .interval = TIME_T_TO_CDTIME_T_STATIC(10) } }
 extern plugin_ctx_t mock_context;
 
 char *hostname_g = "localhost.localdomain";
@@ -233,7 +233,7 @@ int plugin_unregister_write(__attribute__((unused)) char const *name)
 
 int plugin_register_complex_read(const char *group, const char *name,
                                  int (*callback)(user_data_t *),
-                                 __attribute__((unused)) cdtime_t interval,
+                                 __attribute__((unused)) const plugin_interval_t *interval,
                                  user_data_t const *user_data)
 {
     if (group == NULL) {
@@ -647,7 +647,25 @@ plugin_ctx_t plugin_set_ctx(plugin_ctx_t ctx)
 
 cdtime_t plugin_get_interval(void)
 {
-    return mock_context.interval;
+    return mock_context.interval.interval;
+}
+
+void plugin_interval_merge(plugin_interval_t *dst, const plugin_interval_t *src)
+{
+    if (src->interval != 0)
+        dst->interval = src->interval;
+    if (src->set & PLUGIN_INTERVAL_DELAY)
+        dst->delay = src->delay;
+    if (src->set & PLUGIN_INTERVAL_OFFSET)
+        dst->offset = src->offset;
+    if (src->set & PLUGIN_INTERVAL_JITTER)
+        dst->jitter = src->jitter;
+    if (src->set & PLUGIN_INTERVAL_NORMALIZE)
+        dst->normalize = src->normalize;
+    if (src->set & PLUGIN_INTERVAL_ALIGN_TIMESTAMP)
+        dst->align_timestamp = src->align_timestamp;
+
+    dst->set |= src->set;
 }
 
 int plugin_thread_create(pthread_t *thread, void *(*start_routine)(void *), void *arg,

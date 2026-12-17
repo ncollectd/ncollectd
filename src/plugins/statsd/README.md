@@ -18,7 +18,7 @@ NCOLLECTD-STATSD(5) - File Formats Manual
 	        timer-buckets bucket [[bucket] ...]
 	        max-metrics number
 	        max-set-size number
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        metric-prefix prefix
 	        label key value
 	        filter {
@@ -98,10 +98,12 @@ The following configuration options are valid:
 > interval.
 > Defaults to 0, no limit.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected
+> Sets the interval in which the values will be collected
 > from this instance.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **metric-prefix** *prefix*
 

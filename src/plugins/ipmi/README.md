@@ -17,7 +17,7 @@ NCOLLECTD-IPMI(5) - File Formats Manual
 	        auth-type MD5|rmcp+
 	        host hostname
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        sensor true|false
 	        notify-ipmi-connection-state true|false
 	        notify-sensor-add true|false
@@ -80,9 +80,11 @@ Within the **instance** blocks, the following options are allowed:
 > Append the label *key*=*value* to the submitting metrics.
 > Can appear multiple times.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected.
+> Sets the interval in which the values will be collected.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **sensor** *sensor*
 

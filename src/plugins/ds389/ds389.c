@@ -905,7 +905,7 @@ static int ds389_config_add(config_item_t *ci)
     ctx->verifyhost = true;
     ctx->version = LDAP_VERSION3;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -935,7 +935,7 @@ static int ds389_config_add(config_item_t *ci)
                 }
             }
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &ctx->labels);
         } else if (strcasecmp("filter", child->key) == 0) {
@@ -979,11 +979,11 @@ static int ds389_config_add(config_item_t *ci)
     }
 
     if (ctx->timeout == 0)
-        ctx->timeout = interval == 0 ? plugin_get_interval()/2 : interval/2;
+        ctx->timeout = interval.interval == 0 ? plugin_get_interval()/2 : interval.interval/2;
 
     label_set_add(&ctx->labels, true, "instance",  ctx->name);
 
-    return plugin_register_complex_read("ds389", ctx->name, ds389_read, interval,
+    return plugin_register_complex_read("ds389", ctx->name, ds389_read, &interval,
                                         &(user_data_t){.data = ctx, .free_func = ds389_free});
 }
 

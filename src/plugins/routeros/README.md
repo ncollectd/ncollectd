@@ -20,7 +20,7 @@ NCOLLECTD-ROUTEROS(5) - File Formats Manual
 	        password password
 	        password-env env-name
 	        timeout seconds
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        filter {
 	            ...
 	        }
@@ -102,11 +102,13 @@ Within each block, the following options are understood:
 > reopened in the next interval.
 > Defaults to half of the **interval**.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected
+> Sets the interval in which the values will be collected
 > from this instance.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **filter**
 

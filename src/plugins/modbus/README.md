@@ -28,7 +28,7 @@ NCOLLECTD-MODBUS(5) - File Formats Manual
 	        data-bit 5|6|7|8
 	        stop-bit 1|2
 	        uart-type RS485|RS422|RS232
-	        interval interval
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        metric-prefix prefix
 	        label key value
 	        slave slave {
@@ -177,11 +177,13 @@ values (unsigned 32 bit and 64 bit values) and floating point values
 > > Defaults to RS232.
 > > Available only on Linux systems with libmodbus&gt;=2.9.4.
 
-> **interval** *interval*
+> **interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> > Sets the interval (in seconds) in which the values will be collected from this
+> > Sets the interval in which the values will be collected from this
 > > host.
 > > By default the global **interval** setting will be used.
+> > What is not set is inherited, see the description of **interval** in
+> > ncollectd.conf(5).
 
 > **metric-prefix** *prefix*
 

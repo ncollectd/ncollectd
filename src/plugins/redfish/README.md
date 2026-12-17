@@ -50,7 +50,7 @@ NCOLLECTD-REDFISH(5) - File Formats Manual
 	        header header
 	        proxy proxy-url
 	        proxy-tunnel true|false
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        timeout seconds
 	        metric-prefix prefix
 	        label key value
@@ -299,11 +299,13 @@ Redfish interface, which implements a structured REST API specified by the
 
 > > If set to *true* tunnel all operations through the HTTP proxy.
 
-> **interval** *seconds*
+> **interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> > Sets the interval (in seconds) in which the values will be collected from this
-> > instanced.
+> > Sets the interval in which the values will be collected from this
+> > instance.
 > > By default the global **interval** setting will be used.
+> > What is not set is inherited, see the description of **interval** in
+> > ncollectd.conf(5).
 
 > **timeout** *seconds*
 

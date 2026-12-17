@@ -37,7 +37,7 @@ NCOLLECTD-DB2(5) - File Formats Manual
 	        connection connection-string
 	        label key value
 	        metric-prefix prefix
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        timeout seconds
 	        query query-name
 	        filter {
@@ -100,11 +100,13 @@ generate one or more data sets from each row returned according to these rules.
 
 > > Prepends *prefix* to the metrics name.
 
-> **interval** *seconds*
+> **interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> > Sets the interval (in seconds) in which the values will be collected from this
+> > Sets the interval in which the values will be collected from this
 > > database.
 > > By default the global **interval** setting will be used.
+> > What is not set is inherited, see the description of **interval** in
+> > ncollectd.conf(5).
 
 > **timeout** *seconds*
 

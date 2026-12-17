@@ -277,8 +277,6 @@ static void *plugin_notify_journal_thread(void *args)
 
     plugin_ctx_t ctx = {
         .name = (char *)notifier->super.name,
-        .interval = 0,
-        .normalize_interval = 0,
     };
     plugin_set_ctx(ctx);
 

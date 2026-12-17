@@ -1575,7 +1575,7 @@ static int cmysql_config_database(config_item_t *ci)
     }
     assert(db->instance != NULL);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -1625,7 +1625,7 @@ static int cmysql_config_database(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &db->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("collect", child->key) == 0) {
             status = cf_util_get_flags(child, cmysql_flags, cmysql_flags_size, &db->flags);
         } else if (strcasecmp("query", child->key) == 0) {
@@ -1677,7 +1677,7 @@ static int cmysql_config_database(config_item_t *ci)
         label_set_add(&db->labels, false, "hostname", db->host);
     }
 
-    return plugin_register_complex_read("mysql", db->instance, cmysql_read, interval,
+    return plugin_register_complex_read("mysql", db->instance, cmysql_read, &interval,
                                         &(user_data_t){.data=db, .free_func=cmysql_database_free});
 }
 

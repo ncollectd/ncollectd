@@ -484,7 +484,7 @@ static int beanstalkd_config_instance (config_item_t *ci)
     }
     assert(ctx->name != NULL);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -497,7 +497,7 @@ static int beanstalkd_config_instance (config_item_t *ci)
         } else if (strcasecmp(child->key, "timeout") == 0) {
             status = cf_util_get_cdtime(child, &ctx->timeout);
         } else if (strcasecmp(child->key, "interval") == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp(child->key, "filter") == 0) {
             status = plugin_filter_configure(child, &ctx->filter);
         } else {
@@ -528,15 +528,15 @@ static int beanstalkd_config_instance (config_item_t *ci)
         ctx->port = BEANSTALKD_PORT;
 
     if (ctx->timeout == 0) {
-        if (interval == 0)
-            interval = plugin_get_interval();
-        ctx->timeout = interval / 2;
+        if (interval.interval == 0)
+            interval.interval = plugin_get_interval();
+        ctx->timeout = interval.interval / 2;
     } else {
-        if (interval == 0)
-            interval = plugin_get_interval();
-        if (ctx->timeout > interval) {
+        if (interval.interval == 0)
+            interval.interval = plugin_get_interval();
+        if (ctx->timeout > interval.interval) {
             PLUGIN_ERROR("Timeout: %.3f it's bigger than plugin interval: %.3f.",
-                         CDTIME_T_TO_DOUBLE(ctx->timeout), CDTIME_T_TO_DOUBLE(interval));
+                         CDTIME_T_TO_DOUBLE(ctx->timeout), CDTIME_T_TO_DOUBLE(interval.interval));
             beanstalkd_free(ctx);
             return -1;
         }
@@ -544,7 +544,7 @@ static int beanstalkd_config_instance (config_item_t *ci)
 
     label_set_add(&ctx->labels, true, "instance", ctx->name);
 
-    return plugin_register_complex_read("beanstalkd", ctx->name, beanstalkd_read, interval,
+    return plugin_register_complex_read("beanstalkd", ctx->name, beanstalkd_read, &interval,
                                         &(user_data_t){.data = ctx, .free_func = beanstalkd_free});
 }
 

@@ -11,7 +11,7 @@
 \fBpid-file\fP \fI/path/to/pid\fP
 \fBhostname\fP \fIhostname.domain\fP
 \fBfqdn-lookup\fP \fItrue|false\fP
-\fBinterval\fP \fIseconds\fP
+\fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 \fBread-threads\fP \fIthreads\fP
 \fBnotification-rules-threads\fP \fIthreads\fP
 \fBauto-load-plugin\fP \fItrue|false\fP
@@ -19,7 +19,6 @@
 \fBpre-cache-filter\fP \fIpre-cache\fP
 \fBpost-cache-filter\fP \fIpost-cache\fP
 \fBmax-read-interval\fP \fIseconds\fP
-\fBnormalize-interval\fP \fItrue|false\fP
 \fBproc-path\fP \fI/path/to/proc\fP
 \fBsys-path\fP \fI/path/to/sys\fP
 \fBlabel\fP \fIkey\fP \fIvalue\fP
@@ -51,13 +50,13 @@
 \fBnotification-rules\fP \fIgroup-name\fP {
     \fBinterval\fP \fIduration\fP
     \fBstep\fP \fIduration\fP
-    \fBstart-delay\fP \fIduration\fP
+    \fBdelay\fP \fIduration\fP
     \fBlabel\fP \fIname\fP \fItemplate\fP
     \fBrule\fP \fIrule-name\fP {
         \fBexpr\fP \fIquery\fP
         \fBinterval\fP \fIduration\fP
         \fBstep\fP \fIduration\fP
-        \fBstart-delay\fP \fIduration\fP
+        \fBdelay\fP \fIduration\fP
         \fBwarning\fP | \fBfailure\fP {
             \fBabove\fP \fIvalue\fP
             \fBbelow\fP \fIvalue\fP
@@ -132,8 +131,7 @@
     }
 }
 \fBload-plugin\fP \fIplugin-name\fP {
-    \fBinterval\fP \fIseconds\fP
-    \fBnormalize-interval\fP \fItrue|false\fP
+    \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
     \fBglobals\fP \fItrue|false\fP
 }
 \fBplugin\fP \fIplugin-name\fP {
@@ -318,12 +316,77 @@ FQDN.
 This is done using a lookup of the name returned by \f(CWgethostname\fP.
 If the lookup fails the daemon will not start.
 This option is enabled by default.
-.It \fBinterval\fP \fIseconds\fP
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Configures the interval in which to query the read plugins.
 Obviously smaller values lead to a higher system load produced by ncollectd,
 while higher values lead to more coarse statistics.
-The value may have decimals.
+A \fIduration\fP is a number of seconds, that may have decimals, or a number
+with units like \f(CW10s\fP, \f(CW1m30s\fP or \f(CW500ms\fP.
+.Pp
+All the parts are optional and can be used in any combination, but at least one
+is required.
+The time of the interval, if it is set, goes first:
+.Bl -tag -width Ds
+.It \fIduration\fP
+The time between two reads of a plugin.
+It must be greater than zero.
 The default value is \fB10\fP seconds.
+.It \fBdelay\fP \fIduration\fP
+Delay of the first read of the plugin.
+It is useful for services that are not ready when the daemon starts: a failed
+read doubles the interval, see \fBmax-read-interval\fP.
+The default value is \fB0\fP.
+.It \fBoffset\fP \fIduration\fP
+Moves all the reads a fixed time, so that the reads of several plugins do
+not happen at once.
+With \fBnormalize\fP the reads are done at the multiples of the interval plus
+the offset: with \fBinterval 10 offset 2 normalize true\fP at the seconds
+2, 12, 22, etc. of each minute.
+Without \fBnormalize\fP it is added to the time of the first read.
+If it is not less than the interval the remainder of the division by the
+interval is used.
+The default value is \fB0\fP.
+.It \fBjitter\fP \fIduration\fP
+Maximum random delay of each read, so that the reads of many hosts do not
+happen at once.
+The delay is different in each read and it is not accumulated, so two
+consecutive reads can be separated by more or less than the interval.
+If it is not less than the interval, half of the interval is used.
+The default value is \fB0\fP.
+.It \fBnormalize\fP \fItrue|false\fP
+When set to \fBtrue\fP the reads are aligned to a multiple of the interval, for
+example with an interval of 10 seconds the plugins are read at the seconds
+0, 10, 20, etc. of each minute.
+The default value is \fBfalse\fP.
+.It \fBalign-timestamp\fP \fItrue|false\fP
+When set to \fBtrue\fP the time of the metrics is a multiple of the interval.
+It does not change when the plugins are read, only the time of their metrics:
+it is the time at which the read was scheduled, without the \fBjitter\fP, rounded
+down to a multiple of the interval.
+All the metrics of a read have the same time, and it is never in the future.
+For example, with \fBinterval 10 offset 2 align-timestamp true normalize true\fP
+the metrics of the read done at the second 12 have the time of the second 10.
+.Pp
+The metrics that a plugin dispatches outside of a read, like the ones of the
+\fBexec\fP plugin, use the time at which they are dispatched instead of the
+scheduled one.
+The metrics that have their own time are not changed.
+The default value is \fBfalse\fP.
+.El
+.Pp
+The parts that are not set are inherited: the \fBinterval\fP of an instance
+takes them from the \fBinterval\fP of its \fBload-plugin\fP block, and this
+one from the global \fBinterval\fP.
+For example:
+.Bd -literal
+    interval 10 offset 2 jitter 0.3
+    load-plugin snmp {
+        interval jitter 1s
+    }
+    load-plugin mysql {
+        interval 1m delay 30s
+    }
+.Ed
 .It \fBread-threads\fP \fIthreads\fP
 Number of threads to start for reading plugins.
 The default value is \fB5\fP, but you may want to increase this if you have
@@ -380,11 +443,6 @@ to get data, and restores it after the first successful read.
 This options limits the maximum value of the interval.
 The interval is never less than the interval configured for the plugin.
 The default value is \fB86400\fP.
-.It \fBnormalize-interval\fP \fItrue|false\fP
-When set to \fBtrue\fP the time at which the metrics are collected is
-aligned to a multiple of the interval, for example with an interval of
-10 seconds the plugins are read at the seconds 0, 10, 20, etc. of each minute.
-The default value is \fBfalse\fP.
 .It \fBproc-path\fP \fI/path/to/proc\fP
 Only for Linux.
 Set the path to the \fBproc\fP filesystem to \fI/path/to/proc\fP.
@@ -674,16 +732,13 @@ influence the way plugins are loaded, e.g.:
 .Pp
 The following options are valid inside \fBload-plugin\fP blocks:
 .Bl -tag -width Ds
-.It \fBinterval\fP \fIseconds\fP
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets a plugin-specific interval for collecting metrics.
-This overrides the global \fBinterval\fP setting.
+It has the same syntax as the global \fBinterval\fP and overrides only what is
+set here.
 If a plugin provides its own support for specifying an interval, usually an
 \fBinterval\fP option inside its \fBinstance\fP blocks, that setting
 will take precedence.
-.It \fBnormalize-interval\fP \fItrue|false\fP
-When set to \fBtrue\fP the time at which the metrics of this plugin are
-collected is aligned to a multiple of its interval.
-The default is the value of the global \fBnormalize-interval\fP option.
 .It \fBglobals\fP \fItrue|false\fP
 If enabled, ncollectd will export all global symbols of the plugin (and of all
 libraries loaded as dependencies of the plugin) and, thus, makes those symbols
@@ -1022,7 +1077,7 @@ series that it returns fulfills it, with the severity of the option
 .Pp
 The argument of the block is the name of the group.
 A group has the labels and the default values of \fBinterval\fP, \fBstep\fP
-and \fBstart-delay\fP of its rules.
+and \fBdelay\fP of its rules.
 Several blocks with the same name are the same group.
 Every rule is evaluated with its own interval, by one of the threads set with
 the global option \fBnotification-rules-threads\fP.
@@ -1039,9 +1094,9 @@ The default is the global \fBinterval\fP.
 .It \fBstep\fP \fIduration\fP
 The step of the queries of the rules of the group that do not set their own
 \fBstep\fP or \fBinterval\fP.
-.It \fBstart-delay\fP \fIduration\fP
+.It \fBdelay\fP \fIduration\fP
 The delay of the first evaluation of the rules of the group that do not set
-their own \fBstart-delay\fP.
+their own \fBdelay\fP.
 .It \fBlabel\fP \fIname\fP \fItemplate\fP
 Adds a label to the notifications of all the rules of the group.
 .It \fBrule\fP \fIrule-name\fP
@@ -1069,13 +1124,13 @@ last step, or of the interval of the metric if it is bigger.
 The default is the \fBstep\fP of the group, if the rule does not set its own
 \fBinterval\fP, or two times the \fBinterval\fP of the rule, so a sample
 that arrives a bit late is not taken as missing.
-.It \fBstart-delay\fP \fIduration\fP
+.It \fBdelay\fP \fIduration\fP
 How long after the start of the daemon the rule is evaluated for the first
 time.
 A rule whose query reads a range of time, like the rate of the last 5
 minutes, should wait until the daemon has collected the samples of that
 range: before that the query has only a part of them, or none.
-The default is the \fBstart-delay\fP of the group or, without it, the
+The default is the \fBdelay\fP of the group or, without it, the
 \fBinterval\fP of the rule.
 .It \fBwarning\fP | \fBfailure\fP
 The thresholds of a severity.
@@ -1165,7 +1220,7 @@ The options for the series that match, instead of the ones of the rule.
 \fImatch\fP is a selector of labels like the ones of the filters:
 \f(CW'{mountpoint="/home", hostname=~"db.*"}'\fP.
 The block accepts the options of a rule except \fBexpr\fP, \fBinterval\fP,
-\fBstep\fP, \fBstart-delay\fP, \fBon-error\fP and \fBmatch\fP, and the
+\fBstep\fP, \fBdelay\fP, \fBon-error\fP and \fBmatch\fP, and the
 options that it does not set are the ones of the rule.
 A \fBwarning\fP or \fBfailure\fP block replaces the whole block of the rule.
 .Pp

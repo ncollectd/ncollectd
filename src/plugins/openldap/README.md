@@ -18,7 +18,7 @@ NCOLLECTD-OPENLDAP(5) - File Formats Manual
 	        timeout seconds
 	        verify-host true|false
 	        version version
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        label key value
 	        filter {
 	            ...
@@ -103,11 +103,13 @@ The following options are accepted within each **instance** block:
 > to the OpenLDAP server.
 > Defaults to **3** for using *LDAPv3*.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
+> Sets the interval in which the values will be collected from this
 > URL.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **label** *key* *value*
 

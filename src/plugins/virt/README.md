@@ -19,7 +19,7 @@ NCOLLECTD-VIRT(5) - File Formats Manual
 	        label key value
 	        collect flags
 	        refresh-interval seconds
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        filter {
 	            ...
 	        }
@@ -193,11 +193,13 @@ The following options are accepted within each **instance** block:
 > virtualization setup is static you might consider increasing this.
 > If this option is set to 0, refreshing is disabled completely.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
-> instanced.
+> Sets the interval in which the values will be collected from this
+> instance.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **filter**
 

@@ -39,7 +39,7 @@ NCOLLECTD-POSTGRESQL(5) - File Formats Manual
 	        ssl-mode disable|allow|prefer|require|verify-ca|verify-full
 	        krb-srv-name name
 	        service service
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        label key value
 	        metric-prefix prefix
 	        collect flags ...
@@ -171,10 +171,12 @@ installation.
 > > See the section "The Connection Service File" in the
 > > **PostgreSQL Documentation** for details.
 
-> **interval** *seconds*
+> **interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
 > > Specify the interval with which the database should be queried.
 > > The default is to use the global **interval** setting.
+> > What is not set is inherited, see the description of **interval** in
+> > ncollectd.conf(5).
 
 > **label** *key* *value*
 

@@ -13,7 +13,7 @@ NCOLLECTD-ZOOKEEPER(5) - File Formats Manual
 	        port service
 	        timeout seconds
 	        label key value
-	        interval interval
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        filter {
 	            ...
 	        }
@@ -49,11 +49,13 @@ Within the **instance** blocks, the following options are allowed:
 
 > Append the label *key*=*value* to the submitting metrics.
 
-**interval** *interval*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
+> Sets the interval in which the values will be collected from this
 > instance.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **filter**
 

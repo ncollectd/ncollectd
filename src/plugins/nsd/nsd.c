@@ -577,7 +577,7 @@ static int nsd_config_instance (config_item_t *ci)
 
     nsd->port = NSD_CONTROL_PORT;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -598,7 +598,7 @@ static int nsd_config_instance (config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &nsd->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &nsd->filter);
         } else {
@@ -652,11 +652,11 @@ static int nsd_config_instance (config_item_t *ci)
     }
 
     if (nsd->timeout == 0)
-        nsd->timeout = ((interval != 0) ? interval : plugin_get_interval()) / 2;
+        nsd->timeout = ((interval.interval != 0) ? interval.interval : plugin_get_interval()) / 2;
 
     label_set_add(&nsd->labels, true, "instance", nsd->name);
 
-    return plugin_register_complex_read("nsd", nsd->name, nsd_read, interval,
+    return plugin_register_complex_read("nsd", nsd->name, nsd_read, &interval,
                                         &(user_data_t){.data = nsd, .free_func = nsd_free});
 }
 

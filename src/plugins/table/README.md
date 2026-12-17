@@ -13,7 +13,7 @@ NCOLLECTD-TABLE(5) - File Formats Manual
 	        skip-lines lines
 	        metric-prefix prefix
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        result {
 	            type gauge|counter
 	            help help
@@ -67,10 +67,12 @@ The following options are available inside a **table** block:
 > Append the label *key*=*value* to the submitting metrics.
 > Can appear multiple time in the **table** block.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
 > The **interval** option allows you to define the length of time between reads.
 > If this is not set, the global **interval** will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **result**
 

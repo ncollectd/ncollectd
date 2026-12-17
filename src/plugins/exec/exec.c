@@ -29,7 +29,7 @@
 typedef struct {
     char *instance;
     cexec_t exec;
-    cdtime_t interval;
+    plugin_interval_t interval;
     char *metric_prefix;
     label_set_t labels;
     plugin_filter_t *filter;
@@ -86,7 +86,7 @@ static void *exec_read_one(void *arg)
 
     cdtime_t last_dispatch = cdtime();
     cdtime_t last_read = cdtime();
-    cdtime_t timeout = pm->interval/2;
+    cdtime_t timeout = pm->interval.interval/2;
     int poll_timeout = (CDTIME_T_TO_MS(timeout) > INT_MAX) ? INT_MAX
                                                             : (int)CDTIME_T_TO_MS(timeout);
 
@@ -101,7 +101,7 @@ static void *exec_read_one(void *arg)
         cdtime_t now = cdtime();
 
         if (status == 0) { /* timeout */
-            if ((now - last_dispatch) > pm->interval) {
+            if ((now - last_dispatch) > pm->interval.interval) {
                 if (metric_parser_size(pm->mp) > 0) {
                     PLUGIN_WARNING("There are metrics pending to be dispatched. Missing '#EOF'?");
                     metric_parser_dispatch(pm->mp, plugin_dispatch_metric_family_filtered,
@@ -113,7 +113,7 @@ static void *exec_read_one(void *arg)
             continue;
         }
 
-        if (((now - last_dispatch) > pm->interval) && ((now - last_read) > pm->interval/2)) {
+        if (((now - last_dispatch) > pm->interval.interval) && ((now - last_read) > pm->interval.interval/2)) {
             if (metric_parser_size(pm->mp) > 0) {
                 PLUGIN_WARNING("There are metrics pending to be dispatched. Missing '#EOF'?");
                 metric_parser_dispatch(pm->mp, plugin_dispatch_metric_family_filtered,
@@ -372,7 +372,7 @@ static int exec_config_exec(config_item_t *ci)
         PLUGIN_ERROR("calloc failed.");
         return -1;
     }
-    pm->interval = plugin_get_interval();
+    pm->interval.interval = plugin_get_interval();
     pthread_mutex_init(&pm->lock, NULL);
 
     int status = cf_util_get_string(ci, &pm->instance);
@@ -394,7 +394,7 @@ static int exec_config_exec(config_item_t *ci)
         } else if (strcasecmp("env", child->key) == 0) {
             status = cf_util_exec_append_env(child, &pm->exec);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &pm->interval);
+            status = cf_util_get_interval(child, &pm->interval);
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &pm->labels);
         } else if (strcasecmp("metric-prefix", child->key) == 0) {
@@ -430,10 +430,10 @@ static int exec_config_exec(config_item_t *ci)
     }
 
     char interval[DTOA_MAX];
-    dtoa(CDTIME_T_TO_DOUBLE(pm->interval), interval, DTOA_MAX);
+    dtoa(CDTIME_T_TO_DOUBLE(pm->interval.interval), interval, DTOA_MAX);
     cexec_append_env(&pm->exec, "NCOLLECTD_INTERVAL", interval);
 
-    return plugin_register_complex_read("exec", pm->instance, exec_read, pm->interval,
+    return plugin_register_complex_read("exec", pm->instance, exec_read, &pm->interval,
                                         &(user_data_t){.data = pm, .free_func = exec_free});
 }
 

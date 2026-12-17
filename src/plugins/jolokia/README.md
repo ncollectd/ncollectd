@@ -35,7 +35,7 @@ NCOLLECTD-JOLOKIA(5) - File Formats Manual
 	        header header
 	        timeout seconds
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        metric-prefix prefix
 	        collect mbeans-name ...
 	        filter {
@@ -120,11 +120,13 @@ Moreof - no java binding is required in collectd to do so.
 > Append the label *key*=*value* to the submitting metrics.
 > Can appear multiple times.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
+> Sets the interval in which the values will be collected from this
 > URL.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **metric-prefix** *prefix*
 

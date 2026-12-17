@@ -22,7 +22,7 @@ NCOLLECTD-HAPROXY(5) - File Formats Manual
 	        header Header
 	        timeout seconds
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        filter {
 	            ...
 	        }
@@ -112,11 +112,13 @@ The following options are valid within **instance** blocks:
 > Append the label *key*=*value&gt;* to the submitting metrics.
 > Can appear multiple time in the **instance** block.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
+> Sets the interval in which the values will be collected from this
 > instance.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **filter**
 

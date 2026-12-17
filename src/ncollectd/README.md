@@ -10,7 +10,7 @@ NCOLLECTD.CONF(5) - File Formats Manual
 	pid-file /path/to/pid
 	hostname hostname.domain
 	fqdn-lookup true|false
-	interval seconds
+	interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	read-threads threads
 	notification-rules-threads threads
 	auto-load-plugin true|false
@@ -18,7 +18,6 @@ NCOLLECTD.CONF(5) - File Formats Manual
 	pre-cache-filter pre-cache
 	post-cache-filter post-cache
 	max-read-interval seconds
-	normalize-interval true|false
 	proc-path /path/to/proc
 	sys-path /path/to/sys
 	label key value
@@ -51,13 +50,13 @@ NCOLLECTD.CONF(5) - File Formats Manual
 	notification-rules group-name {
 	    interval duration
 	    step duration
-	    start-delay duration
+	    delay duration
 	    label name template
 	    rule rule-name {
 	        expr query
 	        interval duration
 	        step duration
-	        start-delay duration
+	        delay duration
 	        warning | failure {
 	            above value
 	            below value
@@ -132,8 +131,7 @@ NCOLLECTD.CONF(5) - File Formats Manual
 	    }
 	}
 	load-plugin plugin-name {
-	    interval seconds
-	    normalize-interval true|false
+	    interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	    globals true|false
 	}
 	plugin plugin-name {
@@ -347,13 +345,87 @@ If a global option is set more than once the last value is used.
 > If the lookup fails the daemon will not start.
 > This option is enabled by default.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
 > Configures the interval in which to query the read plugins.
 > Obviously smaller values lead to a higher system load produced by ncollectd,
 > while higher values lead to more coarse statistics.
-> The value may have decimals.
-> The default value is **10** seconds.
+> A *duration* is a number of seconds, that may have decimals, or a number
+> with units like `10s`, `1m30s` or `500ms`.
+>
+> All the parts are optional and can be used in any combination, but at least one
+> is required.
+> The time of the interval, if it is set, goes first:
+
+> *duration*
+
+> > The time between two reads of a plugin.
+> > It must be greater than zero.
+> > The default value is **10** seconds.
+
+> **delay** *duration*
+
+> > Delay of the first read of the plugin.
+> > It is useful for services that are not ready when the daemon starts: a failed
+> > read doubles the interval, see **max-read-interval**.
+> > The default value is **0**.
+
+> **offset** *duration*
+
+> > Moves all the reads a fixed time, so that the reads of several plugins do
+> > not happen at once.
+> > With **normalize** the reads are done at the multiples of the interval plus the
+> > offset: with **interval 10 offset 2 normalize true** at the seconds 2, 12, 22,
+> > etc. of each minute.
+> > Without **normalize** it is added to the time of the first read.
+> > If it is not less than the interval the remainder of the division by the
+> > interval is used.
+> > The default value is **0**.
+
+> **jitter** *duration*
+
+> > Maximum random delay of each read, so that the reads of many hosts do not
+> > happen at once.
+> > The delay is different in each read and it is not accumulated, so two
+> > consecutive reads can be separated by more or less than the interval.
+> > If it is not less than the interval, half of the interval is used.
+> > The default value is **0**.
+
+> **normalize** *true|false*
+
+> > When set to **true** the reads are aligned to a multiple of the interval, for
+> > example with an interval of 10 seconds the plugins are read at the seconds
+> > 0, 10, 20, etc. of each minute.
+> > The default value is **false**.
+
+> **align-timestamp** *true|false*
+
+> > When set to **true** the time of the metrics is a multiple of the interval.
+> > It does not change when the plugins are read, only the time of their metrics:
+> > it is the time at which the read was scheduled, without the **jitter**, rounded
+> > down to a multiple of the interval.
+> > All the metrics of a read have the same time, and it is never in the future.
+> > For example, with **interval 10 offset 2 align-timestamp true normalize true**
+> > the metrics of the read done at the second 12 have the time of the second 10.
+
+> > The metrics that a plugin dispatches outside of a read, like the ones of the
+> > **exec** plugin, use the time at which they are dispatched instead of the
+> > scheduled one.
+> > The metrics that have their own time are not changed.
+> > The default value is **false**.
+
+> The parts that are not set are inherited: the **interval** of an instance takes
+> them from the **interval** of its **load-plugin** block, and this one from the global
+> **interval**.
+> For example:
+>
+>         interval 10 offset 2 jitter 0.3
+>         load-plugin snmp {
+>             interval jitter 1s
+>         }
+>         load-plugin mysql {
+>             interval 1m delay 30s
+>         }
 
 **read-threads** *threads*
 
@@ -422,13 +494,6 @@ If a global option is set more than once the last value is used.
 > This options limits the maximum value of the interval.
 > The interval is never less than the interval configured for the plugin.
 > The default value is **86400**.
-
-**normalize-interval** *true|false*
-
-> When set to **true** the time at which the metrics are collected is
-> aligned to a multiple of the interval, for example with an interval of
-> 10 seconds the plugins are read at the seconds 0, 10, 20, etc. of each minute.
-> The default value is **false**.
 
 **proc-path** */path/to/proc*
 
@@ -747,19 +812,14 @@ To use the default values the block can be omitted:
 
 > The following options are valid inside **load-plugin** blocks:
 
-> **interval** *seconds*
+> **interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
 > > Sets a plugin-specific interval for collecting metrics.
-> > This overrides the global **interval** setting.
+> > It has the same syntax as the global **interval** and overrides only what is
+> > set here.
 > > If a plugin provides its own support for specifying an interval, usually an
 > > **interval** option inside its **instance** blocks, that setting
 > > will take precedence.
-
-> **normalize-interval** *true|false*
-
-> > When set to **true** the time at which the metrics of this plugin are
-> > collected is aligned to a multiple of its interval.
-> > The default is the value of the global **normalize-interval** option.
 
 > **globals** *true|false*
 
@@ -1153,7 +1213,7 @@ series that it returns fulfills it, with the severity of the option
 
 The argument of the block is the name of the group.
 A group has the labels and the default values of **interval**, **step**
-and **start-delay** of its rules.
+and **delay** of its rules.
 Several blocks with the same name are the same group.
 Every rule is evaluated with its own interval, by one of the threads set with
 the global option **notification-rules-threads**.
@@ -1174,10 +1234,10 @@ The options of a group are:
 > The step of the queries of the rules of the group that do not set their own
 > **step** or **interval**.
 
-**start-delay** *duration*
+**delay** *duration*
 
 > The delay of the first evaluation of the rules of the group that do not set
-> their own **start-delay**.
+> their own **delay**.
 
 **label** *name* *template*
 
@@ -1214,14 +1274,14 @@ The options of a rule are:
 > **interval**, or two times the **interval** of the rule, so a sample
 > that arrives a bit late is not taken as missing.
 
-**start-delay** *duration*
+**delay** *duration*
 
 > How long after the start of the daemon the rule is evaluated for the first
 > time.
 > A rule whose query reads a range of time, like the rate of the last 5
 > minutes, should wait until the daemon has collected the samples of that
 > range: before that the query has only a part of them, or none.
-> The default is the **start-delay** of the group or, without it, the
+> The default is the **delay** of the group or, without it, the
 > **interval** of the rule.
 
 **warning** | **failure**
@@ -1344,7 +1404,7 @@ The options of a rule are:
 > *match* is a selector of labels like the ones of the filters:
 > '{mountpoint="/home", hostname=~"db.\*"}'.
 > The block accepts the options of a rule except **expr**, **interval**,
-> **step**, **start-delay**, **on-error** and **match**, and the
+> **step**, **delay**, **on-error** and **match**, and the
 > options that it does not set are the ones of the rule.
 > A **warning** or **failure** block replaces the whole block of the rule.
 

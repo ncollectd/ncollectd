@@ -469,7 +469,7 @@ static int mongodb_config_instance(config_item_t *ci)
 
     ctx->port = MONGOC_DEFAULT_PORT;
     ctx->tls_verify = true;
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; ++i) {
         config_item_t *child = ci->children + i;
 
@@ -498,7 +498,7 @@ static int mongodb_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &ctx->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &ctx->filter);
         } else {
@@ -534,7 +534,7 @@ static int mongodb_config_instance(config_item_t *ci)
     }
 
     /* The timeouts are derived from the read interval. */
-    cdtime_t timeout = interval != 0 ? interval : plugin_get_interval();
+    cdtime_t timeout = interval.interval != 0 ? interval.interval : plugin_get_interval();
     uint64_t timeout_ms = CDTIME_T_TO_MS(timeout);
     if (timeout_ms > INT32_MAX)
         timeout_ms = INT32_MAX;
@@ -542,7 +542,7 @@ static int mongodb_config_instance(config_item_t *ci)
 
     label_set_add(&ctx->labels, true, "instance", ctx->name);
 
-    return plugin_register_complex_read("mongodb", ctx->name, mongodb_read, interval,
+    return plugin_register_complex_read("mongodb", ctx->name, mongodb_read, &interval,
                                         &(user_data_t){.data=ctx, .free_func=mongodb_free});
 }
 

@@ -220,6 +220,7 @@ struct c_ipmi_sensor_list_s {
     int sensor_not_present;
     c_ipmi_instance_t *instance;
     unsigned int use;
+    plugin_ctx_t ctx; /* context of the read that requested the reading */
     c_ipmi_sensor_list_t *next;
 };
 
@@ -301,6 +302,9 @@ static void sensor_read_handler(ipmi_sensor_t *sensor, int err,
 {
     c_ipmi_sensor_list_t *list_item = user_data;
     c_ipmi_instance_t *st = list_item->instance;
+
+    /* Copy it before "use" is decremented: then the next read can change it. */
+    plugin_ctx_t ctx = list_item->ctx;
 
     list_item->use--;
 
@@ -474,7 +478,12 @@ static void sensor_read_handler(ipmi_sensor_t *sensor, int err,
 //  sstrncpy(vl.plugin, "ipmi", sizeof(vl.plugin));
 //  sstrncpy(vl.type, list_item->sensor_type, sizeof(vl.type));
 //  sstrncpy(vl.type_instance, list_item->type_instance, sizeof(vl.type_instance));
+
+    /* This is called from the thread of OpenIPMI, that is shared by all the
+     * instances: use the interval and the time of the read of this instance. */
+    plugin_ctx_t old_ctx = plugin_set_ctx(ctx);
     plugin_dispatch_metric_family_filtered(fam, st->filter, 0);
+    plugin_set_ctx(old_ctx);
 }
 
 static void sensor_get_name(ipmi_sensor_t *sensor, char *buffer, int buf_len)
@@ -716,6 +725,8 @@ static int sensor_list_remove(c_ipmi_instance_t *st, ipmi_sensor_t *sensor)
 
 static int sensor_list_read_all(c_ipmi_instance_t *st)
 {
+    plugin_ctx_t ctx = plugin_get_ctx();
+
     pthread_mutex_lock(&st->sensor_list_lock);
 
     for (c_ipmi_sensor_list_t *list_item = st->sensor_list; list_item != NULL;
@@ -728,6 +739,7 @@ static int sensor_list_read_all(c_ipmi_instance_t *st)
             continue;
 
         list_item->use++;
+        list_item->ctx = ctx;
         ipmi_sensor_id_get_reading(list_item->sensor_id, sensor_read_handler,
                                    /* user data = */ (void *)list_item);
     }
@@ -1239,7 +1251,7 @@ static int c_ipmi_config_instance(config_item_t *ci)
         return status;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -1289,7 +1301,7 @@ static int c_ipmi_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &st->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &st->filter);
         } else {
@@ -1316,12 +1328,12 @@ static int c_ipmi_config_instance(config_item_t *ci)
     label_set_add(&st->labels, true, "instance", st->name);
 
     /* Don't send `ADD' notifications during startup (~ 1 minute) */
-    if (interval != 0)
-        st->init_in_progress = 1 + (int)(TIME_T_TO_CDTIME_T(60) / interval);
+    if (interval.interval != 0)
+        st->init_in_progress = 1 + (int)(TIME_T_TO_CDTIME_T(60) / interval.interval);
     else
         st->init_in_progress = 1 + (int)(TIME_T_TO_CDTIME_T(60) / plugin_get_interval());
 
-    return plugin_register_complex_read("ipmi", st->name, c_ipmi_read, interval,
+    return plugin_register_complex_read("ipmi", st->name, c_ipmi_read, &interval,
                                     &(user_data_t){.data = st, .free_func = c_ipmi_instance_free});
 }
 

@@ -517,7 +517,7 @@ static int httpd_request(httpd_client_t *client,
             if (mp == NULL)
                 goto error_501;
 
-            plugin_ctx_t ctx = { .interval = interval_g };
+            plugin_ctx_t ctx = { .interval = { .interval = interval_g } };
             plugin_ctx_t old_ctx = plugin_set_ctx(ctx);
 
             size_t buffer_len = content_length;
@@ -734,7 +734,7 @@ static int httpd_request(httpd_client_t *client,
             if (notif == NULL)
                 goto error_500;
 
-            plugin_ctx_t ctx = { .interval = interval_g };
+            plugin_ctx_t ctx = { .interval = { .interval = interval_g } };
             plugin_ctx_t old_ctx = plugin_set_ctx(ctx);
 
             status = plugin_dispatch_notification(notif);

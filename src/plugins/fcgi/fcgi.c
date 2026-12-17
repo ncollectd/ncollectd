@@ -486,7 +486,7 @@ static int fcgi_config_instance(config_item_t *ci)
 
     ctx->timeout = CDTIME_DOOMSDAY;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -511,7 +511,7 @@ static int fcgi_config_instance(config_item_t *ci)
         } else if (strcasecmp("data", child->key) == 0) {
             status = cf_util_get_string(child, &ctx->data);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &ctx->timeout);
         } else if (strcasecmp("filter", child->key) == 0) {
@@ -589,11 +589,11 @@ static int fcgi_config_instance(config_item_t *ci)
     }
 
     if (ctx->timeout == CDTIME_DOOMSDAY)
-        ctx->timeout = interval != 0 ? interval/2 : plugin_get_interval()/2;
+        ctx->timeout = interval.interval != 0 ? interval.interval/2 : plugin_get_interval()/2;
 
     label_set_add(&ctx->labels, true, "instance", ctx->name);
 
-    return plugin_register_complex_read("fcgi", ctx->name, fcgi_read, interval,
+    return plugin_register_complex_read("fcgi", ctx->name, fcgi_read, &interval,
                                         &(user_data_t){.data=ctx, .free_func=fcgi_free});
 }
 

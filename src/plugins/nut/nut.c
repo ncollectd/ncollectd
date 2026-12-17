@@ -445,7 +445,7 @@ static int nut_config_instance(config_item_t *ci)
         return -1;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -460,7 +460,7 @@ static int nut_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &ups->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &ups->filter);
         } else {
@@ -488,7 +488,7 @@ static int nut_config_instance(config_item_t *ci)
     }
 
     if (ups->connect_timeout == 0)
-        ups->connect_timeout = interval != 0 ? interval : plugin_get_interval();
+        ups->connect_timeout = interval.interval != 0 ? interval.interval : plugin_get_interval();
 
     status = upscli_splitname(ups->name, &ups->upsname, &ups->hostname, &ups->port);
     if (status != 0) {
@@ -499,7 +499,7 @@ static int nut_config_instance(config_item_t *ci)
 
     PLUGIN_DEBUG("nut_add_ups (instance = %s, name = %s);", ups->instance, ups->name);
 
-    return plugin_register_complex_read("nut", ups->instance, nut_read, interval,
+    return plugin_register_complex_read("nut", ups->instance, nut_read, &interval,
                                         &(user_data_t){.data = ups,.free_func = free_nut_ups});
 }
 
