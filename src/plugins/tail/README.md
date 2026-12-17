@@ -13,7 +13,7 @@ NCOLLECTD-TAIL(5) - File Formats Manual
 	        reopen true|false
 	        max-lines lines
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        match match {
 	            ...
 	        }
@@ -50,10 +50,12 @@ The **file** block has the following options:
 
 > Append the label *key*=*value* to the submitting metrics.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
 > Configures the interval in which to read lines from this file.
 > Defaults to the plugin's default interval.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **match** *match*
 

@@ -592,7 +592,9 @@ static JSValue qjs_register_generic(JSContext *ctx, JSValueConst this_val, int a
         break;
     case QJS_CB_READ:
         status = plugin_register_complex_read("javascript", qjc->plugin_name,
-                                              qjs_read, interval, &user_data);
+                                              qjs_read,
+                                              &(plugin_interval_t){ .interval = interval },
+                                              &user_data);
         break;
     case QJS_CB_WRITE:
         status = plugin_register_write("javascript", qjc->plugin_name,

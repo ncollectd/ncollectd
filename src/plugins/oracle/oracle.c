@@ -485,7 +485,7 @@ static int o_config_add_database(config_item_t *ci)
         return status;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
 
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
@@ -505,7 +505,7 @@ static int o_config_add_database(config_item_t *ci)
         } else if (strcasecmp("metric-prefix", child->key) == 0) {
             status = cf_util_get_string(child, &db->metric_prefix);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &db->timeout);
         } else if (strcasecmp("query", child->key) == 0) {
@@ -588,7 +588,7 @@ static int o_config_add_database(config_item_t *ci)
 
     label_set_add(&db->labels, true, "instance", db->name);
 
-    return plugin_register_complex_read("oracle", db->name, o_read_database, interval,
+    return plugin_register_complex_read("oracle", db->name, o_read_database, &interval,
                                         &(user_data_t){.data=db, .free_func=o_database_free });
 }
 

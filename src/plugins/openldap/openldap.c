@@ -637,7 +637,7 @@ static int openldap_config_add(config_item_t *ci)
 
     memcpy(st->fams, fams, sizeof(st->fams[0])*FAM_OPENLDAP_MAX);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -665,7 +665,7 @@ static int openldap_config_add(config_item_t *ci)
                 status = -1;
             }
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &st->labels);
         } else if (strcasecmp("filter", child->key) == 0) {
@@ -704,11 +704,11 @@ static int openldap_config_add(config_item_t *ci)
     }
 
     if (st->timeout == 0)
-        st->timeout = interval == 0 ? plugin_get_interval()/2 : interval/2;
+        st->timeout = interval.interval == 0 ? plugin_get_interval()/2 : interval.interval/2;
 
     label_set_add(&st->labels, true, "instance", st->name);
 
-    return plugin_register_complex_read("openldap", st->name, openldap_read_host, interval,
+    return plugin_register_complex_read("openldap", st->name, openldap_read_host, &interval,
                                         &(user_data_t){ .data = st, .free_func = openldap_free });
 }
 

@@ -13,7 +13,7 @@
         \fBhost\fP \fIhost\fP
         \fBport\fP \fIport\fP
         \fBtimeout\fP \fIseconds\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBcollect\fP \fIflags\fP ...
         \fBfilter\fP {
@@ -44,9 +44,11 @@ Defaults to \fB123\fP.
 .It \fBtimeout\fP \fIseconds\fP
 The \fBtimeout\fP option sets the timeout for the requests to the the ntpd daemon.
 The default value is 2 seconds for the first package.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected from
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from
 this instance.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 .It \fBcollect\fP \fIflags\fP ...

@@ -412,7 +412,7 @@ static int chttp_config_instance(config_item_t *ci)
     }
 
     /* Process all children */
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     int status = 0;
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
@@ -479,7 +479,7 @@ static int chttp_config_instance(config_item_t *ci)
         } else if (strcasecmp("max-response-size", child->key) == 0) {
             status = cf_util_get_unsigned_int(child, &ctx->max_response_size);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &ctx->timeout);
         } else if (strcasecmp("collect", child->key) == 0) {
@@ -530,7 +530,7 @@ static int chttp_config_instance(config_item_t *ci)
 
     label_set_add(&ctx->labels, true, "instance", ctx->instance);
 
-    return plugin_register_complex_read("http", ctx->instance, chttp_read, interval,
+    return plugin_register_complex_read("http", ctx->instance, chttp_read, &interval,
                                         &(user_data_t){.data=ctx, .free_func=chttp_free});
 }
 

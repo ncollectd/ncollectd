@@ -13,7 +13,7 @@
         \fBnamespace\fP \fInamespace\fP
         \fBpath\fP \fIpath\fP
         \fBunit\fP \fIname\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBmatch\fP \fImatch\fP {
             ...
@@ -46,9 +46,11 @@ Set the journal namespace from which to read journal messages.
 Set the directory from which to read journal files.
 .It \fBunit\fP \fIname\fP
 Get messages for the specified systemd unit.
-.It \fBinterval\fP \fIseconds\fP
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Configures the interval in which to read log lines.
 Defaults to the plugin's default interval.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 Can appear multiple times.

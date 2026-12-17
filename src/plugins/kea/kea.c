@@ -1544,7 +1544,7 @@ static int kea_config_instance(config_item_t *ci)
         return -1;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     int status = 0;
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
@@ -1552,7 +1552,7 @@ static int kea_config_instance(config_item_t *ci)
         if (strcasecmp("socket-path", child->key) == 0) {
             status = cf_util_get_string(child, &kea->socketpath);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &kea->timeout);
         } else if (strcasecmp("label", child->key) == 0) {
@@ -1573,10 +1573,10 @@ static int kea_config_instance(config_item_t *ci)
         status = -1;
     }
 
-    if (interval == 0)
-        interval = plugin_get_interval();
+    if (interval.interval == 0)
+        interval.interval = plugin_get_interval();
     if (kea->timeout == 0)
-        kea->timeout = interval;
+        kea->timeout = interval.interval;
 
     if (status != 0) {
         kea_free(kea);
@@ -1585,7 +1585,7 @@ static int kea_config_instance(config_item_t *ci)
 
     label_set_add(&kea->labels, true, "instance", kea->instance);
 
-    return plugin_register_complex_read("kea", kea->instance, kea_read, interval,
+    return plugin_register_complex_read("kea", kea->instance, kea_read, &interval,
                                         &(user_data_t){.data = kea, .free_func = kea_free});
 }
 

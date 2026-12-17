@@ -714,7 +714,7 @@ static int squid_config_instance(config_item_t *ci)
     }
 
     int status = 0;
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -741,7 +741,7 @@ static int squid_config_instance(config_item_t *ci)
         } else if (strcasecmp("header", child->key) == 0) {
             status = squid_config_append_string(child, "Header", &sq->headers);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &sq->timeout);
         } else if (strcasecmp("filter", child->key) == 0) {
@@ -780,11 +780,11 @@ static int squid_config_instance(config_item_t *ci)
     }
 
     if (sq->timeout == 0)
-        sq->timeout = (interval != 0) ? interval : plugin_get_interval();
+        sq->timeout = (interval.interval != 0) ? interval.interval : plugin_get_interval();
 
     label_set_add(&sq->labels, true, "instance", sq->instance);
 
-    return plugin_register_complex_read("squid", sq->instance, squid_read, interval,
+    return plugin_register_complex_read("squid", sq->instance, squid_read, &interval,
                                         &(user_data_t){ .data = sq, .free_func = squid_free });
 }
 

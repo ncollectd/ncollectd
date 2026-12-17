@@ -1078,7 +1078,7 @@ static int pgpool_config_instance(config_item_t *ci)
     db->timeout = CDTIME_DOOMSDAY;
     memcpy(db->fams, pgpool_fams, sizeof(db->fams[0])*FAM_PGPOOL_MAX);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; ++i) {
         config_item_t *child = ci->children + i;
 
@@ -1101,7 +1101,7 @@ static int pgpool_config_instance(config_item_t *ci)
         } else if (strcasecmp(child->key, "label") == 0) {
             status = cf_util_get_label(child, &db->labels);
         } else if (strcasecmp(child->key, "interval") == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp(child->key, "timeout") == 0) {
             status = cf_util_get_cdtime(child, &db->timeout);
         } else if (strcasecmp(child->key, "filter") == 0) {
@@ -1128,15 +1128,15 @@ static int pgpool_config_instance(config_item_t *ci)
     }
 
     if (db->timeout == CDTIME_DOOMSDAY) {
-        if (interval == 0)
+        if (interval.interval == 0)
             db->timeout = plugin_get_interval();
         else
-            db->timeout = interval;
+            db->timeout = interval.interval;
     }
 
     label_set_add(&db->labels, true, "instance", db->instance);
 
-    return plugin_register_complex_read("pgpool", db->instance, pgpool_read, interval,
+    return plugin_register_complex_read("pgpool", db->instance, pgpool_read, &interval,
                                         &(user_data_t){.data=db, .free_func=pgpool_instance_delete});
 }
 

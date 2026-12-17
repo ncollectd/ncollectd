@@ -12,7 +12,7 @@ NCOLLECTD-NAGIOS\_CHECK(5) - File Formats Manual
 	        user username
 	        group groupname
 	        env key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        timeout seconds
 	        refresh seconds
 	        persist true|false
@@ -66,11 +66,13 @@ the following options:
 
 > Set the eviroment variable key=value for the executed program.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
-> instanced.
+> Sets the interval in which the values will be collected from this
+> instance.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **timeout** *seconds*
 

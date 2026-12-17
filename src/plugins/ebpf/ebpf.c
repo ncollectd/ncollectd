@@ -60,7 +60,7 @@ typedef struct ctx {
     nfds_t nfds;
     struct pollfd *fds;
     plugin_filter_t *filter;
-    cdtime_t interval;
+    plugin_interval_t interval;
     unsigned int buf_pages;
     struct ctx *next;
 } ebpf_ctx_t;
@@ -923,7 +923,7 @@ static int ebpf_config_instance(config_item_t *ci)
         return -1;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
         if (strcasecmp("script", child->key) == 0) {
@@ -933,7 +933,7 @@ static int ebpf_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &ctx->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("buffer-pages", child->key) == 0) {
             status = cf_util_get_unsigned_int(child, &ctx->buf_pages);
             if ((status == 0) &&
@@ -1041,7 +1041,7 @@ static int ebpf_init(void)
             continue;
         }
 
-        int status = plugin_register_complex_read("ebpf", ctx->instance, ebpf_read, ctx->interval,
+        int status = plugin_register_complex_read("ebpf", ctx->instance, ebpf_read, &ctx->interval,
                                          &(user_data_t){.data = ctx, .free_func = ebpf_free});
         if (status != 0)
             ret = -1;

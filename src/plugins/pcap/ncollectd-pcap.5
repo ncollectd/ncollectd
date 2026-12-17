@@ -16,7 +16,7 @@
         \fBignore-destination\fP \fIdestination\fP
         \fBfilter\fP \fIexpression\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
     }
 }
 .Ed
@@ -47,10 +47,12 @@ The expression is combined with the built-in filter "udp port 53".
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 Can appear multiple times in the \fBinstance\fP block.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected from this
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from this
 instance.
 By default the global \fBinterval\fP setting will be used.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

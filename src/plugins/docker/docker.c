@@ -1513,7 +1513,7 @@ static int docker_config_instance(config_item_t *ci)
     }
     assert(docker->instance != NULL);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -1538,7 +1538,7 @@ static int docker_config_instance(config_item_t *ci)
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &docker->timeout);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp(child->key, "filter") == 0) {
             status = plugin_filter_configure(child, &docker->filter);
         } else {
@@ -1579,7 +1579,7 @@ static int docker_config_instance(config_item_t *ci)
         return -1;
     }
 
-    return plugin_register_complex_read("docker", docker->instance, docker_read, interval,
+    return plugin_register_complex_read("docker", docker->instance, docker_read, &interval,
                     &(user_data_t){.data = docker, .free_func = docker_instance_free});
 }
 

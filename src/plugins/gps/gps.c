@@ -487,7 +487,7 @@ static int cgps_config_instance(config_item_t *ci)
     cgps->cgps_data.climb = NAN;
     cgps->cgps_data.epc = NAN;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -502,7 +502,7 @@ static int cgps_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &cgps->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &cgps->filter);
         } else {
@@ -563,7 +563,7 @@ static int cgps_config_instance(config_item_t *ci)
                  cgps->host, cgps->port,
                  CDTIME_T_TO_DOUBLE(cgps->timeout), CDTIME_T_TO_DOUBLE(cgps->pause_connect));
 
-    return plugin_register_complex_read("gps", cgps->instance, cgps_read, interval,
+    return plugin_register_complex_read("gps", cgps->instance, cgps_read, &interval,
                                         &(user_data_t){.data = cgps, .free_func = cgps_free});
 }
 

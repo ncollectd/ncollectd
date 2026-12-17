@@ -47,7 +47,7 @@ NCOLLECTD-MYSQL(5) - File Formats Manual
 	        heartbeat-utc  true|false
 	        heartbeat-schema schema
 	        heartbeat-table table
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        collect flags ...
 	        metric-prefix prefix
 	        label key value
@@ -199,10 +199,12 @@ The plugin will complain loudly in case anything goes wrong.
 > > Table from where to collect heartbeat data.
 > > Default is *heartbeat*.
 
-> **interval** *seconds*
+> **interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> > Sets the interval (in seconds) in which the values will be
+> > Sets the interval in which the values will be
 > > collected from this database.
+> > What is not set is inherited, see the description of **interval** in
+> > ncollectd.conf(5).
 
 > **collect** *flags* ...
 

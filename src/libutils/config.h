@@ -66,6 +66,14 @@ int cf_util_get_service(const config_item_t *ci, char **ret_string);
  * The time is a non-negative number of seconds or a duration (1h30m). */
 int cf_util_get_cdtime(const config_item_t *ci, cdtime_t *ret_value);
 
+/* Reads when a plugin is read:
+ *   interval [<time>] [delay <time>] [offset <time>] [jitter <time>]
+ *            [normalize <bool>]
+ * Only changes in "ret_value" what is written in the option, the rest is
+ * inherited when the read function is registered. */
+struct plugin_interval_s;
+int cf_util_get_interval(const config_item_t *ci, struct plugin_interval_s *ret_value);
+
 /* Assures the config option is a size and returns it in "ret_value".
  * The size is a non-negative number of bytes or a size with unit (10MiB). */
 int cf_util_get_size(const config_item_t *ci, uint64_t *ret_value);

@@ -6,7 +6,7 @@
 
 /* The longest duration: 2^34 seconds (about 544 years), the biggest value
  * that a cdtime_t can hold. */
-#define DURATION_MAX_SECONDS 17179869184.0
+#define DURATION_MAX_SECONDS 0x1p34
 
 /* Parse a duration like "5m", "1h30m", "1.5h" or "250ms" to a number of
  * seconds: (([0-9]+(\.[0-9]*)?|\.[0-9]+)(y|w|d|h|m|s|ms))+

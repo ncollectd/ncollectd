@@ -12,7 +12,7 @@ NCOLLECTD-NTPD(5) - File Formats Manual
 	        host host
 	        port port
 	        timeout seconds
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        label key value
 	        collect flags ...
 	        filter {
@@ -50,10 +50,12 @@ The following options are accepted within each **instance** block:
 > The **timeout** option sets the timeout for the requests to the the ntpd daemon.
 > The default value is 2 seconds for the first package.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from
+> Sets the interval in which the values will be collected from
 > this instance.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **label** *key* *value*
 

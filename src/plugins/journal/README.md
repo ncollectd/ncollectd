@@ -12,7 +12,7 @@ NCOLLECTD-JOURNAL(5) - File Formats Manual
 	        namespace namespace
 	        path path
 	        unit name
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        label key value
 	        match match {
 	            ...
@@ -52,10 +52,12 @@ The **instance** block has the following options:
 
 > Get messages for the specified systemd unit.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
 > Configures the interval in which to read log lines.
 > Defaults to the plugin's default interval.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **label** *key* *value*
 

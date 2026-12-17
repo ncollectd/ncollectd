@@ -38,7 +38,7 @@ NCOLLECTD-SNMP(5) - File Formats Manual
 	        version 1|2|3
 	        timeout seconds
 	        retries integer
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        username username
 	        auth-protocol md5|sha
 	        privacy-protocol aes|des
@@ -298,11 +298,13 @@ block: **table**, **data**, and **host**:
 > > The number of times that a query should be retried after the timeout expires.
 > > The Net-SNMP library default is 5.
 
-> **interval** *seconds*
+> **interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> > Collect data from this host every *seconds* seconds.
+> > Collect data from this host every *duration*.
 > > This option is meant for devices with not much CPU power, e.g. network
 > > equipment such as switches, embedded devices, rack monitoring systems and so on.
+> > What is not set is inherited, see the description of **interval** in
+> > ncollectd.conf(5).
 
 > **username** *username*
 

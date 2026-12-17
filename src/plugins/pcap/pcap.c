@@ -119,7 +119,7 @@ typedef struct nc_pcap_ctx_s {
     char *interface;
     bool promiscuous;
     char *filter;
-    cdtime_t interval;
+    plugin_interval_t interval;
     label_set_t labels;
     ip_list_t *ignore_src;
     ip_list_t *ignore_dst;
@@ -601,7 +601,7 @@ static int nc_pcap_loop(nc_pcap_ctx_t *ctx)
     char pcap_error[PCAP_ERRBUF_SIZE];
     ctx->pcap_obj = pcap_open_live(ctx->interface,
                                       PCAP_SNAPLEN, ctx->promiscuous ? 1 : 0,
-                                      (int)CDTIME_T_TO_MS(ctx->interval / 2),
+                                      (int)CDTIME_T_TO_MS(ctx->interval.interval / 2),
                                       pcap_error);
     if (ctx->pcap_obj == NULL) {
         PLUGIN_ERROR("Opening interface `%s' failed: %s", ctx->interface, pcap_error);
@@ -701,7 +701,7 @@ static void *child_loop(__attribute__((unused)) void *dummy)
         if (status != PCAP_ERROR_IFACE_NOT_UP)
             break;
 
-        if (nc_pcap_thread_wait(ctx, ctx->interval)) {
+        if (nc_pcap_thread_wait(ctx, ctx->interval.interval)) {
             status = PCAP_ERROR_BREAK;
             break;
         }
@@ -812,7 +812,7 @@ static int nc_pcap_config_instance(config_item_t *ci)
     }
     assert(ctx->name != NULL);
 
-    ctx->interval = plugin_get_interval();
+    ctx->interval.interval = plugin_get_interval();
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -829,7 +829,7 @@ static int nc_pcap_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &ctx->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &ctx->interval);
+            status = cf_util_get_interval(child, &ctx->interval);
         } else {
             PLUGIN_ERROR("Option '%s' in %s:%d is not allowed.",
                           child->key, cf_get_file(child), cf_get_lineno(child));
@@ -860,7 +860,7 @@ static int nc_pcap_config_instance(config_item_t *ci)
 
     label_set_add(&ctx->labels, true, "instance", ctx->name);
 
-    status = plugin_register_complex_read("pcap", ctx->name, nc_pcap_read, ctx->interval,
+    status = plugin_register_complex_read("pcap", ctx->name, nc_pcap_read, &ctx->interval,
                                           &(user_data_t){.data = ctx, .free_func = nc_pcap_free});
     if (status != 0)
         return status;

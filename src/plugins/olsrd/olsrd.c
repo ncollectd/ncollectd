@@ -461,7 +461,7 @@ static int olsrd_config_instance(config_item_t *ci)
         return -1;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *option = ci->children + i;
         if (strcasecmp("host", option->key) == 0) {
@@ -469,7 +469,7 @@ static int olsrd_config_instance(config_item_t *ci)
         } else if (strcasecmp("port", option->key) == 0) {
             status = cf_util_get_service(option, &oi->port);
         } else if (strcasecmp("interval", option->key) == 0) {
-            status = cf_util_get_cdtime(option, &interval);
+            status = cf_util_get_interval(option, &interval);
         } else if (strcasecmp("label", option->key) == 0) {
             status = cf_util_get_label(option, &oi->labels);
         } else if (strcasecmp("filter", option->key) == 0) {
@@ -501,7 +501,7 @@ static int olsrd_config_instance(config_item_t *ci)
 
     label_set_add(&oi->labels, true, "instance", oi->instance);
 
-    return plugin_register_complex_read("olsrd", oi->instance, olsrd_read, interval,
+    return plugin_register_complex_read("olsrd", oi->instance, olsrd_read, &interval,
                                         &(user_data_t){ .data = oi, .free_func = olsrd_free });
 }
 

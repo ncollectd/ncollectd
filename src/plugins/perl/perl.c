@@ -779,7 +779,9 @@ XS_INTERNAL(cpl_xs_register)
         c->next = cpl_daemon_callbacks;
         cpl_daemon_callbacks = c;
         status = plugin_register_complex_read("perl", buffer, cpl_read_callback,
-                                              DOUBLE_TO_CDTIME_T(interval), &ud);
+                                              &(plugin_interval_t){
+                                                .interval = DOUBLE_TO_CDTIME_T(interval) },
+                                              &ud);
         break;
     case CPL_CALLBACK_WRITE:
         c->next = cpl_daemon_callbacks;

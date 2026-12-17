@@ -602,7 +602,7 @@ static int cmq_config_instance(config_item_t *ci)
 
     memcpy(mq->fams, fams, sizeof(mq->fams[0]) * FAM_MQ_MAX);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -633,7 +633,7 @@ static int cmq_config_instance(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &mq->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &mq->filter);
         } else {
@@ -683,7 +683,7 @@ static int cmq_config_instance(config_item_t *ci)
 
     label_set_add(&mq->labels, true, "instance", mq->name);
 
-    return plugin_register_complex_read("mq", mq->name, cmq_read, interval,
+    return plugin_register_complex_read("mq", mq->name, cmq_read, &interval,
                                         &(user_data_t){.data=mq, .free_func=cmq_instance_free});
 }
 

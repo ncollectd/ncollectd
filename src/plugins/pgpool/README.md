@@ -17,7 +17,7 @@ NCOLLECTD-PGPOOL(5) - File Formats Manual
 	        password password
 	        password-env env-name
 	        ssl-mode disable|allow|prefer|require
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        timeout seconds
 	        label key value
 	        filter {
@@ -95,10 +95,12 @@ described below.
 
 > > > Use SSL only.
 
-> **interval** *seconds*
+> **interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
 > > Specify the interval with which the database should be queried.
 > > The default is to use the global **interval** setting.
+> > What is not set is inherited, see the description of **interval** in
+> > ncollectd.conf(5).
 
 > **timeout** *seconds*
 

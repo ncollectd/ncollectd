@@ -3,6 +3,7 @@
 #define DBL_PRECISION 1e-9
 
 #include "ncollectd.h"
+#include "plugin.h"
 #include "libconfig/config.h"
 #include "libutils/config.h"
 #include "libutils/exec.h"
@@ -47,7 +48,7 @@ DEF_TEST(durations)
                               "timeout 5m\n"
                               "expire 1h30m\n"
                               "jitter 250ms\n"
-                              "start-delay 1.5h\n"
+                              "delay 1.5h\n"
                               "half .5s\n"
                               "offset -2s\n"
                               "plus +1m\n"
@@ -300,6 +301,70 @@ DEF_TEST(getters)
     return 0;
 }
 
+DEF_TEST(intervals)
+{
+    struct {
+        const char *str;
+        int status;
+        double interval;
+        double delay;
+        double offset;
+        double jitter;
+        bool normalize;
+        unsigned int set;
+    } cases[] = {
+        { "interval 10\n",                 0, 10,  0, 0, 0,   false, 0 },
+        { "interval 1m30s\n",              0, 90,  0, 0, 0,   false, 0 },
+        { "interval 10 offset 2 jitter 300ms\n", 0, 10, 0, 2, 0.3, false,
+          PLUGIN_INTERVAL_OFFSET | PLUGIN_INTERVAL_JITTER },
+        { "interval jitter 0.1\n",         0, 0,   0, 0, 0.1, false, PLUGIN_INTERVAL_JITTER },
+        { "interval jitter 0\n",           0, 0,   0, 0, 0,   false, PLUGIN_INTERVAL_JITTER },
+        { "interval delay 1m normalize true\n", 0, 0, 60, 0, 0, true,
+          PLUGIN_INTERVAL_DELAY | PLUGIN_INTERVAL_NORMALIZE },
+        { "interval 10 align-timestamp true\n", 0, 10, 0, 0, 0, false,
+          PLUGIN_INTERVAL_ALIGN_TIMESTAMP },
+        { "interval align-timestamp false normalize true\n", 0, 0, 0, 0, 0, true,
+          PLUGIN_INTERVAL_ALIGN_TIMESTAMP | PLUGIN_INTERVAL_NORMALIZE },
+        { "interval 10 align-timestamp 1\n", -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 align-timestamp\n", -1, 0, 0, 0, 0, false, 0 },
+        { "interval normalize false 10\n", -1, 0, 0, 0, 0, false, 0 },
+        { "interval 0\n",                  -1, 0, 0, 0, 0, false, 0 },
+        { "interval -10\n",                -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 20\n",              -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10kB\n",               -1, 0, 0, 0, 0, false, 0 },
+        { "interval true\n",               -1, 0, 0, 0, 0, false, 0 },
+        { "interval \"10\"\n",             -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 jiter 1\n",         -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 jitter\n",          -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 jitter -1\n",       -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 jitter 1kB\n",      -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 jitter offset 1\n", -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 jitter 1 jitter 2\n", -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 normalize 1\n",     -1, 0, 0, 0, 0, false, 0 },
+        { "interval 10 {\n jitter 1\n}\n", -1, 0, 0, 0, 0, false, 0 },
+    };
+
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
+        config_item_t *ci = parse(cases[i].str);
+        CHECK_NOT_NULL(ci);
+
+        plugin_interval_t pi = {0};
+        EXPECT_EQ_INT_STR(cases[i].status, cf_util_get_interval(ci->children, &pi), cases[i].str);
+        /* nothing is changed on error */
+        EXPECT_EQ_DOUBLE(cases[i].interval, CDTIME_T_TO_DOUBLE(pi.interval));
+        EXPECT_EQ_DOUBLE(cases[i].delay, CDTIME_T_TO_DOUBLE(pi.delay));
+        EXPECT_EQ_DOUBLE(cases[i].offset, CDTIME_T_TO_DOUBLE(pi.offset));
+        EXPECT_EQ_DOUBLE(cases[i].jitter, CDTIME_T_TO_DOUBLE(pi.jitter));
+        EXPECT_EQ_INT(cases[i].normalize, pi.normalize);
+        EXPECT_EQ_INT(cases[i].set, pi.set);
+        EXPECT_EQ_INT(strstr(cases[i].str, "align-timestamp true") != NULL, pi.align_timestamp);
+
+        config_free(ci);
+    }
+
+    return 0;
+}
+
 DEF_TEST(exec_args)
 {
     config_item_t *ci = parse("cmd \"/bin/foo\" 10 1.5 -3 1234567 0.0000001 0x10 "
@@ -521,6 +586,7 @@ int main(void)
     RUN_TEST(regex);
     RUN_TEST(delimiters);
     RUN_TEST(getters);
+    RUN_TEST(intervals);
     RUN_TEST(exec_args);
     RUN_TEST(lines);
     RUN_TEST(dump);

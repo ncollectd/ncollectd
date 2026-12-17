@@ -57,6 +57,11 @@ target_link_libraries(test_notify_rules libmdb libmql libmustache libtest libcon
 add_dependencies(build_tests test_notify_rules)
 add_test(NAME test_notify_rules COMMAND test_notify_rules)
 
+add_executable(test_plugin_read EXCLUDE_FROM_ALL plugin_read_test.c plugin_stats.c)
+target_link_libraries(test_plugin_read libtest libmetric libutils m Threads::Threads)
+add_dependencies(build_tests test_plugin_read)
+add_test(NAME test_plugin_read COMMAND test_plugin_read)
+
 # if BUILD_FEATURE_DAEMON
 # ncollectd_CPPFLAGS += -DPIDFILE='"${localstatedir}/run/${PACKAGE_NAME}.pid"'
 # endif

@@ -12,7 +12,7 @@ NCOLLECTD-CUPS(5) - File Formats Manual
 	        host host
 	        port port
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        timeout seconds
 	        filter {
 	            ...
@@ -46,10 +46,12 @@ Within the **instance** blocks, the following options are allowed:
 
 > Append the label *key*=*value* to the submitting metrics.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from
+> Sets the interval in which the values will be collected from
 > this instance.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **timeout** *seconds*
 

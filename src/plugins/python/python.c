@@ -876,7 +876,8 @@ static PyObject *cpy_register_read(__attribute__((unused)) PyObject *self,
         interval = 0;
 
     int status = plugin_register_complex_read("python", buf, cpy_read_callback,
-                                              DOUBLE_TO_CDTIME_T(interval),
+                                              &(plugin_interval_t){
+                                                .interval = DOUBLE_TO_CDTIME_T(interval) },
                                                &(user_data_t){ .data = c, 
                                                                .free_func = cpy_destroy_user_data });
     if (status != 0) {

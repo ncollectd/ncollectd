@@ -21,7 +21,7 @@
         \fBssl-root-cert\fP \fIfile\fP
         \fBssl-cert\fP \fIfile\fP
         \fBssl-key\fP \fIfile\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBtimeout\fP \fIseconds\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBfilter\fP {
@@ -90,9 +90,11 @@ File with the SSL certificate authorities used to verify the server certificate.
 File with the client SSL certificate.
 .It \fBssl-key\fP \fIfile\fP
 File with the secret key used for the client certificate.
-.It \fBinterval\fP \fIseconds\fP
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Specify the interval with which the database should be queried.
 The default is to use the global \fBinterval\fP setting.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBtimeout\fP \fIseconds\fP
 Maximum time to wait while connecting to the server.
 The default is to use the \fBinterval\fP of the instance.

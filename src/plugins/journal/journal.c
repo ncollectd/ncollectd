@@ -225,7 +225,7 @@ static void journal_free(void *arg)
 
 static int journal_config_instance(config_item_t *ci)
 {
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
 
     char *name= NULL;
     int status = cf_util_get_string(ci, &name);
@@ -257,7 +257,7 @@ static int journal_config_instance(config_item_t *ci)
         } else if (strcasecmp("path", child->key) == 0) {
             status = cf_util_get_string(child, &journal->path);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &journal->labels);
         } else if (strcasecmp("match", child->key) == 0) {
@@ -288,7 +288,7 @@ static int journal_config_instance(config_item_t *ci)
 
     label_set_add(&journal->labels, true, "instance", journal->name);
 
-    return plugin_register_complex_read("journal", name, journal_read, interval,
+    return plugin_register_complex_read("journal", name, journal_read, &interval,
                                         &(user_data_t){.data=journal, .free_func=journal_free});
 }
 

@@ -15,7 +15,7 @@ NCOLLECTD-PCAP(5) - File Formats Manual
 	        ignore-destination destination
 	        filter expression
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	    }
 	}
 
@@ -60,11 +60,13 @@ The **pcap** plugin supports the following options:
 > Append the label *key*=*value* to the submitting metrics.
 > Can appear multiple times in the **instance** block.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
+> Sets the interval in which the values will be collected from this
 > instance.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 # SEE ALSO
 

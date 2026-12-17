@@ -14,7 +14,7 @@
         \fBskip-lines\fP \fIlines\fP
         \fBmetric-prefix\fP \fIprefix\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBresult\fP {
             \fBtype\fP \fIgauge\fP|\fIcounter\fP
             \fBhelp\fP \fIhelp\fP
@@ -59,9 +59,11 @@ Prepends the \fIprefix\fP to the metric name in the block \fBresult\fP.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 Can appear multiple time in the \fBtable\fP block.
-.It \fBinterval\fP \fIseconds\fP
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 The \fBinterval\fP option allows you to define the length of time between reads.
 If this is not set, the global \fBinterval\fP will be used.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBresult\fP
 .Bl -tag -width Ds
 .It \fBtype\fP \fIgauge\fP|\fIcounter\fP

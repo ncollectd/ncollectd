@@ -866,7 +866,7 @@ static int statsd_instance_config(config_item_t *ci)
 
     pthread_mutex_init(&si->metrics_lock, NULL);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -901,7 +901,7 @@ static int statsd_instance_config(config_item_t *ci)
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &si->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &si->filter);
         } else {
@@ -942,7 +942,7 @@ static int statsd_instance_config(config_item_t *ci)
     }
     si->network_thread_running = true;
 
-    return plugin_register_complex_read("statsd", si->instance, statsd_instance_read, interval,
+    return plugin_register_complex_read("statsd", si->instance, statsd_instance_read, &interval,
                                 &(user_data_t){.data=si, .free_func=statsd_instance_shutdown});
 }
 

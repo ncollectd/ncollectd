@@ -11,7 +11,7 @@ NCOLLECTD-OLSRD(5) - File Formats Manual
 	    instance instance {
 	        host hostname
 	        port port
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        label key value
 	        filter {
 	            ...
@@ -39,10 +39,12 @@ The following configuration options are understood:
 > a service name.
 > Defaults to 2006.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected
+> Sets the interval in which the values will be collected
 > from this instance.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **label** *key* *value*
 

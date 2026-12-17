@@ -1798,7 +1798,7 @@ static int csnmp_config_add_host(config_item_t *ci)
     int status = 0;
 
     /* Registration stuff. */
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
 
     hd = calloc(1, sizeof(*hd));
     if (hd == NULL)
@@ -1835,7 +1835,7 @@ static int csnmp_config_add_host(config_item_t *ci)
         } else if (strcasecmp("collect", option->key) == 0) {
             status = csnmp_config_add_host_collect(hd, option);
         } else if (strcasecmp("interval", option->key) == 0) {
-            status = cf_util_get_cdtime(option, &interval);
+            status = cf_util_get_interval(option, &interval);
         } else if (strcasecmp("username", option->key) == 0) {
             status = cf_util_get_string(option, &hd->username);
         } else if (strcasecmp("auth-protocol", option->key) == 0) {
@@ -1953,7 +1953,7 @@ static int csnmp_config_add_host(config_item_t *ci)
     PLUGIN_DEBUG("hd = { name = %s, address = %s, version = %i }",
                  hd->name, hd->address, hd->version);
 
-    return plugin_register_complex_read("snmp", hd->name, csnmp_read_host, interval,
+    return plugin_register_complex_read("snmp", hd->name, csnmp_read_host, &interval,
                             &(user_data_t){.data=hd, .free_func=csnmp_host_definition_destroy});
 }
 

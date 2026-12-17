@@ -12,7 +12,7 @@ NCOLLECTD-CEPH(5) - File Formats Manual
 	        socket-path admin-socket
 	        label key value
 	        timeout seconds
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        filter {
 	            ...
 	        }
@@ -59,10 +59,12 @@ A **socket-path** is also required for each **daemon** block:
 > Set the timeout to connect to the admin socket.
 > Default to **1**.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected
+> Sets the interval in which the values will be collected
 > from this daemon.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **filter**
 

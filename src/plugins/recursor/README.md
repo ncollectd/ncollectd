@@ -13,7 +13,7 @@ NCOLLECTD-RECURSOR(5) - File Formats Manual
 	        local-socket "path-to-socket"
 	        timeout seconds
 	        label "key" "value"
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        protocol 1|2|3
 	        filter {
 	            ...
@@ -55,9 +55,11 @@ The following options are accepted within each block:
 
 > Append the label *key*=*value* to the submitting metrics.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected.
+> Sets the interval in which the values will be collected.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **protocol** *1|2|3*
 

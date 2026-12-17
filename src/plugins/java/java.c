@@ -161,7 +161,8 @@ static jint JNICALL cjni_api_register_read_time(JNIEnv *jvm_env,
     PLUGIN_DEBUG("Registering new read callback: %s", cbi->name);
 
     int status = plugin_register_complex_read("java", cbi->name, cjni_read,
-                                              MS_TO_CDTIME_T(interval),
+                                              &(plugin_interval_t){
+                                                .interval = MS_TO_CDTIME_T(interval), },
                                               &(user_data_t){
                                                 .data = cbi,
                                                 .free_func = cjni_callback_info_destroy, });

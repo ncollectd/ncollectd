@@ -383,7 +383,7 @@ static int tbl_config_table(config_item_t *ci)
         return -1;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
 
     int status = 0;
     for (int i = 0; i < ci->children_num; i++) {
@@ -398,7 +398,7 @@ static int tbl_config_table(config_item_t *ci)
         } else if (strcasecmp(c->key, "label") == 0) {
             status = cf_util_get_label(c, &tbl->labels);
         } else if (strcasecmp(c->key, "interval") == 0) {
-            status = cf_util_get_cdtime(c, &interval);
+            status = cf_util_get_interval(c, &interval);
         } else if (strcasecmp(c->key, "result") == 0) {
             status = tbl_config_result(tbl, c);
         } else {
@@ -447,7 +447,7 @@ static int tbl_config_table(config_item_t *ci)
             tbl->max_colnum = res->value_from;
     }
 
-    return plugin_register_complex_read("table", tbl->file, tbl_read_table, interval,
+    return plugin_register_complex_read("table", tbl->file, tbl_read_table, &interval,
                                         &(user_data_t){.data=tbl, .free_func=tbl_free});
 }
 

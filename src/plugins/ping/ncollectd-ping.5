@@ -16,7 +16,7 @@
         \fBdevice\fP \fIname\fP
         \fBttl\fP [\fI1-255\fP]
         \fBping-interval\fP \fIseconds\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBsize\fP \fIsize\fP
         \fBtimeout\fP \fIseconds\fP
         \fBmax-missed\fP \fIpackets\fP
@@ -60,9 +60,11 @@ Therefore, the setting here should be smaller than or equal to the global
 \fBinterval\fP setting.
 Fractional times, such as "1.24" are allowed.
 Default to \fB1.0\fP.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected from this
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from this
 instance.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBsize\fP \fIsize\fP
 Sets the size of the data payload in ICMP packet to specified \fIsize\fP (it
 will be filled with regular ASCII pattern).

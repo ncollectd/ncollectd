@@ -1133,7 +1133,7 @@ static int ceph_config_daemon(config_item_t *ci)
         return -1;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -1144,7 +1144,7 @@ static int ceph_config_daemon(config_item_t *ci)
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &cd->timeout);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &cd->filter);
         } else {
@@ -1183,7 +1183,7 @@ static int ceph_config_daemon(config_item_t *ci)
 
     label_set_add(&cd->labels, true, "daemon", cd->name);
 
-    return plugin_register_complex_read("ceph", cd->name, ceph_read, interval,
+    return plugin_register_complex_read("ceph", cd->name, ceph_read, &interval,
                                         &(user_data_t){.data = cd, .free_func = ceph_daemon_free});
 }
 

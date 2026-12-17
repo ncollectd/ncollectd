@@ -11,13 +11,14 @@ typedef struct {
     char name[];
 } config_file_t;
 
+/* One bit for each type, they can be combined in a mask of accepted types. */
 typedef enum {
-    CONFIG_TYPE_STRING   = 0x02,
-    CONFIG_TYPE_NUMBER   = 0x04,
-    CONFIG_TYPE_BOOLEAN  = 0x08,
-    CONFIG_TYPE_REGEX    = 0x0f,
-    CONFIG_TYPE_DURATION = 0x10,
-    CONFIG_TYPE_SIZE     = 0x20
+    CONFIG_TYPE_STRING   = 1 << 0,
+    CONFIG_TYPE_NUMBER   = 1 << 1,
+    CONFIG_TYPE_BOOLEAN  = 1 << 2,
+    CONFIG_TYPE_REGEX    = 1 << 3,
+    CONFIG_TYPE_DURATION = 1 << 4,
+    CONFIG_TYPE_SIZE     = 1 << 5
 } config_type_t;
 
 typedef struct {

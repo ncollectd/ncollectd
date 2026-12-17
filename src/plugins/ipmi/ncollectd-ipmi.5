@@ -18,7 +18,7 @@
         \fBauth-type\fP \fIMD5|rmcp+\fP
         \fBhost\fP \fIhostname\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBsensor\fP \fItrue|false\fP
         \fBnotify-ipmi-connection-state\fP \fItrue|false\fP
         \fBnotify-sensor-add\fP \fItrue|false\fP
@@ -66,8 +66,10 @@ Defaults to the global hostname setting.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 Can appear multiple times.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected.
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBsensor\fP \fIsensor\fP
 Selects sensors to collect or to ignore.
 .It \fBnotify-ipmi-connection-state\fP \fItrue|false\fP

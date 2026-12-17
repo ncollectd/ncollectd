@@ -23,7 +23,7 @@
         \fBssl-ca-path\fP "\fI/path/to/cas/\fP"
         \fBssl-cipher\fP \fIcyphers\fP
         \fBconnect-timeout\fP \fIseconds\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBfilter\fP {
             ...
@@ -89,9 +89,11 @@ If provided, the SSL cipher to use.
 Sets the connect timeout for the client.
 Reading from and writing to the server time out after the
 collection \fBinterval\fP.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected from
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from
 this proxysql server.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 Can appear multiple time in the \fBinstance\fP block.

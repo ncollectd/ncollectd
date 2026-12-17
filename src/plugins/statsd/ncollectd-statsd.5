@@ -19,7 +19,7 @@
         \fBtimer-buckets\fP \fIbucket\fP [[\fIbucket\fP] ...]
         \fBmax-metrics\fP \fInumber\fP
         \fBmax-set-size\fP \fInumber\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBmetric-prefix\fP \fIprefix\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBfilter\fP {
@@ -84,9 +84,11 @@ Maximum number of distinct values counted in each set during an interval.
 Values exceeding the limit are dropped and their number is logged once per
 interval.
 Defaults to \f(CW0\fP, no limit.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected
 from this instance.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBmetric-prefix\fP \fIprefix\fP
 Prefix the metrics name with this strings.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP

@@ -268,7 +268,7 @@ static int cups_config_instance(config_item_t *ci)
 
     memcpy(ins->fams, fams, sizeof(ins->fams[0])*FAM_CUPS_MAX);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
         if (strcasecmp("host", child->key) == 0) {
@@ -280,7 +280,7 @@ static int cups_config_instance(config_item_t *ci)
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &ins->timeout);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("filter", child->key) == 0) {
             status = plugin_filter_configure(child, &ins->filter);
         } else {
@@ -303,15 +303,15 @@ static int cups_config_instance(config_item_t *ci)
         ins->port = ippPort();
 
     if (ins->timeout == CDTIME_DOOMSDAY) {
-        if (interval == 0)
+        if (interval.interval == 0)
             ins->timeout = plugin_get_interval();
         else
-            ins->timeout = interval;
+            ins->timeout = interval.interval;
     }
 
     label_set_add(&ins->labels, true, "instance", ins->name);
 
-    return plugin_register_complex_read("cups", ins->name, cups_read_instance, interval,
+    return plugin_register_complex_read("cups", ins->name, cups_read_instance, &interval,
                                      &(user_data_t){.data = ins, .free_func = cups_instance_free});
 }
 

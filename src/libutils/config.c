@@ -6,6 +6,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "plugin.h"
 #include "log.h"
 #include "libutils/config.h"
 #include "libutils/common.h"
@@ -347,34 +348,146 @@ int cf_util_get_service(const config_item_t *ci, char **ret_string)
     return 0;
 }
 
+/* "name" is the option or the part of the option that has the value. */
+static int cf_value_get_cdtime(const config_item_t *ci, const config_value_t *value,
+                               const char *name, cdtime_t *ret_value)
+{
+    if (value->value.number < 0.0) {
+        PLUGIN_ERROR("The numeric argument of the '%s' option in %s:%d must not be negative.",
+                      name, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    /* cdtime_t has 34 bits for the seconds. */
+    if (!isfinite(value->value.number) || (value->value.number >= (double)(1ULL << 34))) {
+        PLUGIN_ERROR("The numeric argument of the '%s' option in %s:%d is out of range.",
+                      name, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
+    *ret_value = DOUBLE_TO_CDTIME_T(value->value.number);
+
+    return 0;
+}
+
+static bool cf_value_is_time(const config_value_t *value)
+{
+    return (value->type == CONFIG_TYPE_NUMBER) || (value->type == CONFIG_TYPE_DURATION);
+}
+
 int cf_util_get_cdtime(const config_item_t *ci, cdtime_t *ret_value)
 {
     if ((ci == NULL) || (ret_value == NULL))
         return EINVAL;
 
-    if ((ci->values_num != 1) || ((ci->values[0].type != CONFIG_TYPE_NUMBER) &&
-                                  (ci->values[0].type != CONFIG_TYPE_DURATION))) {
+    if ((ci->values_num != 1) || !cf_value_is_time(&ci->values[0])) {
         PLUGIN_ERROR("The '%s' option in %s:%d requires exactly one argument: "
                      "a number of seconds or a duration.",
                       ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
-    if (ci->values[0].value.number < 0.0) {
-        PLUGIN_ERROR("The numeric argument of the '%s' option in %s:%d must not be negative.",
+    return cf_value_get_cdtime(ci, &ci->values[0], ci->key, ret_value);
+}
+
+int cf_util_get_interval(const config_item_t *ci, plugin_interval_t *ret_value)
+{
+    if ((ci == NULL) || (ret_value == NULL))
+        return EINVAL;
+
+    if (ci->children_num != 0) {
+        PLUGIN_ERROR("The '%s' option in %s:%d is not a block, the options go in the same line.",
                       ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
-    /* cdtime_t has 34 bits for the seconds. */
-    if (!isfinite(ci->values[0].value.number) ||
-        (ci->values[0].value.number >= (double)(1ULL << 34))) {
-        PLUGIN_ERROR("The numeric argument of the '%s' option in %s:%d is out of range.",
+    if (ci->values_num == 0) {
+        PLUGIN_ERROR("The '%s' option in %s:%d requires a number of seconds or a duration, "
+                     "or any of: delay, offset, jitter, normalize, align-timestamp.",
                       ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
-    *ret_value = DOUBLE_TO_CDTIME_T(ci->values[0].value.number);
+    plugin_interval_t pi = {0};
+    int i = 0;
+
+    if (cf_value_is_time(&ci->values[0])) {
+        if (cf_value_get_cdtime(ci, &ci->values[0], ci->key, &pi.interval) != 0)
+            return -1;
+        if (pi.interval == 0) {
+            PLUGIN_ERROR("The '%s' option in %s:%d must be greater than zero.",
+                          ci->key, cf_get_file(ci), cf_get_lineno(ci));
+            return -1;
+        }
+        i++;
+    }
+
+    while (i < ci->values_num) {
+        if (ci->values[i].type != CONFIG_TYPE_STRING) {
+            PLUGIN_ERROR("The argument %d of the '%s' option in %s:%d must be one of: "
+                         "delay, offset, jitter, normalize, align-timestamp.",
+                         i + 1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+            return -1;
+        }
+
+        const char *name = ci->values[i].value.string;
+        unsigned int flag = 0;
+        cdtime_t *time = NULL;
+        bool *boolean = NULL;
+
+        if (strcasecmp(name, "delay") == 0) {
+            flag = PLUGIN_INTERVAL_DELAY;
+            time = &pi.delay;
+        } else if (strcasecmp(name, "offset") == 0) {
+            flag = PLUGIN_INTERVAL_OFFSET;
+            time = &pi.offset;
+        } else if (strcasecmp(name, "jitter") == 0) {
+            flag = PLUGIN_INTERVAL_JITTER;
+            time = &pi.jitter;
+        } else if (strcasecmp(name, "normalize") == 0) {
+            flag = PLUGIN_INTERVAL_NORMALIZE;
+            boolean = &pi.normalize;
+        } else if (strcasecmp(name, "align-timestamp") == 0) {
+            flag = PLUGIN_INTERVAL_ALIGN_TIMESTAMP;
+            boolean = &pi.align_timestamp;
+        } else {
+            PLUGIN_ERROR("Unknown argument '%s' of the '%s' option in %s:%d, it must be one of: "
+                         "delay, offset, jitter, normalize, align-timestamp.",
+                         name, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+            return -1;
+        }
+
+        if (pi.set & flag) {
+            PLUGIN_ERROR("'%s' is repeated in the '%s' option in %s:%d.",
+                         name, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+            return -1;
+        }
+
+        const config_value_t *value = (i + 1 < ci->values_num) ? &ci->values[i + 1] : NULL;
+
+        if (time != NULL) {
+            if ((value == NULL) || !cf_value_is_time(value)) {
+                PLUGIN_ERROR("'%s' in the '%s' option in %s:%d requires "
+                             "a number of seconds or a duration.",
+                             name, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+                return -1;
+            }
+            if (cf_value_get_cdtime(ci, value, name, time) != 0)
+                return -1;
+        } else {
+            if ((value == NULL) || (value->type != CONFIG_TYPE_BOOLEAN)) {
+                PLUGIN_ERROR("'%s' in the '%s' option in %s:%d requires true or false.",
+                             name, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+                return -1;
+            }
+            *boolean = value->value.boolean;
+        }
+
+        pi.set |= flag;
+        i += 2;
+    }
+
+    plugin_interval_merge(ret_value, &pi);
 
     return 0;
 }

@@ -277,7 +277,7 @@ static int cert_config_instance(config_item_t *ci)
 
     cert_cb->timeout = CDTIME_DOOMSDAY;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
         if (strcasecmp("host", child->key) == 0) {
@@ -287,7 +287,7 @@ static int cert_config_instance(config_item_t *ci)
         } else if (strcasecmp("server-name", child->key) == 0) {
             status = cf_util_get_string(child, &cert_cb->server_name);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &cert_cb->timeout);
         } else if (strcasecmp("label", child->key) == 0) {
@@ -321,10 +321,10 @@ static int cert_config_instance(config_item_t *ci)
         cert_cb->port = 443;
 
     if (cert_cb->timeout == CDTIME_DOOMSDAY) {
-        if (interval == 0)
+        if (interval.interval == 0)
             cert_cb->timeout = plugin_get_interval();
         else
-            cert_cb->timeout = interval;
+            cert_cb->timeout = interval.interval;
     }
 
     if (cert_cb->server_name == NULL) {
@@ -341,7 +341,7 @@ static int cert_config_instance(config_item_t *ci)
 
     label_set_add(&cert_cb->labels, true, "instance", cert_cb->instance);
 
-    return plugin_register_complex_read("cert", cert_cb->instance, cert_read, interval,
+    return plugin_register_complex_read("cert", cert_cb->instance, cert_read, &interval,
                                         &(user_data_t){.data = cert_cb, .free_func = cert_free});
 }
 

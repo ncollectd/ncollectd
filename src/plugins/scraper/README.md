@@ -29,7 +29,7 @@ NCOLLECTD-SCRAPER(5) - File Formats Manual
 	        socket path {
 	            timeout seconds
 	        }
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        label key value
 	        metric-prefix prefix
 	        max-size bytes
@@ -235,11 +235,13 @@ The scraper plugin collect metrics from a http endpoint.
 > If the limit is exceeded the read is aborted and no metrics are submitted.
 > By default (or if set to *0*) there is no limit.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
+> Sets the interval in which the values will be collected from this
 > instance.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **filter**
 

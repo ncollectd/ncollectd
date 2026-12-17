@@ -1631,7 +1631,7 @@ static int psql_config_database(config_item_t *ci)
 
     memcpy(db->fams, pg_fams, sizeof(db->fams[0])*FAM_PG_MAX);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; ++i) {
         config_item_t *child = ci->children + i;
 
@@ -1665,7 +1665,7 @@ static int psql_config_database(config_item_t *ci)
         } else if (strcasecmp(child->key, "collect") == 0) {
             status = psql_config_collect(child, db);
         } else if (strcasecmp(child->key, "interval") == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp(child->key, "filter") == 0) {
             status = plugin_filter_configure(child, &db->filter);
         } else {
@@ -1716,7 +1716,7 @@ static int psql_config_database(config_item_t *ci)
 
     label_set_add(&db->labels, true, "instance", db->instance);
 
-    return plugin_register_complex_read("postgresql", db->instance, psql_read, interval,
+    return plugin_register_complex_read("postgresql", db->instance, psql_read, &interval,
                                         &(user_data_t){.data=db, .free_func=psql_database_delete});
 }
 

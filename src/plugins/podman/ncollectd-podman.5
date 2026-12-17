@@ -25,7 +25,7 @@
         \fBssl-ciphers\fP "\fIlist of ciphers\fP"
         \fBlabels\fP \fIkey\fP \fIvalue\fP
         \fBtimeout\fP \fIseconds\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBfilter\fP {
             ...
         }
@@ -98,10 +98,12 @@ Can appear multiple time in the \fBinstance\fP block.
 The \fBtimeout\fP option sets the overall timeout for request to the podman
 instance, in seconds.
 By default, the configured \fBinterval\fP is used to set the timeout.
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected from this
-instanced.
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from this
+instance.
 By default the global \fBinterval\fP setting will be used.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in

@@ -19,7 +19,7 @@
         \fBmeasure-response-code\fP \fItrue|false\fP
         \fBparam\fP \fIkey\fP \fIvalue\fP
         \fBdata\fP \fIdata\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBtimeout\fP \fIseconds\fP
         \fBmatch\fP \fItype\fP {
             ...
@@ -59,10 +59,12 @@ Disabled by default.
 .It \fBparam\fP \fIkey\fP \fIvalue\fP
 Sets a parameter that will be passed to the FastCGI server.
 .It \fBdata\fP \fIdata\fP
-.It \fBinterval\fP \fIseconds\fP
-Sets the interval (in seconds) in which the values will be collected from this
-instanced.
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Sets the interval in which the values will be collected from this
+instance.
 By default the global \fBinterval\fP setting will be used.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBtimeout\fP \fIseconds\fP
 The \fBtimeout\fP option sets the overall timeout for FCGI requests,
 in seconds.

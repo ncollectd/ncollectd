@@ -410,8 +410,10 @@ static int clua_cb_register_generic(lua_State *L, clua_cb_type_t type)
         return 1;
         break;
     case LUA_CB_READ: {
-        int status = plugin_register_complex_read("lua", plugin_name, clua_read, interval,
-                                   &(user_data_t){ .data = cb, .free_func = clua_cb_free });
+        int status = plugin_register_complex_read("lua", plugin_name, clua_read,
+                                                  &(plugin_interval_t){ .interval = interval },
+                                                  &(user_data_t){ .data = cb,
+                                                                  .free_func = clua_cb_free });
         if (status != 0)
             return luaL_error(L, "%s", "plugin_register_complex_read failed");
         lua_pushstring(L, full_plugin_name);

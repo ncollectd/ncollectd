@@ -116,6 +116,9 @@ cdtime_t global_option_get_time(char const *option, cdtime_t default_value);
 
 cdtime_t cf_get_default_interval(void);
 
+/* The global interval with its options. */
+struct plugin_interval_s cf_get_default_plugin_interval(void);
+
 int global_option_get_cpumap(const char *name);
 
 cf_control_socket_t *global_option_get_control_socket(void);

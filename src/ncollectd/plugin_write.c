@@ -252,8 +252,6 @@ static void *plugin_write_journal_thread(void *args)
 
     plugin_ctx_t ctx = {
         .name = (char *)writer->super.name,
-        .interval = 0,
-        .normalize_interval = 0,
     };
     plugin_set_ctx(ctx);
 
@@ -489,6 +487,9 @@ int plugin_dispatch_metric_family_array_filtered(metric_family_t *fams, size_t s
     if (time == 0)
         time = cdtime();
     cdtime_t interval = plugin_get_interval();
+
+    plugin_ctx_t ctx = plugin_get_ctx();
+    time = plugin_align_timestamp(&ctx, time);
 
     for (size_t i=0; i < size; i++) {
         metric_family_t *fam = &fams[i];

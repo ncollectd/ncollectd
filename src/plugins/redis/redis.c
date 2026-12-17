@@ -834,7 +834,7 @@ static int redis_config_instance(config_item_t *ci)
         return status;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *option = ci->children + i;
 
@@ -862,7 +862,7 @@ static int redis_config_instance(config_item_t *ci)
         } else if (strcasecmp("password-env", option->key) == 0) {
             status = cf_util_get_string_env(option, &rn->passwd);
         } else if (strcasecmp("interval", option->key) == 0) {
-            status = cf_util_get_cdtime(option, &interval);
+            status = cf_util_get_interval(option, &interval);
         } else if (strcasecmp("label", option->key) == 0) {
             status = cf_util_get_label(option, &rn->labels);
         } else if (strcasecmp("filter", option->key) == 0) {
@@ -897,7 +897,7 @@ static int redis_config_instance(config_item_t *ci)
         return status;
     }
 
-    return plugin_register_complex_read("redis", rn->name, redis_read, interval,
+    return plugin_register_complex_read("redis", rn->name, redis_read, &interval,
                                         &(user_data_t){.data=rn, .free_func=redis_instance_free});
 }
 

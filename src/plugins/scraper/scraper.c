@@ -32,7 +32,7 @@ typedef struct {
     char *proxy;
     bool proxy_tunnel;
     cdtime_t timeout;
-    cdtime_t interval;
+    plugin_interval_t interval;
     uint64_t max_size;
     uint64_t read_size;
     char *metric_prefix;
@@ -257,9 +257,9 @@ static int scraper_curl_init(scraper_instance_t *target)
                          curl_easy_strerror(rcode));
             return -1;
         }
-    } else if (target->interval > 0) {
+    } else if (target->interval.interval > 0) {
         rcode = curl_easy_setopt(target->curl, CURLOPT_TIMEOUT_MS,
-                                               (long)CDTIME_T_TO_MS(target->interval));
+                                               (long)CDTIME_T_TO_MS(target->interval.interval));
         if (rcode != CURLE_OK) {
             PLUGIN_ERROR("curl_easy_setopt CURLOPT_TIMEOUT_MS failed: %s",
                          curl_easy_strerror(rcode));
@@ -441,8 +441,8 @@ static int scaper_read_socket(scraper_instance_t *target)
 
     if (target->timeout != CDTIME_DOOMSDAY) {
         timeout = target->timeout;
-    } else if (target->interval > 0) {
-        timeout = target->interval;
+    } else if (target->interval.interval > 0) {
+        timeout = target->interval.interval;
     } else {
         timeout = plugin_get_interval();
     }
@@ -687,7 +687,7 @@ static int scraper_config_target(config_item_t *ci)
         } else if (strcasecmp("socket", child->key) == 0) {
             status = scraper_config_socket(target, child);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &target->interval);
+            status = cf_util_get_interval(child, &target->interval);
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &target->label);
         } else if (strcasecmp("metric-prefix", child->key) == 0) {
@@ -739,7 +739,7 @@ static int scraper_config_target(config_item_t *ci)
         return -1;
     }
 
-    return plugin_register_complex_read("scraper", target->instance, scaper_read, target->interval,
+    return plugin_register_complex_read("scraper", target->instance, scaper_read, &target->interval,
                                  &(user_data_t){.data = target,.free_func = scraper_instance_free});
 }
 

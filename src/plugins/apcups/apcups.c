@@ -425,7 +425,7 @@ static int apcups_config_instance(config_item_t *ci)
     ctx->persistent_conn = true;
     ctx->sockfd = -1;
 
-    cdtime_t interval = plugin_get_interval();
+    plugin_interval_t interval = { .interval = plugin_get_interval() };
     bool persistent_conn_set = false;
 
     for (int i = 0; i < ci->children_num; i++) {
@@ -441,7 +441,7 @@ static int apcups_config_instance(config_item_t *ci)
         } else if (strcasecmp(child->key, "label") == 0) {
             status = cf_util_get_label(child, &ctx->labels);
         } else if (strcasecmp(child->key, "interval") == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp(child->key, "timeout") == 0) {
             status = cf_util_get_cdtime(child, &ctx->timeout);
         } else if (strcasecmp(child->key, "filter") == 0) {
@@ -462,18 +462,18 @@ static int apcups_config_instance(config_item_t *ci)
     }
 
     if (ctx->persistent_conn && !persistent_conn_set) {
-        if (CDTIME_T_TO_DOUBLE(interval) > APCUPS_SERVER_TIMEOUT) {
+        if (CDTIME_T_TO_DOUBLE(interval.interval) > APCUPS_SERVER_TIMEOUT) {
             PLUGIN_NOTICE("Plugin poll interval set to %.3f seconds. "
                           "Apcupsd NIS socket timeout is %.3f seconds, "
                           "PersistentConnection disabled by default.",
-                          CDTIME_T_TO_DOUBLE(interval), APCUPS_SERVER_TIMEOUT);
+                          CDTIME_T_TO_DOUBLE(interval.interval), APCUPS_SERVER_TIMEOUT);
             ctx->persistent_conn = false;
         }
     }
 
 
     if (ctx->timeout == 0)
-        ctx->timeout = (interval != 0) ? interval : plugin_get_interval();
+        ctx->timeout = (interval.interval != 0) ? interval.interval : plugin_get_interval();
 
     if (ctx->host == NULL) {
         ctx->host = strdup(APCUPS_DEFAULT_HOST);
@@ -494,7 +494,7 @@ static int apcups_config_instance(config_item_t *ci)
         return -1;
     }
 
-    return plugin_register_complex_read("apcups", ctx->name, apcups_read, interval,
+    return plugin_register_complex_read("apcups", ctx->name, apcups_read, &interval,
                                         &(user_data_t){.data = ctx, .free_func = apcups_free});
 }
 

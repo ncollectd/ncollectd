@@ -44,9 +44,10 @@ struct read_func_s {
     callback_func_t rf_super;
     char *rf_name;
     int rf_type;
-    cdtime_t rf_interval;
+    plugin_interval_t rf_interval;
     cdtime_t rf_effective_interval;
-    cdtime_t rf_next_read;
+    cdtime_t rf_schedule;  /* when the next read is scheduled */
+    cdtime_t rf_next_read; /* rf_schedule plus the jitter of this read */
     plugin_stats_entry_t *stats;
 };
 typedef struct read_func_s read_func_t;
@@ -79,12 +80,138 @@ static void destroy_callback(callback_func_t *cf)
     free(cf);
 }
 
-static cdtime_t plugin_normalize_interval(cdtime_t ctime, cdtime_t interval)
+void plugin_interval_merge(plugin_interval_t *dst, const plugin_interval_t *src)
 {
-    cdtime_t rest = ctime % interval;
+    if (src->interval != 0)
+        dst->interval = src->interval;
+    if (src->set & PLUGIN_INTERVAL_DELAY)
+        dst->delay = src->delay;
+    if (src->set & PLUGIN_INTERVAL_OFFSET)
+        dst->offset = src->offset;
+    if (src->set & PLUGIN_INTERVAL_JITTER)
+        dst->jitter = src->jitter;
+    if (src->set & PLUGIN_INTERVAL_NORMALIZE)
+        dst->normalize = src->normalize;
+    if (src->set & PLUGIN_INTERVAL_ALIGN_TIMESTAMP)
+        dst->align_timestamp = src->align_timestamp;
+
+    dst->set |= src->set;
+}
+
+/* Limits the options to values that make sense with the interval: they may have
+ * been inherited from another one. The offset is reduced modulo the interval. A
+ * jitter that is not less than the interval could swap two reads, half of the
+ * interval is used instead. Returns true if some option was changed. */
+static bool plugin_interval_limit(plugin_interval_t *pi)
+{
+    bool changed = false;
+
+    if (pi->interval == 0)
+        return false;
+
+    if (pi->offset >= pi->interval) {
+        pi->offset %= pi->interval;
+        changed = true;
+    }
+
+    if (pi->jitter >= pi->interval) {
+        pi->jitter = pi->interval / 2;
+        changed = true;
+    }
+
+    return changed;
+}
+
+/* First time not before "t" that is a multiple of "interval" plus "offset". */
+static cdtime_t plugin_interval_align(cdtime_t t, cdtime_t interval, cdtime_t offset)
+{
+    if ((interval == 0) || (t <= offset))
+        return offset;
+
+    cdtime_t rest = (t - offset) % interval;
     if (rest == 0)
-        return ctime;
-    return (ctime - rest + interval);
+        return t;
+
+    return t - rest + interval;
+}
+
+/* Scheduled time of the first read, without the jitter. */
+static cdtime_t plugin_interval_first(const plugin_interval_t *pi, cdtime_t now)
+{
+    cdtime_t first = now + pi->delay;
+
+    if (pi->normalize)
+        return plugin_interval_align(first, pi->interval, pi->offset);
+
+    return first + pi->offset;
+}
+
+/* Scheduled time of the read that follows the one scheduled at "last", without
+ * the jitter. "effective" is the current interval, that is greater than the
+ * configured one after a failed read. */
+static cdtime_t plugin_interval_next(const plugin_interval_t *pi, cdtime_t last,
+                                     cdtime_t effective, cdtime_t now)
+{
+    cdtime_t next = last + effective;
+
+    /* Do not accumulate the delay if the read function can't keep up. */
+    if (next < now)
+        next = pi->normalize ? plugin_interval_align(now, effective, pi->offset) : now;
+
+    /* The effective interval may not be a multiple of the configured one
+     * (max-read-interval), do not lose the alignment. */
+    if (pi->normalize)
+        next = plugin_interval_align(next, pi->interval, pi->offset);
+
+    return next;
+}
+
+/* Random delay of a read, in the range [0, jitter). It must not be accumulated
+ * in the scheduled time. */
+static cdtime_t plugin_interval_jitter(const plugin_interval_t *pi)
+{
+    if (pi->jitter == 0)
+        return 0;
+
+    return (cdtime_t)(cdrand_d() * (double)pi->jitter);
+}
+
+/* Time of the metrics dispatched at "time" by the plugin with the context "ctx".
+ * All the metrics of a read have the same time, that is the scheduled time of
+ * the read rounded down to a multiple of the interval: it is never in the future
+ * and it does not depend on the jitter or the duration of the read. Outside of a
+ * read (threads of the plugin) there is no scheduled time and "time" is used. */
+cdtime_t plugin_align_timestamp(const plugin_ctx_t *ctx, cdtime_t time)
+{
+    if (!ctx->interval.align_timestamp || (ctx->interval.interval == 0))
+        return time;
+
+    if (ctx->read_time != 0)
+        time = ctx->read_time;
+
+    return time - (time % ctx->interval.interval);
+}
+
+/* Options of the read function: the ones set by the plugin when it registers the
+ * function and, for the rest, the ones of the plugin or the global ones. */
+static plugin_interval_t plugin_resolve_interval(const char *name,
+                                                 const plugin_interval_t *interval)
+{
+    plugin_interval_t pi = plugin_get_ctx().interval;
+
+    /* Not called from a plugin. */
+    if (pi.interval == 0)
+        pi = cf_get_default_plugin_interval();
+
+    if (interval != NULL)
+        plugin_interval_merge(&pi, interval);
+
+    if (plugin_interval_limit(&pi))
+        INFO("The offset or the jitter of '%s' is not less than its interval (%.3f seconds), "
+             "using offset %.3f and jitter %.3f.", name, CDTIME_T_TO_DOUBLE(pi.interval),
+             CDTIME_T_TO_DOUBLE(pi.offset), CDTIME_T_TO_DOUBLE(pi.jitter));
+
+    return pi;
 }
 
 static void *plugin_read_thread(void __attribute__((unused)) * args)
@@ -105,30 +232,20 @@ static void *plugin_read_thread(void __attribute__((unused)) * args)
         }
         pthread_mutex_unlock(&read_lock);
 
-        if (rf->rf_interval == 0) {
-            /* this should not happen, because the interval is set
-             * for each plugin when loading it
-             * XXX: issue a warning? */
-            rf->rf_interval = plugin_get_interval();
-            rf->rf_effective_interval = rf->rf_interval;
-
-            if (rf->rf_ctx.normalize_interval)
-                rf->rf_next_read = plugin_normalize_interval(cdtime(), rf->rf_interval);
-            else
-                rf->rf_next_read = cdtime();
-        }
-
         /* sleep until this entry is due,
          * using pthread_cond_timedwait */
         pthread_mutex_lock(&read_lock);
-        /* In pthread_cond_timedwait, spurious wakeups are possible
-         * (and really happen, at least on NetBSD with > 1 CPU), thus
-         * we need to re-evaluate the condition every time
-         * pthread_cond_timedwait returns. */
-        int rc = 0;
-        while ((read_loop != 0) && (cdtime() < rf->rf_next_read) && rc == 0) {
-            rc = pthread_cond_timedwait(&read_cond, &read_lock,
-                                        &CDTIME_T_TO_TIMESPEC(rf->rf_next_read));
+        if ((read_loop != 0) && (cdtime() < rf->rf_next_read)) {
+            int rc = pthread_cond_timedwait(&read_cond, &read_lock,
+                                            &CDTIME_T_TO_TIMESPEC(rf->rf_next_read));
+            /* Woken up before time: a new read function has been registered,
+             * and it may have to be called before this one, or it is a spurious
+             * wakeup. Put this one back and get the first one again. */
+            if ((rc == 0) && (read_loop != 0) && (cdtime() < rf->rf_next_read)) {
+                c_heap_insert(read_heap, rf);
+                pthread_mutex_unlock(&read_lock);
+                continue;
+            }
         }
 
         /* Must hold 'read_lock' when accessing 'rf->rf_type'. */
@@ -166,7 +283,9 @@ static void *plugin_read_thread(void __attribute__((unused)) * args)
 #endif
         cdtime_t start = cdtime();
 
-        plugin_ctx_t old_ctx = plugin_set_ctx(rf->rf_ctx);
+        plugin_ctx_t ctx = rf->rf_ctx;
+        ctx.read_time = rf->rf_schedule;
+        plugin_ctx_t old_ctx = plugin_set_ctx(ctx);
         int status = 0;
         if (rf_type == RF_SIMPLE) {
             plugin_init_cb callback = rf->rf_init_cb;
@@ -201,14 +320,14 @@ static void *plugin_read_thread(void __attribute__((unused)) * args)
             rf->rf_effective_interval *= 2;
             /* Never back off to an interval shorter than the plugin's one. */
             if (rf->rf_effective_interval > max_read_interval)
-                rf->rf_effective_interval = max_read_interval > rf->rf_interval ?
-                                            max_read_interval : rf->rf_interval;
+                rf->rf_effective_interval = max_read_interval > rf->rf_interval.interval ?
+                                            max_read_interval : rf->rf_interval.interval;
 
             NOTICE("read-function of plugin '%s' failed. Will suspend it for %.3f seconds.",
                    rf->rf_name, CDTIME_T_TO_DOUBLE(rf->rf_effective_interval));
         } else {
             /* Success: Restore the interval, if it was changed. */
-            rf->rf_effective_interval = rf->rf_interval;
+            rf->rf_effective_interval = rf->rf_interval.interval;
         }
 
         /* calculate the time spent in the read function */
@@ -231,18 +350,9 @@ static void *plugin_read_thread(void __attribute__((unused)) * args)
 
         /* Calculate the next (absolute) time at which this function
          * should be called. */
-        rf->rf_next_read += rf->rf_effective_interval;
-
-        /* Check, if 'rf_next_read' is in the past. */
-        if (rf->rf_next_read < now) {
-            /* 'rf_next_read' is in the past. Insert 'now'
-             * so this value doesn't trail off into the
-             * past too much. */
-            if (rf->rf_ctx.normalize_interval)
-                rf->rf_next_read = plugin_normalize_interval(now, rf->rf_effective_interval);
-            else
-                rf->rf_next_read = now;
-        }
+        rf->rf_schedule = plugin_interval_next(&rf->rf_interval, rf->rf_schedule,
+                                               rf->rf_effective_interval, now);
+        rf->rf_next_read = rf->rf_schedule + plugin_interval_jitter(&rf->rf_interval);
 
         DEBUG("plugin_read_thread: Next read of the '%s' plugin at %.3f.",
               rf->rf_name, CDTIME_T_TO_DOUBLE(rf->rf_next_read));
@@ -275,11 +385,9 @@ static int plugin_compare_read_func(const void *arg0, const void *arg1)
  * is used to determine which plugin to read next. */
 static int plugin_insert_read(read_func_t *rf)
 {
-    if (rf->rf_ctx.normalize_interval)
-        rf->rf_next_read = plugin_normalize_interval(cdtime(), rf->rf_interval);
-    else
-        rf->rf_next_read = cdtime();
-    rf->rf_effective_interval = rf->rf_interval;
+    rf->rf_schedule = plugin_interval_first(&rf->rf_interval, cdtime());
+    rf->rf_next_read = rf->rf_schedule + plugin_interval_jitter(&rf->rf_interval);
+    rf->rf_effective_interval = rf->rf_interval.interval;
 
     pthread_mutex_lock(&read_lock);
 
@@ -441,7 +549,7 @@ int plugin_register_read(const char *name, int (*callback)(void))
     }
 
     rf->rf_type = RF_SIMPLE;
-    rf->rf_interval = plugin_get_interval();
+    rf->rf_interval = plugin_resolve_interval(rf->rf_name, NULL);
     rf->rf_ctx.interval = rf->rf_interval;
 
     rf->stats = plugin_stats_register(&read_stats, rf->rf_name);
@@ -463,7 +571,8 @@ int plugin_register_read(const char *name, int (*callback)(void))
 }
 
 int plugin_register_complex_read(const char *group, const char *name, plugin_read_cb callback,
-                                 cdtime_t interval, user_data_t const *user_data)
+                                 const plugin_interval_t *interval,
+                                 user_data_t const *user_data)
 {
     if (group == NULL) {
         ERROR("group name is NULL.");
@@ -487,7 +596,7 @@ int plugin_register_complex_read(const char *group, const char *name, plugin_rea
     rf->rf_read_cb = callback;
     rf->rf_name = full_name;
     rf->rf_type = RF_COMPLEX;
-    rf->rf_interval = (interval != 0) ? interval : plugin_get_interval();
+    rf->rf_interval = plugin_resolve_interval(rf->rf_name, interval);
 
     /* Set user data */
     if (user_data == NULL) {

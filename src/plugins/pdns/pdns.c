@@ -720,14 +720,14 @@ static int pdns_config_instance(config_item_t *ci)
     }
     assert(server->name != NULL);
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &server->labels);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &server->timeout);
         } else if (strcasecmp("socket", child->key) == 0) {
@@ -767,10 +767,10 @@ static int pdns_config_instance(config_item_t *ci)
     }
 
     if (server->timeout == 0) {
-        if (interval == 0) {
+        if (interval.interval == 0) {
             server->timeout = plugin_get_interval() / 2;
         } else {
-            server->timeout = interval / 2;
+            server->timeout = interval.interval / 2;
         }
     }
 
@@ -779,7 +779,7 @@ static int pdns_config_instance(config_item_t *ci)
 
     label_set_add(&server->labels, true, "instance", server->name);
 
-    return plugin_register_complex_read("pdns", server->name, pdns_read, interval,
+    return plugin_register_complex_read("pdns", server->name, pdns_read, &interval,
                                         &(user_data_t){ .data = server,
                                                         .free_func = pdns_free});
 }

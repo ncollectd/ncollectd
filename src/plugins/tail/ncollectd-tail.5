@@ -14,7 +14,7 @@
         \fBreopen\fP \fItrue|false\fP
         \fBmax-lines\fP \fIlines\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBmatch\fP \fImatch\fP {
             ...
         }
@@ -42,9 +42,11 @@ It is ignored if \fBwhole\fP is \fItrue\fP.
 Defaults to 0, which means no limit.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-.It \fBinterval\fP \fIseconds\fP
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Configures the interval in which to read lines from this file.
 Defaults to the plugin's default interval.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBmatch\fP \fImatch\fP
 Configure the \fImatch\fP plugin to process the lines of the file.
 .It \fBfilter\fP

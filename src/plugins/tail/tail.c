@@ -125,7 +125,7 @@ static void ctail_free(void *arg)
 
 static int ctail_config_file(config_item_t *ci)
 {
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
 
     char *file = NULL;
     int status = cf_util_get_string(ci, &file);
@@ -146,7 +146,7 @@ static int ctail_config_file(config_item_t *ci)
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("whole", child->key) == 0) {
             status = cf_util_get_boolean(child, &whole);
         } else if (strcasecmp("reopen", child->key) == 0) {
@@ -190,7 +190,7 @@ static int ctail_config_file(config_item_t *ci)
         return -1;
     }
 
-    return plugin_register_complex_read("tail", ctail->tail.file, ctail_read, interval,
+    return plugin_register_complex_read("tail", ctail->tail.file, ctail_read, &interval,
                                         &(user_data_t){.data=ctail, .free_func=ctail_free});
 }
 

@@ -499,7 +499,7 @@ static int config_add_instance(config_item_t *ci)
         return status;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
 
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
@@ -511,7 +511,7 @@ static int config_add_instance(config_item_t *ci)
         } else if (strcasecmp("port", child->key) == 0) {
             status = cf_util_get_service(child, &st->port);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &st->labels);
         } else if (strcasecmp("filter", child->key) == 0) {
@@ -550,7 +550,7 @@ static int config_add_instance(config_item_t *ci)
 
     label_set_add(&st->labels, true, "instance", st->name);
 
-    return plugin_register_complex_read("memcached", st->name, memcached_read, interval,
+    return plugin_register_complex_read("memcached", st->name, memcached_read, &interval,
                                         &(user_data_t){.data=st, .free_func=memcached_free});
 }
 

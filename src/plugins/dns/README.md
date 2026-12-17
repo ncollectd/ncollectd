@@ -28,7 +28,7 @@ NCOLLECTD-DNS(5) - File Formats Manual
 	        ndots ndots
 	        rotate true|false
 	        label key value
-	        interval seconds
+	        interval [duration] [delay duration] [offset duration] [jitter duration] [normalize true|false] [align-timestamp true|false]
 	        query query {
 	            class IN|CHAOS|HS|ANY
 	            type A|AAAA|NS|MX|...
@@ -155,11 +155,13 @@ The following options are accepted within each **instance** block:
 > Append the label *key*=*value* to the submitting metrics.
 > Can appear multiple time in the **instance** block.
 
-**interval** *seconds*
+**interval** [*duration*] [**delay** *duration*] [**offset** *duration*] [**jitter** *duration*] [**normalize** *true|false*] [**align-timestamp** *true|false*]
 
-> Sets the interval (in seconds) in which the values will be collected from this
-> instanced.
+> Sets the interval in which the values will be collected from this
+> instance.
 > By default the global **interval** setting will be used.
+> What is not set is inherited, see the description of **interval** in
+> ncollectd.conf(5).
 
 **query** *query*
 

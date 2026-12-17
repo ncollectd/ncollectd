@@ -39,7 +39,7 @@
         \fBversion\fP \fI1|2|3\fP
         \fBtimeout\fP \fIseconds\fP
         \fBretries\fP \fIinteger\fP
-        \fBinterval\fP \fIseconds\fP
+        \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBusername\fP \fIusername\fP
         \fBauth-protocol\fP \fImd5|sha\fP
         \fBprivacy-protocol\fP \fIaes|des\fP
@@ -248,10 +248,12 @@ The \f(CWNet-SNMP\fP library default is 1 second.
 .It \fBretries\fP \fIinteger\fP
 The number of times that a query should be retried after the timeout expires.
 The \f(CWNet-SNMP\fP library default is 5.
-.It \fBinterval\fP \fIseconds\fP
-Collect data from this host every \fIseconds\fP seconds.
+.It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+Collect data from this host every \fIduration\fP.
 This option is meant for devices with not much CPU power, e.g. network
 equipment such as switches, embedded devices, rack monitoring systems and so on.
+What is not set is inherited, see the description of \fBinterval\fP in
+.Xr ncollectd.conf 5 .
 .It \fBusername\fP \fIusername\fP
 Sets the \fIusername\fP to use for SNMPv3 User-based Security Model
 (USM) security.

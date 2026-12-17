@@ -771,7 +771,7 @@ static int zookeper_config_instance(const config_item_t *ci)
         return status;
     }
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
         if (strcasecmp("host", child->key) == 0) {
@@ -779,7 +779,7 @@ static int zookeper_config_instance(const config_item_t *ci)
         } else if (strcasecmp("port", child->key) == 0) {
             status = cf_util_get_string(child, &conf->port);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &conf->timeout);
         } else if (strcasecmp("label", child->key) == 0) {
@@ -802,11 +802,11 @@ static int zookeper_config_instance(const config_item_t *ci)
     }
 
     if (conf->timeout == 0)
-        conf->timeout = (interval != 0) ? interval : plugin_get_interval();
+        conf->timeout = (interval.interval != 0) ? interval.interval : plugin_get_interval();
 
     label_set_add(&conf->labels, true, "instance", conf->instance);
 
-    return plugin_register_complex_read("zookeeper", conf->instance, zookeeper_read, interval,
+    return plugin_register_complex_read("zookeeper", conf->instance, zookeeper_read, &interval,
                                         &(user_data_t){.data=conf, .free_func=zookeeper_config_free});
 }
 

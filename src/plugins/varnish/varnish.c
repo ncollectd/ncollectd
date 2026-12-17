@@ -443,14 +443,14 @@ static int varnish_config_instance(const config_item_t *ci)
 
     conf->flags = COLLECT_BACKEND | COLLECT_CACHE | COLLECT_CONNECTIONS | COLLECT_SHM;
 
-    cdtime_t interval = 0;
+    plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("vsh-instance", child->key) == 0) {
             status = cf_util_get_string(child, &conf->vsh_instance);
         } else if (strcasecmp("interval", child->key) == 0) {
-            status = cf_util_get_cdtime(child, &interval);
+            status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &conf->labels);
         } else if (strcasecmp("collect", child->key) == 0) {
@@ -481,7 +481,7 @@ static int varnish_config_instance(const config_item_t *ci)
 
     label_set_add(&conf->labels, true, "instance", conf->instance);
 
-    return plugin_register_complex_read("varnish", conf->instance, varnish_read, interval,
+    return plugin_register_complex_read("varnish", conf->instance, varnish_read, &interval,
                                         &(user_data_t){.data=conf, .free_func=varnish_config_free});
 }
 
