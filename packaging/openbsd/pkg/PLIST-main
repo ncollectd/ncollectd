@@ -113,6 +113,8 @@ lib/ncollectd/
 @man man/man5/ncollectd-write_udp.5
 @man man/man5/ncollectd-zookeeper.5
 @man man/man5/ncollectd.conf.5
+@man man/man5/ncollectd-expr.5
+@man man/man5/ncollectd-mql.5
 @bin sbin/ncollectd
 @bin sbin/ncollectdmon
 share/examples/ncollectd/
