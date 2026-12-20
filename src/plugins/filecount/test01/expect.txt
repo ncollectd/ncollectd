@@ -1,0 +1,12 @@
+# TYPE files gauge
+files{hostname="localhost.localdomain"} 4
+# TYPE files_executable gauge
+files_executable{hostname="localhost.localdomain"} 1
+# TYPE files_not_executable gauge
+files_not_executable{hostname="localhost.localdomain"} 3
+# TYPE files_script gauge
+files_script{hostname="localhost.localdomain"} 2
+# TYPE files_name gauge
+files_name{hostname="localhost.localdomain"} 2
+# TYPE files_big_bytes gauge
+files_big_bytes{hostname="localhost.localdomain"} 2000

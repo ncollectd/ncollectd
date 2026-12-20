@@ -143,72 +143,289 @@ addresses.
 Default is false.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 .It \fBvalidate\fP \fIexpression\fP
+Validate the response of the query with an expression, the result is in the
+metric \fBdns_query_validation\fP: 1 if the expression is true, otherwise 0.
+The syntax is described in
+.Xr ncollectd-expr 5 .
+.Pp
+For example, to check that one of the addresses is the expected one:
+.Bd -literal -offset indent
+validate "any(response.answer, r => r.a.address == '192.0.2.1')"
+.Ed
+.Pp
+The expression is evaluated when there is a response, even if its code is an
+error like \fBNXDOMAIN\fP.
+Without a response, or if it can not be parsed, the result is 0.
+If \fBsearch\fP is true and the response has no records, or its code is
+\fBNXDOMAIN\fP or \fBSERVFAIL\fP, only
+\fBresponse.rcode\fP, \fBresponse.rtime\fP and \fBresponse.answer\fP, that is
+empty, are known: the rest of the response is undefined.
+In this case the codes greater than 15, like \fBBADVERS\fP, can not be detected.
+.Pp
+The data of the response is in the object \fBresponse\fP:
 .Bl -tag -width Ds
 .It \fBresponse.id\fP
-.It \fBresponse.flags.qr\fP
-.It \fBresponse.flags.aa\fP
-.It \fBresponse.flags.tc\fP
-.It \fBresponse.flags.rd\fP
-.It \fBresponse.flags.ra\fP
+Number.
+Identifier of the query.
+.It \fBresponse.flags\fP
+Object with the flags of the header:
+.Bl -tag -width Ds
+.It \fBqr\fP
+Boolean.
+It is a response.
+.It \fBaa\fP
+Boolean.
+The answer is authoritative.
+.It \fBtc\fP
+Boolean.
+The response is truncated.
+.It \fBrd\fP
+Boolean.
+Recursion was requested.
+.It \fBra\fP
+Boolean.
+The server supports recursion.
+.It \fBad\fP
+Boolean.
+The server has verified the data with DNSSEC.
+Many servers only set it if the query asks for it, and this plugin does not.
+.It \fBcd\fP
+Boolean.
+The verification with DNSSEC is disabled.
+.El
 .It \fBresponse.rtime\fP
+Number.
+Time elapsed until the response was received, in seconds.
 .It \fBresponse.rcode\fP
+Number.
+Response code, like \fBNOERROR\fP or \fBNXDOMAIN\fP.
 .It \fBresponse.opcode\fP
-.It \fBresponse.question.length\fP
+Number.
+Operation code, like \fBQUERY\fP.
+.It \fBresponse.question\fP
+Array of objects with the questions:
 .Bl -tag -width Ds
 .It \fBname\fP
+String.
+Domain name.
 .It \fBtype\fP
+Number.
+Type of the record, like \fBA\fP or \fBMX\fP.
 .It \fBclass\fP
+Number.
+Class of the record, like \fBIN\fP.
 .El
-.It \fBresponse.answer.length\fP
-.It \fBresponse.authority.length\fP
-.It \fBresponse.additional.length\fP
+.It \fBresponse.answer\fP
+.It \fBresponse.authority\fP
+.It \fBresponse.additional\fP
+Arrays of objects with the records of each section, see below.
+With EDNS there is an \fBOPT\fP record in \fBresponse.additional\fP, whose
+\fBttl\fP is not a time.
+To ignore it use \fBfilter(response.additional, r => r.type != OPT)\fP.
+.El
+.Pp
+All the records have these properties:
 .Bl -tag -width Ds
 .It \fBname\fP
+String.
+Domain name of the record.
 .It \fBtype\fP
+Number.
+Type of the record, like \fBA\fP or \fBMX\fP.
 .It \fBclass\fP
+Number.
+Class of the record, like \fBIN\fP.
 .It \fBttl\fP
-.It \fBcname.name\fP
-.It \fBmb.name\fP
-.It \fBmd.name\fP
-.It \fBmf.name\fP
-.It \fBmg.name\fP
-.It \fBmr.name\fP
-.It \fBns.name\fP
-.It \fBptr.name\fP
-.It \fBhinfo.hardware\fP
-.It \fBhinfo.os\fP
-.It \fBminfo.mailbox\fP
-.It \fBminfo.error_mailbox\fP
-.It \fBmx.priority\fP
-.It \fBmx.mailserver\fP
-.It \fBsoa.master\fP
-.It \fBsoa.responsible\fP
-.It \fBsoa.serial\fP
-.It \fBsoa.refresh_interval\fP
-.It \fBsoa.retry_interval\fP
-.It \fBsoa.expire\fP
-.It \fBsoa.negative_caching_ttl\fP
-.It \fBtxt.data\fP
-.It \fBcaa.flags\fP
-.It \fBcaa.tag\fP
-.It \fBcaa.value\fP
-.It \fBa.address\fP
-.It \fBaaaa.address\fP
-.It \fBsrv.priority\fP
-.It \fBsrv.weight\fP
-.It \fBsrv.port\fP
-.It \fBsrv.target\fP
-.It \fBuri.priority\fP
-.It \fBuri.weight\fP
-.It \fBuri.target\fP
-.It \fBnaptr.order\fP
-.It \fBnaptr.preference\fP
-.It \fBnaptr.flags\fP
-.It \fBnaptr.service\fP
-.It \fBnaptr.regex\fP
-.It \fBnaptr.replacement\fP
+Number.
+Time to live, in seconds.
+.El
+.Pp
+The data of the record is in an object with the name of the type in lower case.
+It is undefined in the records of any other type: \fBr.mx.priority\fP is
+undefined if \fBr\fP is not an \fBMX\fP record.
+There is no data for the types that are not in this list:
+.Bl -tag -width Ds
+.It \fBa\fP, \fBaaaa\fP
+Address:
+.Bl -tag -width Ds
+.It \fBaddress\fP
+String.
+IPv4 or IPv6 address, can be used with \fBincidr\fP.
+.El
+.It \fBcname\fP, \fBmb\fP, \fBmd\fP, \fBmf\fP, \fBmg\fP, \fBmr\fP, \fBns\fP, \fBptr\fP
+Domain name:
+.Bl -tag -width Ds
+.It \fBname\fP
+String.
+Domain name that the record points to.
+.El
+.It \fBcaa\fP
+Certification authority authorization:
+.Bl -tag -width Ds
+.It \fBflags\fP
+Number.
+Flags, 128 is critical.
+.It \fBtag\fP
+String.
+Name of the property, like \fBissue\fP.
+.It \fBvalue\fP
+String.
+Value of the property.
+.El
+.It \fBhinfo\fP
+Host information:
+.Bl -tag -width Ds
+.It \fBhardware\fP
+String.
+Type of the hardware.
+.It \fBos\fP
+String.
+Operating system.
+.El
+.It \fBminfo\fP
+Mailbox information:
+.Bl -tag -width Ds
+.It \fBmailbox\fP
+String.
+Mailbox of the responsible.
+.It \fBerror_mailbox\fP
+String.
+Mailbox that receives the errors.
+.El
+.It \fBmx\fP
+Mail server:
+.Bl -tag -width Ds
+.It \fBpriority\fP
+Number.
+The lowest is the preferred one.
+.It \fBmailserver\fP
+String.
+Domain name of the server.
+.El
+.It \fBnaptr\fP
+Naming authority pointer:
+.Bl -tag -width Ds
+.It \fBorder\fP
+Number.
+Order in which the records are processed.
+.It \fBpreference\fP
+Number.
+Preference between the records with the same order.
+.It \fBflags\fP
+String.
+Flags, like \fBS\fP or \fBU\fP.
+.It \fBservice\fP
+String.
+Service parameters.
+.It \fBregex\fP
+String.
+Substitution expression.
+.It \fBreplacement\fP
+String.
+Next domain name to query.
+.El
+.It \fBsoa\fP
+Start of authority:
+.Bl -tag -width Ds
+.It \fBmaster\fP
+String.
+Domain name of the primary server.
+.It \fBresponsible\fP
+String.
+Mailbox of the responsible, as a domain name.
+.It \fBserial\fP
+Number.
+Serial number of the zone.
+.It \fBrefresh_interval\fP
+Number.
+Refresh interval, in seconds.
+.It \fBretry_interval\fP
+Number.
+Retry interval, in seconds.
+.It \fBexpire\fP
+Number.
+Expiration time, in seconds.
+.It \fBnegative_caching_ttl\fP
+Number.
+Time to live of the negative responses, in seconds.
+.El
+.It \fBsrv\fP
+Location of a service:
+.Bl -tag -width Ds
+.It \fBpriority\fP
+Number.
+The lowest is the preferred one.
+.It \fBweight\fP
+Number.
+Weight between the records with the same priority.
+.It \fBport\fP
+Number.
+Port of the service.
+.It \fBtarget\fP
+String.
+Domain name of the server.
+.El
+.It \fBtxt\fP
+Text:
+.Bl -tag -width Ds
+.It \fBdata\fP
+String.
+Text of the record.
+If it has several strings, they are concatenated.
+.El
+.It \fBuri\fP
+Uniform resource identifier:
+.Bl -tag -width Ds
+.It \fBpriority\fP
+Number.
+The lowest is the preferred one.
+.It \fBweight\fP
+Number.
+Weight between the records with the same priority.
+.It \fBtarget\fP
+String.
+The URI.
 .El
 .El
+.Pp
+The domain names do not have a dot at the end.
+The comparisons are case sensitive, use \fBiequals\fP to ignore the case.
+.Pp
+The types, the classes and the codes are numbers, and these variables have their
+values.
+They are written without quotes: \fBr.type == MX\fP.
+.Bl -tag -width Ds
+.It \fBTypes\fP
+A, NS, MD, MF, CNAME, SOA, MB, MG, MR, NULL, WKS, PTR, HINFO, MINFO, MX, TXT,
+RP, AFSDB, X25, ISDN, RT, NSAP, NSAP_PTR, SIG, KEY, PX, GPOS, AAAA, LOC, NXT,
+EID, NIMLOC, SRV, ATMA, AXFR, MAILB, MAILA, NAPTR, KX, CERT, A6, DNAME, SINK,
+OPT, APL, DS, SSHFP, RRSIG, NSEC, DNSKEY, TKEY, TSIG, IXFR, CAA, URI, ANY.
+.It \fBClasses\fP
+IN, CHAOS, HS, NONE, ANY.
+.It \fBOperation codes\fP
+QUERY, IQUERY, STATUS, NOTIFY, UPDATE, UPDATEA, UPDATED, UPDATEDA, UPDATEM,
+UPDATEMA, ZONEINIT, ZONEREF.
+.It \fBResponse codes\fP
+NOERROR, FORMERR, SERVFAIL, NXDOMAIN, NOTIMP, REFUSED, YXDOMAIN, YXRRSET,
+NXRRSET, NOTAUTH, NOTZONE, DSOTYPENI, BADVERS, BADSIG, BADKEY, BADTIME,
+BADMODE, BADNAME, BADALG, BADTRUNC, BADCOOKIE.
+.El
+.Pp
+Any other type can be compared with its number, like \fBr.type == 65\fP.
+.Pp
+More examples:
+.Bd -literal -offset indent
+# All the addresses are in a network.
+validate "all(response.answer, r => incidr(r.a.address, '192.0.2.0/24'))"
+# There are at least two mail servers.
+validate "count(response.answer, r => r.type == MX) >= 2"
+# The name does not exist.
+validate "response.rcode == NXDOMAIN"
+# There is an SPF record.
+validate "any(response.answer, r => startswith(r.txt.data, 'v=spf1 '))"
+# An authoritative answer in less than 100 milliseconds.
+validate "response.flags.aa && response.rtime < 100ms"
+.Ed
 .El
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
@@ -217,4 +434,5 @@ See \fBFILTER CONFIGURATION\fP in
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,
+.Xr ncollectd-expr 5 ,
 .Xr ncollectd.conf 5

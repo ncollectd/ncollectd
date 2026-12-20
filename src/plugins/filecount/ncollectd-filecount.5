@@ -47,55 +47,103 @@ Set the metric help for \fBmetric-files-count\fP.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 .It \fBexpr\fP \fIexpression\fP
-Evaluate expression with the following variables:
+Only count the files for which \fIexpression\fP is true.
+The syntax is described in
+.Xr ncollectd-expr 5 .
+For example, to count the files that can be executed by anybody:
+.Bd -literal -offset indent
+expr "mode & 0111 != 0"
+.Ed
+.Pp
+If there are also \fBname\fP, \fBmtime\fP or \fBsize\fP options, the file has to
+fulfill all of them, but \fBmtime\fP and \fBsize\fP are only applied to the
+regular files.
+.Pp
+The expression is evaluated for each file with the following variables.
+The symbolic links are not followed, the data is that of the link.
 .Bl -tag -width Ds
-.It \fBlinks\fP
-The number of hard links to the file.
+.It \fBname\fP
+String.
+Name of the file, without the directories.
+.It \fBpath\fP
+String.
+Path of the file: the configured directory followed by the path inside it.
 .It \fBtype\fP
-The file is of type:
-.Bl -tag -width Ds
-.It \fBb\fP
+String.
+Type of the file:
+.Bl -tag -width Ds -compact
+.It \fB'b'\fP
 block (buffered) special
-.It \fBc\fP
+.It \fB'c'\fP
 character (unbuffered) special
-.It \fBd\fP
+.It \fB'd'\fP
 directory
-.It \fBp\fP
+.It \fB'p'\fP
 named pipe (FIFO)
-.It \fBf\fP
+.It \fB'f'\fP
 regular file
-.It \fBl\fP
-symbolic  link
-.It \fBs\fP
+.It \fB'l'\fP
+symbolic link
+.It \fB's'\fP
 socket
 .El
+.Pp
+It is always \fB'f'\fP unless \fBregular-only\fP is false.
+The directories are only evaluated if \fBrecursive\fP is also false.
 .It \fBmode\fP
-File's permission  bits.
-.It \fBpath\fP
-Full path file name.
-.It \fBname\fP
-Base of file name, the path with the leading directories are removed.
-.It \fBinode\fP
-File's inode number.
+Number.
+Permission bits of the file, including the set-user-ID, set-group-ID and sticky
+bits.
+They are usually written in octal, like \fB0644\fP.
 .It \fBsize\fP
-Size in bytes of the file.
+Number.
+Size of the file, in bytes.
+.It \fBlinks\fP
+Number.
+Number of hard links to the file.
+.It \fBinode\fP
+Number.
+Inode number of the file.
 .It \fBuid\fP
-User Id of the owner of the file.
+Number.
+User ID of the owner of the file.
 .It \fBgid\fP
-Group Id of the owner of the file.
+Number.
+Group ID of the file.
 .It \fBatime\fP
-The time of the last access of file data.
+Number.
+Time of the last access to the data of the file.
 .It \fBmtime\fP
-The time of last modification of file data.
+Number.
+Time of the last modification of the data of the file.
 .It \fBctime\fP
-The file's last status change timestamp (time of last change to the inode).
+Number.
+Time of the last change of the status of the file (the inode).
 .It \fBnow\fP
-Current timestamp.
-.It \fBminor\fP
-Minor number of the device on which this file resides.
+Number.
+Time when the directory began to be read.
 .It \fBmajor\fP
-Major number of the device on which this file resides.
+Number.
+Major number of the device on which the file resides.
+.It \fBminor\fP
+Number.
+Minor number of the device on which the file resides.
 .El
+.Pp
+The times are in seconds since the Epoch, with decimals.
+The age of a file is \fBnow - mtime\fP, and can be compared with a duration.
+.Pp
+More examples:
+.Bd -literal -offset indent
+# Bigger than 10 megabytes and not modified in a week.
+expr "size > 10M && now - mtime > 1w"
+# Scripts.
+expr "name =~ '[.](sh|py)$'"
+# Writable by others, or not owned by root.
+expr "mode & 0002 != 0 || uid != 0"
+# Symbolic links and sockets, needs 'regular-only false'.
+expr "type in ['l', 's']"
+.Ed
 .It \fBname\fP \fIpattern\fP
 Only count files that match \fIpattern\fP, where \fIpattern\fP is a shell-like
 wildcard as understood by
@@ -151,4 +199,5 @@ The default value is 256.
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,
+.Xr ncollectd-expr 5 ,
 .Xr ncollectd.conf 5

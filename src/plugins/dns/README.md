@@ -192,125 +192,391 @@ The following options are accepted within each **instance** block:
 
 > **validate** *expression*
 
+> > Validate the response of the query with an expression, the result is in the
+> > metric **dns\_query\_validation**: 1 if the expression is true, otherwise 0.
+> > The syntax is described in
+> > ncollectd-expr(5).
+
+> > For example, to check that one of the addresses is the expected one:
+
+> > > validate "any(response.answer, r =&gt; r.a.address == '192.0.2.1')"
+
+> > The expression is evaluated when there is a response, even if its code is an
+> > error like **NXDOMAIN**.
+> > Without a response, or if it can not be parsed, the result is 0.
+> > If **search** is true and the response has no records, or its code is
+> > **NXDOMAIN** or **SERVFAIL**, only
+> > **response.rcode**, **response.rtime** and **response.answer**, that is
+> > empty, are known: the rest of the response is undefined.
+> > In this case the codes greater than 15, like **BADVERS**, can not be detected.
+
+> > The data of the response is in the object **response**:
+
 > > **response.id**
 
-> > **response.flags.qr**
+> > > Number.
+> > > Identifier of the query.
 
-> > **response.flags.aa**
+> > **response.flags**
 
-> > **response.flags.tc**
+> > > Object with the flags of the header:
 
-> > **response.flags.rd**
+> > > **qr**
 
-> > **response.flags.ra**
+> > > > Boolean.
+> > > > It is a response.
+
+> > > **aa**
+
+> > > > Boolean.
+> > > > The answer is authoritative.
+
+> > > **tc**
+
+> > > > Boolean.
+> > > > The response is truncated.
+
+> > > **rd**
+
+> > > > Boolean.
+> > > > Recursion was requested.
+
+> > > **ra**
+
+> > > > Boolean.
+> > > > The server supports recursion.
+
+> > > **ad**
+
+> > > > Boolean.
+> > > > The server has verified the data with DNSSEC.
+> > > > Many servers only set it if the query asks for it, and this plugin does not.
+
+> > > **cd**
+
+> > > > Boolean.
+> > > > The verification with DNSSEC is disabled.
 
 > > **response.rtime**
 
+> > > Number.
+> > > Time elapsed until the response was received, in seconds.
+
 > > **response.rcode**
+
+> > > Number.
+> > > Response code, like **NOERROR** or **NXDOMAIN**.
 
 > > **response.opcode**
 
-> > **response.question.length**
+> > > Number.
+> > > Operation code, like **QUERY**.
+
+> > **response.question**
+
+> > > Array of objects with the questions:
 
 > > > **name**
 
+> > > > String.
+> > > > Domain name.
+
 > > > **type**
+
+> > > > Number.
+> > > > Type of the record, like **A** or **MX**.
 
 > > > **class**
 
-> > **response.answer.length**
+> > > > Number.
+> > > > Class of the record, like **IN**.
 
-> > **response.authority.length**
+> > **response.answer**
 
-> > **response.additional.length**
+> > **response.authority**
+
+> > **response.additional**
+
+> > > Arrays of objects with the records of each section, see below.
+> > > With EDNS there is an **OPT** record in **response.additional**, whose
+> > > **ttl** is not a time.
+> > > To ignore it use **filter(response.additional, r =&gt; r.type != OPT)**.
+
+> > All the records have these properties:
+
+> > **name**
+
+> > > String.
+> > > Domain name of the record.
+
+> > **type**
+
+> > > Number.
+> > > Type of the record, like **A** or **MX**.
+
+> > **class**
+
+> > > Number.
+> > > Class of the record, like **IN**.
+
+> > **ttl**
+
+> > > Number.
+> > > Time to live, in seconds.
+
+> > The data of the record is in an object with the name of the type in lower case.
+> > It is undefined in the records of any other type: **r.mx.priority** is
+> > undefined if **r** is not an **MX** record.
+> > There is no data for the types that are not in this list:
+
+> > **a**, **aaaa**
+
+> > > Address:
+
+> > > **address**
+
+> > > > String.
+> > > > IPv4 or IPv6 address, can be used with **incidr**.
+
+> > **cname**, **mb**, **md**, **mf**, **mg**, **mr**, **ns**, **ptr**
+
+> > > Domain name:
 
 > > > **name**
 
-> > > **type**
+> > > > String.
+> > > > Domain name that the record points to.
 
-> > > **class**
+> > **caa**
 
-> > > **ttl**
+> > > Certification authority authorization:
 
-> > > **cname.name**
+> > > **flags**
 
-> > > **mb.name**
+> > > > Number.
+> > > > Flags, 128 is critical.
 
-> > > **md.name**
+> > > **tag**
 
-> > > **mf.name**
+> > > > String.
+> > > > Name of the property, like **issue**.
 
-> > > **mg.name**
+> > > **value**
 
-> > > **mr.name**
+> > > > String.
+> > > > Value of the property.
 
-> > > **ns.name**
+> > **hinfo**
 
-> > > **ptr.name**
+> > > Host information:
 
-> > > **hinfo.hardware**
+> > > **hardware**
 
-> > > **hinfo.os**
+> > > > String.
+> > > > Type of the hardware.
 
-> > > **minfo.mailbox**
+> > > **os**
 
-> > > **minfo.error\_mailbox**
+> > > > String.
+> > > > Operating system.
 
-> > > **mx.priority**
+> > **minfo**
 
-> > > **mx.mailserver**
+> > > Mailbox information:
 
-> > > **soa.master**
+> > > **mailbox**
 
-> > > **soa.responsible**
+> > > > String.
+> > > > Mailbox of the responsible.
 
-> > > **soa.serial**
+> > > **error\_mailbox**
 
-> > > **soa.refresh\_interval**
+> > > > String.
+> > > > Mailbox that receives the errors.
 
-> > > **soa.retry\_interval**
+> > **mx**
 
-> > > **soa.expire**
+> > > Mail server:
 
-> > > **soa.negative\_caching\_ttl**
+> > > **priority**
 
-> > > **txt.data**
+> > > > Number.
+> > > > The lowest is the preferred one.
 
-> > > **caa.flags**
+> > > **mailserver**
 
-> > > **caa.tag**
+> > > > String.
+> > > > Domain name of the server.
 
-> > > **caa.value**
+> > **naptr**
 
-> > > **a.address**
+> > > Naming authority pointer:
 
-> > > **aaaa.address**
+> > > **order**
 
-> > > **srv.priority**
+> > > > Number.
+> > > > Order in which the records are processed.
 
-> > > **srv.weight**
+> > > **preference**
 
-> > > **srv.port**
+> > > > Number.
+> > > > Preference between the records with the same order.
 
-> > > **srv.target**
+> > > **flags**
 
-> > > **uri.priority**
+> > > > String.
+> > > > Flags, like **S** or **U**.
 
-> > > **uri.weight**
+> > > **service**
 
-> > > **uri.target**
+> > > > String.
+> > > > Service parameters.
 
-> > > **naptr.order**
+> > > **regex**
 
-> > > **naptr.preference**
+> > > > String.
+> > > > Substitution expression.
 
-> > > **naptr.flags**
+> > > **replacement**
 
-> > > **naptr.service**
+> > > > String.
+> > > > Next domain name to query.
 
-> > > **naptr.regex**
+> > **soa**
 
-> > > **naptr.replacement**
+> > > Start of authority:
+
+> > > **master**
+
+> > > > String.
+> > > > Domain name of the primary server.
+
+> > > **responsible**
+
+> > > > String.
+> > > > Mailbox of the responsible, as a domain name.
+
+> > > **serial**
+
+> > > > Number.
+> > > > Serial number of the zone.
+
+> > > **refresh\_interval**
+
+> > > > Number.
+> > > > Refresh interval, in seconds.
+
+> > > **retry\_interval**
+
+> > > > Number.
+> > > > Retry interval, in seconds.
+
+> > > **expire**
+
+> > > > Number.
+> > > > Expiration time, in seconds.
+
+> > > **negative\_caching\_ttl**
+
+> > > > Number.
+> > > > Time to live of the negative responses, in seconds.
+
+> > **srv**
+
+> > > Location of a service:
+
+> > > **priority**
+
+> > > > Number.
+> > > > The lowest is the preferred one.
+
+> > > **weight**
+
+> > > > Number.
+> > > > Weight between the records with the same priority.
+
+> > > **port**
+
+> > > > Number.
+> > > > Port of the service.
+
+> > > **target**
+
+> > > > String.
+> > > > Domain name of the server.
+
+> > **txt**
+
+> > > Text:
+
+> > > **data**
+
+> > > > String.
+> > > > Text of the record.
+> > > > If it has several strings, they are concatenated.
+
+> > **uri**
+
+> > > Uniform resource identifier:
+
+> > > **priority**
+
+> > > > Number.
+> > > > The lowest is the preferred one.
+
+> > > **weight**
+
+> > > > Number.
+> > > > Weight between the records with the same priority.
+
+> > > **target**
+
+> > > > String.
+> > > > The URI.
+
+> > The domain names do not have a dot at the end.
+> > The comparisons are case sensitive, use **iequals** to ignore the case.
+
+> > The types, the classes and the codes are numbers, and these variables have their
+> > values.
+> > They are written without quotes: **r.type == MX**.
+
+> > **Types**
+
+> > > A, NS, MD, MF, CNAME, SOA, MB, MG, MR, NULL, WKS, PTR, HINFO, MINFO, MX, TXT,
+> > > RP, AFSDB, X25, ISDN, RT, NSAP, NSAP\_PTR, SIG, KEY, PX, GPOS, AAAA, LOC, NXT,
+> > > EID, NIMLOC, SRV, ATMA, AXFR, MAILB, MAILA, NAPTR, KX, CERT, A6, DNAME, SINK,
+> > > OPT, APL, DS, SSHFP, RRSIG, NSEC, DNSKEY, TKEY, TSIG, IXFR, CAA, URI, ANY.
+
+> > **Classes**
+
+> > > IN, CHAOS, HS, NONE, ANY.
+
+> > **Operation codes**
+
+> > > QUERY, IQUERY, STATUS, NOTIFY, UPDATE, UPDATEA, UPDATED, UPDATEDA, UPDATEM,
+> > > UPDATEMA, ZONEINIT, ZONEREF.
+
+> > **Response codes**
+
+> > > NOERROR, FORMERR, SERVFAIL, NXDOMAIN, NOTIMP, REFUSED, YXDOMAIN, YXRRSET,
+> > > NXRRSET, NOTAUTH, NOTZONE, DSOTYPENI, BADVERS, BADSIG, BADKEY, BADTIME,
+> > > BADMODE, BADNAME, BADALG, BADTRUNC, BADCOOKIE.
+
+> > Any other type can be compared with its number, like **r.type == 65**.
+
+> > More examples:
+
+> > > \# All the addresses are in a network.
+> > > validate "all(response.answer, r =&gt; incidr(r.a.address, '192.0.2.0/24'))"
+> > > \# There are at least two mail servers.
+> > > validate "count(response.answer, r =&gt; r.type == MX) &gt;= 2"
+> > > \# The name does not exist.
+> > > validate "response.rcode == NXDOMAIN"
+> > > \# There is an SPF record.
+> > > validate "any(response.answer, r =&gt; startswith(r.txt.data, 'v=spf1 '))"
+> > > \# An authoritative answer in less than 100 milliseconds.
+> > > validate "response.flags.aa && response.rtime &lt; 100ms"
 
 **filter**
 
@@ -321,5 +587,5 @@ The following options are accepted within each **instance** block:
 # SEE ALSO
 
 ncollectd(1),
+ncollectd-expr(5),
 ncollectd.conf(5)
-

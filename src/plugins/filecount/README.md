@@ -58,95 +58,141 @@ Within those blocks, the following options are recognized:
 
 **expr** *expression*
 
-> Evaluate expression with the following variables:
+> Only count the files for which *expression* is true.
+> The syntax is described in
+> ncollectd-expr(5).
+> For example, to count the files that can be executed by anybody:
 
-> **links**
+> > expr "mode & 0111 != 0"
 
-> > The number of hard links to the file.
+> If there are also **name**, **mtime** or **size** options, the file has to
+> fulfill all of them, but **mtime** and **size** are only applied to the
+> regular files.
 
-> **type**
-
-> > The file is of type:
-
-> > **b**
-
-> > > block (buffered) special
-
-> > **c**
-
-> > > character (unbuffered) special
-
-> > **d**
-
-> > > directory
-
-> > **p**
-
-> > > named pipe (FIFO)
-
-> > **f**
-
-> > > regular file
-
-> > **l**
-
-> > > symbolic  link
-
-> > **s**
-
-> > > socket
-
-> **mode**
-
-> > File's permission  bits.
-
-> **path**
-
-> > Full path file name.
+> The expression is evaluated for each file with the following variables.
+> The symbolic links are not followed, the data is that of the link.
 
 > **name**
 
-> > Base of file name, the path with the leading directories are removed.
+> > String.
+> > Name of the file, without the directories.
 
-> **inode**
+> **path**
 
-> > File's inode number.
+> > String.
+> > Path of the file: the configured directory followed by the path inside it.
+
+> **type**
+
+> > String.
+> > Type of the file:
+
+> > **'b'**
+
+> > > block (buffered) special
+
+> > **'c'**
+
+> > > character (unbuffered) special
+
+> > **'d'**
+
+> > > directory
+
+> > **'p'**
+
+> > > named pipe (FIFO)
+
+> > **'f'**
+
+> > > regular file
+
+> > **'l'**
+
+> > > symbolic link
+
+> > **'s'**
+
+> > > socket
+
+> > It is always **'f'** unless **regular-only** is false.
+> > The directories are only evaluated if **recursive** is also false.
+
+> **mode**
+
+> > Number.
+> > Permission bits of the file, including the set-user-ID, set-group-ID and sticky
+> > bits.
+> > They are usually written in octal, like **0644**.
 
 > **size**
 
-> > Size in bytes of the file.
+> > Number.
+> > Size of the file, in bytes.
+
+> **links**
+
+> > Number.
+> > Number of hard links to the file.
+
+> **inode**
+
+> > Number.
+> > Inode number of the file.
 
 > **uid**
 
-> > User Id of the owner of the file.
+> > Number.
+> > User ID of the owner of the file.
 
 > **gid**
 
-> > Group Id of the owner of the file.
+> > Number.
+> > Group ID of the file.
 
 > **atime**
 
-> > The time of the last access of file data.
+> > Number.
+> > Time of the last access to the data of the file.
 
 > **mtime**
 
-> > The time of last modification of file data.
+> > Number.
+> > Time of the last modification of the data of the file.
 
 > **ctime**
 
-> > The file's last status change timestamp (time of last change to the inode).
+> > Number.
+> > Time of the last change of the status of the file (the inode).
 
 > **now**
 
-> > Current timestamp.
-
-> **minor**
-
-> > Minor number of the device on which this file resides.
+> > Number.
+> > Time when the directory began to be read.
 
 > **major**
 
-> > Major number of the device on which this file resides.
+> > Number.
+> > Major number of the device on which the file resides.
+
+> **minor**
+
+> > Number.
+> > Minor number of the device on which the file resides.
+
+> The times are in seconds since the Epoch, with decimals.
+> The age of a file is **now - mtime**, and can be compared with a duration.
+
+> More examples:
+
+> > \# Bigger than 10 megabytes and not modified in a week.
+> > expr "size &gt; 10M && now - mtime &gt; 1w"
+> > \# Scripts.
+> > expr "name =~ '\[.]\(sh|py)$'"
+> > \# Writable by others, or not owned by root.
+> > expr "mode & 0002 != 0 || uid != 0"
+> > \# Symbolic links and sockets, needs 'regular-only false'.
+> > expr "type in \['l', 's']"
 
 **name** *pattern*
 
@@ -217,5 +263,5 @@ Within those blocks, the following options are recognized:
 # SEE ALSO
 
 ncollectd(1),
+ncollectd-expr(5),
 ncollectd.conf(5)
-

@@ -5,24 +5,40 @@
 %{
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <inttypes.h>
 #include <math.h>
 
-#include "libexpr/expr.h"
+#include "libexpr/node.h"
 
 #pragma GCC diagnostic ignored "-Wnull-dereference"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wsign-compare"
+/* yy_fatal_error is not used. */
+#pragma GCC diagnostic ignored "-Wunused-function"
 
 #include "libexpr/parser.h"
 
 #define YYSTYPE EXPR_YYSTYPE
 #define YYLTYPE EXPR_YYLTYPE
 
-void expr_yyerror(EXPR_YYLTYPE *loc, void *scanner, void *result, const char *message);
+void expr_yyerror(EXPR_YYLTYPE *loc, void *scanner, expr_parse_result_t *result,
+                  const char *message);
 
 static char *expr_unquote(char *str);
 static double expr_strtod(char *str, size_t suffix);
-static double expr_duration (char *str);
+static double expr_duration(const char *str);
+static expr_value_t expr_strtoi(const char *str, int base);
+
+/* By default the process is finished when there is no memory. It can only happen
+ * in expr_yy_scan_string, as no more memory is needed to scan a string. */
+#define YY_FATAL_ERROR(msg)                                  \
+    do {                                                     \
+        jmp_buf *env = expr_yyget_extra(yyscanner);          \
+        if (env != NULL)                                     \
+            longjmp(*env, 1);                                \
+        abort();                                             \
+    } while (0)
 
 #define YY_USER_ACTION                                    \
     yylloc->first_line = yylloc->last_line;               \
@@ -36,15 +52,6 @@ static double expr_duration (char *str);
         }                                                 \
     }
 
-#if 0
-integer (0|[1-9][0-9]*)
-decimal (((0|[1-9][0-9]*)(\.[0-9]+)?)|\.[0-9]+)
-real    ({decinteger}|{decimal})[Ee][-+]?{decdigits}
-        ((0|[1-9][0-9]*)|(((0|[1-9][0-9]*)(\.[0-9]+)?)|\.[0-9]+))([Ee][+\-]?[0-9]+)?
-
-number ([0-9]+|[0-9]+\.[0-9]*|[0-9]*\.[0-9]+)([Ee][+\-]?[0-9]+)?
-#endif
-
 %}
 
 %option bison-bridge
@@ -56,9 +63,10 @@ number ([0-9]+|[0-9]+\.[0-9]*|[0-9]*\.[0-9]+)([Ee][+\-]?[0-9]+)?
 %option nostdinit
 %option never-interactive
 %option reentrant
-%option extra-type="expr_node_t *"
+%option extra-type="jmp_buf *"
 %option prefix="expr_yy"
 
+integer    (0|[1-9][0-9]*)
 number     ((0|[1-9][0-9]*)|(0|[1-9][0-9]*)\.[0-9]*|\.[0-9]+)([Ee][+\-]?[0-9]+)?
 identifier [_a-zA-Z][_a-zA-Z0-9]*
 duration   ([0-9]+(\.[0-9]*)?(ms|s|m|h|d|w|y))+
@@ -66,64 +74,16 @@ duration   ([0-9]+(\.[0-9]*)?(ms|s|m|h|d|w|y))+
 
 "true"              { return T_TRUE;  }
 "false"             { return T_FALSE; }
-"NAN"               { yylval->number = NAN;        return T_NUMBER; }
-"e"                 { yylval->number = M_E;        return T_NUMBER; }
-"pi"                { yylval->number = M_PI;       return T_NUMBER; }
-"pi_2"              { yylval->number = M_PI_2;     return T_NUMBER; }
-"pi_4"              { yylval->number = M_PI_4;     return T_NUMBER; }
-"1_pi"              { yylval->number = M_1_PI;     return T_NUMBER; }
-"2_pi"              { yylval->number = M_2_PI;     return T_NUMBER; }
-"log2e"             { yylval->number = M_LOG2E;    return T_NUMBER; }
-"log10e"            { yylval->number = M_LOG10E;   return T_NUMBER; }
-"ln2"               { yylval->number = M_LN2;      return T_NUMBER; }
-"ln10"              { yylval->number = M_LN10;     return T_NUMBER; }
-"2_sqrtpi"          { yylval->number = M_2_SQRTPI; return T_NUMBER; }
-"sqrt2"             { yylval->number = M_SQRT2;    return T_NUMBER; }
-"sqrt1_2"           { yylval->number = M_SQRT1_2;  return T_NUMBER; }
-"time"              { return T_FUNC_TIME;      }
-"random"            { return T_FUNC_RANDOM;   }
-"exp"               { return T_FUNC_EXP;      }
-"expm1"             { return T_FUNC_EXPM1;    }
-"log"               { return T_FUNC_LOG;      }
-"log2"              { return T_FUNC_LOG2;     }
-"log10"             { return T_FUNC_LOG10;    }
-"log1p"             { return T_FUNC_LOG1P;    }
-"sqrt"              { return T_FUNC_SQRT;     }
-"cbrt"              { return T_FUNC_CBRT;     }
-"sin"               { return T_FUNC_SIN;      }
-"cos"               { return T_FUNC_COS;      }
-"tan"               { return T_FUNC_TAN;      }
-"asin"              { return T_FUNC_ASIN;     }
-"acos"              { return T_FUNC_ACOS;     }
-"atan"              { return T_FUNC_ATAN;     }
-"cosh"              { return T_FUNC_COSH;     }
-"sinh"              { return T_FUNC_SINH;     }
-"tanh"              { return T_FUNC_TANH;     }
-"acosh"             { return T_FUNC_ACOSH;    }
-"asinh"             { return T_FUNC_ASINH;    }
-"atanh"             { return T_FUNC_ATANH;    }
-"abs"               { return T_FUNC_ABS;      }
-"ceil"              { return T_FUNC_CEIL;     }
-"floor"             { return T_FUNC_FLOOR;    }
-"round"             { return T_FUNC_ROUND;    }
-"trunc"             { return T_FUNC_TRUNC;    }
-"isnan"             { return T_FUNC_ISNAN;    }
-"isinf"             { return T_FUNC_ISINF;    }
-"isnormal"          { return T_FUNC_ISNORMAL; }
-"pow"               { return T_FUNC_POW;      }
-"hypot"             { return T_FUNC_HYPOT;    }
-"atan2"             { return T_FUNC_ATAN2;    }
-"max"               { return T_FUNC_MAX;      }
-"min"               { return T_FUNC_MIN;      }
-"sum"               { return T_FUNC_SUM;      }
-"avg"               { return T_FUNC_AVG;      }
-"all"               { return T_FUNC_ALL;      }
-"any"               { return T_FUNC_ANY;      }
+"in"                { return T_IN;    }
+"1_pi"              { yylval->value = expr_number(M_1_PI);     return T_NUMBER; }
+"2_pi"              { yylval->value = expr_number(M_2_PI);     return T_NUMBER; }
+"2_sqrtpi"          { yylval->value = expr_number(M_2_SQRTPI); return T_NUMBER; }
 
 \|\|                { return T_OR;          }
 \&\&                { return T_AND;         }
 \=\=                { return T_EQL;         }
 \!\=                { return T_NQL;         }
+\=\>                { return T_ARROW;       }
 \=\~                { return T_MATCH;       }
 \!\~                { return T_NMATCH;      }
 \>\=                { return T_GTE;         }
@@ -144,6 +104,7 @@ duration   ([0-9]+(\.[0-9]*)?(ms|s|m|h|d|w|y))+
 \>\>                { return T_BIT_RSHIFT;  }
 \~                  { return T_BIT_NOT;     }
 
+\?\?                { return T_DEFAULT;     }
 \?                  { return T_QMARK;       }
 \:                  { return T_COLON;       }
 
@@ -156,27 +117,29 @@ duration   ([0-9]+(\.[0-9]*)?(ms|s|m|h|d|w|y))+
 
 [ \t\n\r\f]+        { /* ignore */          }
 
-0[xX][a-fA-F0-9]+   { yylval->number = strtoull(yytext, NULL, 16); return T_NUMBER; }
-0[0-7]*             { yylval->number = strtoull(yytext, NULL, 8);  return T_NUMBER; }
-0[bB][0-1]+         { yylval->number = strtoull(yytext+2, NULL, 2);  return T_NUMBER; }
+0[xX][a-fA-F0-9]+   { yylval->value = expr_strtoi(yytext + 2, 16); return T_NUMBER; }
+0[bB][0-1]+         { yylval->value = expr_strtoi(yytext + 2, 2);  return T_NUMBER; }
+0[0-7]*             { yylval->value = expr_strtoi(yytext, 8);      return T_NUMBER; }
+{integer}           { yylval->value = expr_strtoi(yytext, 10);     return T_NUMBER; }
 
-{number}"Ki"        { yylval->number = expr_strtod(yytext, 2) * 1024;  return T_NUMBER; }
-{number}"Mi"        { yylval->number = expr_strtod(yytext, 2) * 1048576;  return T_NUMBER; }
-{number}"Gi"        { yylval->number = expr_strtod(yytext, 2) * 1073741824;  return T_NUMBER; }
-{number}"Ti"        { yylval->number = expr_strtod(yytext, 2) * 1099511627776;  return T_NUMBER; }
-{number}"k"         { yylval->number = expr_strtod(yytext, 1) * 1000;  return T_NUMBER; }
-{number}"M"         { yylval->number = expr_strtod(yytext, 1) * 1000000;  return T_NUMBER; }
-{number}"G"         { yylval->number = expr_strtod(yytext, 1) * 1000000000;  return T_NUMBER; }
-{number}"T"         { yylval->number = expr_strtod(yytext, 1) * 1000000000000; return T_NUMBER; }
+{number}"Ki"        { yylval->value = expr_number(expr_strtod(yytext, 2) * 0x1p10); return T_NUMBER; }
+{number}"Mi"        { yylval->value = expr_number(expr_strtod(yytext, 2) * 0x1p20); return T_NUMBER; }
+{number}"Gi"        { yylval->value = expr_number(expr_strtod(yytext, 2) * 0x1p30); return T_NUMBER; }
+{number}"Ti"        { yylval->value = expr_number(expr_strtod(yytext, 2) * 0x1p40); return T_NUMBER; }
+{number}"k"         { yylval->value = expr_number(expr_strtod(yytext, 1) * 1e3); return T_NUMBER; }
+{number}"M"         { yylval->value = expr_number(expr_strtod(yytext, 1) * 1e6); return T_NUMBER; }
+{number}"G"         { yylval->value = expr_number(expr_strtod(yytext, 1) * 1e9); return T_NUMBER; }
+{number}"T"         { yylval->value = expr_number(expr_strtod(yytext, 1) * 1e12); return T_NUMBER; }
 
-{number}            { yylval->number = strtod(yytext, NULL); return T_NUMBER;     }
-{duration}          { yylval->number = expr_duration(yytext); return T_NUMBER;     }
+{number}            { yylval->value = expr_number(strtod(yytext, NULL));   return T_NUMBER; }
+{duration}          { yylval->value = expr_number(expr_duration(yytext)); return T_NUMBER; }
 
 {identifier}        { yylval->string = strdup(yytext);       return T_IDENTIFIER; }
-\"([^\"\n]|\\\")*\" { yylval->string = expr_unquote(yytext); return T_STRING;     }
-\'([^\'\n]|\\\')*\' { yylval->string = expr_unquote(yytext); return T_STRING;     }
+\"([^\"\\\n]|\\.)*\" { yylval->string = expr_unquote(yytext); return T_STRING;     }
+\'([^\'\\\n]|\\.)*\' { yylval->string = expr_unquote(yytext); return T_STRING;     }
 
-.                   { return (unsigned char)yytext[0]; }
+[\"\']              { return T_UNTERMINATED; }
+.                   { return T_INVALID;      }
 
 %%
 static double expr_strtod(char *str, size_t suffix)
@@ -201,9 +164,23 @@ static char *expr_unquote(char *str)
     char quote = *str;
     if (quote == '\'') {
         if (str[len-1] == quote) {
+            /* Only the quote can be escaped, any other backslash is literal. */
             str[len-1] = '\0';
             str++;
-            return strdup(str);
+            char *sstr = strdup(str);
+            if (sstr == NULL)
+                return NULL;
+            char *s = sstr;
+            while (*str != '\0') {
+                if (*str == '\\') {
+                    if (str[1] != quote)
+                        *(s++) = *str;
+                    str++;
+                }
+                *(s++) = *(str++);
+            }
+            *s = '\0';
+            return sstr;
         } else {
             return NULL;
         }
@@ -273,97 +250,64 @@ static char *expr_unquote(char *str)
     return dstr;
 }
 
-static double expr_duration (char *str)
+/* If the number does not fit in an integer it is converted to double. */
+static expr_value_t expr_strtoi(const char *str, int base)
 {
-    char *ptr;
-    bool negative = false;
-    int64_t lscale = -1;
-    int64_t duration = 0;
+    errno = 0;
+    uintmax_t number = strtoumax(str, NULL, base);
+    if (errno == 0)
+        return expr_unsigned(number);
 
-    ptr = str;
-    if ((*ptr == '-') || (*ptr == '+')) {
-        negative = *ptr == '-';
-        ptr++;
+    if (base == 10)
+        return expr_number(strtod(str, NULL));
+
+    double real = 0.0;
+    for (; *str != '\0'; str++) {
+        int digit = *str <= '9' ? *str - '0' : (*str | 0x20) - 'a' + 10;
+        real = real * base + digit;
     }
+    return expr_number(real);
+}
 
-    if ((*ptr == '0') && (ptr[1] == '\0')) {
-        return 0;
-    }
+/* The format has been checked by the scanner: numbers followed by its unit. */
+static double expr_duration(const char *str)
+{
+    double duration = 0.0;
 
-    while (ptr[0] != '\0') {
+    while (*str != '\0') {
+        char *unit = NULL;
+        double number = strtod(str, &unit);
+        if (unit == str)
+            break;
 
-        int64_t whole = 0;;
-        int64_t nwhole = 0;
-        while ((ptr[0] >= '0') && (ptr[0] <= '9')) {
-            whole = whole * 10 + (ptr[0] - '0');
-            nwhole++;
-            ptr++;
-        }
-
-        int64_t decimal = 0;
-        int64_t sdecimal = 1;
-        if (ptr[0] == '.') {
-            ptr++;
-            while ((ptr[0] >= '0') && (ptr[0] <= '9')) {
-                decimal = decimal * 10 + (ptr[0] - '0');
-                sdecimal *= 10;
-                ptr++;
-            }
-        }
-
-        if ((nwhole == 0) && (sdecimal == 1)) {
-            // *error = EINVAL;
-        }
-
-        int64_t scale = 0;
-        if (ptr[0] == 'm') {
-            if (ptr[1] == 's') {
-                scale = 1;
-                ptr+=2;
+        str = unit + 1;
+        switch (*unit) {
+        case 'y':
+            number *= 365 * 24 * 3600;
+            break;
+        case 'w':
+            number *= 7 * 24 * 3600;
+            break;
+        case 'd':
+            number *= 24 * 3600;
+            break;
+        case 'h':
+            number *= 3600;
+            break;
+        case 'm':
+            if (*str == 's') {
+                number /= 1000;
+                str++;
             } else {
-                scale = 60 * 1000L;
-                ptr+=1;
+                number *= 60;
             }
-        } else if (ptr[0] == 's') {
-            scale = 1000L;
-            ptr+=1;
-        } else if (ptr[0] == 'h') {
-            scale = 3600 * 1000L;
-            ptr+=1;
-        } else if (ptr[0] == 'd') {
-            scale = 24 * 3600 * 1000L;
-            ptr+=1;
-        } else if (ptr[0] == 'w') {
-            scale = 7 * 24 * 3600 * 1000L;
-            ptr+=1;
-        } else if (ptr[0] == 'y') {
-            scale = 365 * 24 * 3600 * (int64_t)1000L;
-            ptr+=1;
-        } else {
-            // *error = EINVAL;
+            break;
+        default:
+            break;
         }
 
-        if ((lscale > 0) && (scale >= lscale)) {
-            // *error = ERANGE;
-        }
-        lscale = scale;
-
-        whole *= scale;
-        if (decimal > 0) {
-            whole += (int64_t)((double)decimal * (double)((scale)/sdecimal));
-            if (whole < 0) { // overflow
-                // *error = ERANGE;
-            }
-        }
-
-        duration += whole;
-        if (duration < 0) {
-            // *error = ERANGE;
-        }
+        duration += number;
     }
 
-    if (duration == 0)
-        return 0.0;
-
-    return negative ? - ((double)duration/1000.0) : ((double)duration/1000.0);
+    return duration;
 }
