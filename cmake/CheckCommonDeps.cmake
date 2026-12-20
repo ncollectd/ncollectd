@@ -213,6 +213,10 @@ int main(void)
 
     check_function_exists(clock_gettime HAVE_CLOCK_GETTIME)
 
+    check_function_exists(accept4 HAVE_ACCEPT4)
+    check_function_exists(pipe2 HAVE_PIPE2)
+    check_function_exists(getpeereid HAVE_GETPEEREID)
+
     check_function_exists(strptime HAVE_STRPTIME)
     if(HAVE_STRPTIME)
         cmake_push_check_state(RESET)

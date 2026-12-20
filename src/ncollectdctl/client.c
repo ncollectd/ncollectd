@@ -2,7 +2,6 @@
 
 #include "ncollectd.h"
 
-#include <sys/un.h>
 
 #include "libutils/common.h"
 #include "libhttp/http.h"
@@ -14,24 +13,34 @@
 #include "ncollectdctl/client.h"
 #include "libxson/tree.h"
 
+/* The server is the local daemon chosen by the user and the size of its
+ * responses depends on the number of metrics: do not limit them. */
+#define CLIENT_RESPONSE_MAX_SIZE SIZE_MAX
+
 struct client_s {
-    char *path;
+    /* It connects to the socket in the first request and it keeps the
+     * connection for the next ones. */
+    http_client_t *http_client;
 };
 
 client_t *client_create(char *path)
 {
-    char *npath = sstrdup(path);
-    if (npath == NULL) {
+    if (path == NULL)
         return NULL;
-    }
 
     client_t *client = calloc(1, sizeof(*client));
-    if (client == NULL) {
-        free(npath);
+    if (client == NULL)
+        return NULL;
+
+    http_client_config_t config = {
+        .timeout = TIME_T_TO_CDTIME_T(30),
+        .max_content_length = CLIENT_RESPONSE_MAX_SIZE,
+    };
+    client->http_client = http_client_init_unix(path, &config);
+    if (client->http_client == NULL) {
+        free(client);
         return NULL;
     }
-
-    client->path = npath;
 
     return client;
 }
@@ -41,130 +50,77 @@ void client_destroy(client_t *client)
     if (client == NULL)
         return;
 
-    free(client->path);
+    http_client_free(client->http_client);
     free(client);
 }
 
-int client_connect(client_t *client)
-{
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0)
-        return -1;
-
-    struct sockaddr_un sa = {0};
-    sa.sun_family = AF_UNIX;
-    sstrncpy(sa.sun_path, client->path, sizeof(sa.sun_path) - 1);
-
-    int status = connect(fd, (struct sockaddr *)&sa, sizeof(sa));
-    if (status != 0) {
-        close(fd);
-        return -1;
-    }
-
-    return fd;
-}
-
-int client_http_get(client_t *client, char *path, char **content, size_t *content_length)
+/* Sends a request. On success the content of the response, which the caller
+ * frees, is stored in response_content. */
+static int client_http_request(client_t *client, http_method_t method, char *path,
+                               char *content_type, char *content, size_t content_length,
+                               char **response_content, size_t *response_content_length)
 {
     if (client == NULL)
         return -1;
 
     http_header_t headers[] = {
-        { .header_name = HTTP_HEADER_HOST, .value = "localhost" },
-        { .header_name = HTTP_HEADER_ACCEPT, .value = "application/json" },
+        { .name = "Accept", .value = "application/json" },
+        { .name = "Content-Type", .value = content_type },
     };
     http_request_t request = {
-        .method = HTTP_METHOD_GET,
-        .path = path,
+        .method = method,
+        .target = path,
         .version = HTTP_VERSION_1_1,
-        .headers.num = STATIC_ARRAY_SIZE(headers),
+        /* the Content-Type is the last one */
+        .headers.num = content_type != NULL ? 2 : 1,
         .headers.ptr = headers,
-        .content_length = 0,
-        .content = NULL
+        .content_length = content_length,
+        .content = content
     };
+
     http_response_t response = {0};
-    int timeout = 30000;
-
-    int fd = client_connect(client);
-    if (fd < 0) {
+    http_error_t error = http_client_fetch(client->http_client, &request, &response);
+    if (error != HTTP_OK) {
+        int err = http_client_errno(client->http_client);
+        fprintf(stderr, "Request \"%s\" failed: %s.\n", path,
+                        error == HTTP_ERROR_SOCKET ? STRERROR(err) : http_strerror(error));
         return -1;
     }
 
-    int status = http_fetch(fd, &request, &response, &timeout);
-
-    if (status != 0) {
-        close(fd);
+    if (response.status_code != 200) {
+        /* The content is the error message of the server. */
+        const char *reason = http_status_reason(response.status_code);
+        if (response.content_length > 0) {
+            fprintf(stderr, "Server error: %d %s: %.*s\n", response.status_code,
+                            reason != NULL ? reason : "", (int)response.content_length,
+                            (const char *)response.content);
+        } else {
+            fprintf(stderr, "Server error: %d %s\n", response.status_code,
+                            reason != NULL ? reason : "");
+        }
+        http_response_reset(&response);
         return -1;
     }
 
-    if (response.status_code != HTTP_STATUS_200) {
-        if (response.content_length > 0)
-            free(response.content);
-        close(fd);
-        return -1;
-    }
-
-    http_header_reset(&response.headers);
-
-    *content = response.content;
-    *content_length = response.content_length;
-
-    close(fd);
+    *response_content = http_response_take_content(&response, response_content_length);
+    http_response_reset(&response);
 
     return 0;
+}
+
+int client_http_get(client_t *client, char *path, char **content, size_t *content_length)
+{
+    return client_http_request(client, HTTP_METHOD_GET, path, NULL, NULL, 0,
+                               content, content_length);
 }
 
 int client_http_post(client_t *client, char *path, char *content_type,
                                        char *request_content, size_t request_content_length,
                                        char **response_content, size_t *response_content_length)
 {
-    if (client == NULL)
-        return -1;
-
-    http_header_t headers[] = {
-        { .header_name = HTTP_HEADER_HOST, .value = "localhost" },
-        { .header_name = HTTP_HEADER_ACCEPT, .value = "application/json" },
-        { .header_name = HTTP_HEADER_CONTENT_TYPE, .value = content_type },
-    };
-    http_request_t request = {
-        .method = HTTP_METHOD_POST,
-        .path = path,
-        .version = HTTP_VERSION_1_1,
-        .headers.num = STATIC_ARRAY_SIZE(headers),
-        .headers.ptr = headers,
-        .content_length = request_content_length,
-        .content = request_content
-    };
-    http_response_t response = {0};
-    int timeout = 30000;
-
-    int fd = client_connect(client);
-    if (fd < 0) {
-        return -1;
-    }
-
-    int status = http_fetch(fd, &request, &response, &timeout);
-
-    if (status != 0) {
-        close(fd);
-        return -1;
-    }
-
-    if (response.status_code != HTTP_STATUS_200) {
-        if (response.content_length > 0)
-            free(response.content);
-        close(fd);
-        return -1;
-    }
-
-    http_header_reset(&response.headers);
-
-    *response_content = response.content;
-    *response_content_length = response.content_length;
-
-    close(fd);
-
-    return 0;
+    return client_http_request(client, HTTP_METHOD_POST, path, content_type,
+                               request_content, request_content_length,
+                               response_content, response_content_length);
 }
 
 static strlist_t *client_get_plugins(client_t *client, char *path)

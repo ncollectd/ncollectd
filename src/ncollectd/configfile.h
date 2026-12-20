@@ -15,7 +15,11 @@ typedef struct {
     char *group;
     int perms;
     bool delete;
+    unsigned int threads;
 } cf_control_socket_t;
+
+/* Maximum number of threads of the control socket server. */
+#define CONTROL_SOCKET_THREADS_MAX 64
 
 typedef enum {
     CF_QUEUE_MEMORY,

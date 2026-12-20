@@ -3198,11 +3198,7 @@ strlist_t *journal_get_threads(journal_t *journal)
 {
     pthread_mutex_lock(&journal->lock);
 
-    if (journal->threads == NULL) {
-        pthread_mutex_unlock(&journal->lock);
-        return NULL;
-    }
-
+    /* Without threads the list is empty, NULL is only returned on error. */
     int size = 0;
     for (journal_thread_t *piv = journal->threads; piv != NULL; piv = piv->next) {
         size++;

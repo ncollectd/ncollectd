@@ -30,15 +30,21 @@
 
 #define IS_PRINTABLE_ASCII(c) ((unsigned char)(c)-040u < 0137u)
 
-static const char *token_char_map =
-    "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
-    "\0\1\0\1\1\1\1\1\0\0\1\1\0\1\1\0\1\1\1\1\1\1\1\1\1\1\0\0\0\0\0\0"
-    "\0\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\0\0\0\1\1"
-    "\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\1\0\1\0\1\0"
-    "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
-    "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
-    "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
-    "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+/* 1 for the characters of a token (RFC 9110 section 5.6.2), indexed by the
+ * character as unsigned char: 32 characters per row. */
+static const char token_char_map[] = {
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,1,0,1,1,1,1,1,0,0,1,1,0,1,1,0,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,
+    0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,1,1,
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+};
+
+_Static_assert(sizeof(token_char_map) == 256,
+               "token_char_map must have an entry for every character");
 
 static const char *findchar_fast(const char *buf, const char *buf_end,
                                  const char *ranges, size_t ranges_size, int *found)
@@ -223,15 +229,28 @@ error:
 static const char *parse_http_version(const char *buf, const char *buf_end,
                                       http_version_t *http_version, int *minor_version, int *ret)
 {
-    /* we want at least [HTTP/1.<two chars>] to try to parse */
-    if (buf_end - buf < 9) goto nodata;
+    /* we want at least [HTTP/1.<two chars>] to try to parse, but a line that
+     * has already ended is too short to be a version: more data will not
+     * complete it */
+    if (buf_end - buf < 9) {
+        if (memchr(buf, '\012', (size_t)(buf_end - buf)) != NULL) goto error;
+        goto nodata;
+    }
 
     if (buf[0] != 'H') goto error;
     if (buf[1] != 'T') goto error;
     if (buf[2] != 'T') goto error;
     if (buf[3] != 'P') goto error;
     if (buf[4] != '/') goto error;
-    if (buf[5] != '1') goto error;
+    if (buf[5] != '1') {
+        /* a valid version with another major version (e.g. HTTP/2.0) */
+        if ((buf[5] >= '0') && (buf[5] <= '9') && (buf[6] == '.') &&
+            (buf[7] >= '0') && (buf[7] <= '9')) {
+            *ret = -4;
+            return NULL;
+        }
+        goto error;
+    }
     if (buf[6] != '.') goto error;
 
     buf += 7;
@@ -245,7 +264,7 @@ static const char *parse_http_version(const char *buf, const char *buf_end,
     else if (*minor_version == 0)
         *http_version = HTTP_VERSION_1_0;
     else
-        *http_version = HTTP_VERSION_UNKNOW;
+        *http_version = HTTP_VERSION_UNKNOWN;
 
     return buf;
 nodata:
@@ -289,7 +308,7 @@ static inline http_method_t parse_http_method(const char *m, size_t len)
         break;
     }
 
-    return HTTP_METHOD_UNKNOW;
+    return HTTP_METHOD_UNKNOWN;
 }
 
 static const char *parse_headers(const char *buf, const char *buf_end,
@@ -308,8 +327,10 @@ static const char *parse_headers(const char *buf, const char *buf_end,
             break;
         }
 
-        if (*num_headers == max_headers)
-            goto error;
+        if (*num_headers == max_headers) {
+            *ret = -3;
+            return NULL;
+        }
 
         if (!(*num_headers != 0 && (*buf == ' ' || *buf == '\t'))) {
             /* parsing name, but do not discard SP before colon, see
@@ -323,8 +344,6 @@ static const char *parse_headers(const char *buf, const char *buf_end,
             if (headers[*num_headers].name_len == 0)
                 goto error;
 
-            headers[*num_headers].header = http_get_header_name(headers[*num_headers].name,
-                                                                headers[*num_headers].name_len);
             ++buf;
             for (;; ++buf) {
                 if (buf == buf_end) goto nodata;
@@ -333,7 +352,6 @@ static const char *parse_headers(const char *buf, const char *buf_end,
                 }
             }
         } else {
-            headers[*num_headers].header = HTTP_HEADER_UNKOWN;
             headers[*num_headers].name = NULL;
             headers[*num_headers].name_len = 0;
         }
@@ -446,7 +464,18 @@ error:
 }
 
 
+static void set_header_offsets(http_parse_header_t *headers, size_t num_headers,
+                               const char *buf_start)
+{
+    for (size_t i = 0; i < num_headers; i++) {
+        http_parse_header_t *header = &headers[i];
+        header->name_offset = header->name != NULL ? (size_t)(header->name - buf_start) : 0;
+        header->value_offset = header->value != NULL ? (size_t)(header->value - buf_start) : 0;
+    }
+}
+
 /* returns number of bytes consumed if successful, -2 if request is partial,
+ * -3 if there are too many headers, -4 if the major version of HTTP is not 1,
  * -1 if failed */
 int http_parse_request(http_parse_request_t *request,
                        const char *buf_start, size_t len, size_t last_len)
@@ -454,14 +483,14 @@ int http_parse_request(http_parse_request_t *request,
     const char *buf = buf_start, *buf_end = buf_start + len;
     int r;
 
-    request->http_method = HTTP_METHOD_UNKNOW;
+    request->http_method = HTTP_METHOD_UNKNOWN;
     request->method = NULL;
     request->method_offset = 0;
     request->method_len = 0;
     request->path = NULL;
     request->path_offset = 0;
     request->path_len = 0;
-    request->http_version = HTTP_VERSION_UNKNOW;
+    request->http_version = HTTP_VERSION_UNKNOWN;
     request->minor_version = -1;
     size_t max_headers = request->num_headers;
     request->num_headers = 0;
@@ -482,13 +511,7 @@ int http_parse_request(http_parse_request_t *request,
     if (request->path != NULL)
         request->path_offset = request->path - buf_start;
 
-    for (size_t i = 0; i < request->num_headers; i++) {
-        http_parse_header_t *header = &request->headers[i];
-        if (header->name != NULL)
-            header->name_offset = header->name - buf_start;
-        if (header->value != NULL)
-            header->value_offset = header->value - buf_start;
-    }
+    set_header_offsets(request->headers, request->num_headers, buf_start);
 
     return (int)(buf - buf_start);
 }
@@ -511,33 +534,16 @@ static const char *parse_response(http_parse_response_t *response,
     } while (*buf == ' ');
 
     /* parse status code, we want at least [:digit:][:digit:][:digit:]<other char> to try to parse */
-    if (buf_end - buf < 4) goto nodata;
+    if (buf_end - buf < 4) {
+        /* the line has ended without a complete status code */
+        if (memchr(buf, '\012', (size_t)(buf_end - buf)) != NULL) goto error;
+        goto nodata;
+    }
 
     if ((buf[0] < '0') || (buf[0] > '9')) goto error;
     if ((buf[1] < '0') || (buf[1] > '9')) goto error;
     if ((buf[2] < '0') || (buf[2] > '9')) goto error;
     response->status = buf[0] -'0';
-
-    switch(buf[0]) {
-    case '1':
-        response->status_class = HTTP_STATUS_1xx;
-        break;
-    case '2':
-        response->status_class = HTTP_STATUS_2xx;
-        break;
-    case '3':
-        response->status_class = HTTP_STATUS_3xx;
-        break;
-    case '4':
-        response->status_class = HTTP_STATUS_4xx;
-        break;
-    case '5':
-        response->status_class = HTTP_STATUS_5xx;
-        break;
-    default:
-        response->status_class = HTTP_STATUS_UNKNOW;
-        break;
-    }
 
     response->status = response->status*100 + (buf[1] -'0')*10 + (buf[2] -'0');
 
@@ -578,11 +584,11 @@ int http_parse_response(http_parse_response_t *response,
     const char *buf = buf_start, *buf_end = buf + len;
     int r;
 
-    response->http_version = HTTP_VERSION_UNKNOW;
+    response->http_version = HTTP_VERSION_UNKNOWN;
     response->minor_version = -1;
-    response->status_class = HTTP_STATUS_UNKNOW;
     response->status = 0;
     response->msg = NULL;
+    response->msg_offset = 0;
     response->msg_len = 0;
     size_t max_headers = response->num_headers;
     response->num_headers = 0;
@@ -597,38 +603,27 @@ int http_parse_response(http_parse_response_t *response,
     if (buf == NULL)
         return r;
 
-    return (int)(buf - buf_start);
-}
+    if (response->msg != NULL)
+        response->msg_offset = (size_t)(response->msg - buf_start);
 
-int http_parse_headers(const char *buf_start, size_t len,
-                       http_parse_header_t *headers, size_t *num_headers, size_t last_len)
-{
-    const char *buf = buf_start, *buf_end = buf + len;
-    int r;
-
-    size_t max_headers = *num_headers;
-    *num_headers = 0;
-
-    /* if last_len != 0, check if the response is complete (a fast countermeasure
-       against slowloris */
-    if (last_len != 0 && is_complete(buf, buf_end, last_len, &r) == NULL) {
-        return r;
-    }
-
-    buf = parse_headers(buf, buf_end, headers, num_headers, max_headers, &r);
-    if (buf == NULL)
-        return r;
+    set_header_offsets(response->headers, response->num_headers, buf_start);
 
     return (int)(buf - buf_start);
 }
 
+/* CHUNKED_IN_CHUNK_SIZE must be 0: the decoder is zero-filled before start. */
 enum {
     CHUNKED_IN_CHUNK_SIZE,
+    CHUNKED_IN_CHUNK_SIZE_BWS,
     CHUNKED_IN_CHUNK_EXT,
+    CHUNKED_IN_CHUNK_EXT_LF,
     CHUNKED_IN_CHUNK_DATA,
-    CHUNKED_IN_CHUNK_CRLF,
+    CHUNKED_IN_CHUNK_DATA_CR,
+    CHUNKED_IN_CHUNK_DATA_LF,
     CHUNKED_IN_TRAILERS_LINE_HEAD,
-    CHUNKED_IN_TRAILERS_LINE_MIDDLE
+    CHUNKED_IN_TRAILERS_LINE_HEAD_LF,
+    CHUNKED_IN_TRAILERS_LINE_MIDDLE,
+    CHUNKED_IN_TRAILERS_LINE_MIDDLE_LF
 };
 
 static int decode_hex(int ch)
@@ -644,7 +639,26 @@ static int decode_hex(int ch)
     }
 }
 
-ssize_t http_decode_chunked(struct http_chunked_decoder *decoder, char *buf, size_t *_bufsz)
+/* Control characters, other than HTAB, are not allowed in the chunk
+ * extensions nor in the trailers. */
+static inline bool chunked_is_ctl(char ch)
+{
+    return (((unsigned char)ch < '\040') && (ch != '\011')) || (ch == '\177');
+}
+
+/* Counts a byte of optional framing (BWS, chunk extensions and trailers).
+ * Returns false when there is too much of it: endless chunk extensions or
+ * trailers. */
+static inline bool chunked_overhead(http_chunked_decoder_t *decoder)
+{
+    return ++decoder->_overhead <= HTTP_CHUNKED_OVERHEAD_MAX;
+}
+
+/* Unlike the original decoder of PicoHTTPParser, the lines must end with CRLF:
+ * a bare LF, a bare CR or several CR are errors. Being lenient here allows
+ * request smuggling when another HTTP implementation (e.g. a proxy) frames the
+ * message in a different way (RFC 9112 section 7.1). */
+ssize_t http_decode_chunked(http_chunked_decoder_t *decoder, char *buf, size_t *_bufsz)
 {
     size_t dst = 0, src = 0, bufsz = *_bufsz;
     ssize_t ret = -2; /* incomplete */
@@ -657,30 +671,54 @@ ssize_t http_decode_chunked(struct http_chunked_decoder *decoder, char *buf, siz
                 if (src == bufsz)
                     goto Exit;
                 if ((v = decode_hex(buf[src])) == -1) {
-                    if (decoder->_hex_count == 0) {
-                        ret = -1;
-                        goto Exit;
-                    }
+                    if (decoder->_hex_count == 0)
+                        goto Error;
                     break;
                 }
-                if (decoder->_hex_count == sizeof(size_t) * 2) {
-                    ret = -1;
-                    goto Exit;
-                }
+                if (decoder->_hex_count == sizeof(size_t) * 2)
+                    goto Error;
                 decoder->bytes_left_in_chunk = decoder->bytes_left_in_chunk * 16 + v;
                 ++decoder->_hex_count;
             }
             decoder->_hex_count = 0;
+            decoder->_state = CHUNKED_IN_CHUNK_SIZE_BWS;
+            break;
+        case CHUNKED_IN_CHUNK_SIZE_BWS:
+            /* The chunk size can only be followed by BWS and then by a chunk
+             * extension, which starts with a semicolon, or by CRLF (RFC 9112
+             * section 7.1.1): "5 junk" is not a chunk size. */
+            for (;; ++src) {
+                if (src == bufsz)
+                    goto Exit;
+                if ((buf[src] != ' ') && (buf[src] != '\011'))
+                    break;
+                if (!chunked_overhead(decoder))
+                    goto Error;
+            }
+            if ((buf[src] != ';') && (buf[src] != '\015'))
+                goto Error;
             decoder->_state = CHUNKED_IN_CHUNK_EXT;
-        /* fallthru */
+            break;
         case CHUNKED_IN_CHUNK_EXT:
             /* RFC 7230 A.2 "Line folding in chunk extensions is disallowed" */
             for (;; ++src) {
                 if (src == bufsz)
                     goto Exit;
-                if (buf[src] == '\012')
+                if (buf[src] == '\015')
                     break;
+                if (chunked_is_ctl(buf[src]))
+                    goto Error;
+                if (!chunked_overhead(decoder))
+                    goto Error;
             }
+            ++src;
+            decoder->_state = CHUNKED_IN_CHUNK_EXT_LF;
+            break;
+        case CHUNKED_IN_CHUNK_EXT_LF:
+            if (src == bufsz)
+                goto Exit;
+            if (buf[src] != '\012')
+                goto Error;
             ++src;
             if (decoder->bytes_left_in_chunk == 0) {
                 if (decoder->consume_trailer) {
@@ -691,7 +729,7 @@ ssize_t http_decode_chunked(struct http_chunked_decoder *decoder, char *buf, siz
                 }
             }
             decoder->_state = CHUNKED_IN_CHUNK_DATA;
-        /* fallthru */
+            break;
         case CHUNKED_IN_CHUNK_DATA: {
             size_t avail = bufsz - src;
             if (avail < decoder->bytes_left_in_chunk) {
@@ -707,59 +745,77 @@ ssize_t http_decode_chunked(struct http_chunked_decoder *decoder, char *buf, siz
             src += decoder->bytes_left_in_chunk;
             dst += decoder->bytes_left_in_chunk;
             decoder->bytes_left_in_chunk = 0;
-            decoder->_state = CHUNKED_IN_CHUNK_CRLF;
-        }
-        /* fallthru */
-        case CHUNKED_IN_CHUNK_CRLF:
-            for (;; ++src) {
-                if (src == bufsz)
-                    goto Exit;
-                if (buf[src] != '\015')
-                    break;
-            }
-            if (buf[src] != '\012') {
-                ret = -1;
+            decoder->_state = CHUNKED_IN_CHUNK_DATA_CR;
+        }   break;
+        case CHUNKED_IN_CHUNK_DATA_CR:
+            if (src == bufsz)
                 goto Exit;
-            }
+            if (buf[src] != '\015')
+                goto Error;
+            ++src;
+            decoder->_state = CHUNKED_IN_CHUNK_DATA_LF;
+            break;
+        case CHUNKED_IN_CHUNK_DATA_LF:
+            if (src == bufsz)
+                goto Exit;
+            if (buf[src] != '\012')
+                goto Error;
             ++src;
             decoder->_state = CHUNKED_IN_CHUNK_SIZE;
             break;
         case CHUNKED_IN_TRAILERS_LINE_HEAD:
-            for (;; ++src) {
-                if (src == bufsz)
-                    goto Exit;
-                if (buf[src] != '\015')
-                    break;
+            if (src == bufsz)
+                goto Exit;
+            if (buf[src] == '\015') {
+                ++src;
+                decoder->_state = CHUNKED_IN_TRAILERS_LINE_HEAD_LF;
+            } else {
+                decoder->_state = CHUNKED_IN_TRAILERS_LINE_MIDDLE;
             }
-            if (buf[src++] == '\012')
-                goto Complete;
-            decoder->_state = CHUNKED_IN_TRAILERS_LINE_MIDDLE;
-        /* fallthru */
+            break;
+        case CHUNKED_IN_TRAILERS_LINE_HEAD_LF:
+            if (src == bufsz)
+                goto Exit;
+            if (buf[src] != '\012')
+                goto Error;
+            ++src;
+            goto Complete;
         case CHUNKED_IN_TRAILERS_LINE_MIDDLE:
             for (;; ++src) {
                 if (src == bufsz)
                     goto Exit;
-                if (buf[src] == '\012')
+                if (buf[src] == '\015')
                     break;
+                if (chunked_is_ctl(buf[src]))
+                    goto Error;
+                if (!chunked_overhead(decoder))
+                    goto Error;
             }
+            ++src;
+            decoder->_state = CHUNKED_IN_TRAILERS_LINE_MIDDLE_LF;
+            break;
+        case CHUNKED_IN_TRAILERS_LINE_MIDDLE_LF:
+            if (src == bufsz)
+                goto Exit;
+            if (buf[src] != '\012')
+                goto Error;
             ++src;
             decoder->_state = CHUNKED_IN_TRAILERS_LINE_HEAD;
             break;
         default:
             assert(!"decoder is corrupt");
+            goto Error;
         }
     }
 
 Complete:
     ret = bufsz - src;
+    goto Exit;
+Error:
+    ret = -1;
 Exit:
     if (dst != src)
         memmove(buf + dst, buf + src, bufsz - src);
     *_bufsz = dst;
     return ret;
-}
-
-int http_decode_chunked_is_in_data(struct http_chunked_decoder *decoder)
-{
-    return decoder->_state == CHUNKED_IN_CHUNK_DATA;
 }
