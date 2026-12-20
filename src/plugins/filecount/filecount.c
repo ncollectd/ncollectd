@@ -24,23 +24,13 @@
 #define FC_HIDDEN 2
 #define FC_REGULAR 4
 
+/* File that is being evaluated by the expression. */
 typedef struct {
-    expr_value_t links;
-    expr_value_t type;
-    expr_value_t mode;
-    expr_value_t path;
-    expr_value_t name;
-    expr_value_t inode;
-    expr_value_t size;
-    expr_value_t uid;
-    expr_value_t gid;
-    expr_value_t atime;
-    expr_value_t mtime;
-    expr_value_t ctime;
-    expr_value_t now;
-    expr_value_t minor;
-    expr_value_t major;
-} stat_values_t;
+    const char *path;
+    const char *name;
+    const struct stat *st;
+    double now;
+} fc_file_t;
 
 typedef struct {
     char *path;
@@ -65,9 +55,8 @@ typedef struct {
     int64_t mtime;
     int64_t size;
 
-    stat_values_t stat_values;
-    expr_symtab_t *symtab;
-    expr_node_t *expr;
+    fc_file_t file;
+    expr_t *expr;
 
     /* Helper for the recursive functions */
     double tnow;
@@ -76,6 +65,118 @@ typedef struct {
 
 static fc_directory_conf_t **directories;
 static size_t directories_num;
+
+enum {
+    FC_FILE_LINKS,
+    FC_FILE_TYPE,
+    FC_FILE_MODE,
+    FC_FILE_PATH,
+    FC_FILE_NAME,
+    FC_FILE_INODE,
+    FC_FILE_SIZE,
+    FC_FILE_UID,
+    FC_FILE_GID,
+    FC_FILE_ATIME,
+    FC_FILE_MTIME,
+    FC_FILE_CTIME,
+    FC_FILE_NOW,
+    FC_FILE_MINOR,
+    FC_FILE_MAJOR,
+};
+
+static const char *fc_file_type(mode_t mode)
+{
+    switch (mode & S_IFMT) {
+    case S_IFBLK:
+        return "b";
+    case S_IFCHR:
+        return "c";
+    case S_IFDIR:
+        return "d";
+    case S_IFIFO:
+        return "p";
+    case S_IFLNK:
+        return "l";
+    case S_IFREG:
+        return "f";
+    case S_IFSOCK:
+        return "s";
+    default:
+        break;
+    }
+
+    return "?";
+}
+
+static expr_value_t fc_file_get(void *obj, int magic)
+{
+    fc_file_t *file = obj;
+
+    switch (magic) {
+    case FC_FILE_LINKS:
+        return expr_unsigned(file->st->st_nlink);
+    case FC_FILE_TYPE:
+        return expr_string(fc_file_type(file->st->st_mode));
+    case FC_FILE_MODE:
+        return expr_integer(file->st->st_mode & 07777);
+    case FC_FILE_PATH:
+        return expr_string(file->path);
+    case FC_FILE_NAME:
+        return expr_string(file->name);
+    case FC_FILE_INODE:
+        return expr_unsigned(file->st->st_ino);
+    case FC_FILE_SIZE:
+        return expr_integer(file->st->st_size);
+    case FC_FILE_UID:
+        return expr_unsigned(file->st->st_uid);
+    case FC_FILE_GID:
+        return expr_unsigned(file->st->st_gid);
+#ifdef KERNEL_DARWIN
+    case FC_FILE_ATIME:
+        return expr_number(TIMESPEC_TO_DOUBLE(&file->st->st_atimespec));
+    case FC_FILE_MTIME:
+        return expr_number(TIMESPEC_TO_DOUBLE(&file->st->st_mtimespec));
+    case FC_FILE_CTIME:
+        return expr_number(TIMESPEC_TO_DOUBLE(&file->st->st_ctimespec));
+#else
+    case FC_FILE_ATIME:
+        return expr_number(TIMESPEC_TO_DOUBLE(&file->st->st_atim));
+    case FC_FILE_MTIME:
+        return expr_number(TIMESPEC_TO_DOUBLE(&file->st->st_mtim));
+    case FC_FILE_CTIME:
+        return expr_number(TIMESPEC_TO_DOUBLE(&file->st->st_ctim));
+#endif
+    case FC_FILE_NOW:
+        return expr_number(file->now);
+    case FC_FILE_MINOR:
+        return expr_unsigned(minor(file->st->st_dev));
+    case FC_FILE_MAJOR:
+        return expr_unsigned(major(file->st->st_dev));
+    default:
+        break;
+    }
+
+    return expr_undefined();
+}
+
+static const expr_prop_t fc_file_props[] = {
+    EXPR_GETTER_NUMBER("links", fc_file_get, FC_FILE_LINKS),
+    EXPR_GETTER_STRING("type",  fc_file_get, FC_FILE_TYPE),
+    EXPR_GETTER_NUMBER("mode",  fc_file_get, FC_FILE_MODE),
+    EXPR_GETTER_STRING("path",  fc_file_get, FC_FILE_PATH),
+    EXPR_GETTER_STRING("name",  fc_file_get, FC_FILE_NAME),
+    EXPR_GETTER_NUMBER("inode", fc_file_get, FC_FILE_INODE),
+    EXPR_GETTER_NUMBER("size",  fc_file_get, FC_FILE_SIZE),
+    EXPR_GETTER_NUMBER("uid",   fc_file_get, FC_FILE_UID),
+    EXPR_GETTER_NUMBER("gid",   fc_file_get, FC_FILE_GID),
+    EXPR_GETTER_NUMBER("atime", fc_file_get, FC_FILE_ATIME),
+    EXPR_GETTER_NUMBER("mtime", fc_file_get, FC_FILE_MTIME),
+    EXPR_GETTER_NUMBER("ctime", fc_file_get, FC_FILE_CTIME),
+    EXPR_GETTER_NUMBER("now",   fc_file_get, FC_FILE_NOW),
+    EXPR_GETTER_NUMBER("minor", fc_file_get, FC_FILE_MINOR),
+    EXPR_GETTER_NUMBER("major", fc_file_get, FC_FILE_MAJOR),
+};
+static const expr_class_t fc_file_class = EXPR_CLASS("file", fc_file_props);
 
 static void fc_free_dir(fc_directory_conf_t *dir)
 {
@@ -88,8 +189,7 @@ static void fc_free_dir(fc_directory_conf_t *dir)
 
     label_set_reset(&dir->labels);
 
-    expr_symtab_free(dir->symtab);
-    expr_node_free(dir->expr);
+    expr_free(dir->expr);
 
     free(dir);
 }
@@ -142,58 +242,11 @@ static int fc_read_dir_callback(__attribute__((unused)) int dirfd, const char *d
     }
 
     if (dir->expr != NULL) {
-        switch (statbuf.st_mode & S_IFMT) {
-        case S_IFBLK:
-            dir->stat_values.type.string = "b";
-            break;
-        case S_IFCHR:
-            dir->stat_values.type.string = "c";
-            break;
-        case S_IFDIR:
-            dir->stat_values.type.string = "d";
-            break;
-        case S_IFIFO:
-            dir->stat_values.type.string = "p";
-            break;
-        case S_IFLNK:
-            dir->stat_values.type.string = "l";
-            break;
-        case S_IFREG:
-            dir->stat_values.type.string = "f";
-            break;
-        case S_IFSOCK:
-            dir->stat_values.type.string = "s";
-            break;
-        default:
-            dir->stat_values.type.string = "?";
-            break;
-        }
-
-        dir->stat_values.path.string = abs_path;
-        dir->stat_values.name.string = discard_const(filename);
-        dir->stat_values.links.number = statbuf.st_nlink;
-        dir->stat_values.mode.number = statbuf.st_mode & 07777;
-        dir->stat_values.inode.number = statbuf.st_ino;
-        dir->stat_values.size.number = statbuf.st_size;
-        dir->stat_values.uid.number = statbuf.st_uid;
-        dir->stat_values.gid.number = statbuf.st_gid;
-
-#ifdef KERNEL_DARWIN
-        dir->stat_values.atime.number = TIMESPEC_TO_DOUBLE(&statbuf.st_atimespec);
-        dir->stat_values.mtime.number = TIMESPEC_TO_DOUBLE(&statbuf.st_mtimespec);
-        dir->stat_values.ctime.number = TIMESPEC_TO_DOUBLE(&statbuf.st_ctimespec);
-#else
-        dir->stat_values.atime.number = TIMESPEC_TO_DOUBLE(&statbuf.st_atim);
-        dir->stat_values.mtime.number = TIMESPEC_TO_DOUBLE(&statbuf.st_mtim);
-        dir->stat_values.ctime.number = TIMESPEC_TO_DOUBLE(&statbuf.st_ctim);
-#endif
-
-        dir->stat_values.now.number = dir->tnow;
-        dir->stat_values.minor.number =  minor(statbuf.st_dev);
-        dir->stat_values.major.number =  major(statbuf.st_dev);
-
-        expr_value_t *value = expr_eval(dir->expr);
-        bool match = expr_value_to_bool(value);
+        dir->file = (fc_file_t){
+            .path = abs_path, .name = filename, .st = &statbuf, .now = dir->tnow
+        };
+        bool match = expr_value_to_bool(expr_eval(dir->expr));
+        dir->file = (fc_file_t){0};
         if (!match)
             return 0;
     }
@@ -324,49 +377,31 @@ static int fc_config_add_expr(fc_directory_conf_t *dir, config_item_t *ci)
         return -1;
     }
 
+    expr_ctx_t *ctx = expr_ctx_alloc();
+    if (ctx == NULL) {
+        PLUGIN_ERROR("expr_ctx_alloc failed.");
+        return -1;
+    }
+
+    int status = expr_set_global(ctx, &fc_file_class, &dir->file);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to define the variables of the expression.");
+        expr_ctx_free(ctx);
+        return -1;
+    }
+
+    char errbuf[256];
+    expr_t *expr = expr_compile(ctx, ci->values[0].value.string, errbuf, sizeof(errbuf));
+    expr_ctx_free(ctx);
+    if (expr == NULL) {
+        PLUGIN_ERROR("Invalid expression '%s' in %s:%d: %s.", ci->values[0].value.string,
+                     cf_get_file(ci), cf_get_lineno(ci), errbuf);
+        return -1;
+    }
+
     /* Release the expression of a previous 'expr' option. */
-    expr_node_free(dir->expr);
-    dir->expr = NULL;
-    expr_symtab_free(dir->symtab);
-
-    dir->symtab = expr_symtab_alloc();
-    if (dir->symtab == NULL)
-        return -1;
-
-    dir->stat_values.links.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "links", &dir->stat_values.links);
-    dir->stat_values.type.type = EXPR_VALUE_STRING;
-    expr_symtab_append_name_value(dir->symtab, "type", &dir->stat_values.type);
-    dir->stat_values.mode.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "mode", &dir->stat_values.mode);
-    dir->stat_values.path.type = EXPR_VALUE_STRING;
-    expr_symtab_append_name_value(dir->symtab, "path", &dir->stat_values.path);
-    dir->stat_values.name.type = EXPR_VALUE_STRING;
-    expr_symtab_append_name_value(dir->symtab, "name", &dir->stat_values.name);
-    dir->stat_values.inode.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "inode", &dir->stat_values.inode);
-    dir->stat_values.size.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "size", &dir->stat_values.size);
-    dir->stat_values.uid.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "uid", &dir->stat_values.uid);
-    dir->stat_values.gid.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "gid", &dir->stat_values.gid);
-    dir->stat_values.atime.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "atime", &dir->stat_values.atime);
-    dir->stat_values.mtime.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "mtime", &dir->stat_values.mtime);
-    dir->stat_values.ctime.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "ctime", &dir->stat_values.ctime);
-    dir->stat_values.now.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "now", &dir->stat_values.now);
-    dir->stat_values.minor.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "minor", &dir->stat_values.minor);
-    dir->stat_values.major.type = EXPR_VALUE_NUMBER;
-    expr_symtab_append_name_value(dir->symtab, "major", &dir->stat_values.major);
-
-    dir->expr = expr_parse(ci->values[0].value.string, dir->symtab);
-    if (dir->expr == NULL)
-        return -1;
+    expr_free(dir->expr);
+    dir->expr = expr;
 
     return 0;
 }

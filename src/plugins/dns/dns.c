@@ -33,14 +33,6 @@
 #define MAX_IP6_RR  (16*sizeof(".x.x") + sizeof(".IP6.ARPA") + 1)
 #endif
 
-#ifdef HAVE_INET_PTON
- #define ACCEPTED_RETVAL4 1
- #define ACCEPTED_RETVAL6 1
-#else
- #define ACCEPTED_RETVAL4 32
- #define ACCEPTED_RETVAL6 128
-#endif
-
 enum {
     FAM_DNS_QUERY_TIME_SECONDS,
     FAM_DNS_QUERY_SUCCESS,
@@ -71,7 +63,6 @@ struct dns_ctx_s;
 typedef struct dns_ctx_s dns_ctx_t;
 
 struct nv {
-//    const char *name;
     char *name;
     int value;
 };
@@ -136,17 +127,6 @@ typedef struct {
             char *regex;
             char *replacement;
         } naptr;
-        struct {
-            uint8_t algorithm;
-            uint8_t type;
-            char *fingerprint;
-        } sshfp;
-        struct {
-            uint16_t flags;
-            uint8_t protocol;
-            uint8_t algorithm;
-            char *public_key;
-        } dnskey;
     };
 } dns_rr_t;
 
@@ -158,8 +138,9 @@ typedef struct {
 
 typedef struct {
     cdtime_t query_time;
+    bool has_message; /* false if only the result of the query is known */
     uint16_t id;
-    uint8_t rcode;
+    uint16_t rcode;
     uint8_t opcode;
     struct {
         uint8_t qr;
@@ -167,6 +148,8 @@ typedef struct {
         uint8_t tc;
         uint8_t rd;
         uint8_t ra;
+        uint8_t ad;
+        uint8_t cd;
     } flags;
     size_t question_qd_len;
     dns_qd_t *question_qd;
@@ -179,11 +162,6 @@ typedef struct {
 } dns_response_t;
 
 typedef struct {
-    size_t num;
-    char **domains;
-} dns_domains_t;
-
-typedef struct {
     char *query;
     cdtime_t start;
     dns_ctx_t *ctx;
@@ -192,8 +170,7 @@ typedef struct {
     label_set_t labels;
 
     dns_response_t response;
-    expr_symtab_t *symtab;
-    expr_node_t *ast;
+    expr_t *expr;
 } dns_query_t;
 
 struct dns_ctx_s {
@@ -203,20 +180,10 @@ struct dns_ctx_s {
     size_t queries_num;
 
     strbuf_t servers;
-    dns_domains_t domains;
 
-    int udp_port;
-    int tcp_port;
-
-    cdtime_t timeout;
-    int tries;
-    int ndots;
-
-    int flags;
     label_set_t labels;
     plugin_filter_t *filter;
 
-    ares_channel *channelptr;
     int optmask;
     struct ares_options options;
 
@@ -289,24 +256,13 @@ enum {
     C_NONE  = 254,
     C_ANY   = 255,
 };
-#if 0
+
 enum {
-    NOERROR      = 0,
-    FORMERR      = 1,
-    SERVFAIL     = 2,
-    NXDOMAIN     = 3,
-    NOTIMP       = 4,
-    REFUSED      = 5,
-    YXDOMAIN     = 6,
-    YXRRSET      = 7,
-    NXRRSET      = 8,
-    NOTAUTH      = 9,
-    NOTZONE      = 10,
-    TSIG_BADSIG  = 16,
-    TSIG_BADKEY  = 17,
-    TSIG_BADTIME = 18,
+    RC_NOERROR  = 0,
+    RC_SERVFAIL = 2,
+    RC_NXDOMAIN = 3,
 };
-#endif
+
 static const struct nv dns_types[] = {
     { "A",        T_A        },
     { "NS",       T_NS       },
@@ -361,56 +317,6 @@ static const struct nv dns_classes[] = {
 };
 static size_t dns_classes_size = STATIC_ARRAY_SIZE(dns_classes);
 
-#if 0
-static char *dns_opcodes[] = {
-    "QUERY",
-    "IQUERY",
-    "STATUS",
-    "(reserved)",
-    "NOTIFY",
-    "UPDATE",
-    "(unknown)",
-    "(unknown)",
-    "(unknown)",
-    "UPDATEA",
-    "UPDATED",
-    "UPDATEDA",
-    "UPDATEM",
-    "UPDATEMA",
-    "ZONEINIT",
-    "ZONEREF"
-};
-static size_t dns_opcodes_size = STATIC_ARRAY_SIZE(dns_opcodes);
-
-static char *dns_rcodes[] = {
-    "NOERROR",
-    "FORMERR",
-    "SERVFAIL",
-    "NXDOMAIN",
-    "NOTIMP",
-    "REFUSED",
-    "YXDOMAIN",
-    "YXRRSET",
-    "NXRRSET",
-    "NOTAUTH",
-    "NOTZONE",
-    "DSOTYPENI",
-    "(unknown)",
-    "(unknown)",
-    "(unknown)",
-    "(unknown)",
-    "BADSIG",
-    "BADKEY",
-    "BADTIME",
-    "BADMODE",
-    "BADNAME",
-    "BADALG",
-    "BADTRUNC",
-    "BADCOOKIE",
-};
-static size_t dns_rcodes_size = STATIC_ARRAY_SIZE(dns_rcodes);
-#endif
-
 static const struct nv dns_constants[] = {
     { "A",           T_A        },
     { "NS",          T_NS       },
@@ -441,22 +347,37 @@ static const struct nv dns_constants[] = {
     { "GPOS",        T_GPOS     },
     { "AAAA",        T_AAAA     },
     { "LOC",         T_LOC      },
+    { "NXT",         T_NXT      },
+    { "EID",         T_EID      },
+    { "NIMLOC",      T_NIMLOC   },
     { "SRV",         T_SRV      },
+    { "ATMA",        T_ATMA     },
     { "AXFR",        T_AXFR     },
     { "MAILB",       T_MAILB    },
     { "MAILA",       T_MAILA    },
     { "NAPTR",       T_NAPTR    },
+    { "KX",          T_KX       },
+    { "CERT",        T_CERT     },
+    { "A6",          T_A6       },
+    { "DNAME",       T_DNAME    },
+    { "SINK",        T_SINK     },
+    { "OPT",         T_OPT      },
+    { "APL",         T_APL      },
     { "DS",          T_DS       },
     { "SSHFP",       T_SSHFP    },
     { "RRSIG",       T_RRSIG    },
     { "NSEC",        T_NSEC     },
     { "DNSKEY",      T_DNSKEY   },
+    { "TKEY",        T_TKEY     },
+    { "TSIG",        T_TSIG     },
+    { "IXFR",        T_IXFR     },
     { "CAA",         T_CAA      },
     { "URI",         T_URI      },
     { "ANY",         T_ANY      },
     { "IN",          C_IN       },
     { "CHAOS",       C_CHAOS    },
     { "HS",          C_HS       },
+    { "NONE",        C_NONE     },
     { "QUERY",       0          },
     { "IQUERY",      1          },
     { "STATUS",      2          },
@@ -481,6 +402,7 @@ static const struct nv dns_constants[] = {
     { "NOTAUTH",     9          },
     { "NOTZONE",    10          },
     { "DSOTYPENI",  11          },
+    { "BADVERS",    16          },
     { "BADSIG",     16          },
     { "BADKEY",     17          },
     { "BADTIME",    18          },
@@ -570,25 +492,10 @@ static void dns_rr_reset(dns_rr_t *rr)
         break;
     case T_DS:
     case T_SSHFP:
-#if 0
-        struct {
-            uint8_t algorithm;
-            uint8_t type;
-            char *fingerprint;
-        } sshfp;
-#endif
     case T_RRSIG:
     case T_NSEC:
         break;
     case T_DNSKEY:
-#if 0
-        struct {
-            uint16_t flags;
-            uint8_t protocol;
-            uint8_t algorithm;
-            char *public_key;
-        } dnskey;
-#endif
         break;
     default:
         break;
@@ -631,379 +538,429 @@ static void dns_response_reset(dns_response_t *response)
 
     memset(response, 0, sizeof(*response));
 }
-#if 0
-static char *dns_type_name(int type)
+
+enum {
+    DNS_RR_NAME,
+    DNS_RR_TYPE,
+    DNS_RR_CLASS,
+    DNS_RR_TTL,
+    DNS_NAME_NAME,
+    DNS_HINFO_HARDWARE,
+    DNS_HINFO_OS,
+    DNS_MINFO_MAILBOX,
+    DNS_MINFO_ERROR_MAILBOX,
+    DNS_MX_PRIORITY,
+    DNS_MX_MAILSERVER,
+    DNS_SOA_MASTER,
+    DNS_SOA_RESPONSIBLE,
+    DNS_SOA_SERIAL,
+    DNS_SOA_REFRESH_INTERVAL,
+    DNS_SOA_RETRY_INTERVAL,
+    DNS_SOA_EXPIRE,
+    DNS_SOA_NEGATIVE_CACHING_TTL,
+    DNS_TXT_DATA,
+    DNS_CAA_FLAGS,
+    DNS_CAA_TAG,
+    DNS_CAA_VALUE,
+    DNS_A_ADDRESS,
+    DNS_SRV_PRIORITY,
+    DNS_SRV_WEIGHT,
+    DNS_SRV_PORT,
+    DNS_SRV_TARGET,
+    DNS_URI_PRIORITY,
+    DNS_URI_WEIGHT,
+    DNS_URI_TARGET,
+    DNS_NAPTR_ORDER,
+    DNS_NAPTR_PREFERENCE,
+    DNS_NAPTR_FLAGS,
+    DNS_NAPTR_SERVICE,
+    DNS_NAPTR_REGEX,
+    DNS_NAPTR_REPLACEMENT,
+};
+
+static expr_value_t dns_expr_rr_get(void *obj, int magic)
 {
-    for (size_t i = 0; i < dns_types_size; i++) {
-        if (dns_types[i].value == type)
-            return dns_types[i].name;
+    dns_rr_t *rr = obj;
+
+    switch (magic) {
+    case DNS_RR_NAME:
+        return expr_string(rr->host);
+    case DNS_RR_TYPE:
+        return expr_integer(rr->type);
+    case DNS_RR_CLASS:
+        return expr_integer(rr->class);
+    case DNS_RR_TTL:
+        return expr_integer(rr->ttl);
+    case DNS_NAME_NAME:
+        return expr_string(rr->cname.name);
+    case DNS_HINFO_HARDWARE:
+        return expr_string(rr->hinfo.hardware);
+    case DNS_HINFO_OS:
+        return expr_string(rr->hinfo.os);
+    case DNS_MINFO_MAILBOX:
+        return expr_string(rr->minfo.mailbox);
+    case DNS_MINFO_ERROR_MAILBOX:
+        return expr_string(rr->minfo.error_mailbox);
+    case DNS_MX_PRIORITY:
+        return expr_integer(rr->mx.priority);
+    case DNS_MX_MAILSERVER:
+        return expr_string(rr->mx.mailserver);
+    case DNS_SOA_MASTER:
+        return expr_string(rr->soa.master);
+    case DNS_SOA_RESPONSIBLE:
+        return expr_string(rr->soa.responsible);
+    case DNS_SOA_SERIAL:
+        return expr_integer(rr->soa.serial);
+    case DNS_SOA_REFRESH_INTERVAL:
+        return expr_integer(rr->soa.refresh_interval);
+    case DNS_SOA_RETRY_INTERVAL:
+        return expr_integer(rr->soa.retry_interval);
+    case DNS_SOA_EXPIRE:
+        return expr_integer(rr->soa.expire_interval);
+    case DNS_SOA_NEGATIVE_CACHING_TTL:
+        return expr_integer(rr->soa.negative_caching_ttl);
+    case DNS_TXT_DATA:
+        return expr_string(rr->txt.data);
+    case DNS_CAA_FLAGS:
+        return expr_integer(rr->caa.flags);
+    case DNS_CAA_TAG:
+        return expr_string(rr->caa.flag);
+    case DNS_CAA_VALUE:
+        return expr_string(rr->caa.value);
+    case DNS_A_ADDRESS:
+        return expr_string(rr->a.address);
+    case DNS_SRV_PRIORITY:
+        return expr_integer(rr->srv.priority);
+    case DNS_SRV_WEIGHT:
+        return expr_integer(rr->srv.weight);
+    case DNS_SRV_PORT:
+        return expr_integer(rr->srv.port);
+    case DNS_SRV_TARGET:
+        return expr_string(rr->srv.target);
+    case DNS_URI_PRIORITY:
+        return expr_integer(rr->uri.priority);
+    case DNS_URI_WEIGHT:
+        return expr_integer(rr->uri.weight);
+    case DNS_URI_TARGET:
+        return expr_string(rr->uri.target);
+    case DNS_NAPTR_ORDER:
+        return expr_integer(rr->naptr.order);
+    case DNS_NAPTR_PREFERENCE:
+        return expr_integer(rr->naptr.preference);
+    case DNS_NAPTR_FLAGS:
+        return expr_string(rr->naptr.flags);
+    case DNS_NAPTR_SERVICE:
+        return expr_string(rr->naptr.service);
+    case DNS_NAPTR_REGEX:
+        return expr_string(rr->naptr.regex);
+    case DNS_NAPTR_REPLACEMENT:
+        return expr_string(rr->naptr.replacement);
+    default:
+        break;
     }
 
-    return "(unknown)";
+    return expr_undefined();
 }
 
-static char *dns_class_name(int class)
+/* Properties of the data of each type of record. */
+static const expr_prop_t dns_expr_name_props[] = {
+    EXPR_GETTER_STRING("name", dns_expr_rr_get, DNS_NAME_NAME),
+};
+static const expr_class_t dns_expr_name_class = EXPR_CLASS("name", dns_expr_name_props);
+
+static const expr_prop_t dns_expr_hinfo_props[] = {
+    EXPR_GETTER_STRING("hardware", dns_expr_rr_get, DNS_HINFO_HARDWARE),
+    EXPR_GETTER_STRING("os",       dns_expr_rr_get, DNS_HINFO_OS),
+};
+static const expr_class_t dns_expr_hinfo_class = EXPR_CLASS("hinfo", dns_expr_hinfo_props);
+
+static const expr_prop_t dns_expr_minfo_props[] = {
+    EXPR_GETTER_STRING("mailbox",       dns_expr_rr_get, DNS_MINFO_MAILBOX),
+    EXPR_GETTER_STRING("error_mailbox", dns_expr_rr_get, DNS_MINFO_ERROR_MAILBOX),
+};
+static const expr_class_t dns_expr_minfo_class = EXPR_CLASS("minfo", dns_expr_minfo_props);
+
+static const expr_prop_t dns_expr_mx_props[] = {
+    EXPR_GETTER_NUMBER("priority",   dns_expr_rr_get, DNS_MX_PRIORITY),
+    EXPR_GETTER_STRING("mailserver", dns_expr_rr_get, DNS_MX_MAILSERVER),
+};
+static const expr_class_t dns_expr_mx_class = EXPR_CLASS("mx", dns_expr_mx_props);
+
+static const expr_prop_t dns_expr_soa_props[] = {
+    EXPR_GETTER_STRING("master",               dns_expr_rr_get, DNS_SOA_MASTER),
+    EXPR_GETTER_STRING("responsible",          dns_expr_rr_get, DNS_SOA_RESPONSIBLE),
+    EXPR_GETTER_NUMBER("serial",               dns_expr_rr_get, DNS_SOA_SERIAL),
+    EXPR_GETTER_NUMBER("refresh_interval",     dns_expr_rr_get, DNS_SOA_REFRESH_INTERVAL),
+    EXPR_GETTER_NUMBER("retry_interval",       dns_expr_rr_get, DNS_SOA_RETRY_INTERVAL),
+    EXPR_GETTER_NUMBER("expire",               dns_expr_rr_get, DNS_SOA_EXPIRE),
+    EXPR_GETTER_NUMBER("negative_caching_ttl", dns_expr_rr_get, DNS_SOA_NEGATIVE_CACHING_TTL),
+};
+static const expr_class_t dns_expr_soa_class = EXPR_CLASS("soa", dns_expr_soa_props);
+
+static const expr_prop_t dns_expr_txt_props[] = {
+    EXPR_GETTER_STRING("data", dns_expr_rr_get, DNS_TXT_DATA),
+};
+static const expr_class_t dns_expr_txt_class = EXPR_CLASS("txt", dns_expr_txt_props);
+
+static const expr_prop_t dns_expr_caa_props[] = {
+    EXPR_GETTER_NUMBER("flags", dns_expr_rr_get, DNS_CAA_FLAGS),
+    EXPR_GETTER_STRING("tag",   dns_expr_rr_get, DNS_CAA_TAG),
+    EXPR_GETTER_STRING("value", dns_expr_rr_get, DNS_CAA_VALUE),
+};
+static const expr_class_t dns_expr_caa_class = EXPR_CLASS("caa", dns_expr_caa_props);
+
+static const expr_prop_t dns_expr_a_props[] = {
+    EXPR_GETTER_STRING("address", dns_expr_rr_get, DNS_A_ADDRESS),
+};
+static const expr_class_t dns_expr_a_class = EXPR_CLASS("a", dns_expr_a_props);
+
+static const expr_prop_t dns_expr_srv_props[] = {
+    EXPR_GETTER_NUMBER("priority", dns_expr_rr_get, DNS_SRV_PRIORITY),
+    EXPR_GETTER_NUMBER("weight",   dns_expr_rr_get, DNS_SRV_WEIGHT),
+    EXPR_GETTER_NUMBER("port",     dns_expr_rr_get, DNS_SRV_PORT),
+    EXPR_GETTER_STRING("target",   dns_expr_rr_get, DNS_SRV_TARGET),
+};
+static const expr_class_t dns_expr_srv_class = EXPR_CLASS("srv", dns_expr_srv_props);
+
+static const expr_prop_t dns_expr_uri_props[] = {
+    EXPR_GETTER_NUMBER("priority", dns_expr_rr_get, DNS_URI_PRIORITY),
+    EXPR_GETTER_NUMBER("weight",   dns_expr_rr_get, DNS_URI_WEIGHT),
+    EXPR_GETTER_STRING("target",   dns_expr_rr_get, DNS_URI_TARGET),
+};
+static const expr_class_t dns_expr_uri_class = EXPR_CLASS("uri", dns_expr_uri_props);
+
+static const expr_prop_t dns_expr_naptr_props[] = {
+    EXPR_GETTER_NUMBER("order",       dns_expr_rr_get, DNS_NAPTR_ORDER),
+    EXPR_GETTER_NUMBER("preference",  dns_expr_rr_get, DNS_NAPTR_PREFERENCE),
+    EXPR_GETTER_STRING("flags",       dns_expr_rr_get, DNS_NAPTR_FLAGS),
+    EXPR_GETTER_STRING("service",     dns_expr_rr_get, DNS_NAPTR_SERVICE),
+    EXPR_GETTER_STRING("regex",       dns_expr_rr_get, DNS_NAPTR_REGEX),
+    EXPR_GETTER_STRING("replacement", dns_expr_rr_get, DNS_NAPTR_REPLACEMENT),
+};
+static const expr_class_t dns_expr_naptr_class = EXPR_CLASS("naptr", dns_expr_naptr_props);
+
+/* The magic number is the type of the record. The data is undefined if
+ * the record is of another type. */
+static expr_value_t dns_expr_rr_get_data(void *obj, int magic)
 {
-    for (size_t i = 0; i < dns_classes_size; i++) {
-        if (dns_classes[i].value == class)
-            return dns_classes[i].name;
+    dns_rr_t *rr = obj;
+
+    if (rr->type != magic)
+        return expr_undefined();
+
+    switch (magic) {
+    case T_CNAME:
+    case T_MB:
+    case T_MD:
+    case T_MF:
+    case T_MG:
+    case T_MR:
+    case T_NS:
+    case T_PTR:
+        return expr_object(&dns_expr_name_class, rr);
+    case T_HINFO:
+        return expr_object(&dns_expr_hinfo_class, rr);
+    case T_MINFO:
+        return expr_object(&dns_expr_minfo_class, rr);
+    case T_MX:
+        return expr_object(&dns_expr_mx_class, rr);
+    case T_SOA:
+        return expr_object(&dns_expr_soa_class, rr);
+    case T_TXT:
+        return expr_object(&dns_expr_txt_class, rr);
+    case T_CAA:
+        return expr_object(&dns_expr_caa_class, rr);
+    case T_A:
+    case T_AAAA:
+        return expr_object(&dns_expr_a_class, rr);
+    case T_SRV:
+        return expr_object(&dns_expr_srv_class, rr);
+    case T_URI:
+        return expr_object(&dns_expr_uri_class, rr);
+    case T_NAPTR:
+        return expr_object(&dns_expr_naptr_class, rr);
+    default:
+        break;
     }
 
-    return "(unknown)";
+    return expr_undefined();
 }
 
-static char *dns_opcode_name(int opcode)
-{
-    if ((opcode >= 0) && (opcode < (int)dns_opcodes_size))
-        return dns_opcodes[opcode];
+static const expr_prop_t dns_expr_rr_props[] = {
+    EXPR_GETTER_STRING("name",  dns_expr_rr_get, DNS_RR_NAME),
+    EXPR_GETTER_NUMBER("type",  dns_expr_rr_get, DNS_RR_TYPE),
+    EXPR_GETTER_NUMBER("class", dns_expr_rr_get, DNS_RR_CLASS),
+    EXPR_GETTER_NUMBER("ttl",   dns_expr_rr_get, DNS_RR_TTL),
+    EXPR_GETTER_OBJECT("cname", dns_expr_rr_get_data, T_CNAME, &dns_expr_name_class),
+    EXPR_GETTER_OBJECT("mb",    dns_expr_rr_get_data, T_MB, &dns_expr_name_class),
+    EXPR_GETTER_OBJECT("md",    dns_expr_rr_get_data, T_MD, &dns_expr_name_class),
+    EXPR_GETTER_OBJECT("mf",    dns_expr_rr_get_data, T_MF, &dns_expr_name_class),
+    EXPR_GETTER_OBJECT("mg",    dns_expr_rr_get_data, T_MG, &dns_expr_name_class),
+    EXPR_GETTER_OBJECT("mr",    dns_expr_rr_get_data, T_MR, &dns_expr_name_class),
+    EXPR_GETTER_OBJECT("ns",    dns_expr_rr_get_data, T_NS, &dns_expr_name_class),
+    EXPR_GETTER_OBJECT("ptr",   dns_expr_rr_get_data, T_PTR, &dns_expr_name_class),
+    EXPR_GETTER_OBJECT("hinfo", dns_expr_rr_get_data, T_HINFO, &dns_expr_hinfo_class),
+    EXPR_GETTER_OBJECT("minfo", dns_expr_rr_get_data, T_MINFO, &dns_expr_minfo_class),
+    EXPR_GETTER_OBJECT("mx",    dns_expr_rr_get_data, T_MX, &dns_expr_mx_class),
+    EXPR_GETTER_OBJECT("soa",   dns_expr_rr_get_data, T_SOA, &dns_expr_soa_class),
+    EXPR_GETTER_OBJECT("txt",   dns_expr_rr_get_data, T_TXT, &dns_expr_txt_class),
+    EXPR_GETTER_OBJECT("caa",   dns_expr_rr_get_data, T_CAA, &dns_expr_caa_class),
+    EXPR_GETTER_OBJECT("a",     dns_expr_rr_get_data, T_A, &dns_expr_a_class),
+    EXPR_GETTER_OBJECT("aaaa",  dns_expr_rr_get_data, T_AAAA, &dns_expr_a_class),
+    EXPR_GETTER_OBJECT("srv",   dns_expr_rr_get_data, T_SRV, &dns_expr_srv_class),
+    EXPR_GETTER_OBJECT("uri",   dns_expr_rr_get_data, T_URI, &dns_expr_uri_class),
+    EXPR_GETTER_OBJECT("naptr", dns_expr_rr_get_data, T_NAPTR, &dns_expr_naptr_class),
+};
+static const expr_class_t dns_expr_rr_class = EXPR_CLASS("rr", dns_expr_rr_props);
 
-    return "(unknown)";
+enum {
+    DNS_QD_NAME,
+    DNS_QD_TYPE,
+    DNS_QD_CLASS,
+};
+
+static expr_value_t dns_expr_qd_get(void *obj, int magic)
+{
+    dns_qd_t *qd = obj;
+
+    switch (magic) {
+    case DNS_QD_NAME:
+        return expr_string(qd->name);
+    case DNS_QD_TYPE:
+        return expr_integer(qd->type);
+    case DNS_QD_CLASS:
+        return expr_integer(qd->class);
+    default:
+        break;
+    }
+
+    return expr_undefined();
 }
 
-static char *dns_rcode_name(int rcode)
-{
-    if ((rcode >= 0) && (rcode < (int)dns_rcodes_size))
-        return dns_rcodes[rcode];
+static const expr_prop_t dns_expr_qd_props[] = {
+    EXPR_GETTER_STRING("name",  dns_expr_qd_get, DNS_QD_NAME),
+    EXPR_GETTER_NUMBER("type",  dns_expr_qd_get, DNS_QD_TYPE),
+    EXPR_GETTER_NUMBER("class", dns_expr_qd_get, DNS_QD_CLASS),
+};
+static const expr_class_t dns_expr_qd_class = EXPR_CLASS("qd", dns_expr_qd_props);
 
-    return "(unknown)";
+enum {
+    DNS_FLAGS_QR,
+    DNS_FLAGS_AA,
+    DNS_FLAGS_TC,
+    DNS_FLAGS_RD,
+    DNS_FLAGS_RA,
+    DNS_FLAGS_AD,
+    DNS_FLAGS_CD,
+};
+
+static expr_value_t dns_expr_flags_get(void *obj, int magic)
+{
+    dns_response_t *response = obj;
+
+    switch (magic) {
+    case DNS_FLAGS_QR:
+        return expr_boolean(response->flags.qr);
+    case DNS_FLAGS_AA:
+        return expr_boolean(response->flags.aa);
+    case DNS_FLAGS_TC:
+        return expr_boolean(response->flags.tc);
+    case DNS_FLAGS_RD:
+        return expr_boolean(response->flags.rd);
+    case DNS_FLAGS_RA:
+        return expr_boolean(response->flags.ra);
+    case DNS_FLAGS_AD:
+        return expr_boolean(response->flags.ad);
+    case DNS_FLAGS_CD:
+        return expr_boolean(response->flags.cd);
+    default:
+        break;
+    }
+
+    return expr_undefined();
 }
-#endif
 
-static expr_value_t *dns_value_string(char *str)
+static const expr_prop_t dns_expr_flags_props[] = {
+    EXPR_GETTER_BOOLEAN("qr", dns_expr_flags_get, DNS_FLAGS_QR),
+    EXPR_GETTER_BOOLEAN("aa", dns_expr_flags_get, DNS_FLAGS_AA),
+    EXPR_GETTER_BOOLEAN("tc", dns_expr_flags_get, DNS_FLAGS_TC),
+    EXPR_GETTER_BOOLEAN("rd", dns_expr_flags_get, DNS_FLAGS_RD),
+    EXPR_GETTER_BOOLEAN("ra", dns_expr_flags_get, DNS_FLAGS_RA),
+    EXPR_GETTER_BOOLEAN("ad", dns_expr_flags_get, DNS_FLAGS_AD),
+    EXPR_GETTER_BOOLEAN("cd", dns_expr_flags_get, DNS_FLAGS_CD),
+};
+static const expr_class_t dns_expr_flags_class = EXPR_CLASS("flags", dns_expr_flags_props);
+
+enum {
+    DNS_RESPONSE_ID,
+    DNS_RESPONSE_FLAGS,
+    DNS_RESPONSE_RTIME,
+    DNS_RESPONSE_RCODE,
+    DNS_RESPONSE_OPCODE,
+    DNS_RESPONSE_QUESTION,
+    DNS_RESPONSE_ANSWER,
+    DNS_RESPONSE_AUTHORITY,
+    DNS_RESPONSE_ADDITIONAL,
+};
+
+static expr_value_t dns_expr_response_get(void *obj, int magic)
 {
-    if (str == NULL)
-        return expr_value_alloc_number(NAN);
+    dns_response_t *response = obj;
 
-    return expr_value_alloc_string(str);
-}
-
-static expr_value_t *dns_value_rr(expr_id_t *id, dns_rr_t *rr)
-{
-    if (id->num == 1) {
-        if (id->ptr[0].type != EXPR_ID_NAME)
-            goto error;
-
-        if (strcmp(id->ptr[0].name, "name") == 0) {
-            return dns_value_string(rr->host);
-        } else if (strcmp(id->ptr[0].name, "type") == 0) {
-//            return expr_value_alloc_string(dns_type_name(rr->type));
-            return expr_value_alloc_number(rr->type);
-        } else if (strcmp(id->ptr[0].name, "class") == 0) {
-//            return expr_value_alloc_string(dns_class_name(rr->class));
-            return expr_value_alloc_number(rr->class);
-        } else if (strcmp(id->ptr[0].name, "ttl") == 0) {
-            return expr_value_alloc_number(rr->ttl);
-        }
-   } else if (id->num == 2) {
-        if (id->ptr[0].type != EXPR_ID_NAME)
-            goto error;
-        if (id->ptr[1].type != EXPR_ID_NAME)
-            goto error;
-
-        switch (rr->type) {
-        case T_CNAME:
-            if (strcmp(id->ptr[0].name, "cname") == 0) {
-                if (strcmp(id->ptr[1].name, "name") == 0)
-                    return dns_value_string(rr->cname.name);
-            }
-            break;
-        case T_MB:
-            if (strcmp(id->ptr[0].name, "mb") == 0) {
-                if (strcmp(id->ptr[1].name, "name") == 0)
-                    return dns_value_string(rr->cname.name);
-            }
-            break;
-        case T_MD:
-            if (strcmp(id->ptr[0].name, "md") == 0) {
-                if (strcmp(id->ptr[1].name, "name") == 0)
-                    return dns_value_string(rr->cname.name);
-            }
-            break;
-        case T_MF:
-            if (strcmp(id->ptr[0].name, "mf") == 0) {
-                if (strcmp(id->ptr[1].name, "name") == 0)
-                    return dns_value_string(rr->cname.name);
-            }
-            break;
-        case T_MG:
-            if (strcmp(id->ptr[0].name, "mg") == 0) {
-                if (strcmp(id->ptr[1].name, "name") == 0)
-                    return dns_value_string(rr->cname.name);
-            }
-            break;
-        case T_MR:
-            if (strcmp(id->ptr[0].name, "mr") == 0) {
-                if (strcmp(id->ptr[1].name, "name") == 0)
-                    return dns_value_string(rr->cname.name);
-            }
-            break;
-        case T_NS:
-            if (strcmp(id->ptr[0].name, "ns") == 0) {
-                if (strcmp(id->ptr[1].name, "name") == 0)
-                    return dns_value_string(rr->cname.name);
-            }
-            break;
-        case T_PTR:
-            if (strcmp(id->ptr[0].name, "ptr") == 0) {
-                if (strcmp(id->ptr[1].name, "name") == 0)
-                    return dns_value_string(rr->cname.name);
-            }
-            break;
-        case T_HINFO:
-            if (strcmp(id->ptr[0].name, "hinfo") == 0) {
-                if (strcmp(id->ptr[1].name, "hardware") == 0) {
-                    return dns_value_string(rr->hinfo.hardware);
-                } else if (strcmp(id->ptr[1].name, "os") == 0) {
-                    return dns_value_string(rr->hinfo.os);
-                }
-            }
-            break;
-        case T_MINFO:
-            if (strcmp(id->ptr[0].name, "minfo") == 0) {
-                if (strcmp(id->ptr[1].name, "mailbox") == 0) {
-                    return dns_value_string(rr->minfo.mailbox);
-                } else if (strcmp(id->ptr[1].name, "error_mailbox") == 0) {
-                    return dns_value_string(rr->minfo.error_mailbox);
-                }
-            }
-            break;
-        case T_MX:
-            if (strcmp(id->ptr[0].name, "mx") == 0) {
-                if (strcmp(id->ptr[1].name, "priority") == 0) {
-                    return expr_value_alloc_number(rr->mx.priority);
-                } else if (strcmp(id->ptr[1].name, "mailserver") == 0) {
-                    return dns_value_string(rr->mx.mailserver);
-                }
-            }
-            break;
-        case T_SOA:
-            if (strcmp(id->ptr[0].name, "soa") == 0) {
-                if (strcmp(id->ptr[1].name, "master") == 0) {
-                    return dns_value_string(rr->soa.master);
-                } else if (strcmp(id->ptr[1].name, "responsible") == 0) {
-                    return dns_value_string(rr->soa.responsible);
-                } else if (strcmp(id->ptr[1].name, "serial") == 0) {
-                    return expr_value_alloc_number(rr->soa.serial);
-                } else if (strcmp(id->ptr[1].name, "refresh_interval") == 0) {
-                    return expr_value_alloc_number(rr->soa.refresh_interval);
-                } else if (strcmp(id->ptr[1].name, "retry_interval") == 0) {
-                    return expr_value_alloc_number(rr->soa.retry_interval);
-                } else if (strcmp(id->ptr[1].name, "expire") == 0) {
-                    return expr_value_alloc_number(rr->soa.expire_interval);
-                } else if (strcmp(id->ptr[1].name, "negative_caching_ttl") == 0) {
-                    return expr_value_alloc_number(rr->soa.negative_caching_ttl);
-                }
-            }
-            break;
-        case T_TXT:
-            if (strcmp(id->ptr[0].name, "txt") == 0) {
-                if (strcmp(id->ptr[1].name, "data") == 0)
-                    return dns_value_string(rr->txt.data);
-            }
-            break;
-        case T_CAA:
-            if (strcmp(id->ptr[0].name, "caa") == 0) {
-                if (strcmp(id->ptr[1].name, "flags") == 0) {
-                    return expr_value_alloc_number(rr->caa.flags);
-                } else if (strcmp(id->ptr[1].name, "tag") == 0) {
-                    return dns_value_string(rr->caa.flag);
-                } else if (strcmp(id->ptr[1].name, "value") == 0) {
-                    return dns_value_string(rr->caa.value);
-                }
-            }
-            break;
-        case T_A:
-            if (strcmp(id->ptr[0].name, "a") == 0) {
-                if (strcmp(id->ptr[1].name, "address") == 0) {
-                    return expr_value_alloc_string(rr->a.address);
-                }
-            }
-            break;
-        case T_AAAA:
-            if (strcmp(id->ptr[0].name, "aaaa") == 0) {
-                if (strcmp(id->ptr[1].name, "address") == 0) {
-                    return expr_value_alloc_string(rr->a.address);
-                }
-            }
-            break;
-        case T_WKS:
-            /* Not implemented yet */
-            break;
-        case T_SRV:
-            if (strcmp(id->ptr[0].name, "srv") == 0) {
-                if (strcmp(id->ptr[1].name, "priority") == 0) {
-                    return expr_value_alloc_number(rr->srv.priority);
-                } else if (strcmp(id->ptr[1].name, "weight") == 0) {
-                    return expr_value_alloc_number(rr->srv.weight);
-                } else if (strcmp(id->ptr[1].name, "port") == 0) {
-                    return expr_value_alloc_number(rr->srv.port);
-                } else if (strcmp(id->ptr[1].name, "target") == 0) {
-                    return dns_value_string(rr->srv.target);
-                }
-            }
-            break;
-        case T_URI:
-            if (strcmp(id->ptr[0].name, "uri") == 0) {
-                if (strcmp(id->ptr[1].name, "priority") == 0) {
-                    return expr_value_alloc_number(rr->uri.priority);
-                } else if (strcmp(id->ptr[1].name, "weight") == 0) {
-                    return expr_value_alloc_number(rr->uri.weight);
-                } else if (strcmp(id->ptr[1].name, "target") == 0) {
-                    return dns_value_string(rr->uri.target);
-                }
-            }
-            break;
-        case T_NAPTR:
-            if (strcmp(id->ptr[0].name, "naptr") == 0) {
-                if (strcmp(id->ptr[1].name, "order") == 0) {
-                    return expr_value_alloc_number(rr->naptr.order);
-                } else if (strcmp(id->ptr[1].name, "preference") == 0) {
-                    return expr_value_alloc_number(rr->naptr.preference);
-                } else if (strcmp(id->ptr[1].name, "flags") == 0) {
-                    return dns_value_string(rr->naptr.flags);
-                } else if (strcmp(id->ptr[1].name, "service") == 0) {
-                    return dns_value_string(rr->naptr.service);
-                } else if (strcmp(id->ptr[1].name, "regex") == 0) {
-                    return dns_value_string(rr->naptr.regex);
-                } else if (strcmp(id->ptr[1].name, "replacement") == 0) {
-                    return dns_value_string(rr->naptr.replacement);
-                }
-            }
-            break;
-
-        case T_DS:
-        case T_SSHFP:
-        case T_RRSIG:
-        case T_NSEC:
-        case T_DNSKEY:
+    if (!response->has_message) {
+        /* There are no records in the answer, the rest of the message is unknown. */
+        switch (magic) {
+        case DNS_RESPONSE_RTIME:
+        case DNS_RESPONSE_RCODE:
+        case DNS_RESPONSE_ANSWER:
             break;
         default:
-            break;
+            return expr_undefined();
         }
     }
 
-error:
-    return expr_value_alloc_number(NAN);
-}
-
-static expr_value_t *dns_value_qd(expr_id_t *id, dns_qd_t *qd)
-{
-    if (id->num == 1) {
-        if (id->ptr[0].type != EXPR_ID_NAME)
-            goto error;
-
-        if (strcmp(id->ptr[0].name, "name") == 0) {
-            return dns_value_string(qd->name);
-        } else if (strcmp(id->ptr[0].name, "type") == 0) {
-  //          return expr_value_alloc_string(dns_type_name(qd->type));
-            return expr_value_alloc_number(qd->type);
-        } else if (strcmp(id->ptr[0].name, "class") == 0) {
-//            return expr_value_alloc_string(dns_class_name(qd->class));
-            return expr_value_alloc_number(qd->class);
-        }
-    }
-error:
-    return expr_value_alloc_number(NAN);
-}
-
-static expr_value_t *dns_value_response(expr_id_t *id, void *data)
-{
-    dns_response_t *response = data;
-
-    if (id->num < 2)
-        goto error;
-
-    if (id->ptr[1].type != EXPR_ID_NAME)
-        goto error;
-
-    if (strcmp(id->ptr[1].name, "id") == 0) {
-        return expr_value_alloc_number(response->id);
-    } else if (strcmp(id->ptr[1].name, "flags") == 0) {
-        if (id->num != 3)
-            goto error;
-        if (id->ptr[2].type != EXPR_ID_NAME)
-            goto error;
-
-        if (strcmp(id->ptr[2].name, "qr") == 0) {
-            return expr_value_alloc_bool(response->flags.qr);
-        } else if (strcmp(id->ptr[2].name, "aa") == 0) {
-            return expr_value_alloc_bool(response->flags.aa);
-        } else if (strcmp(id->ptr[2].name, "tc") == 0) {
-            return expr_value_alloc_bool(response->flags.tc);
-        } else if (strcmp(id->ptr[2].name, "rd") == 0) {
-            return expr_value_alloc_bool(response->flags.rd);
-        } else if (strcmp(id->ptr[2].name, "ra") == 0) {
-            return expr_value_alloc_bool(response->flags.ra);
-        }
-    } else if (strcmp(id->ptr[1].name, "rtime") == 0) {
-        return expr_value_alloc_number(CDTIME_T_TO_DOUBLE(response->query_time));
-    } else if (strcmp(id->ptr[1].name, "rcode") == 0) {
-//        return expr_value_alloc_string(dns_rcode_name(response->rcode));
-        return expr_value_alloc_number(response->rcode);
-    } else if (strcmp(id->ptr[1].name, "opcode") == 0) {
-  //      return expr_value_alloc_string(dns_opcode_name(response->opcode));
-        return expr_value_alloc_number(response->opcode);
-    } else if (strcmp(id->ptr[1].name, "question") == 0) {
-        if (id->num < 3)
-            goto error;
-
-        if (id->ptr[2].type == EXPR_ID_NAME) {
-            if (strcmp(id->ptr[2].name, "length") == 0)
-                return expr_value_alloc_number(response->question_qd_len);
-        } else {
-            size_t idx = id->ptr[2].idx;
-            if (idx >= response->question_qd_len)
-                goto error;
-            expr_id_t qd_id = {.num = id->num - 3, id->ptr + 3};
-            return dns_value_qd(&qd_id, &response->question_qd[idx]);
-        }
-    } else if (strcmp(id->ptr[1].name, "answer") == 0) {
-        if (id->num < 3)
-            goto error;
-
-        if (id->ptr[2].type == EXPR_ID_NAME) {
-            if (strcmp(id->ptr[2].name, "length") == 0)
-                return expr_value_alloc_number(response->answer_rr_len);
-        } else {
-            size_t idx = id->ptr[2].idx;
-            if (idx >= response->answer_rr_len)
-                goto error;
-            expr_id_t rr_id = {.num = id->num - 3, id->ptr + 3};
-            return dns_value_rr(&rr_id, &response->answer_rr[idx]);
-        }
-    } else if (strcmp(id->ptr[1].name, "authority") == 0) {
-        if (id->num < 3)
-            goto error;
-
-        if (id->ptr[2].type == EXPR_ID_NAME) {
-            if (strcmp(id->ptr[2].name, "length") == 0)
-                return expr_value_alloc_number(response->authority_rr_len);
-        } else {
-            size_t idx = id->ptr[2].idx;
-            if (idx >= response->authority_rr_len)
-                goto error;
-            expr_id_t rr_id = {.num = id->num - 3, id->ptr + 3};
-            return dns_value_rr(&rr_id, &response->authority_rr[idx]);
-        }
-    } else if (strcmp(id->ptr[1].name, "additional") == 0) {
-        if (id->num < 3)
-            goto error;
-
-        if (id->ptr[2].type == EXPR_ID_NAME) {
-            if (strcmp(id->ptr[2].name, "length") == 0)
-                return expr_value_alloc_number(response->additional_rr_len);
-        } else {
-            size_t idx = id->ptr[2].idx;
-            if (idx >= response->additional_rr_len)
-                goto error;
-            expr_id_t rr_id = {.num = id->num - 3, id->ptr + 3};
-            return dns_value_rr(&rr_id, &response->additional_rr[idx]);
-        }
+    switch (magic) {
+    case DNS_RESPONSE_ID:
+        return expr_integer(response->id);
+    case DNS_RESPONSE_FLAGS:
+        return expr_object(&dns_expr_flags_class, response);
+    case DNS_RESPONSE_RTIME:
+        return expr_number(CDTIME_T_TO_DOUBLE(response->query_time));
+    case DNS_RESPONSE_RCODE:
+        return expr_integer(response->rcode);
+    case DNS_RESPONSE_OPCODE:
+        return expr_integer(response->opcode);
+    case DNS_RESPONSE_QUESTION:
+        return expr_array(&dns_expr_qd_class, response->question_qd,
+                          response->question_qd_len, sizeof(*response->question_qd));
+    case DNS_RESPONSE_ANSWER:
+        return expr_array(&dns_expr_rr_class, response->answer_rr,
+                          response->answer_rr_len, sizeof(*response->answer_rr));
+    case DNS_RESPONSE_AUTHORITY:
+        return expr_array(&dns_expr_rr_class, response->authority_rr,
+                          response->authority_rr_len, sizeof(*response->authority_rr));
+    case DNS_RESPONSE_ADDITIONAL:
+        return expr_array(&dns_expr_rr_class, response->additional_rr,
+                          response->additional_rr_len, sizeof(*response->additional_rr));
+    default:
+        break;
     }
 
-error:
-    return expr_value_alloc_number(NAN);
+    return expr_undefined();
 }
+
+static const expr_prop_t dns_expr_response_props[] = {
+    EXPR_GETTER_NUMBER("id",     dns_expr_response_get, DNS_RESPONSE_ID),
+    EXPR_GETTER_OBJECT("flags",  dns_expr_response_get, DNS_RESPONSE_FLAGS, &dns_expr_flags_class),
+    EXPR_GETTER_NUMBER("rtime",  dns_expr_response_get, DNS_RESPONSE_RTIME),
+    EXPR_GETTER_NUMBER("rcode",  dns_expr_response_get, DNS_RESPONSE_RCODE),
+    EXPR_GETTER_NUMBER("opcode", dns_expr_response_get, DNS_RESPONSE_OPCODE),
+    EXPR_GETTER_ARRAY("question",   dns_expr_response_get, DNS_RESPONSE_QUESTION, &dns_expr_qd_class),
+    EXPR_GETTER_ARRAY("answer",     dns_expr_response_get, DNS_RESPONSE_ANSWER, &dns_expr_rr_class),
+    EXPR_GETTER_ARRAY("authority",  dns_expr_response_get, DNS_RESPONSE_AUTHORITY, &dns_expr_rr_class),
+    EXPR_GETTER_ARRAY("additional", dns_expr_response_get, DNS_RESPONSE_ADDITIONAL, &dns_expr_rr_class),
+};
+static const expr_class_t dns_expr_response_class = EXPR_CLASS("response", dns_expr_response_props);
 
 static const unsigned char *parse_qd(dns_qd_t *qd, const unsigned char *aptr,
                                                    const unsigned char *abuf, int alen)
@@ -1298,6 +1255,48 @@ static const unsigned char *parse_rr(dns_rr_t *rr, const unsigned char *aptr,
     return aptr + dlen;
 }
 
+/* With EDNS the header only has the lower 4 bits of the response code, the
+ * upper 8 bits are in the first byte of the TTL of the OPT record. */
+static void dns_response_extended_rcode(dns_response_t *response)
+{
+    for (size_t i = 0; i < response->additional_rr_len; i++) {
+        dns_rr_t *rr = &response->additional_rr[i];
+        if (rr->type == T_OPT) {
+            response->rcode |= (uint16_t)((rr->ttl >> 24) << 4);
+            break;
+        }
+    }
+}
+
+/* ares_search() does not provide the response when it has no records or has
+ * some of the errors, only the status. Returns -1 if there was no response. */
+static int dns_status_to_rcode(int status)
+{
+    switch (status) {
+    case ARES_ENODATA:
+        return RC_NOERROR;
+    case ARES_ESERVFAIL:
+        return RC_SERVFAIL;
+    case ARES_ENOTFOUND:
+        return RC_NXDOMAIN;
+    default:
+        break;
+    }
+
+    return -1;
+}
+
+static void dns_submit_result(dns_query_t *query, bool success, bool validation)
+{
+    dns_ctx_t *ctx = query->ctx;
+
+    metric_family_append(&ctx->fams[FAM_DNS_QUERY_SUCCESS], VALUE_GAUGE(success), &query->labels,
+                         &LABEL_PAIR_CONST("query", query->query), NULL);
+    if (query->expr != NULL)
+        metric_family_append(&ctx->fams[FAM_DNS_QUERY_VALIDATION], VALUE_GAUGE(validation),
+                             &query->labels, &LABEL_PAIR_CONST("query", query->query), NULL);
+}
+
 #if ARES_VERSION == 74247 /* 1.34.7 */
 static void dns_callback(void *arg, int status, int timeouts, const unsigned char *abuf, int alen)
 #else
@@ -1317,17 +1316,17 @@ static void dns_callback(void *arg, int status, int timeouts, unsigned char *abu
         PLUGIN_DEBUG("Query '%s' failed: %s", query->query, ares_strerror(status));
     }
 
-    if ((abuf == NULL) || (alen < HFIXEDSZ)) {
-        metric_family_append(&ctx->fams[FAM_DNS_QUERY_SUCCESS], VALUE_GAUGE(0), &query->labels,
-                             &LABEL_PAIR_CONST("query", query->query), NULL);
-        if (query->ast != NULL)
-            metric_family_append(&ctx->fams[FAM_DNS_QUERY_VALIDATION], VALUE_GAUGE(0),
-                                 &query->labels, &LABEL_PAIR_CONST("query", query->query), NULL);
+    bool has_message = (abuf != NULL) && (alen >= HFIXEDSZ);
+    int status_rcode = dns_status_to_rcode(status);
+
+    if (!has_message && (status_rcode < 0)) {
+        dns_submit_result(query, false, false);
         return;
     }
 
     bool validation = false;
-    dns_response_t *response = &query->response; // FIXME ¿?
+    /* The expression has a reference to this response. */
+    dns_response_t *response = &query->response;
 
     response->query_time = cdtime() - query->start;
 
@@ -1335,19 +1334,25 @@ static void dns_callback(void *arg, int status, int timeouts, unsigned char *abu
                          VALUE_GAUGE(CDTIME_T_TO_DOUBLE(response->query_time)), &query->labels,
                          &LABEL_PAIR_CONST("query", query->query), NULL);
 
+    if (!has_message) {
+        response->rcode = (uint16_t)status_rcode;
+        if (query->expr != NULL)
+            validation = expr_value_to_bool(expr_eval(query->expr));
+        goto exit;
+    }
+
     /* Parse the answer header. */
+    response->has_message = true;
     response->id = DNS_HEADER_QID(abuf);
     response->flags.qr = DNS_HEADER_QR(abuf);
     response->flags.aa = DNS_HEADER_AA(abuf);
     response->flags.tc = DNS_HEADER_TC(abuf);
     response->flags.rd = DNS_HEADER_RD(abuf);
     response->flags.ra = DNS_HEADER_RA(abuf);
+    response->flags.ad = (abuf[3] >> 5) & 0x1;
+    response->flags.cd = (abuf[3] >> 4) & 0x1;
     response->opcode = DNS_HEADER_OPCODE(abuf);
     response->rcode = DNS_HEADER_RCODE(abuf);
-
-    metric_family_append(&ctx->fams[FAM_DNS_QUERY_SUCCESS],
-                         VALUE_GAUGE(response->rcode == 0 ? 1 : 0), &query->labels,
-                         &LABEL_PAIR_CONST("query", query->query), NULL);
 
     response->question_qd_len = DNS_HEADER_QDCOUNT(abuf);
     unsigned int qdcount = DNS_HEADER_QDCOUNT(abuf);
@@ -1418,38 +1423,14 @@ static void dns_callback(void *arg, int status, int timeouts, unsigned char *abu
                 goto exit;
             }
         }
+        dns_response_extended_rcode(response);
     }
 
-    if (query->ast != NULL) {
-        expr_value_t *value = expr_eval(query->ast);
-        if (value != NULL) {
-            switch(value->type) {
-            case EXPR_VALUE_NUMBER:
-//fprintf(stderr, "number: %f\n", value->number);
-                validation = value->number == 0.0 ? false : true;
-                break;
-            case EXPR_VALUE_STRING:
-//fprintf(stderr, "string: [%s]\n", value->string);
-                validation = (value->string != NULL) && (strlen(value->string) > 0) ? true : false;
-                break;
-            case EXPR_VALUE_BOOLEAN:
-//fprintf(stderr, "bool: %s\n", value->boolean ? "true" : "false");
-                validation = value->boolean;
-                break;
-            }
-            expr_value_free(value);
-        } else {
-//fprintf(stderr, "null\n");
-        }
-    } else {
-//fprintf(stderr, "query->ast  is null\n");
-    }
+    if (query->expr != NULL)
+        validation = expr_value_to_bool(expr_eval(query->expr));
 
 exit:
-    if (query->ast != NULL)
-        metric_family_append(&ctx->fams[FAM_DNS_QUERY_VALIDATION],
-                             VALUE_GAUGE(validation), &query->labels,
-                             &LABEL_PAIR_CONST("query", query->query), NULL);
+    dns_submit_result(query, response->rcode == RC_NOERROR, validation);
 
     dns_response_reset(response);
 }
@@ -1670,57 +1651,6 @@ static int dns_convert_query (dns_query_t *query, int use_bitstring)
     return 0;
 }
 
-#if 0
-DIG response header:
-
-Flags:
-AA = Authoritative Answer
-TC = Truncation
-RD = Recursion Desired (set in a query and copied into the response if recursion is supported)
-RA = Recursion Available (if set, denotes recursive query support is available)
-AD = Authenticated Data (for DNSSEC only; indicates that the data was authenticated)
-CD = Checking Disabled (DNSSEC only; disables checking at the receiving server)
-
-
-QR specifies whether this message is a query (0), or a response (1)
-OPCODE A four bit field, only valid values: 0,1,2
-AA Authoritative Answer
-TC TrunCation (truncated due to length greater than that permitted on the transmission channel)
-RD Recursion Desired
-RA Recursion Available
-
-There were two more DNSSEC-related flags introduced in RFC 4035:
-
-CD (Checking Disabled): indicates a security-aware resolver should disable signature validation (that is, not check DNSSEC records)
-AD (Authentic Data): indicates the resolver believes the responses to be authentic - that is, validated by DNSSEC
-
-Response code:
-
-0 = NOERR, no error
-1 = FORMERR, format error (unable to understand the query)
-2 = SERVFAIL, name server problem
-3 = NXDOMAIN, domain name does not exist
-4 = NOTIMPL, not implemented
-5 = REFUSED (e.g., refused zone transfer requests)
-
-
-AA
-TC
-RD
-RA
-AD
-CD
-
-rcode
-
-int type     = DNS_RR_TYPE(aptr);
-int dnsclass = DNS_RR_CLASS(aptr);
-int ttl      = DNS_RR_TTL(aptr);
-
-rr
-
-#endif
-
 static int dns_config_query_expr(config_item_t *ci, dns_query_t *query)
 {
     if ((ci->values_num != 1) || (ci->values[0].type != CONFIG_TYPE_STRING)) {
@@ -1729,41 +1659,40 @@ static int dns_config_query_expr(config_item_t *ci, dns_query_t *query)
         return -1;
     }
 
-    if ((query->symtab != NULL) || (query->ast != NULL)) {
+    if (query->expr != NULL) {
         PLUGIN_ERROR("The '%s' option is already configured in %s:%d.",
                      ci->key, cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
-    char *expr = ci->values[0].value.string;
-
-    query->symtab = expr_symtab_alloc();
-    if (query->symtab == NULL) {
+    expr_ctx_t *expr_ctx = expr_ctx_alloc();
+    if (expr_ctx == NULL) {
+        PLUGIN_ERROR("expr_ctx_alloc failed.");
         return -1;
     }
 
-    int status = 0;
     for (size_t i = 0; i < dns_constants_size; i++) {
-        expr_id_item_t item = {.type = EXPR_ID_NAME, .name = dns_constants[i].name };
-        expr_id_t id = {.num = 1, .ptr = &item };
-        status = expr_symtab_append_number(query->symtab, &id, dns_constants[i].value);
+        int status = expr_set_integer(expr_ctx, dns_constants[i].name, dns_constants[i].value);
         if (status != 0) {
-            PLUGIN_ERROR("Failed to add '%s' to the symbol table.", dns_constants[i].name);
+            PLUGIN_ERROR("Failed to define the variable '%s'.", dns_constants[i].name);
+            expr_ctx_free(expr_ctx);
             return -1;
         }
     }
 
-    expr_id_item_t ritem = {.type = EXPR_ID_NAME, .name = "response" };
-    expr_id_t rid = {.num = 1, .ptr = &ritem };
-    status = expr_symtab_append_callback(query->symtab, &rid, dns_value_response,
-                                         &query->response);
+    int status = expr_set_object(expr_ctx, "response", &dns_expr_response_class, &query->response);
     if (status != 0) {
-        PLUGIN_ERROR("Failed to add 'response' to the symbol table.");
+        PLUGIN_ERROR("Failed to define the variable 'response'.");
+        expr_ctx_free(expr_ctx);
         return -1;
     }
 
-    query->ast = expr_parse(expr, query->symtab);
-    if (query->ast == NULL) {
+    char errbuf[256];
+    query->expr = expr_compile(expr_ctx, ci->values[0].value.string, errbuf, sizeof(errbuf));
+    expr_ctx_free(expr_ctx);
+    if (query->expr == NULL) {
+        PLUGIN_ERROR("Invalid expression '%s' in %s:%d: %s.", ci->values[0].value.string,
+                     cf_get_file(ci), cf_get_lineno(ci), errbuf);
         return -1;
     }
 
@@ -1851,10 +1780,7 @@ static void dns_free(void *arg)
     for (size_t i = 0; i < ctx->queries_num; i++) {
         dns_query_t *query = ctx->queries[i];
         label_set_reset(&query->labels);
-        if (query->symtab != NULL)
-            expr_symtab_free(query->symtab);
-        if (query->ast != NULL)
-            expr_node_free(query->ast);
+        expr_free(query->expr);
         free(query->query);
         free(query);
     }
@@ -1959,9 +1885,6 @@ static int dns_config_instance(config_item_t *ci)
         PLUGIN_ERROR("calloc failed.");
         return -1;
     }
-
-//    memcpy(ctx->fams, fams, sizeof(st->fams[0])*FAM_DNS_MAX);
-    ctx->timeout = -1;
 
     ctx->optmask = ARES_OPT_FLAGS;
     ctx->options.flags = ARES_FLAG_NOCHECKRESP | ARES_FLAG_EDNS | ARES_FLAG_NOSEARCH;

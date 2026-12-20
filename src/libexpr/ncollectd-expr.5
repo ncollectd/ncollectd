@@ -1,0 +1,480 @@
+.\" SPDX-License-Identifier: GPL-2.0-only
+.Dd @NCOLLECTD_DATE@
+.Dt NCOLLECTD-EXPR 5
+.Os ncollectd @NCOLLECTD_VERSION@
+.Sh NAME
+.Nm ncollectd-expr
+.Nd expression syntax of ncollectd
+.Sh SYNOPSIS
+.Bd -literal
+\fIexpr\fP        = \fInumber\fP | \fIstring\fP | \(dq\fBtrue\fP\(dq | \(dq\fBfalse\fP\(dq
+            | \fIreference\fP
+            | \fIlist\fP
+            | \(dq\f(CW(\fP\(dq \fIexpr\fP \(dq\f(CW)\fP\(dq
+            | ( \(dq\f(CW!\fP\(dq | \(dq\f(CW\-\fP\(dq | \(dq\f(CW\(ti\fP\(dq ) \fIexpr\fP
+            | \fIexpr\fP \fIoperator\fP \fIexpr\fP
+            | \fIexpr\fP ( \(dq\f(CW=\(ti\fP\(dq | \(dq\f(CW!\(ti\fP\(dq ) \fIstring\fP
+            | \fIexpr\fP \(dq\f(CW?\fP\(dq \fIexpr\fP \(dq\f(CW:\fP\(dq \fIexpr\fP ;
+
+\fIoperator\fP    = \(dq\f(CW||\fP\(dq | \(dq\f(CW&&\fP\(dq | \(dq\f(CW??\fP\(dq
+            | \(dq\f(CW==\fP\(dq | \(dq\f(CW!=\fP\(dq | \(dq\f(CW<\fP\(dq | \(dq\f(CW<=\fP\(dq | \(dq\f(CW>\fP\(dq | \(dq\f(CW>=\fP\(dq | \(dq\fBin\fP\(dq
+            | \(dq\f(CW+\fP\(dq | \(dq\f(CW\-\fP\(dq | \(dq\f(CW*\fP\(dq | \(dq\f(CW/\fP\(dq | \(dq\f(CW%\fP\(dq
+            | \(dq\f(CW&\fP\(dq | \(dq\f(CW|\fP\(dq | \(dq\f(CW\(ha\fP\(dq | \(dq\f(CW<<\fP\(dq | \(dq\f(CW>>\fP\(dq ;
+
+\fIreference\fP   = ( \fIvariable\fP | \fIcall\fP ) { \(dq\f(CW[\fP\(dq \fIexpr\fP \(dq\f(CW]\fP\(dq | \(dq\f(CW.\fP\(dq \fIproperty\fP } ;
+
+\fIlist\fP        = \(dq\f(CW[\fP\(dq [ \fIexpr\fP { \(dq\f(CW,\fP\(dq \fIexpr\fP } ] \(dq\f(CW]\fP\(dq ;
+
+\fIcall\fP        = \fIfunction0\fP \(dq\f(CW(\fP\(dq \(dq\f(CW)\fP\(dq
+            | \fIfunction1\fP \(dq\f(CW(\fP\(dq \fIexpr\fP \(dq\f(CW)\fP\(dq
+            | \fIfunction2\fP \(dq\f(CW(\fP\(dq \fIexpr\fP \(dq\f(CW,\fP\(dq \fIexpr\fP \(dq\f(CW)\fP\(dq
+            | \fIaggregate\fP \(dq\f(CW(\fP\(dq \fIexpr\fP [ \(dq\f(CW,\fP\(dq \fIvariable\fP \(dq\f(CW=>\fP\(dq \fIexpr\fP ] \(dq\f(CW)\fP\(dq
+            | ( \(dq\fBmax\fP\(dq | \(dq\fBmin\fP\(dq ) \(dq\f(CW(\fP\(dq \fIexpr\fP \(dq\f(CW,\fP\(dq \fIexpr\fP { \(dq\f(CW,\fP\(dq \fIexpr\fP } \(dq\f(CW)\fP\(dq ;
+
+\fIfunction0\fP   = \(dq\fBrandom\fP\(dq | \(dq\fBtime\fP\(dq ;
+\fIfunction1\fP   = \(dq\fBabs\fP\(dq | \(dq\fBceil\fP\(dq | \(dq\fBfloor\fP\(dq | \(dq\fBround\fP\(dq | \(dq\fBtrunc\fP\(dq
+            | \(dq\fBexp\fP\(dq | \(dq\fBexpm1\fP\(dq | \(dq\fBlog\fP\(dq | \(dq\fBlog2\fP\(dq | \(dq\fBlog10\fP\(dq | \(dq\fBlog1p\fP\(dq
+            | \(dq\fBsqrt\fP\(dq | \(dq\fBcbrt\fP\(dq
+            | \(dq\fBsin\fP\(dq | \(dq\fBcos\fP\(dq | \(dq\fBtan\fP\(dq | \(dq\fBasin\fP\(dq | \(dq\fBacos\fP\(dq | \(dq\fBatan\fP\(dq
+            | \(dq\fBsinh\fP\(dq | \(dq\fBcosh\fP\(dq | \(dq\fBtanh\fP\(dq | \(dq\fBasinh\fP\(dq | \(dq\fBacosh\fP\(dq | \(dq\fBatanh\fP\(dq
+            | \(dq\fBisnan\fP\(dq | \(dq\fBisinf\fP\(dq | \(dq\fBisnormal\fP\(dq | \(dq\fBdefined\fP\(dq ;
+\fIfunction2\fP   = \(dq\fBpow\fP\(dq | \(dq\fBhypot\fP\(dq | \(dq\fBatan2\fP\(dq
+            | \(dq\fBcontains\fP\(dq | \(dq\fBstartswith\fP\(dq | \(dq\fBendswith\fP\(dq | \(dq\fBiequals\fP\(dq | \(dq\fBincidr\fP\(dq ;
+\fIaggregate\fP   = \(dq\fBany\fP\(dq | \(dq\fBall\fP\(dq | \(dq\fBcount\fP\(dq | \(dq\fBsum\fP\(dq | \(dq\fBavg\fP\(dq | \(dq\fBmax\fP\(dq | \(dq\fBmin\fP\(dq
+            | \(dq\fBfilter\fP\(dq ;
+
+\fIvariable\fP    = ? an identifier that is not true, false or in ? ;
+\fIproperty\fP    = \fIidentifier\fP ;
+\fIidentifier\fP  = ( \fIletter\fP | \(dq\f(CW_\fP\(dq ) { \fIletter\fP | \fIdigit\fP | \(dq\f(CW_\fP\(dq } ;
+
+\fInumber\fP      = \fIdecimal\fP [ \fImultiplier\fP ] | \fIhexadecimal\fP | \fIoctal\fP | \fIbinary\fP
+            | \fIduration\fP | \fIconstant\fP ;
+\fIdecimal\fP     = ( \fIinteger\fP [ \(dq\f(CW.\fP\(dq { \fIdigit\fP } ] | \(dq\f(CW.\fP\(dq \fIdigits\fP )
+              [ ( \(dq\fBe\fP\(dq | \(dq\fBE\fP\(dq ) [ \(dq\f(CW+\fP\(dq | \(dq\f(CW\-\fP\(dq ] \fIdigits\fP ] ;
+\fIinteger\fP     = \(dq\f(CW0\fP\(dq | \fInonzero\fP { \fIdigit\fP } ;
+\fImultiplier\fP  = \(dq\fBk\fP\(dq | \(dq\fBM\fP\(dq | \(dq\fBG\fP\(dq | \(dq\fBT\fP\(dq | \(dq\fBKi\fP\(dq | \(dq\fBMi\fP\(dq | \(dq\fBGi\fP\(dq | \(dq\fBTi\fP\(dq ;
+\fIhexadecimal\fP = \(dq\f(CW0\fP\(dq ( \(dq\fBx\fP\(dq | \(dq\fBX\fP\(dq ) \fIhexdigit\fP { \fIhexdigit\fP } ;
+\fIoctal\fP       = \(dq\f(CW0\fP\(dq { \fIoctdigit\fP } ;
+\fIbinary\fP      = \(dq\f(CW0\fP\(dq ( \(dq\fBb\fP\(dq | \(dq\fBB\fP\(dq ) ( \(dq\f(CW0\fP\(dq | \(dq\f(CW1\fP\(dq ) { \(dq\f(CW0\fP\(dq | \(dq\f(CW1\fP\(dq } ;
+\fIduration\fP    = \fIdigits\fP [ \(dq\f(CW.\fP\(dq { \fIdigit\fP } ] \fIunit\fP { \fIdigits\fP [ \(dq\f(CW.\fP\(dq { \fIdigit\fP } ] \fIunit\fP } ;
+\fIunit\fP        = \(dq\fBms\fP\(dq | \(dq\fBs\fP\(dq | \(dq\fBm\fP\(dq | \(dq\fBh\fP\(dq | \(dq\fBd\fP\(dq | \(dq\fBw\fP\(dq | \(dq\fBy\fP\(dq ;
+\fIdigits\fP      = \fIdigit\fP { \fIdigit\fP } ;
+\fIconstant\fP    = \(dq\fB1_pi\fP\(dq | \(dq\fB2_pi\fP\(dq | \(dq\fB2_sqrtpi\fP\(dq ;
+
+\fIstring\fP      = \(dq\f(CW\(aq\fP\(dq { \fIcharacter\fP } \(dq\f(CW\(aq\fP\(dq | \(aq\f(CW\(dq\fP\(aq { \fIcharacter\fP } \(aq\f(CW\(dq\fP\(aq ;
+
+\fIletter\fP      = ? a letter from A to Z or from a to z ? ;
+\fIdigit\fP       = ? a digit from 0 to 9 ? ;
+\fInonzero\fP     = ? a digit from 1 to 9 ? ;
+\fIoctdigit\fP    = ? a digit from 0 to 7 ? ;
+\fIhexdigit\fP    = ? a digit, or a letter from A to F or from a to f ? ;
+\fIcharacter\fP   = ? any character except a new line, see Strings ? ;
+.Ed
+.Sh DESCRIPTION
+Some plugins have options whose value is an expression, that is evaluated with
+the data that the plugin has read.
+The expression is used to decide, for example, if a file is counted or if a
+response is valid.
+.Pp
+This page describes the syntax, which is common to all of them.
+The variables that can be used in the expression depend on the option, and are
+described in the page of each plugin.
+.Pp
+The grammar of the
+.Sx SYNOPSIS
+does not include the precedence of the operators, see
+.Sx Operators .
+There can be blanks and new lines between the elements of an expression, but not
+inside a number or an identifier.
+.Pp
+An expression is checked when the configuration is read: a syntax error, an
+invalid regular expression, the name of an unknown variable, function or
+property, or a wrong type, are configuration errors.
+.Pp
+In the configuration file the expression is a string, so it has to be quoted.
+It is easier to write the strings of the expression with single quotes:
+.Bd -literal -offset indent
+validate "response.answer[0].name == 'example.com'"
+.Ed
+.Pp
+The escape sequences of the configuration strings are replaced before the
+expression is read, see
+.Xr ncollectd.conf 5 :
+\fB\e\e\fP is a single backslash, and \fB\e"\fP a double quote.
+In a regular expression \fB[.]\fP is a simple way to match a dot without using
+backslashes.
+.Ss Types
+.Bl -tag -width Ds
+.It \fBnumber\fP
+An integer of 64 bits with sign, or a double-precision floating point number.
+The result of an operation with integers is also an integer if it can be
+represented, otherwise it is a floating point number: \fB6 / 2\fP is \fB3\fP and
+\fB7 / 2\fP is \fB3.5\fP.
+.It \fBstring\fP
+A sequence of characters.
+.It \fBboolean\fP
+\fBtrue\fP or \fBfalse\fP.
+.It \fBobject\fP
+A group of values, each one is a \fIproperty\fP of the object.
+.It \fBarray\fP
+A list of values of any type.
+.It \fBundefined\fP
+Data that does not exist.
+.El
+.Pp
+The objects are always provided by the plugin.
+The arrays can also be written in the expression, see
+.Sx Variables, objects and arrays .
+.Ss Numbers
+.Bl -tag -width Ds
+.It \fBDecimal\fP
+\fB10\fP, \fB1.5\fP, \fB.5\fP or \fB1e3\fP.
+.It \fBHexadecimal, octal and binary\fP
+\fB0x1f\fP, \fB0755\fP and \fB0b101\fP.
+Note that a number that begins with zero is octal.
+.It \fBSizes\fP
+A decimal number followed by a multiplier, like \fB64Ki\fP or \fB1.5G\fP:
+\fBk\fP, \fBM\fP, \fBG\fP and \fBT\fP are powers of 1000;
+\fBKi\fP, \fBMi\fP, \fBGi\fP and \fBTi\fP are powers of 1024.
+.It \fBDurations\fP
+One or more numbers with a unit, like \fB90s\fP or \fB1h30m\fP.
+The value is the number of seconds.
+The units are \fBms\fP (millisecond), \fBs\fP (second), \fBm\fP (minute),
+\fBh\fP (hour), \fBd\fP (day), \fBw\fP (week) and \fBy\fP (year of 365 days).
+.It \fBConstants\fP
+\fB1_pi\fP is 1/pi, \fB2_pi\fP is 2/pi and \fB2_sqrtpi\fP is 2/sqrt(pi).
+The other ones are variables that are always defined:
+.Bl -column -compact "log10e" "description"
+.It \fBNAN\fP Ta not a number
+.It \fBe\fP Ta e
+.It \fBlog2e\fP Ta log2(e)
+.It \fBlog10e\fP Ta log10(e)
+.It \fBln2\fP Ta log(2)
+.It \fBln10\fP Ta log(10)
+.It \fBpi\fP Ta pi
+.It \fBpi_2\fP Ta pi/2
+.It \fBpi_4\fP Ta pi/4
+.It \fBsqrt2\fP Ta sqrt(2)
+.It \fBsqrt1_2\fP Ta sqrt(1/2)
+.El
+.El
+.Ss Strings
+A string is enclosed in single or double quotes, and can not contain a new line.
+.Pp
+With \fBsingle quotes\fP the backslash is an ordinary character, except in
+\fB\e'\fP, that is a single quote.
+This is the best option for the regular expressions.
+.Pp
+With \fBdouble quotes\fP the following sequences are replaced:
+\fB\ea\fP, \fB\eb\fP, \fB\ef\fP, \fB\en\fP, \fB\er\fP, \fB\et\fP and \fB\ev\fP
+have the same meaning as in C, and a backslash followed by any other character
+is that character.
+.Ss Variables, objects and arrays
+The name of a variable is a sequence of letters, digits and underscores that
+does not begin with a digit.
+Only \fBtrue\fP, \fBfalse\fP and \fBin\fP are reserved.
+A variable can have the name of a function, and one with the name of a constant
+hides it.
+.Bl -tag -width Ds
+.It \fIobject\fP.\fIproperty\fP
+The value of a property of the object.
+.It \fIarray\fP[\fIindex\fP]
+An element of the array.
+The \fIindex\fP is any expression whose result is a number, and the first
+element is \fB0\fP.
+The result is undefined if \fIindex\fP is not an integer or the array does not
+have that element.
+.It \fIarray\fP.\fBlength\fP
+The number of elements of the array.
+.It \fIstring\fP.\fBlength\fP
+The length of the string, in bytes.
+.It \fB[\fP\fIexpr\fP, ...\fB]\fP
+An array with the values of the expressions, like \fB['a', 'b']\fP.
+.El
+.Pp
+They can be combined: this is the \fBttl\fP of the last element of an array:
+.Bd -literal -offset indent
+response.answer[response.answer.length - 1].ttl
+.Ed
+.Ss Operators
+From the highest to the lowest precedence, the operators in the same line have
+the same one:
+.Bl -column -offset indent "== != < <= > >= in =~ !~" "description"
+.It \fB! - \(ti\fP Ta logical not, change of sign, bitwise not
+.It \fB<< >>\fP Ta bitwise shift
+.It \fB& | ^\fP Ta bitwise and, or, exclusive or
+.It \fB* / %\fP Ta multiplication, division, remainder
+.It \fB+ -\fP Ta addition, subtraction
+.It \fB??\fP Ta default value
+.It \fB== != < <= > >= in =\(ti !\(ti\fP Ta comparison, regular expression match
+.It \fB&&\fP Ta logical and
+.It \fB||\fP Ta logical or
+.It \fB? :\fP Ta conditional
+.El
+.Pp
+Note that, unlike in C, the \fBbitwise operators with two operands have more
+precedence than the arithmetic and comparison operators\fP:
+\fBmode & 0111 != 0\fP is \fB(mode & 0111) != 0\fP, and \fB1 + 2 << 3\fP is
+\fB1 + (2 << 3)\fP.
+The parentheses can be used to change the order.
+.Bl -tag -width Ds
+.It \fBArithmetic operators\fP
+The operands are converted to numbers.
+There is no string concatenation.
+The result of a division by zero is \fBNAN\fP.
+.It \fBBitwise operators\fP
+The operands are converted to integers of 64 bits with sign.
+The result is \fBNAN\fP if a number does not fit, or if the number of bits of a
+shift is negative.
+The shift to the right keeps the sign.
+.It \fBLogical operators\fP
+The operands are converted to booleans, and the result is a boolean.
+The second operand is only evaluated if it is needed.
+.It \fBComparison operators\fP
+Two strings are compared byte by byte.
+A number and a string are compared as numbers.
+If one of the operands is a boolean, the other one is converted to boolean;
+in this case the only valid strings are \fB'true'\fP and \fB'false'\fP.
+When a string can not be converted, it is different from the other operand and
+any other comparison is false.
+.Pp
+A literal string that can not be converted is a configuration error, because the
+result would be always the same: \fBtype == 'MX'\fP is an error if \fBtype\fP is a
+number.
+.Pp
+The comparisons can not be chained: \fB1 < x < 5\fP is a syntax error, and has to
+be written as \fB1 < x && x < 5\fP.
+.It \fIexpr\fP \fBin\fP \fIarray\fP
+True if one of the elements of the array is equal to \fIexpr\fP:
+.Bd -literal -offset indent
+type in ['f', 'l']
+.Ed
+.It \fIexpr\fP \fB=\(ti\fP \fIstring\fP
+True if \fIexpr\fP, converted to string, matches the POSIX extended regular
+expression, see
+.Xr regex 7 .
+The regular expression has to be a literal string, and can match any part of
+\fIexpr\fP: use \fB^\fP and \fB$\fP to match all of it.
+.It \fIexpr\fP \fB!\(ti\fP \fIstring\fP
+True if \fIexpr\fP does not match the regular expression.
+.It \fIexpr1\fP \fB??\fP \fIexpr2\fP
+\fIexpr1\fP if it is not undefined, otherwise \fIexpr2\fP.
+.It \fIcondition\fP \fB?\fP \fIexpr1\fP \fB:\fP \fIexpr2\fP
+\fIexpr1\fP if the condition is true, otherwise \fIexpr2\fP.
+.El
+.Ss Conversions
+A value is converted to \fBboolean\fP with these rules:
+.Bl -bullet -compact
+.It
+A number is true if it is not \fB0\fP nor \fBNAN\fP.
+.It
+A string is true if it is not empty.
+.El
+.Pp
+When it is converted to \fBnumber\fP, \fBtrue\fP is \fB1\fP and \fBfalse\fP is
+\fB0\fP, and a string that is not a number is \fBNAN\fP.
+If it is a literal string, it is a configuration error.
+.Pp
+An object or an array can not be converted: it is a configuration error to use
+them as a condition, as an operand, or as the result of the expression.
+To check if an array has elements use its \fBlength\fP.
+.Ss Undefined values
+The value of data that does not exist is undefined: an element after the end of
+an array, or a property that this object does not have.
+It is similar to \fBNULL\fP in SQL: the result of an operation with an undefined
+value is also undefined, because it can not be known.
+.Bl -bullet -compact
+.It
+This includes all the comparisons, \fB!=\fP and \fB!\(ti\fP too, and the logical
+not.
+.It
+\fBfalse && undefined\fP is \fBfalse\fP and \fBtrue || undefined\fP is
+\fBtrue\fP, as the result does not depend on the undefined value.
+.It
+In the conditional operator, and as the result of the whole expression, an
+undefined condition is not fulfilled.
+.El
+.Pp
+So a condition is never fulfilled because the data does not exist: with an empty
+array, neither \fBanswer[0].ttl == 60\fP nor \fB!(answer[0].ttl == 60)\fP are
+fulfilled.
+.Pp
+To check if a value exists use \fBdefined\fP(\fIexpr\fP), and to use another
+value instead, the operator \fB??\fP:
+.Bd -literal -offset indent
+!defined(answer[0]) || answer[0].ttl > 60
+(answer[0].ttl ?? 0) > 60
+.Ed
+.Ss Functions of arrays
+These functions evaluate an expression for each element of an array:
+.Bd -literal -offset indent
+\fIfunction\fP(\fIarray\fP, \fIname\fP => \fIexpr\fP)
+.Ed
+.Pp
+\fIname\fP is a variable with the value of the element, that can only be used
+in \fIexpr\fP.
+All the other variables can also be used, except one with the same name.
+.Pp
+With only one argument, \fIfunction\fP(\fIarray\fP), the value used is the
+element itself.
+The elements for which the value is undefined are ignored.
+.Bl -tag -width Ds
+.It \fBany\fP(\fIarray\fP, \fIname\fP => \fIexpr\fP)
+True if \fIexpr\fP is true for at least one of the elements, otherwise false.
+With an empty array it is \fBfalse\fP.
+.It \fBall\fP(\fIarray\fP, \fIname\fP => \fIexpr\fP)
+True if \fIexpr\fP is true for all the elements, false if it is false for one of
+them.
+With an empty array, or if there are no defined values, it is undefined, so the
+condition is not fulfilled when there is no data.
+If the array can be empty, check also the length:
+.Bd -literal -offset indent
+response.answer.length == 0 || all(response.answer, r => r.ttl > 60)
+.Ed
+.It \fBcount\fP(\fIarray\fP, \fIname\fP => \fIexpr\fP)
+The number of elements for which \fIexpr\fP is true.
+.It \fBsum\fP(\fIarray\fP, \fIname\fP => \fIexpr\fP)
+The sum of the values of \fIexpr\fP.
+With an empty array it is \fB0\fP.
+.It \fBavg\fP(\fIarray\fP, \fIname\fP => \fIexpr\fP)
+The average of the values of \fIexpr\fP, undefined if there are none.
+.It \fBmax\fP(\fIarray\fP, \fIname\fP => \fIexpr\fP), \fBmin\fP(\fIarray\fP, \fIname\fP => \fIexpr\fP)
+The greatest and the lowest of the values of \fIexpr\fP, undefined if there are
+none.
+.It \fBmax\fP(\fIx\fP, \fIy\fP, ...), \fBmin\fP(\fIx\fP, \fIy\fP, ...)
+The greatest and the lowest of the arguments.
+In this case the result is undefined if one of them is undefined.
+.It \fBfilter\fP(\fIarray\fP, \fIname\fP => \fIexpr\fP)
+An array with the elements for which \fIexpr\fP is true, in the same order.
+It can be used like any other array:
+.Bd -literal -offset indent
+avg(filter(response.answer, r => r.type == A), r => r.ttl)
+filter(response.answer, r => r.type == A)[0].a.address
+filter(response.answer, r => r.ttl < 60).length == 0
+.Ed
+.Pp
+An array is not a condition: to check if there is one of these elements use
+\fBany\fP.
+.El
+.Pp
+\fBany\fP and \fBall\fP stop at the first element that decides the result.
+If the array is undefined the result is also undefined.
+The result of \fBmax\fP and \fBmin\fP is \fBNAN\fP if one of the values is
+\fBNAN\fP.
+.Pp
+The functions can be nested:
+.Bd -literal -offset indent
+all(response.question, q => any(response.answer, r => r.name == q.name))
+.Ed
+.Ss String functions
+The arguments are converted to strings.
+.Bl -tag -width Ds
+.It \fBcontains\fP(\fIstring\fP, \fIsubstring\fP)
+True if \fIsubstring\fP is in any part of \fIstring\fP.
+.It \fBstartswith\fP(\fIstring\fP, \fIprefix\fP), \fBendswith\fP(\fIstring\fP, \fIsuffix\fP)
+True if \fIstring\fP begins, or ends, with the other string.
+.It \fBiequals\fP(\fIstring1\fP, \fIstring2\fP)
+True if the strings are equal, ignoring the case of the letters.
+.El
+.Ss Network functions
+.Bl -tag -width Ds
+.It \fBincidr\fP(\fIaddress\fP, \fInetwork\fP)
+True if the IPv4 or IPv6 \fIaddress\fP belongs to the \fInetwork\fP, that is an
+address followed by the length of the prefix, like \fB'192.0.2.0/24'\fP or
+\fB'2001:db8::/32'\fP.
+Without the length it is only that address.
+.Pp
+It is false if one is an IPv4 address and the other an IPv6 one, and undefined if
+they are not valid.
+A literal \fInetwork\fP that is not valid is a configuration error.
+.Pp
+To check several networks:
+.Bd -literal -offset indent
+any(['10.0.0.0/8', '192.168.0.0/16'], n => incidr(address, n))
+.Ed
+.El
+.Ss Mathematical functions
+The arguments are converted to numbers.
+The functions with the same name as one of the C library are described in its
+manual page.
+.Bl -tag -width Ds
+.It \fBabs\fP(\fIx\fP)
+Absolute value.
+.It \fBceil\fP(\fIx\fP), \fBfloor\fP(\fIx\fP), \fBround\fP(\fIx\fP), \fBtrunc\fP(\fIx\fP)
+Round to an integer: up, down, to the nearest and towards zero.
+.It \fBexp\fP(\fIx\fP), \fBexpm1\fP(\fIx\fP)
+Exponential, and exponential minus 1.
+.It \fBlog\fP(\fIx\fP), \fBlog2\fP(\fIx\fP), \fBlog10\fP(\fIx\fP), \fBlog1p\fP(\fIx\fP)
+Natural, base 2 and base 10 logarithm, and natural logarithm of 1 +
+\fIx\fP.
+.It \fBpow\fP(\fIx\fP, \fIy\fP)
+\fIx\fP raised to the power of \fIy\fP.
+.It \fBsqrt\fP(\fIx\fP), \fBcbrt\fP(\fIx\fP)
+Square and cube root.
+.It \fBhypot\fP(\fIx\fP, \fIy\fP)
+Square root of \fIx\fP*\fIx\fP + \fIy\fP*\fIy\fP.
+.It \fBsin\fP(\fIx\fP), \fBcos\fP(\fIx\fP), \fBtan\fP(\fIx\fP), \fBasin\fP(\fIx\fP), \fBacos\fP(\fIx\fP), \fBatan\fP(\fIx\fP), \fBatan2\fP(\fIy\fP, \fIx\fP)
+Trigonometric functions, in radians.
+.It \fBsinh\fP(\fIx\fP), \fBcosh\fP(\fIx\fP), \fBtanh\fP(\fIx\fP), \fBasinh\fP(\fIx\fP), \fBacosh\fP(\fIx\fP), \fBatanh\fP(\fIx\fP)
+Hyperbolic functions.
+.It \fBisnan\fP(\fIx\fP)
+True if \fIx\fP is \fBNAN\fP or a string that can not be converted to a number.
+.It \fBisinf\fP(\fIx\fP)
+True if \fIx\fP is infinite.
+.It \fBisnormal\fP(\fIx\fP)
+True if \fIx\fP is not zero, subnormal, infinite nor \fBNAN\fP.
+.El
+.Ss Other functions
+.Bl -tag -width Ds
+.It \fBdefined\fP(\fIexpr\fP)
+False if \fIexpr\fP is undefined, otherwise true.
+.It \fBrandom\fP()
+A random integer between 0 and 2^31 - 1.
+.It \fBtime\fP()
+The current time, in seconds since the Epoch.
+.El
+.Sh EXAMPLES
+Count the files bigger than 10 megabytes that have not been modified in a week,
+with the \fBfilecount\fP plugin:
+.Bd -literal -offset indent
+expr "size > 10M && now - mtime > 1w"
+.Ed
+.Pp
+Files that can be executed by anybody, or whose name ends in \fB.sh\fP or
+\fB.py\fP:
+.Bd -literal -offset indent
+expr "mode & 0111 != 0 || name =\(ti '[.](sh|py)$'"
+.Ed
+.Pp
+Check that one of the addresses of a DNS response is the expected one, with the
+\fBdns\fP plugin:
+.Bd -literal -offset indent
+validate "any(response.answer, r => r.a.address == '192.0.2.1')"
+.Ed
+.Pp
+The order of the records does not matter.
+In the records of other types \fBr.a\fP is undefined, so they are ignored.
+.Pp
+Check that there are addresses and all of them are in a network, or in a list:
+.Bd -literal -offset indent
+validate "all(response.answer, r => incidr(r.a.address, '192.0.2.0/24'))"
+validate "all(response.answer, r => r.a.address in ['192.0.2.1', '192.0.2.2'])"
+.Ed
+.Pp
+Check that the name of the first mail server is the expected one, without regard
+to the case:
+.Bd -literal -offset indent
+validate "iequals(response.answer[0].mx.mailserver, 'mail.example.com')"
+.Ed
+.Pp
+At least two mail servers, and the average \fBttl\fP greater than 5 minutes:
+.Bd -literal -offset indent
+validate "count(response.answer, r => r.type == MX) >= 2 &&
+          avg(response.answer, r => r.ttl) > 5m"
+.Ed
+.Sh "SEE ALSO"
+.Xr ncollectd 1 ,
+.Xr ncollectd-dns 5 ,
+.Xr ncollectd-filecount 5 ,
+.Xr ncollectd.conf 5 ,
+.Xr regex 7
