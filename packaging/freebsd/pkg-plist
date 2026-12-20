@@ -6,6 +6,8 @@ share/man/man1/ncollectd.1.gz
 share/man/man1/ncollectdctl.1.gz
 share/man/man1/ncollectdmon.1.gz
 share/man/man5/ncollectd.conf.5.gz
+share/man/man5/ncollectd-expr.5.gz
+share/man/man5/ncollectd-mql.5.gz
 lib/ncollectd/apcups.so
 share/man/man5/ncollectd-apcups.5.gz
 lib/ncollectd/beanstalkd.so

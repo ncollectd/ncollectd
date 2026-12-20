@@ -1208,6 +1208,8 @@ fi
 %{_datadir}/man/man1/ncollectdmon.1*
 %{_datadir}/man/man1/ncollectdctl.1*
 %{_datadir}/man/man5/ncollectd.conf.5*
+%{_datadir}/man/man5/ncollectd-expr.5*
+%{_datadir}/man/man5/ncollectd-mql.5*
 %dir %{_localstatedir}/lib/ncollectd
 %dir %{_localstatedir}/run
 %attr(0755,root,system) /etc/rc.d/init.d/ncollectd

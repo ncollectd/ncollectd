@@ -184,6 +184,8 @@ man/man5/ncollectd-write_tcp.5
 man/man5/ncollectd-write_udp.5
 man/man5/ncollectd-zookeeper.5
 man/man5/ncollectd.conf.5
+man/man5/ncollectd-expr.5
+man/man5/ncollectd-mql.5
 sbin/ncollectd
 sbin/ncollectdmon
 share/examples/ncollectd/ncollectd.conf
