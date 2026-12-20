@@ -46,6 +46,7 @@ NCOLLECTD.CONF(5) - File Formats Manual
 	    group group-name
 	    perms perms-octal
 	    delete true|false
+	    threads number
 	}
 	notification-rules group-name {
 	    interval duration
@@ -637,7 +638,19 @@ Query strings in the request path are not supported.
 > if a file with the given name already exists.
 > If *ncollectd* crashes, a socket file may be left over,
 > preventing the daemon from opening a new socket when restarted.
+> The file is only deleted if it is a socket and no other process is
+> listening on it: otherwise the daemon fails to start.
 > Since this is potentially dangerous, this defaults to *false*.
+
+**threads** *number*
+
+> Number of threads that serve the requests of the socket, between 1 and 64.
+> A thread serves its requests one at a time, so with a single thread a
+> request that takes a long time (e.g. a query) delays all the other requests
+> until it ends.
+> With several threads the new connections are taken by the threads that are
+> not busy.
+> Defaults to **1**.
 
 ## QUEUES
 

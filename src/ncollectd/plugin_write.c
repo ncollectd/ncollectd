@@ -673,7 +673,8 @@ strlist_t *plugin_get_writers(void)
         return queue_get_threads(write_queue);
     if (write_journal != NULL)
         return journal_get_threads(write_journal);
-    return NULL;
+    /* No plugin has been registered: the list is empty. */
+    return strlist_alloc(0);
 }
 
 int plugin_unregister_write(const char *name)

@@ -46,6 +46,7 @@
     \fBgroup\fP \fIgroup-name\fP
     \fBperms\fP \fIperms-octal\fP
     \fBdelete\fP \fItrue|false\fP
+    \fBthreads\fP \fInumber\fP
 }
 \fBnotification-rules\fP \fIgroup-name\fP {
     \fBinterval\fP \fIduration\fP
@@ -569,7 +570,17 @@ If set to \fItrue\fP, delete the socket file before calling
 if a file with the given name already exists.
 If \fIncollectd\fP crashes, a socket file may be left over,
 preventing the daemon from opening a new socket when restarted.
+The file is only deleted if it is a socket and no other process is
+listening on it: otherwise the daemon fails to start.
 Since this is potentially dangerous, this defaults to \fIfalse\fP.
+.It \fBthreads\fP \fInumber\fP
+Number of threads that serve the requests of the socket, between 1 and 64.
+A thread serves its requests one at a time, so with a single thread a
+request that takes a long time (e.g. a query) delays all the other requests
+until it ends.
+With several threads the new connections are taken by the threads that are
+not busy.
+Defaults to \fB1\fP.
 .El
 .Ss QUEUES
 Metrics are read by the \fIread threads\fP, pass through the filters and are

@@ -262,11 +262,7 @@ strlist_t *queue_get_threads(queue_t *queue)
 {
     pthread_mutex_lock(&queue->lock);
 
-    if (queue->threads == NULL) {
-        pthread_mutex_unlock(&queue->lock);
-        return NULL;
-    }
-
+    /* Without threads the list is empty, NULL is only returned on error. */
     int size = 0;
     for (queue_thread_t *piv = queue->threads; piv != NULL; piv = piv->next) {
         size++;

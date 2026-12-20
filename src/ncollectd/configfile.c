@@ -512,6 +512,7 @@ static int dispatch_block_control_socket(const config_item_t *ci)
 
     cf_control_socket.perms = S_IRWXU | S_IRWXG;
     cf_control_socket.delete = false;
+    cf_control_socket.threads = 1;
 
     int status = 0;
     for (int i = 0; i < ci->children_num; ++i) {
@@ -523,6 +524,15 @@ static int dispatch_block_control_socket(const config_item_t *ci)
             status = cf_util_get_string(child, &cf_control_socket.group);
         } else if (strcasecmp("delete", child->key) == 0) {
             status = cf_util_get_boolean(child, &cf_control_socket.delete);
+        } else if (strcasecmp("threads", child->key) == 0) {
+            status = cf_util_get_unsigned_int(child, &cf_control_socket.threads);
+            if ((status == 0) && ((cf_control_socket.threads < 1) ||
+                                  (cf_control_socket.threads > CONTROL_SOCKET_THREADS_MAX))) {
+                ERROR("Invalid control-socket 'threads' value in %s:%d: "
+                      "it must be between 1 and %d.",
+                      cf_get_file(child), cf_get_lineno(child), CONTROL_SOCKET_THREADS_MAX);
+                status = -1;
+            }
         } else if (strcasecmp("perms", child->key) == 0) {
             char tmp[64];
             status = cf_util_get_string_buffer(child, tmp, sizeof(tmp));

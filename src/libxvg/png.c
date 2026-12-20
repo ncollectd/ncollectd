@@ -89,8 +89,10 @@ static void png_filter_row(unsigned char *out, const unsigned char *row,
             out[i] = row[i] - ((row[i - n] + prev[i]) >> 1);
         break;
     case 4: /* paeth */
+        /* Without a pixel to the left the predictor is the byte above:
+         * png_paeth(0, b, 0) is always b. */
         for (size_t i = 0; i < n; i++)
-            out[i] = row[i] - png_paeth(0, prev[i], 0);
+            out[i] = row[i] - prev[i];
         for (size_t i = n; i < size; i++)
             out[i] = row[i] - png_paeth(row[i - n], prev[i], prev[i - n]);
         break;

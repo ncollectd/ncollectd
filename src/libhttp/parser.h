@@ -7,6 +7,7 @@
 /* SPDX-FileContributor: Tokuhiro Matsuno                           */
 /* SPDX-FileContributor: Daisuke Murase                             */
 /* SPDX-FileContributor: Shigeo Mitsunari                           */
+
 #pragma once
 
 #include <sys/types.h>
@@ -15,10 +16,11 @@
 #include "libhttp/http.h"
 
 /* contains name and value of a header (name == NULL if is a continuing line
- * of a multiline header */
+ * of a multiline header). The pointers refer to the parsed buffer; the
+ * offsets are relative to its start and remain valid if the buffer is
+ * reallocated. */
 
 typedef struct {
-    http_header_name_t header;
     const char *name;
     size_t name_offset;
     size_t name_len;
@@ -42,7 +44,12 @@ typedef struct {
 } http_parse_request_t;
 
 /* returns number of bytes consumed if successful, -2 if request is partial,
+ * -3 if there are more headers than the capacity of the headers array,
+ * -4 if the version is valid but its major version is not 1 (e.g. HTTP/2.0),
  * -1 if failed.
+ * If last_len is not 0 it is the length of the buffer in the previous call,
+ * which returned -2: nothing is parsed (and no error is found) until the
+ * end of the headers arrives.
  * num_headers is an in/out parameter: on input it must hold the capacity of
  * the headers array and on output it holds the number of parsed headers, so
  * it must be reset to the capacity before every call (also on retries). */
@@ -52,9 +59,9 @@ int http_parse_request(http_parse_request_t *request,
 typedef struct {
     http_version_t http_version;
     int minor_version;
-    http_status_class_t status_class;
     int status;
     const char *msg;
+    size_t msg_offset;
     size_t msg_len;
     http_parse_header_t *headers;
     size_t num_headers;
@@ -64,18 +71,22 @@ typedef struct {
 int http_parse_response(http_parse_response_t *response,
                         const char *_buf, size_t len, size_t last_len);
 
-
-/* ditto */
-int http_parse_headers(const char *buf, size_t len,
-                       http_parse_header_t *headers, size_t *num_headers, size_t last_len);
+/* Maximum size of the optional framing of a chunked content: the whitespace
+ * after the chunk sizes, the chunk extensions and the trailers of the whole
+ * content. They are discarded while decoding, so they are not limited by the
+ * maximum size of the content. The mandatory framing (the chunk size and the
+ * two CRLF of every chunk) is not counted: a content sent in small chunks is
+ * valid, whatever its size is. */
+#define HTTP_CHUNKED_OVERHEAD_MAX 65536
 
 /* should be zero-filled before start */
-struct http_chunked_decoder {
+typedef struct {
     size_t bytes_left_in_chunk; /* number of bytes left in current chunk */
+    size_t _overhead;           /* size of the optional framing consumed */
     char consume_trailer;       /* if trailing headers should be consumed */
     char _hex_count;
     char _state;
-};
+} http_chunked_decoder_t;
 
 /* the function rewrites the buffer given as (buf, bufsz) removing the chunked-
  * encoding headers.  When the function returns without an error, bufsz is
@@ -84,9 +95,10 @@ struct http_chunked_decoder {
  * supplying newly arrived data.  If the end of the chunked-encoded data is
  * found, the function returns a non-negative number indicating the number of
  * octets left undecoded, that starts from the offset returned by `*bufsz`.
- * Returns -1 on error.
+ * Returns -1 on error. The lines must end with CRLF, the chunk size can only
+ * be followed by a chunk extension (";...") and control characters are not
+ * allowed in the chunk extensions nor in the trailers. It is also an error if
+ * the chunk extensions plus the trailers are longer than
+ * HTTP_CHUNKED_OVERHEAD_MAX.
  */
-ssize_t http_decode_chunked(struct http_chunked_decoder *decoder, char *buf, size_t *bufsz);
-
-/* returns if the chunked decoder is in middle of chunked data */
-int http_decode_chunked_is_in_data(struct http_chunked_decoder *decoder);
+ssize_t http_decode_chunked(http_chunked_decoder_t *decoder, char *buf, size_t *bufsz);

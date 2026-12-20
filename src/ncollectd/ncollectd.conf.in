@@ -39,6 +39,7 @@ interval  5
 #    group "root"
 #    perms "0770"
 #    delete true
+#    threads 1
 #}
 
 #label  "key" "value"
