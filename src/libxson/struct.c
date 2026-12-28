@@ -770,7 +770,8 @@ static void context_parser_error(context_t *ctx, unsigned char *errmsg,
 {
     if ((ctx->errbuf != NULL) && (ctx->errbuf_size > 0)) {
         if (!ctx->error) {
-            ssnprintf(ctx->errbuf, ctx->errbuf_size, "%s", errmsg != NULL ? (char *)errmsg : "");
+            ssnprintf(ctx->errbuf, ctx->errbuf_size, "%s",
+                      errmsg != NULL ? (char *)errmsg : "out of memory");
         } else {
             size_t len = strlen(ctx->errbuf);
             ssnprintf(ctx->errbuf + len, ctx->errbuf_size - len, " at %s %zu", where, position);
@@ -785,18 +786,21 @@ void *xson_struct_parse(xson_render_type_t type, size_t struct_size,
 {
     const unsigned char *data = input;
 
+    if ((error_buffer != NULL) && (error_buffer_size > 0))
+        memset(error_buffer, 0, error_buffer_size);
+
     context_t *ctx = calloc(1, sizeof(*ctx));
-    if (ctx == NULL)
+    if (ctx == NULL) {
+        if (error_buffer != NULL)
+            snprintf(error_buffer, error_buffer_size, "out of memory");
         return NULL;
+    }
 
     ctx->format = type;
     ctx->struct_size = struct_size;
     ctx->attrs = attrs;
     ctx->errbuf = error_buffer;
     ctx->errbuf_size = error_buffer_size;
-
-    if ((error_buffer != NULL) && (error_buffer_size > 0))
-        memset(error_buffer, 0, error_buffer_size);
 
     json_status_t status = JSON_STATUS_ERROR;
 

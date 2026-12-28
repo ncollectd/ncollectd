@@ -15,6 +15,8 @@ typedef struct {
     size_t len;
     size_t used;
     unsigned char * data;
+    /* there was no memory for a part of the text, see buf.h */
+    bool failed;
 } json_buf_t;
 
 typedef struct {
@@ -55,6 +57,7 @@ typedef enum {
     JSON_LEX_MISSING_INTEGER_AFTER_DECIMAL,
     JSON_LEX_MISSING_INTEGER_AFTER_EXPONENT,
     JSON_LEX_MISSING_INTEGER_AFTER_MINUS,
+    JSON_LEX_NO_MEMORY,
 } json_lex_error_t;
 
 typedef struct {

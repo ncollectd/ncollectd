@@ -33,3 +33,13 @@ add_executable(test_libxson_struct EXCLUDE_FROM_ALL struct_test.c)
 target_link_libraries(test_libxson_struct libxson libutils libtest -lm)
 add_dependencies(build_tests test_libxson_struct)
 add_test(NAME test_libxson_struct COMMAND test_libxson_struct)
+
+if(HAVE_LINKER_WRAP)
+    add_executable(test_libxson_memory EXCLUDE_FROM_ALL memory_test.c)
+    # libutils uses the log of libtest, that uses libmetric and libutils: with static
+    # libraries it must be before and after it
+    target_link_libraries(test_libxson_memory libxson libutils libtest libmetric libutils m
+                                              ${TEST_ALLOC_OPTIONS})
+    add_dependencies(build_tests test_libxson_memory)
+    add_test(NAME test_libxson_memory COMMAND test_libxson_memory)
+endif()

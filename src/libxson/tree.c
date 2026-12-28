@@ -10,6 +10,7 @@
 #include "libutils/common.h"
 #include "libutils/dtoa.h"
 #include "libxson/json_parse.h"
+#include "libxson/syaml_parse.h"
 #include "libxson/value.h"
 #include "libxson/render.h"
 
@@ -21,6 +22,8 @@ typedef struct {
     xson_value_t *root;
     xson_stack_t stack[JSON_MAX_DEPTH];
     int depth;
+    /* why a callback cancelled the parse: the parser does not know it */
+    const char *error;
     char *errbuf;
     size_t errbuf_size;
 } context_t;
@@ -42,7 +45,7 @@ typedef struct xson_tree_parser xson_tree_parser_t;
 static int context_push(context_t *ctx, xson_value_t *v)
 {
     if ((ctx->depth + 1) >= JSON_MAX_DEPTH) {
-        JSON_ERROR (ctx, "Out of memory");
+        ctx->error = "maximum nesting depth exceeded";
         return ENOMEM;
     }
     ctx->depth++;
@@ -54,7 +57,7 @@ static int context_push(context_t *ctx, xson_value_t *v)
 static xson_value_t *context_pop(context_t *ctx)
 {
     if (ctx->depth == 0) {
-        JSON_ERROR (ctx, "context_pop: " "Bottom of stack reached prematurely");
+        ctx->error = "context_pop: Bottom of stack reached prematurely";
         return NULL;
     }
     ctx->depth--;
@@ -77,7 +80,7 @@ static xson_value_t *context_peek(context_t *ctx, bool key)
         xson_value_t *tmp = realloc(sval->array.values,
                                   sizeof(*sval->array.values) * (sval->array.len + 1));
         if (tmp == NULL) {
-            JSON_ERROR ((context_t *) ctx, "Out of memory");
+            ctx->error = "out of memory";
             return NULL;
         }
         sval->array.values = tmp;
@@ -96,7 +99,7 @@ static bool handle_string (void *ctx, const char *str, size_t str_len)
 {
     char *nstr = malloc (str_len + 1);
     if (nstr == NULL) {
-        JSON_ERROR ((context_t *) ctx, "Out of memory");
+        ((context_t *)ctx)->error = "out of memory";
         return false;
     }
     if (str_len > 0)
@@ -143,7 +146,7 @@ static bool handle_map_key(void * ctx, const char *key, size_t size)
     char *str_key = malloc (size + 1);
     if (str_key == NULL) {
         free(str_key);
-        JSON_ERROR ((context_t *) ctx, "Out of memory");
+        ((context_t *)ctx)->error = "out of memory";
         return false;
     }
     if (size > 0)
@@ -160,7 +163,7 @@ static bool handle_map_key(void * ctx, const char *key, size_t size)
                                  sizeof(*jval->object.keyval) * (jval->object.len + 1));
     if (tmp == NULL) {
         free(str_key);
-        JSON_ERROR ((context_t *) ctx, "Out of memory");
+        ((context_t *)ctx)->error = "out of memory";
         return false;
     }
     jval->object.keyval = tmp;
@@ -232,6 +235,22 @@ static const xson_callbacks_t callbacks = {
    .xson_end_array   =   handle_end_array    /* end array   = */
 };
 
+/* Write the error of the parser, with the reason of a callback if one cancelled the parse */
+static void context_json_error(context_t *ctx, json_parser_t *handle,
+                               const unsigned char *input, size_t len)
+{
+    if ((ctx->errbuf == NULL) || (ctx->errbuf_size == 0))
+        return;
+
+    if (ctx->error != NULL)
+        handle->parse_error = ctx->error;
+
+    unsigned char *errmsg = json_parser_get_error(handle, 1, input, len);
+    ssnprintf(ctx->errbuf, ctx->errbuf_size, "%s",
+              errmsg != NULL ? (char *)errmsg : "out of memory");
+    json_parser_free_error(errmsg);
+}
+
 xson_value_t *xson_tree_parser(const char *input, char *error_buffer, size_t error_buffer_size)
 {
     context_t ctx = {
@@ -248,6 +267,10 @@ xson_value_t *xson_tree_parser(const char *input, char *error_buffer, size_t err
         memset (error_buffer, 0, error_buffer_size);
 
     ctx.root = xson_value_alloc(XSON_TYPE_NULL);
+    if (ctx.root == NULL) {
+        JSON_ERROR(&ctx, "out of memory");
+        return NULL;
+    }
     ctx.stack[0].value = ctx.root;
     ctx.depth = 0;
 
@@ -259,12 +282,7 @@ xson_value_t *xson_tree_parser(const char *input, char *error_buffer, size_t err
         status = json_parser_complete(&handle);
 
     if (status != JSON_STATUS_OK) {
-        if (error_buffer != NULL && error_buffer_size > 0) {
-            unsigned char *errmsg = json_parser_get_error(&handle, 1,
-                                                   (const unsigned char *) input, strlen(input));
-            ssnprintf(error_buffer, error_buffer_size, "%s", (char *)errmsg);
-            json_parser_free_error(errmsg);
-        }
+        context_json_error(&ctx, &handle, (const unsigned char *) input, strlen(input));
         json_parser_free (&handle);
         xson_value_free(ctx.root);
         return NULL;
@@ -274,19 +292,67 @@ xson_value_t *xson_tree_parser(const char *input, char *error_buffer, size_t err
     return ctx.root;
 }
 
+xson_value_t *xson_tree_parser_syaml(const char *input, char *error_buffer,
+                                     size_t error_buffer_size)
+{
+    context_t ctx = {
+        .errbuf = error_buffer,
+        .errbuf_size = error_buffer_size,
+    };
+
+    if ((error_buffer != NULL) && (error_buffer_size > 0))
+        error_buffer[0] = '\0';
+
+    ctx.root = xson_value_alloc(XSON_TYPE_NULL);
+    if (ctx.root == NULL) {
+        JSON_ERROR(&ctx, "out of memory");
+        return NULL;
+    }
+    ctx.stack[0].value = ctx.root;
+
+    size_t len = strlen(input);
+    syaml_parser_t handle;
+    syaml_parser_init(&handle, 0, &callbacks, &ctx);
+
+    json_status_t status = syaml_parser_parse(&handle, (const unsigned char *)input, len);
+    if (status == JSON_STATUS_OK)
+        status = syaml_parser_complete(&handle);
+
+    if (status != JSON_STATUS_OK) {
+        if (ctx.error != NULL)
+            handle.parse_error = ctx.error;
+        unsigned char *errmsg = syaml_parser_get_error(&handle, 1,
+                                                       (const unsigned char *)input, len);
+        JSON_ERROR(&ctx, "%s", errmsg != NULL ? (char *)errmsg : "out of memory");
+        syaml_parser_free_error(errmsg);
+        syaml_parser_free(&handle);
+        xson_value_free(ctx.root);
+        return NULL;
+    }
+
+    syaml_parser_free(&handle);
+    return ctx.root;
+}
+
 xson_tree_parser_t *xson_tree_parser_init(char *error_buffer, size_t error_buffer_size)
 {
+    if (error_buffer != NULL)
+        memset (error_buffer, 0, error_buffer_size);
+
     xson_tree_parser_t *parser = calloc(1, sizeof(*parser));
-    if (parser == NULL)
+    xson_value_t *root = xson_value_alloc(XSON_TYPE_NULL);
+    if ((parser == NULL) || (root == NULL)) {
+        if (error_buffer != NULL)
+            snprintf(error_buffer, error_buffer_size, "out of memory");
+        free(root);
+        free(parser);
         return NULL;
+    }
 
     parser->ctx.errbuf = error_buffer;
     parser->ctx.errbuf_size = error_buffer_size;
 
-    if (error_buffer != NULL)
-        memset (error_buffer, 0, error_buffer_size);
-
-    parser->ctx.root = xson_value_alloc(XSON_TYPE_NULL);
+    parser->ctx.root = root;
     parser->ctx.stack[0].value = parser->ctx.root;
     parser->ctx.depth = 0;
 
@@ -302,11 +368,7 @@ int xson_tree_parser_chunk(xson_tree_parser_t *parser, const unsigned char *inpu
 
     json_status_t status = json_parser_parse(&parser->handle, input, len);
     if (status != JSON_STATUS_OK) {
-        if ((parser->ctx.errbuf != NULL) && (parser->ctx.errbuf_size > 0)) {
-            unsigned char *errmsg = json_parser_get_error(&parser->handle, 1, input, len);
-            ssnprintf(parser->ctx.errbuf, parser->ctx.errbuf_size, "%s", (char *)errmsg);
-            json_parser_free_error(errmsg);
-        }
+        context_json_error(&parser->ctx, &parser->handle, input, len);
         return -1;
     }
 
@@ -320,11 +382,7 @@ xson_value_t *xson_tree_parser_complete(xson_tree_parser_t *parser)
 
     int status = json_parser_complete(&parser->handle);
     if (status != JSON_STATUS_OK) {
-        if ((parser->ctx.errbuf != NULL) && (parser->ctx.errbuf_size > 0)) {
-            unsigned char *errmsg = json_parser_get_error(&parser->handle, 1, NULL, 0);
-            ssnprintf(parser->ctx.errbuf, parser->ctx.errbuf_size, "%s", (char *)errmsg);
-            json_parser_free_error(errmsg);
-        }
+        context_json_error(&parser->ctx, &parser->handle, NULL, 0);
         return NULL;
     }
 

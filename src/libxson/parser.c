@@ -59,7 +59,8 @@ unsigned char *json_render_error_string(json_parser_t *hand, const unsigned char
     char text[72];
     const char * arrow = "                     (right here) ------^\n";
 
-    if (json_bs_current(hand->state_stack) == JSON_PARSER_STATE_PARSE_ERROR) {
+    if (json_bs_empty(hand->state_stack) ||
+        (json_bs_current(hand->state_stack) == JSON_PARSER_STATE_PARSE_ERROR)) {
         error_type = "parse";
         error_text = hand->parse_error;
     } else if (json_bs_current(hand->state_stack) == JSON_PARSER_STATE_LEXICAL_ERROR) {
@@ -170,6 +171,10 @@ json_status_t json_do_parse(json_parser_t *hand, const unsigned char * json_txt,
 
     *offset = 0;
 
+    /* json_parser_init had no memory for the first state */
+    if (json_bs_empty(hand->state_stack))
+        return JSON_STATUS_ERROR;
+
 around_again:
     switch (json_bs_current(hand->state_stack)) {
     case JSON_PARSER_STATE_PARSE_COMPLETE:
@@ -181,7 +186,10 @@ around_again:
             if (*offset != json_txt_len) {
                 tok = json_lex_lex(&hand->lexer, json_txt, json_txt_len,
                                    offset, &buf, &buf_len);
-                if (tok != JSON_TOK_EOF) {
+                if ((tok == JSON_TOK_ERROR) &&
+                    (json_lex_get_error(&hand->lexer) == JSON_LEX_NO_MEMORY)) {
+                    json_bs_set(hand->state_stack, JSON_PARSER_STATE_LEXICAL_ERROR);
+                } else if (tok != JSON_TOK_EOF) {
                     json_bs_set(hand->state_stack, JSON_PARSER_STATE_PARSE_ERROR);
                     hand->parse_error = "trailing garbage";
                 }
@@ -223,6 +231,8 @@ around_again:
             if (hand->callbacks && hand->callbacks->xson_string) {
                 json_buf_clear(&hand->decode_buf);
                 json_string_decode(&hand->decode_buf, buf, buf_len);
+                if (json_buf_failed(&hand->decode_buf))
+                    goto no_memory;
                 _CC_CHK(hand->callbacks->xson_string(hand->ctx,
                                                      (const char *)json_buf_data(&hand->decode_buf),
                                                      json_buf_len(&hand->decode_buf)));
@@ -278,6 +288,8 @@ around_again:
                     double d = 0.0;
                     json_buf_clear(&hand->decode_buf);
                     json_buf_append(&hand->decode_buf, buf, buf_len);
+                    if (json_buf_failed(&hand->decode_buf))
+                        goto no_memory;
                     buf = json_buf_data(&hand->decode_buf);
                     errno = 0;
                     d = strtod((const char *) buf, NULL);
@@ -329,7 +341,8 @@ around_again:
             }
         }
         if (state_to_push != JSON_PARSER_STATE_START) {
-            json_bs_push(hand->state_stack, state_to_push);
+            if (!json_bs_push(&hand->state_stack, state_to_push))
+                goto no_memory;
         }
 
         goto around_again;
@@ -350,6 +363,8 @@ around_again:
             if (hand->callbacks && hand->callbacks->xson_map_key) {
                 json_buf_clear(&hand->decode_buf);
                 json_string_decode(&hand->decode_buf, buf, buf_len);
+                if (json_buf_failed(&hand->decode_buf))
+                    goto no_memory;
                 buf = json_buf_data(&hand->decode_buf);
                 buf_len = json_buf_len(&hand->decode_buf);
             }
@@ -447,6 +462,10 @@ around_again:
     }
 
     abort();
+
+no_memory:
+    json_bs_set(hand->state_stack, JSON_PARSER_STATE_PARSE_ERROR);
+    hand->parse_error = "out of memory";
     return JSON_STATUS_ERROR;
 }
 

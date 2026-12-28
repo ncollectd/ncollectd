@@ -7,6 +7,11 @@
 
 xson_value_t *xson_tree_parser(const char *input, char *error_buffer, size_t error_buffer_size);
 
+/* Parse a StrictYAML document: all the scalars are strings, and an empty
+ * value is an empty string. */
+xson_value_t *xson_tree_parser_syaml(const char *input, char *error_buffer,
+                                     size_t error_buffer_size);
+
 struct xson_tree_parser;
 typedef struct xson_tree_parser xson_tree_parser_t;
 

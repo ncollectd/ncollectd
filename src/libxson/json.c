@@ -39,7 +39,9 @@ void json_parser_init(json_parser_t *hand, unsigned int flags,
     hand->flags = flags,
     json_lexer_init(&hand->lexer, !(hand->flags & JSON_DONT_VALIDATE_STRINGS));
     JSON_BS_INIT(hand->state_stack);
-    json_bs_push(hand->state_stack, JSON_PARSER_STATE_START);
+    /* a parser without a state is in error, as json_do_parse says */
+    if (!json_bs_push(&hand->state_stack, JSON_PARSER_STATE_START))
+        hand->parse_error = "out of memory";
 }
 
 void json_parser_free(json_parser_t *handle)
