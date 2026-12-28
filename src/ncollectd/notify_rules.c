@@ -356,6 +356,7 @@ static void *nr_tmpl_get_child_by_index(void *node, unsigned index, void *provid
     return node;
 }
 
+/* Never called: the templates are compiled with MUSTACHE_FLAG_NOPARTIALS. */
 static mustache_template_t *nr_tmpl_get_partial(__attribute__((unused)) const char *name,
                                                 __attribute__((unused)) size_t size,
                                                 __attribute__((unused)) void *provider_data)
@@ -368,6 +369,11 @@ static int nr_tmpl_out(const char *output, size_t size, void *renderer_data)
     return strbuf_putstrn(renderer_data, output, size);
 }
 
+static int nr_tmpl_out_json(const char *output, size_t size, void *renderer_data)
+{
+    return strbuf_putnescape_json(renderer_data, output, size);
+}
+
 static const mustache_dataprovider_t nr_tmpl_provider = {
     .dump = nr_tmpl_dump,
     .get_root = nr_tmpl_get_root,
@@ -376,21 +382,30 @@ static const mustache_dataprovider_t nr_tmpl_provider = {
     .get_partial = nr_tmpl_get_partial,
 };
 
-static const mustache_renderer_t nr_tmpl_renderer = {
+/* The value of a label identifies the notification, it is never escaped. */
+static const mustache_renderer_t nr_tmpl_label_renderer = {
     .out_verbatim = nr_tmpl_out,
     .out_escaped = nr_tmpl_out,
 };
 
+/* An annotation may be a JSON document: {{x}} is escaped to be in a string of
+ * it, and {{{x}}} is for the annotations that are only text. */
+static const mustache_renderer_t nr_tmpl_annotation_renderer = {
+    .out_verbatim = nr_tmpl_out,
+    .out_escaped = nr_tmpl_out_json,
+};
+
 /* Returns the value of the template: the text itself or the buffer. */
-static const char *nr_template_render(const nr_template_t *tmpl, nr_tmpl_ctx_t *ctx,
-                                      strbuf_t *buf)
+static const char *nr_template_render(const nr_template_t *tmpl,
+                                      const mustache_renderer_t *renderer,
+                                      nr_tmpl_ctx_t *ctx, strbuf_t *buf)
 {
     if (tmpl->tmpl == NULL)
         return tmpl->text;
 
     strbuf_reset(buf);
 
-    int status = mustache_process(tmpl->tmpl, &nr_tmpl_renderer, buf, &nr_tmpl_provider, ctx);
+    int status = mustache_process(tmpl->tmpl, renderer, buf, &nr_tmpl_provider, ctx);
     if (status != 0) {
         ERROR("Failed to render the template of '%s'.", tmpl->name);
         return NULL;
@@ -399,13 +414,21 @@ static const char *nr_template_render(const nr_template_t *tmpl, nr_tmpl_ctx_t *
     return buf->ptr != NULL ? buf->ptr : "";
 }
 
+typedef struct {
+    const config_item_t *ci;
+    bool reported;   /* the template has errors, and they are in the log */
+} nr_template_parser_t;
+
 static void nr_template_parse_error(__attribute__((unused)) int err_code, const char *msg,
-                                    __attribute__((unused)) unsigned line, unsigned column,
-                                    void *parser_data)
+                                    unsigned line, unsigned column, void *parser_data)
 {
-    const config_item_t *ci = parser_data;
-    ERROR("Invalid template in the '%s' option in %s:%d: %s (column %u).",
-          ci->key, cf_get_file(ci), cf_get_lineno(ci), msg, column);
+    nr_template_parser_t *data = parser_data;
+    const config_item_t *ci = data->ci;
+
+    data->reported = true;
+    ERROR("Invalid template in the '%s' option in %s:%d: %s "
+          "(line %u, column %u of the template).",
+          ci->key, cf_get_file(ci), cf_get_lineno(ci), msg, line, column);
 }
 
 static void nr_template_reset(nr_template_t *tmpl)
@@ -445,10 +468,15 @@ static int nr_config_template(const config_item_t *ci, nr_template_t **list, siz
 
     if (strstr(text, "{{") != NULL) {
         mustache_parser_t parser = { .parse_error = nr_template_parse_error };
-        union { const config_item_t *cptr; void *ptr; } data = { .cptr = ci };
-        tmpl.tmpl = mustache_compile(text, strlen(text), &parser, data.ptr, 0);
-        if (tmpl.tmpl == NULL)
+        nr_template_parser_t data = { .ci = ci };
+        tmpl.tmpl = mustache_compile(text, strlen(text), &parser, &data,
+                                     MUSTACHE_FLAG_NOPARTIALS);
+        if (tmpl.tmpl == NULL) {
+            if (!data.reported)
+                ERROR("Cannot compile the template of the '%s' option in %s:%d: no memory.",
+                      ci->key, cf_get_file(ci), cf_get_lineno(ci));
             return -1;
+        }
     }
 
     tmpl.name = strdup(name);
@@ -934,7 +962,7 @@ static void nr_notify(nr_rule_t *rule, nr_instance_t *inst, const nr_effective_t
     strbuf_t buf = STRBUF_CREATE;
 
     for (size_t i = 0; i < eff->labels_num; i++) {
-        const char *str = nr_template_render(eff->labels[i], &ctx, &buf);
+        const char *str = nr_template_render(eff->labels[i], &nr_tmpl_label_renderer, &ctx, &buf);
         if (str != NULL)
             notification_label_set(&n, eff->labels[i]->name, str);
     }
@@ -947,7 +975,8 @@ static void nr_notify(nr_rule_t *rule, nr_instance_t *inst, const nr_effective_t
         notification_annotation_set(&n, "message", message);
 
     for (size_t i = 0; i < eff->annotations_num; i++) {
-        const char *str = nr_template_render(eff->annotations[i], &ctx, &buf);
+        const char *str = nr_template_render(eff->annotations[i], &nr_tmpl_annotation_renderer,
+                                             &ctx, &buf);
         if (str != NULL)
             notification_annotation_set(&n, eff->annotations[i]->name, str);
     }

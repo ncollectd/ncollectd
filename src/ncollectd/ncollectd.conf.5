@@ -1221,7 +1221,7 @@ value and the blocks have the thresholds that it is compared with:
                 above 90
                 for 2m
             }
-            annotation summary "{{mountpoint}} of {{hostname}} is {{value}}% full"
+            annotation summary "{{{mountpoint}}} of {{{hostname}}} is {{{value}}}% full"
 
             match '{mountpoint="/home"}' {
                 failure {
@@ -1389,8 +1389,22 @@ was crossed), \f(CWseverity\fP, \f(CWrule\fP, \f(CWgroup\fP and
 A label of the series with the name of one of the variables is
 \f(CW{{labels.\fP\fIname\fP\f(CW}}\fP.
 The sections are conditions on a label or a variable:
-\f(CW{{#zone}}in {{zone}}{{/zone}}\fP is only written when the series has
+\f(CW{{#zone}}in {{{zone}}}{{/zone}}\fP is only written when the series has
 the label and \f(CW{{^zone}}...{{/zone}}\fP when it does not.
+There are no partials: \f(CW{{>name}}\fP is an error.
+.Pp
+In an annotation \f(CW{{name}}\fP is the value escaped to be inside of a
+JSON string, and \f(CW{{{name}}}\fP is the value as it is.
+Use the first one when the annotation is a JSON document and the second one
+when it is only text:
+.Bd -literal
+    annotation summary "{{{mountpoint}}} is {{{value}}}% full"
+    annotation payload '{ "mount": "{{mountpoint}}", "used": "{{value}}" }'
+.Ed
+.Pp
+In a JSON document write a space between a \f(CW{\fP and the tag that follows
+it, because \f(CW{{{\fP is the beginning of a tag.
+In a label both are the value as it is.
 .It \fBmatch\fP \fImatch\fP
 The options for the series that match, instead of the ones of the rule.
 \fImatch\fP is a selector of labels like the ones of the filters:

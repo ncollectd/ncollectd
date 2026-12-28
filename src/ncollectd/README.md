@@ -1196,7 +1196,7 @@ value and the blocks have the thresholds that it is compared with:
 	                above 90
 	                for 2m
 	            }
-	            annotation summary "{{mountpoint}} of {{hostname}} is {{value}}% full"
+	            annotation summary "{{{mountpoint}}} of {{{hostname}}} is {{{value}}}% full"
 	
 	            match '{mountpoint="/home"}' {
 	                failure {
@@ -1408,8 +1408,21 @@ The options of a rule are:
 > A label of the series with the name of one of the variables is
 > {{labels.*name*}}.
 > The sections are conditions on a label or a variable:
-> {{#zone}}in {{zone}}{{/zone}} is only written when the series has
+> {{#zone}}in {{{zone}}}{{/zone}} is only written when the series has
 > the label and {{^zone}}...{{/zone}} when it does not.
+> There are no partials: {{>name}} is an error.
+
+> In an annotation {{name}} is the value escaped to be inside of a
+> JSON string, and {{{name}}} is the value as it is.
+> Use the first one when the annotation is a JSON document and the second one
+> when it is only text:
+
+>	    annotation summary "{{{mountpoint}}} is {{{value}}}% full"
+>	    annotation payload '{ "mount": "{{mountpoint}}", "used": "{{value}}" }'
+
+> In a JSON document write a space between a { and the tag that follows
+> it, because {{{ is the beginning of a tag.
+> In a label both are the value as it is.
 
 **match** *match*
 
