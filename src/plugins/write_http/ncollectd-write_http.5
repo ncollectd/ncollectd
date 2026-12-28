@@ -34,6 +34,7 @@
         \fBlog-http-error\fP \fItrue|false\fP
         \fBheader\fP \fIheader\fP
         \fBflush-interval\fP \fIseconds\fP
+        \fBflush-timeout\fP \fIseconds\fP
         \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
         \fBformat-notification\fP \fItext|json|protob\fP
         \fBwrite\fP \fImetrics|notifications\fP
@@ -41,7 +42,7 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBwrite_http plugin\fP submits values to an HTTP server using
+The \fBwrite_http\fP plugin submits values to an HTTP server using
 POST requests.
 .Pp
 The plugin can send values to multiple HTTP servers by specifying one
@@ -49,7 +50,7 @@ The plugin can send values to multiple HTTP servers by specifying one
 Within each \fBinstance\fP block, the following options are available:
 .Bl -tag -width Ds
 .It \fBurl\fP \fIurl\fP
-URL to which the values are submitted to.
+URL to which the values are submitted.
 Mandatory.
 .It \fBuser\fP \fIusername\fP
 Optional user name needed for authentication.
@@ -130,7 +131,7 @@ The specified size of the upload.
 .It \fBstarttransfer_time\fP
 Time it took from the start until the first byte was received.
 .It \fBredirect_time\fP
-Time it took for all redirection steps include name lookup, connect,
+Time it took for all redirection steps including name lookup, connect,
 pre-transfer and transfer before final transaction was started.
 .It \fBredirect_count\fP
 The total number of redirections that were actually followed.
@@ -153,12 +154,12 @@ introducing additional delay until they are available on the server side.
 \f(CWint\fP, i.e. 2 GByte.
 Defaults to \f(CW65536\fP.
 .It \fBlow-speed-limit\fP \fIlimit\fP
-Sets the minimal transfer rate in I<Bytes per Second> below which the
+Sets the minimal transfer rate in \fIBytes per Second\fP below which the
 connection with the HTTP server will be considered too slow and aborted.
 All the data submitted over this connection will probably be lost.
 Defaults to 0, which means no minimum transfer rate is enforced.
 .It \fBtimeout\fP \fIseconds\fP
-Sets the maximum time in milliseconds given for HTTP POST operations to
+Sets the maximum time in seconds given for HTTP POST operations to
 complete.
 When this limit is reached, the POST operation will be aborted, and all
 the data in the current send buffer will probably be lost.
@@ -167,14 +168,17 @@ Defaults to 0, which means the connection never times out.
 Enables printing of HTTP error code to log.
 Turned off by default.
 .It \fBheader\fP \fIheader\fP
-A HTTP header to add to the request.
+An HTTP header to add to the request.
 Multiple headers are added if this option is specified more than once.
 Example:
 .Bd -literal
     header "X-Custom-Header: custom_value"
 .Ed
 .It \fBflush-interval\fP \fIseconds\fP
-.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|remote\fP
+Time interval in seconds between periodic flushes of the send buffer.
+.It \fBflush-timeout\fP \fIseconds\fP
+Maximum time in seconds that metrics may stay buffered before being flushed.
+.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
 Selects the format in which metrics are written.
 .Bl -tag -width Ds
 .It \fBinfluxdb\fP [\fIsec|msec|usec|nsec\fP]
@@ -184,7 +188,7 @@ Format the metrics with the graphite plaintext format.
 .It \fBjson\fP
 Format the metrics as json message.
 .It \fBkairosdb\fP [\fItelnet [sec|msec]|json\fP]
-Format the metrics with the karirosdb text format or json format.
+Format the metrics with the kairosdb text format or json format.
 .It \fBopentsdb\fP [telnet|json]
 Format the metrics with the opentsdb text format or json format.
 .It \fBopenmetrics\fP [text|protob]

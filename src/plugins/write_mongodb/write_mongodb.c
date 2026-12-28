@@ -128,7 +128,10 @@ static int write_mongodb_initialize(write_mongodb_t *db, char *collection)
 
     db->client = mongoc_client_new_from_uri(uri);
     if (db->client == NULL) {
-        PLUGIN_ERROR("Connecting to [%s]:%d failed.", db->host, db->port);
+        if (db->uri != NULL)
+            PLUGIN_ERROR("Connecting to '%s' failed.", db->uri);
+        else
+            PLUGIN_ERROR("Connecting to [%s]:%d failed.", db->host, db->port);
         mongoc_uri_destroy(uri);
         return -1;
     }
@@ -231,6 +234,11 @@ static int write_mongodb_notif(notification_t const *n, user_data_t *ud)
         return -1;
     }
 
+    if (n->name == NULL) {
+        PLUGIN_ERROR("Notification name is missing.");
+        return -1;
+    }
+
     write_mongodb_t *db = ud->data;
 
     if (write_mongodb_initialize(db, db->notification_collection_name) < 0) {
@@ -257,19 +265,21 @@ static int write_mongodb_notif(notification_t const *n, user_data_t *ud)
 
     if (n->severity == NOTIF_OKAY) {
         bson_error_t error;
-        bool ret = mongoc_collection_delete_one(db->collection, selector,  NULL, NULL, &error);
-        if (ret == false) {
+        bool ret = mongoc_collection_delete_one(db->collection, selector, NULL, NULL, &error);
+        bson_destroy(selector);
+        if (!ret) {
             PLUGIN_ERROR("Error deleting from collection: %s (domain %u, code %u)",
                          error.message, error.domain, error.code);
+            return -1;
         }
 
-        bson_destroy(selector);
         return 0;
     }
 
     bson_t *b = bson_new();
     if (b == NULL) {
         PLUGIN_ERROR("bson_new failed.");
+        bson_destroy(selector);
         return -1;
     }
 
@@ -322,14 +332,15 @@ static int write_mongodb_notif(notification_t const *n, user_data_t *ud)
     bson_error_t error;
     bool ret = mongoc_collection_update_one(db->collection, selector, update, opts, NULL, &error);
     bson_destroy(opts);
-    if (ret == false) {
-        PLUGIN_ERROR("Error updating collection: %s (domain %u, code %u)",
-                     error.message, error.domain, error.code);
-    }
-
     bson_destroy(selector);
     bson_destroy(b);
     bson_destroy(update);
+    if (!ret) {
+        PLUGIN_ERROR("Error updating collection: %s (domain %u, code %u)",
+                     error.message, error.domain, error.code);
+        return -1;
+    }
+
     return 0;
 }
 
@@ -425,8 +436,12 @@ static int write_mongodb_metric_value(write_mongodb_t *db, strbuf_t *buf,
         return -1;
     }
 
-    if ((db->documents_size) + 1 > db->documents_alloc)
-        write_mongodb_insert_documents(db);
+    if ((db->documents_size + 1) > db->documents_alloc) {
+        if (write_mongodb_insert_documents(db) != 0) {
+            bson_destroy(b);
+            return -1;
+        }
+    }
 
     db->documents[db->documents_size] = b;
     db->documents_size++;
@@ -720,10 +735,9 @@ static int write_mongodb_config_database(config_item_t *ci)
         return -1;
     }
 
-    if ((db->database_name == NULL) || (db->user == NULL) || (db->passwd == NULL)) {
-        PLUGIN_WARNING("Authentication requires the 'database', 'user' and 'password' "
-                       "options to be specified, but at last one of them is missing. "
-                       "Authentication will NOT be " "used.");
+    if ((db->uri == NULL) && ((db->user != NULL) != (db->passwd != NULL))) {
+        PLUGIN_WARNING("Authentication requires both the 'user' and 'password' "
+                       "options to be specified, but one of them is missing.");
     }
 
     if ((db->database_name == NULL) && (db->uri == NULL)) {
@@ -843,6 +857,7 @@ static int write_mongodb_config_database(config_item_t *ci)
                                      &(user_data_t){ .data = db, .free_func = write_mongodb_free });
     }
 
+    write_mongodb_free(db);
     return -1;
 }
 

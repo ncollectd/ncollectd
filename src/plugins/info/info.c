@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "plugin.h"
+#include "libutils/common.h"
 
 static metric_family_t **info_fams;
 static size_t info_fams_num;
@@ -36,7 +37,17 @@ static int info_metric_append(char *name, char *help, metric_t *m)
     for (size_t i = 0; i < info_fams_num; i++) {
         metric_family_t *cur_fam = info_fams[i];
         if (strcmp(cur_fam->name, name) == 0) {
-            metric_family_metric_append(cur_fam, *m);
+            if ((cur_fam->help == NULL) && (help != NULL)) {
+                cur_fam->help = strdup(help);
+                if (cur_fam->help == NULL) {
+                    PLUGIN_ERROR("strdup failed.");
+                    return -1;
+                }
+            }
+            if (metric_family_metric_append(cur_fam, *m) != 0) {
+                PLUGIN_ERROR("metric_family_metric_append failed.");
+                return -1;
+            }
             return 0;
         }
     }
@@ -52,7 +63,11 @@ static int info_metric_append(char *name, char *help, metric_t *m)
         PLUGIN_ERROR("metric_family_clone failed.");
         return -1;
     }
-    metric_family_metric_append(new_fam, *m);
+    if (metric_family_metric_append(new_fam, *m) != 0) {
+        PLUGIN_ERROR("metric_family_metric_append failed.");
+        metric_family_free(new_fam);
+        return -1;
+    }
 
     metric_family_t **tmp = realloc(info_fams, sizeof(*tmp) * (info_fams_num + 1));
     if (tmp == NULL) {
@@ -77,6 +92,18 @@ static int info_config_metric(config_item_t *ci)
     if (status != 0)
         return status;
 
+    size_t name_len = strlen(name);
+    if ((name_len > strlen("_info")) &&
+        (strcmp(name + name_len - strlen("_info"), "_info") == 0)) {
+        name[name_len - strlen("_info")] = '\0';
+        PLUGIN_WARNING("Metric '%s_info' has trailing '_info' suffix which is automatically "
+                       "appended for info metrics; stripped to '%s'.", name, name);
+    } else if ((name_len == 0) || (strcmp(name, "_info") == 0)) {
+        PLUGIN_ERROR("Invalid metric name '%s'.", name);
+        free(name);
+        return -1;
+    }
+
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *item = ci->children + i;
 
@@ -97,8 +124,6 @@ static int info_config_metric(config_item_t *ci)
 
     if (status == 0)
         status = info_metric_append(name, help, &m);
-
-    label_set_reset(&m.value.info);
 
     free(name);
     free(help);
@@ -137,6 +162,8 @@ static int info_shutdown(void)
     }
 
     free(info_fams);
+    info_fams = NULL;
+    info_fams_num = 0;
     return 0;
 }
 
@@ -144,8 +171,9 @@ static int info_init(void)
 {
     metric_t m = {0};
 
-    label_set_add(&m.value.info, true, "version", PACKAGE_VERSION);
-    int status = info_metric_append("ncollectd", NULL, &m);
+    int status = label_set_add(&m.value.info, true, "version", PACKAGE_VERSION);
+    if (status == 0)
+        status = info_metric_append("ncollectd", NULL, &m);
     metric_reset(&m, METRIC_TYPE_INFO);
 
     return status;

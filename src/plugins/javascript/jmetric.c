@@ -7,6 +7,8 @@
 #include "libutils/strbuf.h"
 #include "libmetric/metric.h"
 
+#include <math.h>
+
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wpedantic"
 #if __GNUC__ >= 8
@@ -40,6 +42,50 @@ enum {
     METRIC_GETSET_QUANTILES,
     METRIC_GETSET_BUCKETS
 };
+
+static int qjs_to_biguint64(JSContext *ctx, uint64_t *pres, JSValueConst val)
+{
+    if (!JS_IsBigInt(ctx, val)) {
+        JS_ThrowTypeError(ctx, "the value must be a BigInt");
+        return -1;
+    }
+
+    const char *str = JS_ToCString(ctx, val);
+    if (str == NULL)
+        return -1;
+
+    ssize_t status = strtouint(str, pres);
+    JS_FreeCString(ctx, str);
+    if (status != 0) {
+        JS_ThrowRangeError(ctx, "the value must be a non-negative 64-bit unsigned integer");
+        return -1;
+    }
+
+    return 0;
+}
+
+static int qjs_to_uint64(JSContext *ctx, uint64_t *pres, JSValueConst val)
+{
+    if (JS_IsBigInt(ctx, val))
+        return qjs_to_biguint64(ctx, pres, val);
+
+    if (!JS_IsNumber(val)) {
+        JS_ThrowTypeError(ctx, "the value must be a number or a BigInt");
+        return -1;
+    }
+
+    double d = 0;
+    if (JS_ToFloat64(ctx, &d, val))
+        return -1;
+
+    if (!isfinite(d) || (d < 0.0) || (d >= 18446744073709551616.0)) {
+        JS_ThrowRangeError(ctx, "the value must be a non-negative 64-bit unsigned integer");
+        return -1;
+    }
+
+    *pres = (uint64_t)d;
+    return 0;
+}
 
 static int state_set_to_string(strbuf_t *buf, state_set_t *set)
 {
@@ -309,7 +355,10 @@ static JSValue qjs_metric_unknown_to_string(JSContext *ctx, JSValueConst this_va
 
     strbuf_t buf = STRBUF_CREATE;
 
-    metric_to_string(&buf, m, METRIC_TYPE_UNKNOWN);
+    if (metric_to_string(&buf, m, METRIC_TYPE_UNKNOWN) != 0) {
+        strbuf_destroy(&buf);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 
     JSValue string = JS_NewStringLen(ctx, buf.ptr, strbuf_len(&buf));
 
@@ -517,7 +566,10 @@ static JSValue qjs_metric_gauge_to_string(JSContext *ctx, JSValueConst this_val,
 
     strbuf_t buf = STRBUF_CREATE;
 
-    metric_to_string(&buf, m, METRIC_TYPE_GAUGE);
+    if (metric_to_string(&buf, m, METRIC_TYPE_GAUGE) != 0) {
+        strbuf_destroy(&buf);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 
     JSValue string = JS_NewStringLen(ctx, buf.ptr, strbuf_len(&buf));
 
@@ -591,14 +643,18 @@ static JSValue qjs_metric_counter_ctor(JSContext *ctx, JSValueConst new_target, 
 
     if (!JS_IsUndefined(argv[0]) && !JS_IsNull(argv[0])) {
         if (JS_IsBigInt(ctx, argv[0])) {
-            int64_t value = 0;
-            if (JS_ToBigInt64(ctx, &value, argv[0]))
+            uint64_t value = 0;
+            if (qjs_to_biguint64(ctx, &value, argv[0]))
                 goto fail;
             m->value = VALUE_COUNTER_UINT64(value);
         } else if (JS_IsNumber(argv[0])) {
             double value = 0;
             if (JS_ToFloat64(ctx, &value, argv[0]))
                 goto fail;
+            if (!isfinite(value) || (value < 0.0)) {
+                JS_ThrowRangeError(ctx, "counter value must be a non-negative finite number");
+                goto fail;
+            }
             m->value = VALUE_COUNTER_FLOAT64(value);
         } else {
             JS_ThrowTypeError(ctx, "the value must be a number or a BigInt");
@@ -698,14 +754,16 @@ static JSValue qjs_metric_counter_set(JSContext *ctx, JSValueConst this_val, JSV
         break;
     case METRIC_GETSET_VALUE:
         if (m->value.counter.type == COUNTER_UINT64) {
-            int64_t value = 0;
-            if (JS_ToBigInt64(ctx, &value, val))
+            uint64_t value = 0;
+            if (qjs_to_biguint64(ctx, &value, val))
                 return JS_EXCEPTION;
             m->value = VALUE_COUNTER_UINT64(value);
         } else {
             double value = 0;
             if (JS_ToFloat64(ctx, &value, val))
                 return JS_EXCEPTION;
+            if (!isfinite(value) || (value < 0.0))
+                return JS_ThrowRangeError(ctx, "counter value must be a non-negative finite number");
             m->value = VALUE_COUNTER_FLOAT64(value);
         }
         break;
@@ -725,7 +783,10 @@ static JSValue qjs_metric_counter_to_string(JSContext *ctx, JSValueConst this_va
 
     strbuf_t buf = STRBUF_CREATE;
 
-    metric_to_string(&buf, m, METRIC_TYPE_COUNTER);
+    if (metric_to_string(&buf, m, METRIC_TYPE_COUNTER) != 0) {
+        strbuf_destroy(&buf);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 
     JSValue string = JS_NewStringLen(ctx, buf.ptr, strbuf_len(&buf));
 
@@ -905,7 +966,10 @@ static JSValue qjs_metric_info_to_string(JSContext *ctx, JSValueConst this_val,
 
     strbuf_t buf = STRBUF_CREATE;
 
-    metric_to_string(&buf, m, METRIC_TYPE_INFO);
+    if (metric_to_string(&buf, m, METRIC_TYPE_INFO) != 0) {
+        strbuf_destroy(&buf);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 
     JSValue string = JS_NewStringLen(ctx, buf.ptr, strbuf_len(&buf));
 
@@ -1140,7 +1204,10 @@ static JSValue qjs_metric_state_set_to_string(JSContext *ctx, JSValueConst this_
 
     strbuf_t buf = STRBUF_CREATE;
 
-    metric_to_string(&buf, m, METRIC_TYPE_STATE_SET);
+    if (metric_to_string(&buf, m, METRIC_TYPE_STATE_SET) != 0) {
+        strbuf_destroy(&buf);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 
     JSValue string = JS_NewStringLen(ctx, buf.ptr, strbuf_len(&buf));
 
@@ -1341,8 +1408,8 @@ static JSValue qjs_metric_summary_ctor(JSContext *ctx, JSValueConst new_target, 
     }
 
     if (!JS_IsUndefined(argv[1]) && !JS_IsNull(argv[1])) {
-        int64_t count = 0;
-        if (JS_ToInt64(ctx, &count, argv[1]))
+        uint64_t count = 0;
+        if (qjs_to_uint64(ctx, &count, argv[1]))
             goto fail;
         m->value.summary->count = count;
     }
@@ -1409,7 +1476,7 @@ static JSValue qjs_metric_summary_get(JSContext *ctx, JSValueConst this_val, int
         return JS_NewFloat64(ctx, m->value.summary->sum);
         break;
     case METRIC_GETSET_COUNT:
-        return JS_NewInt64(ctx, m->value.summary->count);
+        return JS_NewBigUint64(ctx, m->value.summary->count);
         break;
     case METRIC_GETSET_QUANTILES:
         return qjs_from_quantiles(ctx, m->value.summary);
@@ -1448,8 +1515,8 @@ static JSValue qjs_metric_summary_set(JSContext *ctx, JSValueConst this_val, JSV
         m->value.summary->sum = sum;
     }   break;
     case METRIC_GETSET_COUNT: {
-        int64_t count = 0;
-        if (JS_ToInt64(ctx, &count, val))
+        uint64_t count = 0;
+        if (qjs_to_uint64(ctx, &count, val))
             return JS_EXCEPTION;
         m->value.summary->count = count;
     }   break;
@@ -1474,7 +1541,10 @@ static JSValue qjs_metric_summary_to_string(JSContext *ctx, JSValueConst this_va
 
     strbuf_t buf = STRBUF_CREATE;
 
-    metric_to_string(&buf, m, METRIC_TYPE_SUMMARY);
+    if (metric_to_string(&buf, m, METRIC_TYPE_SUMMARY) != 0) {
+        strbuf_destroy(&buf);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 
     JSValue string = JS_NewStringLen(ctx, buf.ptr, strbuf_len(&buf));
 
@@ -1567,18 +1637,13 @@ static JSValue qjs_to_bucket(JSContext *ctx, JSValueConst jpair, histogram_bucke
     if (JS_IsException(jcounter))
         return jcounter;
 
-    if (!(JS_IsBigInt(ctx, jcounter) || JS_IsNumber(jcounter))) {
-        JS_FreeValue(ctx, jcounter);
-        return JS_ThrowTypeError(ctx, "The counter of the bucket must be a number or a BigInt");
-    }
-
-    int64_t value = 0;
-    if (JS_ToInt64Ext(ctx, &value, jcounter)) {
+    uint64_t counter = 0;
+    if (qjs_to_uint64(ctx, &counter, jcounter)) {
         JS_FreeValue(ctx, jcounter);
         return JS_EXCEPTION;
     }
 
-    bucket->counter = value;
+    bucket->counter = counter;
 
     JS_FreeValue(ctx, jcounter);
 
@@ -1825,7 +1890,10 @@ static JSValue qjs_metric_gauge_histogram_to_string(JSContext *ctx, JSValueConst
 
     strbuf_t buf = STRBUF_CREATE;
 
-    metric_to_string(&buf, m, METRIC_TYPE_GAUGE_HISTOGRAM);
+    if (metric_to_string(&buf, m, METRIC_TYPE_GAUGE_HISTOGRAM) != 0) {
+        strbuf_destroy(&buf);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 
     JSValue string = JS_NewStringLen(ctx, buf.ptr, strbuf_len(&buf));
 
@@ -1920,7 +1988,10 @@ static JSValue qjs_metric_histogram_to_string(JSContext *ctx, JSValueConst this_
 
     strbuf_t buf = STRBUF_CREATE;
 
-    metric_to_string(&buf, m, METRIC_TYPE_HISTOGRAM);
+    if (metric_to_string(&buf, m, METRIC_TYPE_HISTOGRAM) != 0) {
+        strbuf_destroy(&buf);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 
     JSValue string = JS_NewStringLen(ctx, buf.ptr, strbuf_len(&buf));
 
@@ -2015,8 +2086,17 @@ JSValue qjs_metric_new(JSContext *ctx, metric_t *m, metric_type_t type)
     }
     mdup->time = m->time;
     mdup->interval = m->interval;
-    label_set_clone(&mdup->label, m->label);
-    metric_value_clone(&mdup->value, m->value, type);
+    if (label_set_clone(&mdup->label, m->label) != 0) {
+        free(mdup);
+        JS_FreeValue(ctx, obj);
+        return JS_ThrowOutOfMemory(ctx);
+    }
+    if (metric_value_clone(&mdup->value, m->value, type) != 0) {
+        label_set_reset(&mdup->label);
+        free(mdup);
+        JS_FreeValue(ctx, obj);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 
     JS_SetOpaque(obj, mdup);
 

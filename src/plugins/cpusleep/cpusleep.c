@@ -17,21 +17,21 @@ static double last_sleep = 0;
 
 static int cpusleep_read(void)
 {
+    struct timespec ts_boot;
+    if (clock_gettime(CLOCK_BOOTTIME, &ts_boot) < 0) {
+        PLUGIN_ERROR("clock_boottime failed: %s.", STRERRNO);
+        return -1;
+    }
+
     struct timespec ts_monotonic;
     if (clock_gettime(CLOCK_MONOTONIC, &ts_monotonic) < 0) {
         PLUGIN_ERROR("clock_monotonic failed: %s.", STRERRNO);
         return -1;
     }
 
-    struct timespec ts_boot;
-    if (clock_gettime(CLOCK_BOOTTIME, &ts_boot) < 0) {
-        PLUGIN_ERROR("clock_boottime failed: %s.", STRERRNO);
-        return -1;
-    }
-        
     double sleep = TIMESPEC_TO_DOUBLE(&ts_boot) - TIMESPEC_TO_DOUBLE(&ts_monotonic);
     if (sleep > last_sleep) {
-        last_sleep = sleep;   
+        last_sleep = sleep;
     } else {
         sleep = last_sleep;
     }

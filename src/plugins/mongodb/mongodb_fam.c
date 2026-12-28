@@ -395,7 +395,7 @@ metrics.commands.findAndModify.arrayFilters
     [FAM_MONGODB_TTL_PASSES] = {
         .name = "mongodb_ttl_passes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The number of times the background process removes documents ",
+        .help = "The number of times the background process removes documents "
                 "from collections with a ttl index.",
     },
     [FAM_MONGODB_CURSOR_MORE_THAN_ONE_BATCH] = {

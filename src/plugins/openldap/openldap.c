@@ -81,67 +81,67 @@ static metric_family_t fams[FAM_OPENLDAP_MAX] = {
     [FAM_OPENLDAP_BDB_ENTRY_CACHE_SIZE] = {
         .name = "openldap_bdb_entry_cache_size",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of entries in the BDB entry cache.",
     },
     [FAM_OPENLDAP_BDB_DN_CACHE_SIZE] = {
         .name = "openldap_bdb_dn_cache_size",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of entries in the BDB DN cache.",
     },
     [FAM_OPENLDAP_BDB_IDL_CACHE_SIZE] = {
         .name = "openldap_bdb_idl_cache_size",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of entries in the BDB IDL cache.",
     },
     [FAM_OPENLDAP_MDB_ENTRIES] = {
         .name = "openldap_mdb_entries",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of entries in the MDB database.",
     },
     [FAM_OPENLDAP_MDB_PAGES_MAX] = {
         .name = "openldap_mdb_pages_max",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Maximum number of pages in the MDB database.",
     },
     [FAM_OPENLDAP_MDB_PAGES_USED] = {
         .name = "openldap_mdb_pages_used",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of used pages in the MDB database.",
     },
     [FAM_OPENLDAP_MDB_PAGES_FREE] = {
         .name = "openldap_mdb_pages_free",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of free pages in the MDB database.",
     },
     [FAM_OPENLDAP_MDB_READERS_MAX] = {
         .name = "openldap_mdb_readers_max",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Maximum number of reader slots in the MDB database.",
     },
     [FAM_OPENLDAP_MDB_READERS_USED] = {
         .name = "openldap_mdb_readers_used",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of used reader slots in the MDB database.",
     },
     [FAM_OPENLDAP_SEND_BYTES] = {
         .name = "openldap_send_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total number of bytes sent.",
     },
     [FAM_OPENLDAP_SEND_PDUS] = {
         .name = "openldap_send_pdus",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total number of PDUs sent.",
     },
     [FAM_OPENLDAP_SEND_ENTRIES] = {
         .name = "openldap_send_entries",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total number of entries sent.",
     },
     [FAM_OPENLDAP_SEND_REFERRALS] = {
         .name = "openldap_send_referrals",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total number of referrals sent.",
     },
 };
 
@@ -371,15 +371,8 @@ static int openldap_read_host(user_data_t *ud)
             if (have_counter)
                 metric_family_append(&st->fams[FAM_OPENLDAP_CURRENT_CONNECTIONS],
                                       VALUE_GAUGE(counter), &st->labels, NULL);
-        } else if (strcmp(dn, "cn=Operations,cn=Monitor") == 0) {
-            if (have_opc)
-                metric_family_append(&st->fams[FAM_OPENLDAP_OPERATIONS_COMPLETED],
-                                     VALUE_COUNTER(opc), &st->labels,
-                                     &LABEL_PAIR_CONST("operation", "all"), NULL);
-            if (have_opi)
-                metric_family_append(&st->fams[FAM_OPENLDAP_OPERATIONS_INITIATED],
-                                     VALUE_COUNTER(opi), &st->labels,
-                                     &LABEL_PAIR_CONST("operation", "all"), NULL);
+        /* Skip cn=Operations,cn=Monitor (aggregate of all operations) to avoid
+         * double-counting when summing across the operation label. */
         } else if (strcmp(dn, "cn=Bind,cn=Operations,cn=Monitor") == 0) {
             if (have_opc)
                 metric_family_append(&st->fams[FAM_OPENLDAP_OPERATIONS_COMPLETED],
@@ -706,7 +699,12 @@ static int openldap_config_add(config_item_t *ci)
     if (st->timeout == 0)
         st->timeout = interval.interval == 0 ? plugin_get_interval()/2 : interval.interval/2;
 
-    label_set_add(&st->labels, true, "instance", st->name);
+    status = label_set_add(&st->labels, true, "instance", st->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
+        openldap_free(st);
+        return -1;
+    }
 
     return plugin_register_complex_read("openldap", st->name, openldap_read_host, &interval,
                                         &(user_data_t){ .data = st, .free_func = openldap_free });

@@ -174,11 +174,11 @@ struct ibuf * imsg_create(struct imsgbuf *ibuf, uint32_t type, uint32_t peerid, 
     struct ibuf *wbuf;
     struct imsg_hdr  hdr;
 
-    datalen += IMSG_HEADER_SIZE;
-    if (datalen > MAX_IMSGSIZE) {
+    if (datalen > MAX_IMSGSIZE - IMSG_HEADER_SIZE) {
         errno = ERANGE;
         return (NULL);
     }
+    datalen += IMSG_HEADER_SIZE;
 
     hdr.type = type;
     hdr.flags = 0;

@@ -742,6 +742,7 @@ typedef struct {
     char *sslmode;
     char *krbsrvname;
     char *service;
+    cdtime_t timeout;
 
     char *metric_prefix;
     label_set_t labels;
@@ -878,6 +879,13 @@ static int psql_connect(psql_database_t *db)
     if ((!db) || (!db->database))
         return -1;
 
+    cdtime_t timeout = db->timeout != 0 ? db->timeout : plugin_get_interval();
+    time_t timeout_secs = CDTIME_T_TO_TIME_T(timeout);
+    if (timeout_secs < 1)
+        timeout_secs = 1;
+    char connect_timeout[32];
+    ssnprintf(connect_timeout, sizeof(connect_timeout), "%lld", (long long)timeout_secs);
+
     const char *keywords[] = {
         "dbname",
         "host",
@@ -888,6 +896,7 @@ static int psql_connect(psql_database_t *db)
         "krbsrvname",
         "service",
         "application_name",
+        "connect_timeout",
         NULL
     };
     const char *values[] = {
@@ -900,6 +909,7 @@ static int psql_connect(psql_database_t *db)
         db->krbsrvname,
         db->service,
         PACKAGE_NAME "/postgresql",
+        connect_timeout,
         NULL
     };
 
@@ -924,7 +934,9 @@ static int psql_check_connection(psql_database_t *db)
     }
 
     if (PQstatus(db->conn) != CONNECTION_OK) {
-        PQreset(db->conn);
+        /* Do not retry immediately a connection just made. */
+        if (!init)
+            PQreset(db->conn);
 
         /* trigger c_release() */
         if (db->conn_complaint.interval == 0)
@@ -932,7 +944,7 @@ static int psql_check_connection(psql_database_t *db)
 
         if (PQstatus(db->conn) != CONNECTION_OK) {
             PLUGIN_COMPLAIN_ERROR(&db->conn_complaint,
-                                  "Failed to connect to database %s: %s.", PQdb(db->conn),
+                                  "Failed to connect to database %s: %s.", db->database,
                                   PQerrorMessage(db->conn));
             return -1;
         }
@@ -1337,13 +1349,9 @@ static int psql_read(user_data_t *ud)
         return 0;
     }
 
-    metric_family_append(&db->fams[FAM_PG_UP], VALUE_GAUGE(1), &db->labels, NULL);
-
     cdtime_t submit = cdtime();
 
-    psql_read_all(db, submit);
-
-    plugin_dispatch_metric_family_array_filtered(db->fams, FAM_PG_MAX, db->filter, submit);
+    int status = psql_read_all(db, submit);
 
     for (size_t i = 0; i < db->queries_num; i++) {
         db_query_preparation_area_t *prep_area = db->q_prep_areas[i];
@@ -1352,11 +1360,23 @@ static int psql_read(user_data_t *ud)
         if ((db->server_version != 0) && (db_query_check_version(q, db->server_version) <= 0))
             continue;
 
-        if (PQstatus(db->conn) != CONNECTION_OK)
+        if (PQstatus(db->conn) != CONNECTION_OK) {
+            status = -1;
             break;
+        }
 
-        psql_exec_query(db, q, prep_area);
+        if (psql_exec_query(db, q, prep_area) != 0) {
+            if (PQstatus(db->conn) != CONNECTION_OK) {
+                status = -1;
+                break;
+            }
+        }
     }
+
+    bool up = (status == 0) && (PQstatus(db->conn) == CONNECTION_OK);
+    metric_family_append(&db->fams[FAM_PG_UP], VALUE_GAUGE(up ? 1 : 0), &db->labels, NULL);
+
+    plugin_dispatch_metric_family_array_filtered(db->fams, FAM_PG_MAX, db->filter, submit);
 
     return 0;
 }
@@ -1444,139 +1464,127 @@ static int psql_config_collect(const config_item_t *ci, psql_database_t *db)
                              i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
                 return -1;
             }
-            option_len = arg1 - option;
+            option_len = (size_t)(arg1 - option);
             arg1++;
 
-            size_t arg1_len = 0;
-            size_t arg2_len = 0;
-            size_t arg3_len = 0;
-            char *arg3 = NULL;
-
-            char *arg2 = strchr(arg1, ',');
-            if (arg2 != NULL) {
-                arg1_len = arg2 - arg1;
-                arg2++;
-                arg3 = strchr(arg2, ',');
-                if (arg3 != NULL) {
-                    arg2_len = arg3 - arg2;
-                    arg3++;
-                    char *end = strchr(arg3, ')');
-                    if (end == NULL) {
-                        PLUGIN_ERROR("Missing end ')' in the %d argument of '%s' option in %s:%d.",
-                                      i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
-                        return -1;
-                    }
-                    arg3_len = end - arg3;
-                } else {
-                    char *end = strchr(arg2, ')');
-                    if (end == NULL) {
-                        PLUGIN_ERROR("Missing end ')' in the %d argument of '%s' option in %s:%d.",
-                                      i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
-                        return -1;
-                    }
-                    arg2_len = end - arg2;
-                }
-
-            } else {
-                char *end = strchr(arg1, ')');
-                if (end == NULL) {
-                    PLUGIN_ERROR("Missing end ')' in the %d argument of '%s' option in %s:%d.",
-                                  i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
-                    return -1;
-                }
-                arg1_len = end - arg1;
-            }
-
-            if (arg1_len == 0) {
-                PLUGIN_ERROR("Missing argument the %d option of '%s' key in %s:%d.",
-                             i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+            char *end = strchr(arg1, ')');
+            if ((end == NULL) || (end[1] != '\0')) {
+                PLUGIN_ERROR("Invalid syntax in the %d argument of '%s' option in %s:%d.",
+                              i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
                 return -1;
             }
 
-            int status = 0;
+            char *args[3] = {NULL, NULL, NULL};
+            size_t args_len[3] = {0, 0, 0};
+            int nargs = 0;
+
+            char *ptr = arg1;
+            while (true) {
+                if (nargs >= 3) {
+                    PLUGIN_ERROR("Too many arguments in the %d option of '%s' key in %s:%d.",
+                                 i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+                    return -1;
+                }
+                char *comma = memchr(ptr, ',', (size_t)(end - ptr));
+                char *arg_end = (comma != NULL) ? comma : end;
+                size_t len = (size_t)(arg_end - ptr);
+                if (len == 0) {
+                    PLUGIN_ERROR("Empty argument in the %d option of '%s' key in %s:%d.",
+                                 i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+                    return -1;
+                }
+                args[nargs] = ptr;
+                args_len[nargs] = len;
+                nargs++;
+                if (comma == NULL)
+                    break;
+                ptr = comma + 1;
+            }
+
+            pg_stat_filter_t **target = NULL;
+            uint64_t flag = 0;
+            int max_args = 0;
+
             if ((strlen("table") == option_len) && !strncasecmp("table", option, option_len)) {
-                db->flags |= COLLECT_TABLE;
-                status = psql_config_add_filter(&db->pg_stat_table, arg1, arg1_len,
-                                                                    arg2, arg2_len,
-                                                                    arg3, arg3_len);
+                flag = COLLECT_TABLE;
+                target = &db->pg_stat_table;
+                max_args = 2;
             } else if ((strlen("table_io") == option_len) &&
                        !strncasecmp("table_io", option, option_len)) {
-                db->flags |= COLLECT_TABLE_IO;
-                status = psql_config_add_filter(&db->pg_stat_table_io, arg1, arg1_len,
-                                                                       arg2, arg2_len,
-                                                                       arg3, arg3_len);
+                flag = COLLECT_TABLE_IO;
+                target = &db->pg_stat_table_io;
+                max_args = 2;
             } else if ((strlen("table_size") == option_len) &&
                        !strncasecmp("table_size", option, option_len)) {
-                db->flags |= COLLECT_TABLE_SIZE;
-                status = psql_config_add_filter(&db->pg_table_size, arg1, arg1_len,
-                                                                    arg2, arg2_len,
-                                                                    arg3, arg3_len);
+                flag = COLLECT_TABLE_SIZE;
+                target = &db->pg_table_size;
+                max_args = 2;
             } else if ((strlen("indexes") == option_len) &&
                        !strncasecmp("indexes", option, option_len)) {
-                db->flags |= COLLECT_INDEXES;
-                status = psql_config_add_filter(&db->pg_stat_indexes, arg1, arg1_len,
-                                                                      arg2, arg2_len,
-                                                                      arg3, arg3_len);
+                flag = COLLECT_INDEXES;
+                target = &db->pg_stat_indexes;
+                max_args = 3;
             } else if ((strlen("indexes_io") == option_len) &&
                        !strncasecmp("indexes_io", option, option_len)) {
-                db->flags |= COLLECT_INDEXES_IO;
-                status = psql_config_add_filter(&db->pg_stat_indexes_io, arg1, arg1_len,
-                                                                         arg2, arg2_len,
-                                                                         arg3, arg3_len);
+                flag = COLLECT_INDEXES_IO;
+                target = &db->pg_stat_indexes_io;
+                max_args = 3;
             } else if ((strlen("sequences_io") == option_len) &&
                        !strncasecmp("sequences_io", option, option_len)) {
-                db->flags |= COLLECT_SEQUENCES_IO;
-                status = psql_config_add_filter(&db->pg_stat_sequence_io, arg1, arg1_len,
-                                                                          arg2, arg2_len,
-                                                                          arg3, arg3_len);
+                flag = COLLECT_SEQUENCES_IO;
+                target = &db->pg_stat_sequence_io;
+                max_args = 2;
             } else if ((strlen("functions") == option_len) &&
                        !strncasecmp("functions", option, option_len)) {
-                db->flags |= COLLECT_FUNCTIONS;
-                status = psql_config_add_filter(&db->pg_stat_function, arg1, arg1_len,
-                                                                       arg2, arg2_len,
-                                                                       arg3, arg3_len);
+                flag = COLLECT_FUNCTIONS;
+                target = &db->pg_stat_function;
+                max_args = 2;
             } else if ((strlen("database") == option_len) &&
                        !strncasecmp("database", option, option_len)) {
-                db->flags |= COLLECT_DATABASE;
-                status = psql_config_add_filter(&db->pg_stat_database, arg1, arg1_len,
-                                                                       arg2, arg2_len,
-                                                                       arg3, arg3_len);
+                flag = COLLECT_DATABASE;
+                target = &db->pg_stat_database;
+                max_args = 1;
             } else if ((strlen("database_size") == option_len) &&
                        !strncasecmp("database_size", option, option_len)) {
-                db->flags |= COLLECT_DATABASE_SIZE;
-                status = psql_config_add_filter(&db->pg_database_size, arg1, arg1_len,
-                                                                       arg2, arg2_len,
-                                                                       arg3, arg3_len);
+                flag = COLLECT_DATABASE_SIZE;
+                target = &db->pg_database_size;
+                max_args = 1;
             } else if ((strlen("database_locks") == option_len) &&
-                       !strncasecmp("database_locks",  option, option_len)) {
-                db->flags |= COLLECT_DATABASE_LOCKS;
-                status = psql_config_add_filter(&db->pg_database_locks, arg1, arg1_len,
-                                                                        arg2, arg2_len,
-                                                                        arg3, arg3_len);
+                       !strncasecmp("database_locks", option, option_len)) {
+                flag = COLLECT_DATABASE_LOCKS;
+                target = &db->pg_database_locks;
+                max_args = 1;
             } else if ((strlen("database_conflicts") == option_len) &&
                        !strncasecmp("database_conflicts", option, option_len)) {
-                db->flags |= COLLECT_DATABASE_CONFLICTS;
-                status = psql_config_add_filter(&db->pg_stat_database_conflicts, arg1, arg1_len,
-                                                                                 arg2, arg2_len,
-                                                                                 arg3, arg3_len);
+                flag = COLLECT_DATABASE_CONFLICTS;
+                target = &db->pg_stat_database_conflicts;
+                max_args = 1;
             } else if ((strlen("activity") == option_len) &&
                        !strncasecmp("activity", option, option_len)) {
-                db->flags |= COLLECT_ACTIVITY;
-                status = psql_config_add_filter(&db->pg_stat_activity, arg1, arg1_len,
-                                                                       arg2, arg2_len,
-                                                                       arg3, arg3_len);
-            } else if ((strlen("replication_slots") == option_len) && 
+                flag = COLLECT_ACTIVITY;
+                target = &db->pg_stat_activity;
+                max_args = 1;
+            } else if ((strlen("replication_slots") == option_len) &&
                        !strncasecmp("replication_slots", option, option_len)) {
-                db->flags |= COLLECT_REPLICATION_SLOTS;
-                status = psql_config_add_filter(&db->pg_replication_slots, arg1, arg1_len,
-                                                                           arg2, arg2_len,
-                                                                           arg3, arg3_len);
+                flag = COLLECT_REPLICATION_SLOTS;
+                target = &db->pg_replication_slots;
+                max_args = 1;
             } else {
                 PLUGIN_ERROR("The %d argument of '%s' option in %s:%d doesn't have arguments.",
                              i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
                 return -1;
             }
 
+            if (nargs > max_args) {
+                PLUGIN_ERROR("Too many arguments (%d, max %d) in the %d option of '%s' key in %s:%d.",
+                             nargs, max_args, i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
+                return -1;
+            }
+
+            db->flags |= flag;
+            int status = psql_config_add_filter(target, args[0], args_len[0],
+                                                        args[1], args_len[1],
+                                                        args[2], args_len[2]);
             if (status != 0) {
                 PLUGIN_ERROR("Failed to process the %d argument of '%s' option in %s:%d.",
                              i+1, ci->key, cf_get_file(ci), cf_get_lineno(ci));
@@ -1666,6 +1674,8 @@ static int psql_config_database(config_item_t *ci)
             status = psql_config_collect(child, db);
         } else if (strcasecmp(child->key, "interval") == 0) {
             status = cf_util_get_interval(child, &interval);
+        } else if (strcasecmp(child->key, "timeout") == 0) {
+            status = cf_util_get_cdtime(child, &db->timeout);
         } else if (strcasecmp(child->key, "filter") == 0) {
             status = plugin_filter_configure(child, &db->filter);
         } else {

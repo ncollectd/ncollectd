@@ -18,13 +18,12 @@ enum {
     FAM_CGROUPS_CPU_PERIODS,
     FAM_CGROUPS_CPU_THROTTLED,
     FAM_CGROUPS_CPU_THROTTLED_SECONDS,
-    FAM_CGROUPS_CPU_MAX_SECONDS,
+    FAM_CGROUPS_CPU_MAX_CPUS,
     FAM_CGROUPS_PROCESSES,
     FAM_CGROUPS_MEMORY_BYTES,
     FAM_CGROUPS_MEMORY_MAX_BYTES,
     FAM_CGROUPS_SWAP_BYTES,
     FAM_CGROUPS_SWAP_MAX_BYTES,
-    FAM_CGROUPS_MEMORY_SWAP_BYTES,
     FAM_CGROUPS_MEMORY_ANONYMOUS_BYTES,
     FAM_CGROUPS_MEMORY_PAGE_CACHE_BYTES,
     FAM_CGROUPS_MEMORY_KERNEL_STACK_BYTES,
@@ -102,8 +101,8 @@ enum {
     FAM_CGROUPS_IO_WRITE_BYTES,
     FAM_CGROUPS_IO_READ_IOS,
     FAM_CGROUPS_IO_WRITE_IOS,
-    FAM_CGROUPS_IO_DISCARTED_BYTES,
-    FAM_CGROUPS_IO_DISCARTED_IOS,
+    FAM_CGROUPS_IO_DISCARDED_BYTES,
+    FAM_CGROUPS_IO_DISCARDED_IOS,
     FAM_CGROUPS_PRESSURE_CPU_WAITING,
     FAM_CGROUPS_PRESSURE_CPU_STALLED,
     FAM_CGROUPS_PRESSURE_IO_WAITING,
@@ -144,10 +143,10 @@ static metric_family_t fams[FAM_CGROUPS_MAX] = {
         .help = "The total time duration (in seconds) for which tasks "
                 "in the cgroup have been throttled."
     },
-    [FAM_CGROUPS_CPU_MAX_SECONDS] = {
-        .name = "system_cgroups_cpu_max_seconds",
+    [FAM_CGROUPS_CPU_MAX_CPUS] = {
+        .name = "system_cgroups_cpu_max_cpus",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The maximum bandwidth limit for the CPU in seconds."
+        .help = "The maximum CPU bandwidth limit expressed in number of CPUs.",
     },
     [FAM_CGROUPS_PROCESSES] = {
         .name = "system_cgroups_processes",
@@ -173,13 +172,13 @@ static metric_family_t fams[FAM_CGROUPS_MAX] = {
     [FAM_CGROUPS_SWAP_MAX_BYTES] = {
         .name = "system_cgroups_swap_max_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The swap usage hard limt in bytes.",
+        .help = "The swap usage hard limit in bytes.",
     },
     [FAM_CGROUPS_MEMORY_ANONYMOUS_BYTES] = {
         .name = "system_cgroups_memory_anonymous_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Amount of memory used in anonymous mappings such as "
-                "brk(), sbrk(), and mmap(MAP_ANONYMOUS)",
+                "brk(), sbrk(), and mmap(MAP_ANONYMOUS).",
     },
     [FAM_CGROUPS_MEMORY_PAGE_CACHE_BYTES] = {
         .name = "system_cgroups_memory_page_cache_bytes",
@@ -211,7 +210,7 @@ static metric_family_t fams[FAM_CGROUPS_MAX] = {
         .name = "system_cgroups_memory_shmem_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Amount of cached filesystem data that is swap-backed, "
-                "such as tmpfs, shm segments, shared anonymous mmap()s,",
+                "such as tmpfs, shm segments, shared anonymous mmap()s.",
     },
     [FAM_CGROUPS_MEMORY_PAGE_CACHE_MAPPED_BYTES] = {
         .name = "system_cgroups_memory_page_cache_mapped_bytes",
@@ -341,12 +340,12 @@ static metric_family_t fams[FAM_CGROUPS_MAX] = {
     [FAM_CGROUPS_MEMORY_PAGE_REFILLS] = {
         .name = "system_cgroups_memory_page_refills",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Amount of scanned pages (in an active LRU list)",
+        .help = "Amount of scanned pages (in an active LRU list).",
     },
     [FAM_CGROUPS_MEMORY_PAGE_SCANS] = {
         .name = "system_cgroups_memory_page_scans",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Amount of scanned pages (in an inactive LRU list)",
+        .help = "Amount of scanned pages (in an inactive LRU list).",
     },
     [FAM_CGROUPS_MEMORY_PAGE_STEALS] = {
         .name = "system_cgroups_memory_page_steals",
@@ -406,7 +405,7 @@ static metric_family_t fams[FAM_CGROUPS_MAX] = {
     [FAM_CGROUPS_MEMORY_EVENT_OOM] = {
         .name = "system_cgroups_memory_event_oom",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The number of time the cgroup’s memory usage was reached the limit and "
+        .help = "The number of times the cgroup’s memory usage reached the limit and "
                 "allocation was about to fail.",
     },
     [FAM_CGROUPS_MEMORY_EVENT_OOM_KILL] = {
@@ -429,7 +428,7 @@ static metric_family_t fams[FAM_CGROUPS_MAX] = {
         .name = "system_cgroups_numa_anonymous_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Amount of memory used in anonymous mappings such as "
-                "brk(), sbrk(), and mmap(MAP_ANONYMOUS)",
+                "brk(), sbrk(), and mmap(MAP_ANONYMOUS).",
     },
     [FAM_CGROUPS_NUMA_PAGE_CACHE_BYTES] = {
         .name = "system_cgroups_numa_page_cache_bytes",
@@ -451,7 +450,7 @@ static metric_family_t fams[FAM_CGROUPS_MAX] = {
         .name = "system_cgroups_numa_shmem_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Amount of cached filesystem data that is swap-backed, such as "
-                "tmpfs, shm segments, shared anonymous mmap()s,",
+                "tmpfs, shm segments, shared anonymous mmap()s.",
     },
     [FAM_CGROUPS_NUMA_PAGE_CACHE_MAPPED_BYTES] = {
         .name = "system_cgroups_numa_page_cache_mapped_bytes",
@@ -583,15 +582,15 @@ static metric_family_t fams[FAM_CGROUPS_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of write IOs.",
     },
-    [FAM_CGROUPS_IO_DISCARTED_BYTES] = {
-        .name = "system_cgroups_io_discarted_bytes",
+    [FAM_CGROUPS_IO_DISCARDED_BYTES] = {
+        .name = "system_cgroups_io_discarded_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Bytes discarded",
+        .help = "Bytes discarded.",
     },
-    [FAM_CGROUPS_IO_DISCARTED_IOS] = {
-        .name = "system_cgroups_io_discarted_ios",
+    [FAM_CGROUPS_IO_DISCARDED_IOS] = {
+        .name = "system_cgroups_io_discarded_ios",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of discard IOs",
+        .help = "Number of discard IOs.",
     },
     [FAM_CGROUPS_PRESSURE_CPU_WAITING] = {
         .name = "system_cgroups_pressure_cpu_waiting_seconds",
@@ -653,7 +652,7 @@ typedef enum {
 
 static int read_blkio_io(int dir_fd, const char *filename, const char *cgroup_name,
                          metric_family_t *fam_read, metric_family_t *fam_write,
-                         metric_family_t *fam_discart)
+                         metric_family_t *fam_discard)
 {
     FILE *fh = fopenat(dir_fd, filename, "r");
     if (fh == NULL) {
@@ -675,7 +674,7 @@ static int read_blkio_io(int dir_fd, const char *filename, const char *cgroup_na
         else if (!strcmp(fields[1], "Write"))
             fam = fam_write;
         else if (!strcmp(fields[1], "Discard"))
-            fam = fam_discart;
+            fam = fam_discard;
 
         if (fam == NULL)
             continue;
@@ -761,13 +760,13 @@ static int read_io_stat(int dir_fd, const char *cgroup_name)
                                      &LABEL_PAIR_CONST("cgroup", cgroup_name),
                                      NULL);
             else if (!strcmp(key, "dbytes"))
-                metric_family_append(&fams[FAM_CGROUPS_IO_DISCARTED_BYTES], VALUE_COUNTER(val), NULL,
+                metric_family_append(&fams[FAM_CGROUPS_IO_DISCARDED_BYTES], VALUE_COUNTER(val), NULL,
                                      &LABEL_PAIR_CONST("minor", minor),
                                      &LABEL_PAIR_CONST("major", major),
                                      &LABEL_PAIR_CONST("cgroup", cgroup_name),
                                      NULL);
             else if (!strcmp(key, "dios"))
-                metric_family_append(&fams[FAM_CGROUPS_IO_DISCARTED_IOS], VALUE_COUNTER(val), NULL,
+                metric_family_append(&fams[FAM_CGROUPS_IO_DISCARDED_IOS], VALUE_COUNTER(val), NULL,
                                      &LABEL_PAIR_CONST("minor", minor),
                                      &LABEL_PAIR_CONST("major", major),
                                      &LABEL_PAIR_CONST("cgroup", cgroup_name),
@@ -881,7 +880,7 @@ static int read_cpu_max(int dir_fd, const char *cgroup_name)
 
     double max_cpu = max / period;
 
-    metric_family_append(&fams[FAM_CGROUPS_CPU_MAX_SECONDS],
+    metric_family_append(&fams[FAM_CGROUPS_CPU_MAX_CPUS],
                          VALUE_GAUGE(max_cpu), NULL,
                          &LABEL_PAIR_CONST("cgroup", cgroup_name), NULL);
 
@@ -925,11 +924,11 @@ static int read_cpu_stat_v2(int dir_fd, const char *cgroup_name)
                                  &LABEL_PAIR_CONST("cgroup", cgroup_name), NULL);
         else if (!strcmp(key, "nr_periods"))
             metric_family_append(&fams[FAM_CGROUPS_CPU_PERIODS],
-                                 VALUE_COUNTER_FLOAT64((double)counter), NULL,
+                                 VALUE_COUNTER(counter), NULL,
                                  &LABEL_PAIR_CONST("cgroup", cgroup_name), NULL);
         else if (!strcmp(key, "nr_throttled"))
             metric_family_append(&fams[FAM_CGROUPS_CPU_THROTTLED],
-                                 VALUE_COUNTER_FLOAT64((double)counter), NULL,
+                                 VALUE_COUNTER(counter), NULL,
                                  &LABEL_PAIR_CONST("cgroup", cgroup_name), NULL);
         else if (!strcmp(key, "throttled_usec"))
             metric_family_append(&fams[FAM_CGROUPS_CPU_THROTTLED_SECONDS],
@@ -1052,7 +1051,7 @@ static int read_memory_numa_stat(int dir_fd, const char *cgroup_name)
         return -1;
     }
 
-    char buf[1024];
+    char buf[4096];
     while (fgets(buf, sizeof(buf), fh) != NULL) {
         char *fields[256];
 
@@ -1276,12 +1275,12 @@ static int read_cgroup_stats(int cgroup_fd, const char *cgroup_name, kind_cgroup
             read_blkio_io(cgroup_fd, "blkio.io_service_bytes", cgroup_name,
                                      &fams[FAM_CGROUPS_IO_READ_BYTES],
                                      &fams[FAM_CGROUPS_IO_WRITE_BYTES],
-                                     &fams[FAM_CGROUPS_IO_DISCARTED_BYTES]);
+                                     &fams[FAM_CGROUPS_IO_DISCARDED_BYTES]);
 
             read_blkio_io(cgroup_fd, "blkio.io_serviced", cgroup_name,
                                      &fams[FAM_CGROUPS_IO_READ_IOS],
                                      &fams[FAM_CGROUPS_IO_WRITE_IOS],
-                                     &fams[FAM_CGROUPS_IO_DISCARTED_IOS]);
+                                     &fams[FAM_CGROUPS_IO_DISCARDED_IOS]);
             break;
         case KIND_CGROUP_V1_MEMORY:
             read_cgroup_file(cgroup_fd, "memory.usage_in_bytes", cgroup_name,
@@ -1320,7 +1319,20 @@ static int read_cgroup(int dir_fd, const char *filename,
 
     struct dirent *dirent;
     while ((dirent = readdir(dir)) != NULL) {
-        if ((dirent->d_type == DT_DIR) && (dirent->d_name[0] != '.')) {
+        if (dirent->d_name[0] == '.')
+            continue;
+
+        bool is_dir = false;
+        if (dirent->d_type == DT_DIR) {
+            is_dir = true;
+        } else if (dirent->d_type == DT_UNKNOWN) {
+            struct stat statbuf;
+            if ((fstatat(cgroup_fd, dirent->d_name, &statbuf, AT_SYMLINK_NOFOLLOW) == 0) &&
+                S_ISDIR(statbuf.st_mode))
+                is_dir = true;
+        }
+
+        if (is_dir) {
             char path[PATH_MAX];
             int len = ssnprintf(path, sizeof(path), "%s/%s", cgroup_name, dirent->d_name);
             if ((len < 0) || ((size_t)len >= sizeof(path))) {
@@ -1465,6 +1477,7 @@ static int cgroups_shutdown(void)
 {
     exclist_reset(&excl_cgroup);
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

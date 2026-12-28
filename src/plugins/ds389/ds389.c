@@ -58,7 +58,7 @@ typedef struct {
 } ds389_metric_t;
 
 static ds389_metric_t ds389_metrics_monitor[] = {
-    { "version",                        FAM_DS389_VERSION_INFO                   },
+    { "version",                        FAM_DS389_VERSION                        },
     { "starttime",                      FAM_DS389_START_TIME_SECONDS             },
     { "threads",                        FAM_DS389_THREADS                        },
     { "currentconnections",             FAM_DS389_CURRENT_CONNECTIONS            },
@@ -114,9 +114,9 @@ static ds389_metric_t ds389_metrics_cache[] = {
     { "normalizeddncacheevictions",    FAM_DS389_NDN_CACHE_EVICTIONS   },
     { "currentnormalizeddncachesize",  FAM_DS389_NDN_CACHE_SIZE_BYTES  },
     { "maxnormalizeddncachesize",      FAM_DS389_NDN_CACHE_MAX_SIZE    },
-    { "currentnormalizeddncachecount", FAM_DS389_NDN_CACHE_COUNT       },
-    { "normalizeddncachethreadsize",   FAM_DS389_NDN_CACHE_THREADSIZE  },
-    { "normalizeddncachethreadslots",  FAM_DS389_NDN_CACHE_THREADSLOTS },
+    { "currentnormalizeddncachecount", FAM_DS389_NDN_CACHE_COUNT            },
+    { "normalizeddncachethreadsize",   FAM_DS389_NDN_CACHE_THREAD_SIZE_BYTES },
+    { "normalizeddncachethreadslots",  FAM_DS389_NDN_CACHE_THREADSLOTS      },
 };
 static size_t ds389_metrics_cache_size = STATIC_ARRAY_SIZE(ds389_metrics_cache);
 
@@ -213,6 +213,8 @@ static void ds389_free(void *arg)
     free(ctx->url);
     label_set_reset(&ctx->labels);
     plugin_filter_free(ctx->filter);
+    for (size_t i = 0; i < FAM_DS389_MAX; i++)
+        metric_family_metric_reset(&ctx->fams[i]);
 
     if (ctx->ld != NULL)
         ldap_unbind_ext_s(ctx->ld, NULL, NULL);
@@ -348,11 +350,21 @@ static int ds389_parse_time(const char *str, double *ret)
     if (t == ((time_t)-1))
         return -1;
 #else
-    time_t t = mktime(&tm);
-    if (t == ((time_t)-1))
-        return -1;
-    /* mktime assumes that tm is local time, undo the conversion to get UTC. */
-    t = t - timezone;
+    int64_t year = (int64_t)tm.tm_year + 1900;
+    int month = tm.tm_mon + 1;
+    if (month <= 2) {
+        year -= 1;
+        month += 9;
+    } else {
+        month -= 3;
+    }
+    int64_t era = (year >= 0 ? year : year - 399) / 400;
+    uint64_t yoe = (uint64_t)(year - era * 400);
+    uint64_t doy = (153 * (uint64_t)month + 2) / 5 + (uint64_t)tm.tm_mday - 1;
+    uint64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    int64_t days = era * 146097 + (int64_t)doe - 719468;
+    time_t t = (time_t)(days * 86400 + (int64_t)tm.tm_hour * 3600 +
+                        (int64_t)tm.tm_min * 60 + (int64_t)tm.tm_sec);
 #endif
 
     *ret = t;
@@ -397,6 +409,14 @@ static int ds389_parse_value(const char *str, metric_type_t type, value_t *ret)
     return 0;
 }
 
+static bool ds389_is_hit_ratio_fam(int fam)
+{
+    return (fam == FAM_DS389_DB_CACHE_HIT_RATIO) ||
+           (fam == FAM_DS389_NDN_CACHE_HIT_RATIO) ||
+           (fam == FAM_DS389_BACKEND_ENTRY_CACHE_HIT_RATIO) ||
+           (fam == FAM_DS389_BACKEND_DN_CACHE_HIT_RATIO);
+}
+
 static int ds389_read_metrics(ds389_ctx_t *ctx, label_set_t *labels, char *filter,
                               ds389_metric_t *metrics, size_t metrics_size)
 {
@@ -423,7 +443,7 @@ static int ds389_read_metrics(ds389_ctx_t *ctx, label_set_t *labels, char *filte
         if (str != NULL) {
             metric_family_t *fam = &ctx->fams[metrics[i].fam];
 
-            if (metrics[i].fam == FAM_DS389_VERSION_INFO) {
+            if (metrics[i].fam == FAM_DS389_VERSION) {
                 label_set_t info = {
                     .num = 1,
                     .ptr = (label_pair_t[]){
@@ -436,8 +456,11 @@ static int ds389_read_metrics(ds389_ctx_t *ctx, label_set_t *labels, char *filte
                 if (ds389_parse_time(str, &start) == 0)
                     metric_family_append(fam, VALUE_GAUGE(start), labels, NULL);
             } else {
-                if (ds389_parse_value(str, fam->type, &value) == 0)
+                if (ds389_parse_value(str, fam->type, &value) == 0) {
+                    if (ds389_is_hit_ratio_fam(metrics[i].fam))
+                        value.gauge.float64 /= 100.0;
                     metric_family_append(fam, value, labels, NULL);
+                }
             }
             free(str);
         }
@@ -453,7 +476,7 @@ static void ds389_read_dbfile_metric(ds389_ctx_t *ctx, label_set_t *labels, LDAP
 {
     const char *c = num;
     while (*c != '\0') {
-        if (!isdigit((int)*c))
+        if (!isdigit((unsigned char)*c))
             return;
         c++;
     }
@@ -504,8 +527,11 @@ static int ds389_read_backend_metrics(ds389_ctx_t *ctx, label_set_t *labels, cha
         char *str = ds389_get_value(ctx, e, attr);
         if (str != NULL) {
             value_t value = {0};
-            if (ds389_parse_value(str, fam->type, &value) == 0)
+            if (ds389_parse_value(str, fam->type, &value) == 0) {
+                if (ds389_is_hit_ratio_fam(ds389_metrics_backend[i].fam))
+                    value.gauge.float64 /= 100.0;
                 metric_family_append(fam, value, labels, NULL);
+            }
             free(str);
         }
     }
@@ -534,15 +560,25 @@ static int ds389_read_backend_metrics(ds389_ctx_t *ctx, label_set_t *labels, cha
 
 static bool ds389_cmp_rdn(LDAPRDN rdn, char *rdn_attr, char *rdn_value)
 {
+    if ((rdn == NULL) || (rdn[0] == NULL))
+        return false;
+
     LDAPAVA *attr = rdn[0];
 
     if ((attr->la_flags & LDAP_AVA_STRING) == 0)
         return false;
 
-    if (strcmp(rdn_attr, attr->la_attr.bv_val))
+    if ((attr->la_attr.bv_val == NULL) || (attr->la_value.bv_val == NULL))
         return false;
 
-    if (strcmp(rdn_value, attr->la_value.bv_val))
+    size_t attr_len = strlen(rdn_attr);
+    if ((attr->la_attr.bv_len != attr_len) ||
+        (strncasecmp(rdn_attr, attr->la_attr.bv_val, attr_len) != 0))
+        return false;
+
+    size_t val_len = strlen(rdn_value);
+    if ((attr->la_value.bv_len != val_len) ||
+        (strncasecmp(rdn_value, attr->la_value.bv_val, val_len) != 0))
         return false;
 
     return true;
@@ -550,7 +586,7 @@ static bool ds389_cmp_rdn(LDAPRDN rdn, char *rdn_attr, char *rdn_value)
 
 static char *ds389_get_2rdn(char *dn, char *rdn0, char *rdn2)
 {
-    LDAPDN ldn;
+    LDAPDN ldn = NULL;
 
     int ret = ldap_str2dn(dn, &ldn, LDAP_DN_FORMAT_LDAPV3);
     if (ret != LDAP_SUCCESS) {
@@ -562,7 +598,7 @@ static char *ds389_get_2rdn(char *dn, char *rdn0, char *rdn2)
         return NULL;
 
     int rdnc = 0;
-    for (; ldn != NULL && ldn[rdnc]; rdnc++) ;
+    for (; ldn[rdnc] != NULL; rdnc++) ;
 
     if (rdnc < 4) {
         ldap_dnfree(ldn);
@@ -580,11 +616,20 @@ static char *ds389_get_2rdn(char *dn, char *rdn0, char *rdn2)
     }
 
     LDAPRDN rdn = ldn[1];
-    LDAPAVA *attr = rdn[0];
+    if ((rdn == NULL) || (rdn[0] == NULL)) {
+        ldap_dnfree(ldn);
+        return NULL;
+    }
 
-    char *str = strdup(attr->la_value.bv_val);
+    LDAPAVA *attr = rdn[0];
+    if (((attr->la_flags & LDAP_AVA_STRING) == 0) || (attr->la_value.bv_val == NULL)) {
+        ldap_dnfree(ldn);
+        return NULL;
+    }
+
+    char *str = sstrndup(attr->la_value.bv_val, attr->la_value.bv_len);
     if (str == NULL) {
-        PLUGIN_ERROR("strdup failed");
+        PLUGIN_ERROR("sstrndup failed");
     }
 
     ldap_dnfree(ldn);
@@ -828,9 +873,18 @@ static int ds389_read(user_data_t *ud)
 
     ds389_ctx_t *ctx = ud->data;
 
+    bool had_cached_conn = (ctx->ld != NULL);
     int status = ds389_init_host(ctx);
-    if (status >= 0)
+    if (status >= 0) {
         status = ds389_ping(ctx);
+        if ((status < 0) && had_cached_conn) {
+            ldap_unbind_ext_s(ctx->ld, NULL, NULL);
+            ctx->ld = NULL;
+            status = ds389_init_host(ctx);
+            if (status >= 0)
+                status = ds389_ping(ctx);
+        }
+    }
 
     if (status < 0) {
         if (ctx->ld != NULL) {

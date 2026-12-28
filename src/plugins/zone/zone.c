@@ -23,7 +23,7 @@
 #include <zone.h>
 
 #define MAX_PROCFS_PATH 40
-#define FRC2PCT(pp) (((float)(pp)) / 0x8000 * 100)
+#define FRC2RATIO(pp) (((double)(pp)) / (double)0x8000)
 
 typedef struct {
     uint64_t pctcpu;
@@ -31,21 +31,21 @@ typedef struct {
 } zone_stats_t;
 
 enum {
-    FAM_ZONE_CPU_PERCENT,
-    FAM_ZONE_MEMORY_PERCENT,
+    FAM_ZONE_CPU_RATIO,
+    FAM_ZONE_MEMORY_RATIO,
     FAM_ZONE_MAX,
 };
 
 static metric_family_t fams[FAM_ZONE_MAX] = {
-    [FAM_ZONE_CPU_PERCENT] = {
-        .name = "system_zone_cpu_percent",
+    [FAM_ZONE_CPU_RATIO] = {
+        .name = "system_zone_cpu_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "% of recent cpu time used by all lwp.",
+        .help = "Ratio of recent cpu time used by all lwp.",
     },
-    [FAM_ZONE_MEMORY_PERCENT] = {
-        .name = "system_zone_memory_percent",
+    [FAM_ZONE_MEMORY_RATIO] = {
+        .name = "system_zone_memory_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "% of system memory used by process.",
+        .help = "Ratio of system memory used by process.",
     },
 };
 
@@ -61,7 +61,9 @@ static int zone_compare(const void *a, const void *b)
 static int zone_read_procfile(char const *pidstr, char const *name, void *buf, size_t bufsize)
 {
     char procfile[MAX_PROCFS_PATH];
-    (void)snprintf(procfile, sizeof(procfile), "/proc/%s/%s", pidstr, name);
+    int len = snprintf(procfile, sizeof(procfile), "/proc/%s/%s", pidstr, name);
+    if ((len < 0) || ((size_t)len >= sizeof(procfile)))
+        return 1;
 
     int fd = open(procfile, O_RDONLY);
     if (fd == -1)
@@ -81,7 +83,7 @@ static int zone_read(void)
 {
     DIR *procdir = opendir("/proc");
     if (procdir == NULL) {
-        PLUGIN_ERROR("cannot open /proc directory\n");
+        PLUGIN_ERROR("cannot open /proc directory");
         return -1;
     }
 
@@ -92,14 +94,21 @@ static int zone_read(void)
         return -1;
     }
 
-    rewinddir(procdir);
     dirent_t *direntp;
     while ((direntp = readdir(procdir))) {
         char const *pidstr = direntp->d_name;
-        if (pidstr[0] == '.') /* skip "." and ".."  */
+        if (!isdigit((unsigned char)pidstr[0]))
             continue;
 
-        pid_t pid = atoi(pidstr);
+        char *endptr = NULL;
+        errno = 0;
+        long pid_val = strtol(pidstr, &endptr, 10);
+        if ((errno != 0) || (endptr == pidstr) || (*endptr != '\0') || (pid_val < 0))
+            continue;
+
+        pid_t pid = (pid_t)pid_val;
+        if ((long)pid != pid_val)
+            continue;
         if (pid == 0 || pid == 2 || pid == 3)
             continue; /* skip sched, pageout and fsflush */
 
@@ -109,7 +118,7 @@ static int zone_read(void)
 
         zoneid_t zoneid = psinfo.pr_zoneid;
         zone_stats_t *stats = NULL;
-        if (c_avl_get(tree, (void **)&zoneid, (void **)&stats)) {
+        if (c_avl_get(tree, &zoneid, (void **)&stats)) {
             stats = calloc(1, sizeof(*stats));
             if (stats == NULL) {
                 PLUGIN_WARNING("no memory");
@@ -147,14 +156,13 @@ static int zone_read(void)
         if (getzonenamebyid(*zoneid, zonename, sizeof(zonename)) == -1) {
             PLUGIN_WARNING("error retrieving zonename");
         } else {
-            metric_family_append(&fams[FAM_ZONE_CPU_PERCENT],
-                                 VALUE_GAUGE(FRC2PCT(stats->pctcpu)), NULL,
+            metric_family_append(&fams[FAM_ZONE_CPU_RATIO],
+                                 VALUE_GAUGE(FRC2RATIO(stats->pctcpu)), NULL,
                                  &LABEL_PAIR_CONST("zone", zonename), NULL);
 
-            metric_family_append(&fams[FAM_ZONE_MEMORY_PERCENT],
-                                 VALUE_GAUGE(FRC2PCT(stats->pctmem)), NULL,
+            metric_family_append(&fams[FAM_ZONE_MEMORY_RATIO],
+                                 VALUE_GAUGE(FRC2RATIO(stats->pctmem)), NULL,
                                  &LABEL_PAIR_CONST("zone", zonename), NULL);
-
         }
         free(stats);
         free(zoneid);

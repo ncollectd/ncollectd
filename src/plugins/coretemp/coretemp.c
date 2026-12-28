@@ -37,7 +37,7 @@ static metric_family_t fams[FAM_CORETEMP_MAX] = {
     [FAM_CORETEMP_CORE_MAX_TEMPERATURE_CELSIUS] = {
         .name = "system_coretemp_core_max_temperature_celsius",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Temperature at all cooling devices should be turned on in celsius."
+        .help = "Temperature at which all cooling devices should be turned on in celsius."
     },
     [FAM_CORETEMP_CORE_CRITICAL_TEMPERATURE_CELSIUS] = {
         .name = "system_coretemp_core_critical_temperature_celsius",
@@ -52,7 +52,7 @@ static metric_family_t fams[FAM_CORETEMP_MAX] = {
     [FAM_CORETEMP_PACKAGE_MAX_TEMPERATURE_CELSIUS] = {
         .name = "system_coretemp_package_max_temperature_celsius",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Temperature at all cooling devices should be turned on in celsius."
+        .help = "Temperature at which all cooling devices should be turned on in celsius."
     },
     [FAM_CORETEMP_PACKAGE_CRITICAL_TEMPERATURE_CELSIUS] = {
         .name = "system_coretemp_package_critical_temperature_celsius",
@@ -68,7 +68,8 @@ static int coretemp_read_temp(int dir_fd, __attribute__((unused)) const char *di
         return 0;
 
     const char *suffix = filename + strlen("temp");
-    while(isdigit(*suffix)) suffix++;
+    while (isdigit((unsigned char)*suffix))
+        suffix++;
 
     if (*suffix != '_')
         return 0;
@@ -210,7 +211,7 @@ static int coretemp_init(void)
 {
     path_sys_devices = plugin_syspath("devices/platform");
     if (path_sys_devices == NULL) {
-        PLUGIN_ERROR("Cannot get proc path.");
+        PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
 
@@ -220,6 +221,7 @@ static int coretemp_init(void)
 static int coretemp_shutdown(void)
 {
     free(path_sys_devices);
+    path_sys_devices = NULL;
     return 0;
 }
 

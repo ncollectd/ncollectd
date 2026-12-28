@@ -147,14 +147,14 @@ int curl_stats_dispatch(CURL *curl, uint64_t flags, plugin_filter_t *filter,
             case DISPATCH_GAUGE: {
                 double raw;
                 code = curl_easy_getinfo(curl, curl_stats_field_specs[field].info, &raw);
-                if (code != CURLE_OK)
+                if ((code != CURLE_OK) || (raw < 0))
                     continue;
                 value = VALUE_GAUGE(raw);
             }   break;
             case DISPATCH_OFF_T: {
                 curl_off_t raw;
                 code = curl_easy_getinfo(curl, curl_stats_field_specs[field].info, &raw);
-                if (code != CURLE_OK)
+                if ((code != CURLE_OK) || (raw < 0))
                     continue;
                 value = VALUE_GAUGE(raw);
             }   break;

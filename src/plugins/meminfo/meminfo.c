@@ -48,7 +48,7 @@ enum {
     FAM_MEMINFO_PAGE_TABLES_BYTES,
     FAM_MEMINFO_SECONDARY_PAGE_TABLES_BYTES,
     FAM_MEMINFO_BOUNCE_BYTES,
-    FAM_MEMINFO_WRITE_BACK_TMP_BYTES,
+    FAM_MEMINFO_WRITEBACK_TMP_BYTES,
     FAM_MEMINFO_COMMIT_LIMIT_BYTES,
     FAM_MEMINFO_COMMITTED_BYTES,
     FAM_MEMINFO_VMALLOC_TOTAL_BYTES,
@@ -67,7 +67,7 @@ enum {
     FAM_MEMINFO_HUGEPAGES,
     FAM_MEMINFO_HUGEPAGES_FREE,
     FAM_MEMINFO_HUGEPAGES_RESERVED,
-    FAM_MEMINFO_HUGEPAGES_SURPASSED,
+    FAM_MEMINFO_HUGEPAGES_SURPLUS,
     FAM_MEMINFO_HUGEPAGE_SIZE_BYTES,
     FAM_MEMINFO_HUGEPAGES_BYTES,
     FAM_MEMINFO_DIRECTMAP_4K_BYTES,
@@ -266,8 +266,8 @@ static metric_family_t fams[FAM_MEMINFO_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Memory used for block device \"bounce buffers\".",
     },
-    [FAM_MEMINFO_WRITE_BACK_TMP_BYTES] = {
-        .name = "system_meminfo_write_back_tmp_bytes",
+    [FAM_MEMINFO_WRITEBACK_TMP_BYTES] = {
+        .name = "system_meminfo_writeback_tmp_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Memory used by FUSE for temporary writeback buffers.",
     },
@@ -365,8 +365,8 @@ static metric_family_t fams[FAM_MEMINFO_MAX] = {
         .help = "The number of hugepages for which a commitment to allocate from the pool "
                 "has been made, but no allocation has yet been made.",
     },
-    [FAM_MEMINFO_HUGEPAGES_SURPASSED] = {
-        .name = "system_meminfo_hugepages_surpassed",
+    [FAM_MEMINFO_HUGEPAGES_SURPLUS] = {
+        .name = "system_meminfo_hugepages_surplus",
         .type = METRIC_TYPE_GAUGE,
         .help = "The number of hugepages in the pool above the value in vm.nr_hugepages.",
     },
@@ -432,7 +432,7 @@ static int meminfo_read(void)
         char *fields[4] = {0};
 
         int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
-        if (fields_num < 2)
+        if ((fields_num < 2) || (fields_num > 3))
             continue;
 
         const struct meminfo_metric *mm = meminfo_get_key(fields[0], strlen(fields[0]));
@@ -444,7 +444,7 @@ static int meminfo_read(void)
             continue;
 
         if (fields_num == 3) {
-            if ((fields[2][0] == 'k') && (fields[2][1] == 'B')) {
+            if (strcmp(fields[2], "kB") == 0) {
                 value *= 1024.0;
             } else {
                 continue;

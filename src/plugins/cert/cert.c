@@ -138,24 +138,42 @@ static int cert_read(user_data_t *user_data)
     if (cert_cb->server_name != NULL)
         SSL_set_tlsext_host_name(ssl, cert_cb->server_name);
 
-    fd = socket_connect_tcp(cert_cb->host, cert_cb->port, 0, 0);
+    cdtime_t deadline = (cert_cb->timeout > 0) ? (cdtime() + cert_cb->timeout) : 0;
+    fd = socket_poll_connect_tcp(AF_UNSPEC, cert_cb->host, cert_cb->port, 0, 0, deadline);
     if (fd < 0)
         goto error;
 
-    struct timeval tv = CDTIME_T_TO_TIMEVAL(cert_cb->timeout);
-    int status = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (char *)&tv, sizeof(tv));
-    if (status < 0) {
-        PLUGIN_WARNING("Error setting recv timeout to %g: %s",
-                       CDTIME_T_TO_DOUBLE(cert_cb->timeout), STRERRNO);
+    int flags = fcntl(fd, F_GETFL, 0);
+    if ((flags < 0) || (fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) < 0)) {
+        PLUGIN_ERROR("Failed to clear O_NONBLOCK on socket: %s", STRERRNO);
         goto error;
     }
 
-    tv = CDTIME_T_TO_TIMEVAL(cert_cb->timeout);
-    status = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (char *)&tv, sizeof(tv));
-    if (status < 0) {
-        PLUGIN_WARNING("Error setting send timeout to %g: %s",
-                       CDTIME_T_TO_DOUBLE(cert_cb->timeout), STRERRNO);
-        goto error;
+    if (cert_cb->timeout > 0) {
+        cdtime_t now = cdtime();
+        if (now >= deadline) {
+            PLUGIN_ERROR("Timeout connecting to '%s':%d.", cert_cb->host, cert_cb->port);
+            goto error;
+        }
+        cdtime_t remaining = deadline - now;
+        if (remaining < MS_TO_CDTIME_T(1))
+            remaining = MS_TO_CDTIME_T(1);
+
+        struct timeval tv = CDTIME_T_TO_TIMEVAL(remaining);
+        int status = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (char *)&tv, sizeof(tv));
+        if (status < 0) {
+            PLUGIN_WARNING("Error setting recv timeout to %g: %s",
+                           CDTIME_T_TO_DOUBLE(remaining), STRERRNO);
+            goto error;
+        }
+
+        tv = CDTIME_T_TO_TIMEVAL(remaining);
+        status = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (char *)&tv, sizeof(tv));
+        if (status < 0) {
+            PLUGIN_WARNING("Error setting send timeout to %g: %s",
+                           CDTIME_T_TO_DOUBLE(remaining), STRERRNO);
+            goto error;
+        }
     }
 
     SSL_set_fd(ssl, fd);
@@ -195,28 +213,34 @@ static int cert_read(user_data_t *user_data)
 
     ASN1_TIME *not_after = X509_get_notAfter(cert);
     if (not_after != NULL) {
-        metric_family_append(&cert_cb->fams[FAM_CERT_EXPIRE_NOT_AFTER_SECONDS],
-                             VALUE_GAUGE(ASN1_timestamp(not_after)), &cert_cb->labels,
-                             &LABEL_PAIR_CONST("host",  cert_cb->host ),
-                             &LABEL_PAIR_CONST("port",  port ),
-                             &LABEL_PAIR_CONST("servername",  cert_cb->server_name ),
-                             &LABEL_PAIR_CONST("subject",  subj ),
-                             &LABEL_PAIR_CONST("issuer",  issuer ),
-                             &LABEL_PAIR_CONST("serial",  serial ),
-                             NULL);
+        double ts = ASN1_timestamp(not_after);
+        if (!isnan(ts)) {
+            metric_family_append(&cert_cb->fams[FAM_CERT_EXPIRE_NOT_AFTER_SECONDS],
+                                 VALUE_GAUGE(ts), &cert_cb->labels,
+                                 &LABEL_PAIR_CONST("host", cert_cb->host),
+                                 &LABEL_PAIR_CONST("port", port),
+                                 &LABEL_PAIR_CONST("servername", cert_cb->server_name),
+                                 &LABEL_PAIR_CONST("subject", subj),
+                                 &LABEL_PAIR_CONST("issuer", issuer),
+                                 &LABEL_PAIR_CONST("serial", serial),
+                                 NULL);
+        }
     }
 
     ASN1_TIME *not_before = X509_get_notBefore(cert);
     if (not_before != NULL) {
-        metric_family_append(&cert_cb->fams[FAM_CERT_EXPIRE_NOT_BEFORE_SECONDS],
-                             VALUE_GAUGE(ASN1_timestamp(not_before)), &cert_cb->labels,
-                             &LABEL_PAIR_CONST("host",  cert_cb->host ),
-                             &LABEL_PAIR_CONST("port",  port ),
-                             &LABEL_PAIR_CONST("servername",  cert_cb->server_name ),
-                             &LABEL_PAIR_CONST("subject",  subj ),
-                             &LABEL_PAIR_CONST("issuer",  issuer ),
-                             &LABEL_PAIR_CONST("serial",  serial ),
-                             NULL);
+        double ts = ASN1_timestamp(not_before);
+        if (!isnan(ts)) {
+            metric_family_append(&cert_cb->fams[FAM_CERT_EXPIRE_NOT_BEFORE_SECONDS],
+                                 VALUE_GAUGE(ts), &cert_cb->labels,
+                                 &LABEL_PAIR_CONST("host", cert_cb->host),
+                                 &LABEL_PAIR_CONST("port", port),
+                                 &LABEL_PAIR_CONST("servername", cert_cb->server_name),
+                                 &LABEL_PAIR_CONST("subject", subj),
+                                 &LABEL_PAIR_CONST("issuer", issuer),
+                                 &LABEL_PAIR_CONST("serial", serial),
+                                 NULL);
+        }
     }
 
     plugin_dispatch_metric_family_array_filtered(cert_cb->fams, FAM_CERT_MAX, cert_cb->filter, 0);
@@ -339,7 +363,11 @@ static int cert_config_instance(config_item_t *ci)
     }
 
 
-    label_set_add(&cert_cb->labels, true, "instance", cert_cb->instance);
+    status = label_set_add(&cert_cb->labels, true, "instance", cert_cb->instance);
+    if (status != 0) {
+        cert_free(cert_cb);
+        return -1;
+    }
 
     return plugin_register_complex_read("cert", cert_cb->instance, cert_read, &interval,
                                         &(user_data_t){.data = cert_cb, .free_func = cert_free});
@@ -372,7 +400,7 @@ static int cert_init(void)
     ERR_load_crypto_strings();
     SSL_load_error_strings();
 
-    if (SSL_library_init() < 0) {
+    if (SSL_library_init() != 1) {
         PLUGIN_ERROR("Could not initialize the OpenSSL library.");
         return -1;
     }

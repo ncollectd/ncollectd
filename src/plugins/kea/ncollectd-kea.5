@@ -21,7 +21,7 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBkea\fP plugin collect metris from Kea DHCP server.
+The \fBkea\fP plugin collects metrics from a Kea DHCP server.
 .Pp
 In the \fBplugin\fP block, there may be one or more \fBinstance\fP blocks,
 each defining a Kea instance.
@@ -36,7 +36,7 @@ the \fBkea\fP server, in seconds.
 By default, the configured \fBinterval\fP is used to set the timeout.
 .It \fBlabel\fP "\fIkey\fP" "\fIvalue\fP"
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBinstance\fP block.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected from this
 instance.

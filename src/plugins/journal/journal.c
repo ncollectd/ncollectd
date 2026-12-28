@@ -31,14 +31,14 @@ static size_t journal_get_data(sd_journal *j, char *label,
                                               char *prefix, size_t prefix_len,
                                               char *buffer, size_t buffer_len)
 {
-    const char *data;
-    size_t data_len;
+    const char *data = NULL;
+    size_t data_len = 0;
 
     int status = sd_journal_get_data(j, label, (const void **)&data, &data_len);
     if (status != 0)
         return 0;
 
-    if (strncmp(prefix, data, prefix_len) != 0)
+    if ((buffer_len == 0) || (data_len < prefix_len) || (memcmp(prefix, data, prefix_len) != 0))
         return 0;
     data += prefix_len;
     data_len -= prefix_len;

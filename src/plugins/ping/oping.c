@@ -484,10 +484,10 @@ static int ping_send_one_ipv6 (pingobj_t *obj, pinghost_t *ph, int fd)
     int status;
 
     char buf[PING_BUFFER_LEN] = {0};
-    int  buflen;
+    size_t buflen;
 
     char *data;
-    int   datalen;
+    size_t datalen;
 
     PLUGIN_DEBUG ("ph->hostname = %s\n", ph->hostname);
 
@@ -500,12 +500,12 @@ static int ping_send_one_ipv6 (pingobj_t *obj, pinghost_t *ph, int fd)
 
     datalen = strlen (ph->data);
     buflen = sizeof(*icmp6) + datalen;
-    if ((int)sizeof(buf) < buflen) {
+    if (sizeof(buf) < buflen) {
         ping_set_error(obj, "ping_send_one_ipv6", "Packet too large");
         return EINVAL;
     }
 
-    data  = buf + ICMP_MINLEN;
+    data = buf + sizeof(*icmp6);
     memcpy(data, ph->data, datalen);
 
     /* The checksum will be calculated by the TCP/IP stack. */
@@ -932,13 +932,17 @@ int ping_setopt (pingobj_t *obj, int option, void *value)
             obj->srcaddr = NULL;
         }
         break;
-    case PING_OPT_DATA:
-        if (obj->data != NULL) {
-            free (obj->data);
-            obj->data = NULL;
+    case PING_OPT_DATA: {
+        char *data = strdup((const char *) value);
+        if (data == NULL) {
+            ping_set_errno(obj, errno);
+            ret = -1;
+            break;
         }
-        obj->data = strdup((const char *) value);
+        free(obj->data);
+        obj->data = data;
         break;
+    }
     case PING_OPT_SOURCE: {
         char *hostname = (char *) value;
         struct addrinfo  ai_hints;
@@ -1168,6 +1172,8 @@ int ping_send (pingobj_t *obj)
         }
 
         if (status == -1) {
+            if (select_errno == EINTR)
+                continue;
             ping_set_errno(obj, select_errno);
             PLUGIN_DEBUG("select: %s\n", obj->errmsg);
             return -1;
@@ -1325,6 +1331,7 @@ int ping_host_resolve (pingobj_t *obj, pinghost_t *ph, const char *host)
             }
         }
 #endif
+        break;
     }
 
     freeaddrinfo(ai_list);

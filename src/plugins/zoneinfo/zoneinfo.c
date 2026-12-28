@@ -248,7 +248,7 @@ static int zoneinfo_read(void)
                 continue;
 
             char *ptr = fields[1];
-            while (isdigit(*ptr))
+            while (isdigit((unsigned char)*ptr))
                 ptr++;
             *ptr = '\0';
 
@@ -257,6 +257,9 @@ static int zoneinfo_read(void)
 
             continue;
         }
+
+        if (node[0] == '\0')
+            continue;
 
         int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
 
@@ -331,6 +334,7 @@ static int zoneinfo_init(void)
 static int zoneinfo_shutdown(void)
 {
     free(path_proc_zoneinfo);
+    path_proc_zoneinfo = NULL;
     return 0;
 }
 

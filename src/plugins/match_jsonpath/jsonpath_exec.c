@@ -268,8 +268,8 @@ static __attribute__((format(printf, 2, 3))) void jsonpath_error(jsonpath_exec_c
     va_end(ap);
 }
 
-static void jsonpath_set_item(__attribute__((unused)) jsonpath_exec_ctx_t *ctx,
-                              jsonpath_item_t *item, xson_value_t *value)
+static jsonpath_exec_result_t jsonpath_set_item(jsonpath_exec_ctx_t *ctx,
+                                                jsonpath_item_t *item, xson_value_t *value)
 {
     switch (item->type) {
     case JSONPATH_NULL:
@@ -286,7 +286,10 @@ static void jsonpath_set_item(__attribute__((unused)) jsonpath_exec_ctx_t *ctx,
         break;
     case JSONPATH_STRING: {
         int len = 0;
-        xson_value_set_string(value, jsonpath_get_string(item, &len));
+        if (xson_value_set_string(value, jsonpath_get_string(item, &len)) != 0) {
+            jsonpath_error(ctx, "out of memory");
+            return JSONPATH_EXEC_RESULT_ERROR;
+        }
     }   break;
     default:
 #if 0
@@ -294,6 +297,8 @@ static void jsonpath_set_item(__attribute__((unused)) jsonpath_exec_ctx_t *ctx,
 #endif
         break;
     }
+
+    return JSONPATH_EXEC_RESULT_OK;
 }
 
 static int jsonpath_exec_any_item_value(jsonpath_exec_ctx_t *ctx,
@@ -947,6 +952,7 @@ static jsonpath_exec_result_t jsonpath_exec_item_opt_unwrap_target(jsonpath_exec
         break;
     case JSONPATH_UNION: {
         res = JSONPATH_EXEC_RESULT_NOT_FOUND;
+        bool any_ok = false;
         for (int32_t i = 0; i < jsp->value.iunion.len; i++) {
             jsonpath_item_t *uelem = jsp->value.iunion.items[i];
             res = jsonpath_execute_next_item(ctx, NULL, uelem, jb, found);
@@ -954,13 +960,18 @@ static jsonpath_exec_result_t jsonpath_exec_item_opt_unwrap_target(jsonpath_exec
             if (res == JSONPATH_EXEC_RESULT_ERROR)
                 break;
 
-            if (res == JSONPATH_EXEC_RESULT_OK && !found)
-                break;
+            if (res == JSONPATH_EXEC_RESULT_OK) {
+                any_ok = true;
+                if (!found)
+                    break;
+            }
         }
-
+        if ((res != JSONPATH_EXEC_RESULT_ERROR) && any_ok)
+            res = JSONPATH_EXEC_RESULT_OK;
     }   break;
     case JSONPATH_DSC_UNION: {
         res = JSONPATH_EXEC_RESULT_NOT_FOUND;
+        bool any_ok = false;
         for (int32_t i = 0; i < jsp->value.iunion.len; i++) {
             jsonpath_item_t *uelem = jsp->value.iunion.items[i];
             if (!xson_value_is_scalar(jb)) {
@@ -981,10 +992,15 @@ static jsonpath_exec_result_t jsonpath_exec_item_opt_unwrap_target(jsonpath_exec
                 if (res == JSONPATH_EXEC_RESULT_ERROR)
                     break;
 
-                if (res == JSONPATH_EXEC_RESULT_OK && !found)
-                    break;
+                if (res == JSONPATH_EXEC_RESULT_OK) {
+                    any_ok = true;
+                    if (!found)
+                        break;
+                }
             }
         }
+        if ((res != JSONPATH_EXEC_RESULT_ERROR) && any_ok)
+            res = JSONPATH_EXEC_RESULT_OK;
     }   break;
     case JSONPATH_INDEXARRAY:
         if (xson_value_type(jb) == XSON_TYPE_ARRAY) {
@@ -1140,7 +1156,9 @@ static jsonpath_exec_result_t jsonpath_exec_item_opt_unwrap_target(jsonpath_exec
         }
 
         xson_value_t jv = {0};
-        jsonpath_set_item(ctx, jsp, &jv);
+        res = jsonpath_set_item(ctx, jsp, &jv);
+        if (res != JSONPATH_EXEC_RESULT_OK)
+            break;
 
         res = jsonpath_execute_next_item(ctx, jsp, elem, &jv, found);
         if (xson_value_is_string(&jv))
@@ -1204,6 +1222,8 @@ static jsonpath_exec_result_t jsonpath_exec_item_opt_unwrap_target(jsonpath_exec
         if (res != JSONPATH_EXEC_RESULT_ERROR) {
             if (lseq.singleton != NULL) {
                 res = jsonpath_execute_next_item(ctx, jsp, NULL, lseq.singleton, found);
+            } else {
+                res = JSONPATH_EXEC_RESULT_NOT_FOUND;
             }
         }
 
@@ -1318,7 +1338,8 @@ static jsonpath_exec_result_t jsonpath_exec_item_opt_unwrap_target(jsonpath_exec
     case JSONPATH_MIN: {
         xson_value_list_t lseq = {0};
 
-        double min = INFINITY;
+        double min = 0;
+        bool has_min = false;
 
         res = jsonpath_exec_item_nothrow(ctx, jsp->value.arg, jb, &lseq);
         if (res != JSONPATH_EXEC_RESULT_ERROR) {
@@ -1331,11 +1352,14 @@ static jsonpath_exec_result_t jsonpath_exec_item_opt_unwrap_target(jsonpath_exec
                             xson_value_t *nv = &lval->array.values[i];
                             if (nv->type != XSON_TYPE_NUMBER)
                                 continue;
-                            if (nv->number < min)
+                            if (!has_min || (nv->number < min)) {
                                 min = nv->number;
+                                has_min = true;
+                            }
                         }
                     } else if (xson_value_type(lval) == XSON_TYPE_NUMBER) {
                         min = lval->number;
+                        has_min = true;
                     }
                 }
             } else if (len > 1) {
@@ -1345,8 +1369,10 @@ static jsonpath_exec_result_t jsonpath_exec_item_opt_unwrap_target(jsonpath_exec
                 while ((lval = xson_value_list_next(&lseq, &lseqit))) {
                     if (lval->type != XSON_TYPE_NUMBER)
                         continue;
-                    if (lval->number < min)
+                    if (!has_min || (lval->number < min)) {
                         min = lval->number;
+                        has_min = true;
+                    }
 
                 }
             }
@@ -1354,10 +1380,12 @@ static jsonpath_exec_result_t jsonpath_exec_item_opt_unwrap_target(jsonpath_exec
 
         xson_value_list_destroy(&lseq);
 
-        if (min != INFINITY) {
+        if (has_min) {
             xson_value_t xnum = {0};
             xson_value_set_number(&xnum, min);
             res = jsonpath_execute_next_item(ctx, jsp, NULL, &xnum, found);
+        } else if (res != JSONPATH_EXEC_RESULT_ERROR) {
+            res = JSONPATH_EXEC_RESULT_NOT_FOUND;
         }
 
     }   break;

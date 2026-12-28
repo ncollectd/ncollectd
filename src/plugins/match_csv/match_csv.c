@@ -10,6 +10,8 @@
 #include "libutils/common.h"
 #include "libmetric/metric_chars.h"
 
+#include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -47,7 +49,7 @@ static cdtime_t match_csv_parse_time(char const *tbuf)
 
     errno = 0;
     t = strtod(tbuf, &endptr);
-    if ((errno != 0) || (endptr == NULL) || (endptr[0] != 0))
+    if ((errno != 0) || (endptr == NULL) || (endptr == tbuf) || (endptr[0] != 0))
         return cdtime();
 
     if (!isfinite(t) || (t < 0) || (t >= CDTIME_T_TO_DOUBLE(UINT64_MAX)))
@@ -68,7 +70,9 @@ static bool match_csv_check_value(match_metric_type_t type, char const *value)
             return false;
         (void)strtoull(value, &endptr, 0);
     } else {
-        (void)strtod(value, &endptr);
+        double d = strtod(value, &endptr);
+        if (!isfinite(d))
+            return false;
     }
 
     if ((errno != 0) || (endptr == value))
@@ -94,12 +98,13 @@ static int match_csv_read_metric(match_csv_t *csv, match_csv_metric_t *csv_metri
                                  char **fields, ssize_t fields_num)
 {
     assert(csv_metric->value_from >= 0);
-    if (csv_metric->value_from >= fields_num)
+    if ((csv_metric->value_from < 0) || (csv_metric->value_from >= fields_num))
         return EINVAL;
     if (csv_metric->metric_from >= fields_num)
         return EINVAL;
     for (size_t i = 0; i < csv_metric->labels_from_num; i++) {
-        if (csv_metric->labels_from[i].value_from >= fields_num)
+        if ((csv_metric->labels_from[i].value_from < 0) ||
+            (csv_metric->labels_from[i].value_from >= fields_num))
             return EINVAL;
     }
 
@@ -122,29 +127,30 @@ static int match_csv_read_metric(match_csv_t *csv, match_csv_metric_t *csv_metri
     }
 
     strbuf_t buf = STRBUF_CREATE;
+    int status = 0;
 
     if (csv->metric_prefix != NULL)
-        strbuf_print(&buf, csv->metric_prefix);
+        status |= strbuf_print(&buf, csv->metric_prefix);
     if (csv_metric->metric_prefix != NULL)
-        strbuf_print(&buf, csv_metric->metric_prefix);
+        status |= strbuf_print(&buf, csv_metric->metric_prefix);
 
     if (csv_metric->metric_from >= 0) {
         size_t pos = strbuf_len(&buf);
-        strbuf_print(&buf, fields[csv_metric->metric_from]);
-        if (buf.ptr != NULL)
+        status |= strbuf_print(&buf, fields[csv_metric->metric_from]);
+        if ((status == 0) && (buf.ptr != NULL))
             match_csv_sanitize_metric_name(buf.ptr, pos);
     } else {
-        strbuf_print(&buf, csv_metric->metric);
+        status |= strbuf_print(&buf, csv_metric->metric);
     }
 
-    if (buf.ptr == NULL) {
+    if ((status != 0) || (strbuf_len(&buf) == 0)) {
         PLUGIN_WARNING("Cannot build the metric name for value field %zd.",
                        csv_metric->value_from);
-        return EINVAL;
+        strbuf_destroy(&buf);
+        return (status != 0) ? status : EINVAL;
     }
 
     label_set_t mlabel = {0};
-    int status = 0;
 
     for (size_t i = 0; i < csv->labels.num; i++) {
         status = label_set_add(&mlabel, true, csv->labels.ptr[i].name, csv->labels.ptr[i].value);
@@ -268,7 +274,7 @@ static int match_csv_match_line(match_csv_t *csv, match_metric_family_set_t *set
 static int match_csv_match(match_metric_family_set_t *set, char *buffer, void *user_data)
 {
     match_csv_t *csv = user_data;
-    if (csv == NULL)
+    if ((csv == NULL) || (buffer == NULL))
         return -1;
 
     char *copy = strdup(buffer);
@@ -325,12 +331,13 @@ static int match_csv_config_get_index(config_item_t *ci, ssize_t *ret_index)
         return -1;
     }
 
-    if (ci->values[0].value.number < 0) {
-        PLUGIN_WARNING("The '%s' config option must be positive (or zero).", ci->key);
+    double num = ci->values[0].value.number;
+    if (!isfinite(num) || (num < 0) || (num > INT_MAX) || ((double)(ssize_t)num != num)) {
+        PLUGIN_WARNING("The '%s' config option must be a non-negative integer.", ci->key);
         return -1;
     }
 
-    *ret_index = (ssize_t)ci->values[0].value.number;
+    *ret_index = (ssize_t)num;
     return 0;
 }
 
@@ -346,8 +353,9 @@ static int match_csv_config_append_label(metric_label_from_t **var, size_t *len,
         PLUGIN_ERROR("'%s' expects a string and a numerical argument.", ci->key);
         return -1;
     }
-    if (ci->values[1].value.number < 0) {
-        PLUGIN_ERROR("The index of '%s' must be positive (or zero).", ci->key);
+    double num = ci->values[1].value.number;
+    if (!isfinite(num) || (num < 0) || (num > INT_MAX) || ((double)(ssize_t)num != num)) {
+        PLUGIN_ERROR("The index of '%s' must be a non-negative integer.", ci->key);
         return -1;
     }
     if (!label_check_name(ci->values[0].value.string, strlen(ci->values[0].value.string))) {
@@ -368,7 +376,7 @@ static int match_csv_config_append_label(metric_label_from_t **var, size_t *len,
         return -1;
     }
 
-    tmp[*len].value_from = (ssize_t)ci->values[1].value.number;
+    tmp[*len].value_from = (ssize_t)num;
 
     *len = (*len) + 1;
     return 0;
@@ -446,6 +454,12 @@ static int match_csv_config_metric(const config_item_t *ci, match_csv_t *csv)
     while(status == 0) {
         if ((csv_metric->metric == NULL) && (csv_metric->metric_from < 0)) {
             PLUGIN_WARNING("No 'metric' or 'metric-from' option specified ");
+            status = -1;
+            break;
+        }
+
+        if ((csv_metric->metric != NULL) && (csv_metric->metric[0] == '\0')) {
+            PLUGIN_WARNING("Option 'metric' cannot be empty.");
             status = -1;
             break;
         }

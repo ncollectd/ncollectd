@@ -22,7 +22,7 @@
             \fBhelp\fP \fIhelp\fP
             \fBhelp-from\fP \fIcolumn-name\fP
             \fBmetric\fP \fImetric-name\fP
-            \fBmetric-prefix\fP \fI prefix\fP
+            \fBmetric-prefix\fP \fIprefix\fP
             \fBmetric-from\fP \fIcolumn-name\fP
             \fBlabel\fP \fIkey\fP \fIvalue\fP
             \fBlabel-from\fP \fIkey\fP \fIcolumn-name\fP
@@ -48,8 +48,8 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBdb2\fP plugin connect to a DB2 database, execute \fISQL\fP statements
-and read back the results.
+The \fBdb2\fP plugin connects to a DB2 database, executes \fISQL\fP statements
+and reads back the results.
 You can configure how each column is to be interpreted and the plugin will
 generate one or more data sets from each row returned according to these rules.
 .Bl -tag -width Ds
@@ -62,12 +62,12 @@ tag of the block.
 .It \fBalias\fP \fIdatabase-alias\fP
 It's the alternative name of the database object in the catalog.
 .It \fBuser\fP \fIuser\fP
-User to connect to database
+User to connect to the database.
 .It \fBuser-env\fP \fIenv-name\fP
 Get the user to connect to database from the environment variable
 \fIenv-name\fP.
 .It \fBpassword\fP \fIpassword\fP
-User password to connect to database
+User password to connect to the database.
 .It \fBpassword-env\fP \fIenv-name\fP
 Get the user password to connect to database from the environment
 variable \fIenv-name\fP.
@@ -79,8 +79,8 @@ The equal sign (\f(CW=\fP) connects each keyword and its value.
 The \fBuser\fP and \fBpassword\fP options are not used with a connection
 string: give the user and password with the \fIUID\fP and \fIPWD\fP keywords.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBdatabase\fP block.
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBmetric-prefix\fP \fIprefix\fP
 Prepends \fIprefix\fP to the metrics name.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
@@ -101,7 +101,7 @@ want to refer to them from.
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in
-.Xr ncollectd.conf 5
+.Xr ncollectd.conf 5 .
 .El
 .It \fBquery\fP \fIquery-name\fP
 Query blocks define \fISQL\fP statements and how the returned data should be
@@ -137,8 +137,8 @@ version 11.05.0800 is 11050800 and version 10.01.0000 is 10010000.
 .It \fBmetric-prefix\fP \fIprefix\fP
 Prepends \fIprefix\fP to the metrics name.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBquery\fP block.
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
+Can appear multiple times in the \fBquery\fP block.
 .It \fBlabel-from\fP \fIkey\fP \fIcolumn-name\fP
 Specifies the columns whose values will be used to create the labels.
 .It \fBresult\fP
@@ -146,25 +146,25 @@ Specifies the columns whose values will be used to create the labels.
 .It \fBtype\fP \fIgauge\fP|\fIcounter\fP
 The \fBtype\fP that's used for each metric returned.
 Must be \fIgauge\fP or \fIcounter\fP.
-If not set is \fPgauge\fP.
-There must be exactly one \fBtype\fP option inside each \fBResult\fP block.
+If not set, defaults to \fIgauge\fP.
+There must be exactly one \fBtype\fP option inside each \fBresult\fP block.
 .It \fBtype-from\fP \fIcolumn-name\fP
 Read the type from \fIcolumn\fP.
 The column value must be \fIgauge\fP or \fIcounter\fP.
 .It \fBhelp\fP \fIhelp\fP
 Set the \fBhelp\fP text for the metric.
 .It \fBhelp-from\fP \fIcolumn-name\fP
-Read the \fBhelp\fP text for the the metric from the named column.
+Read the \fBhelp\fP text for the metric from the named column.
 .It \fBmetric\fP \fImetric-name\fP
 Set the metric name.
-.It \fBmetric-prefix\fP \fI prefix\fP
+.It \fBmetric-prefix\fP \fIprefix\fP
 Prepends \fIprefix\fP to the metric name in the \fBresult\fP.
 .It \fBmetric-from\fP \fIcolumn-name\fP
 Read the metric name from the named column.
 There must be at least one \fBmetric\fP or \fBmetric-from\fP option inside
 each \fBresult\fP block.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
 Can appear multiple times in the \fBresult\fP block.
 .It \fBlabel-from\fP \fIkey\fP \fIcolumn-name\fP
 Specifies the columns whose values will be used to create the labels.

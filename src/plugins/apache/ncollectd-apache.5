@@ -32,9 +32,9 @@
 .Sh DESCRIPTION
 To configure the \fBapache\fP plugin you first need to configure the Apache
 webserver correctly.
-The Apache-plugin \fImod_status needs\fP to be loaded and
+The Apache-plugin \fImod_status\fP needs to be loaded and
 working and the \f(CBExtendedStatus\fP directive needs to be \fBenabled\fP.
-You can use the following snipped to base your Apache config upon:
+You can use the following snippet to base your Apache config upon:
 .Bd -literal
 ExtendedStatus on
 <IfModule mod_status.c>
@@ -84,7 +84,7 @@ Get the user name needed for authentication from the environment variable
 \fIenv-name\fP.
 .It \fBpassword\fP \fIpassword\fP
 Optional password needed for authentication.
-.It \fBpassword-env\fP \fIpassword\fP
+.It \fBpassword-env\fP \fIenv-name\fP
 Get the password needed for authentication from the environment variable
 \fIenv-name\fP.
 .It \fBverify\-peer\fP \fBtrue|false\fP

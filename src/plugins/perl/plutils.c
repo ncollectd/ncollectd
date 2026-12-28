@@ -237,7 +237,9 @@ SV *cpl_labels_to_sv(pTHX_ const label_set_t *labels)
 
     for (size_t i = 0; i < labels->num; i++) {
         const label_pair_t *pair = &labels->ptr[i];
-        (void)hv_store(hv, pair->name, (I32)strlen(pair->name), newSVpv(pair->value, 0), 0);
+        SV *val = newSVpv(pair->value, 0);
+        if (hv_store(hv, pair->name, (I32)strlen(pair->name), val, 0) == NULL)
+            SvREFCNT_dec(val);
     }
 
     return newRV_noinc((SV *)hv);
@@ -481,10 +483,15 @@ static SV *cpl_member_value(pTHX_ const cpl_member_t *member, SV *sv)
     case CPL_MEMBER_ANY:
         return newSVsv(sv);
     case CPL_MEMBER_STRING: {
-        (void)cpl_sv_to_string(aTHX_ sv, member->name);
-        SV *str = newSV(0);
+        if (SvROK(sv) && !SvAMAGIC(sv))
+            croak("%s must be a string, not a reference", member->name);
+        SV *str = sv_2mortal(newSV(0));
         sv_copypv_nomg(str, sv);
-        return str;
+        STRLEN len = 0;
+        const char *pv = SvPV_nomg_const(str, len);
+        if (memchr(pv, '\0', len) != NULL)
+            croak("%s must not contain NUL characters", member->name);
+        return SvREFCNT_inc_simple_NN(str);
     }
     case CPL_MEMBER_DOUBLE:
         return newSVnv(cpl_sv_to_double(aTHX_ sv, member->name));

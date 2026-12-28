@@ -30,8 +30,8 @@ enum {
     FAM_GPSD_EPY_METERS,
     FAM_GPSD_LONGITUDE_DEGREES,
     FAM_GPSD_EPX_METERS,
-    FAM_GPSD_ALTITUDE,
-    FAM_GPSD_EPV,
+    FAM_GPSD_ALTITUDE_METERS,
+    FAM_GPSD_EPV_METERS,
     FAM_GPSD_SPEED_METERS_PER_SECOND,
     FAM_GPSD_EPS_METERS_PER_SECOND,
     FAM_GPSD_CLIMB_METERS_PER_SECOND,
@@ -90,13 +90,13 @@ static metric_family_t fams[FAM_GPSD_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Longitude position uncertainty in meters.",
     },
-    [FAM_GPSD_ALTITUDE] = {
-        .name = "gpsd_altitude",
+    [FAM_GPSD_ALTITUDE_METERS] = {
+        .name = "gpsd_altitude_meters",
         .type = METRIC_TYPE_GAUGE,
         .help = "Altitude in meters.",
     },
-    [FAM_GPSD_EPV] = {
-        .name = "gpsd_epv",
+    [FAM_GPSD_EPV_METERS] = {
+        .name = "gpsd_epv_meters",
         .type = METRIC_TYPE_GAUGE,
         .help = "Vertical position uncertainty in meters.",
     },
@@ -161,16 +161,13 @@ typedef struct {
     pthread_mutex_t data_lock;
     pthread_mutex_t thread_lock;
     pthread_cond_t thread_cond;
-    volatile int thread_shutdown;
-    volatile int thread_running;
+    bool thread_shutdown;
     bool thread_created;
 } cgps_instance_t;
 
 static void *cgps_thread(void *data)
 {
     cgps_instance_t *cgps = data;
-
-    cgps->thread_running = true;
 
     while (true) {
         pthread_mutex_lock(&cgps->thread_lock);
@@ -302,7 +299,6 @@ stop:
     gps_close(&cgps->gpsdata);
 quit:
     PLUGIN_DEBUG("thread shutting down.");
-    cgps->thread_running = false;
     pthread_mutex_unlock(&cgps->thread_lock);
     pthread_exit(NULL);
 }
@@ -387,10 +383,10 @@ static int cgps_read(user_data_t *user_data)
         metric_family_append(&cgps->fams[FAM_GPSD_EPX_METERS],
                              VALUE_GAUGE(cgps_data.epx), &cgps->labels, NULL);
     if (!isnan(cgps_data.altitude))
-        metric_family_append(&cgps->fams[FAM_GPSD_ALTITUDE],
+        metric_family_append(&cgps->fams[FAM_GPSD_ALTITUDE_METERS],
                              VALUE_GAUGE(cgps_data.altitude), &cgps->labels, NULL);
     if (!isnan(cgps_data.epv))
-        metric_family_append(&cgps->fams[FAM_GPSD_EPV],
+        metric_family_append(&cgps->fams[FAM_GPSD_EPV_METERS],
                              VALUE_GAUGE(cgps_data.epv), &cgps->labels, NULL);
     if (!isnan(cgps_data.speed))
         metric_family_append(&cgps->fams[FAM_GPSD_SPEED_METERS_PER_SECOND],
@@ -422,17 +418,11 @@ static void cgps_free(void *data)
         cgps->thread_shutdown = true;
         pthread_cond_broadcast(&cgps->thread_cond);
         pthread_mutex_unlock(&cgps->thread_lock);
-        void *res;
-        pthread_join(cgps->thread_id, &res);
-        free(res);
+        pthread_join(cgps->thread_id, NULL);
     }
 
-    pthread_mutex_lock(&cgps->thread_lock);
-    pthread_mutex_unlock(&cgps->thread_lock);
+    pthread_cond_destroy(&cgps->thread_cond);
     pthread_mutex_destroy(&cgps->thread_lock);
-
-    pthread_mutex_lock(&cgps->data_lock);
-    pthread_mutex_unlock(&cgps->data_lock);
     pthread_mutex_destroy(&cgps->data_lock);
 
     free(cgps->instance);
@@ -462,7 +452,6 @@ static int cgps_config_instance(config_item_t *ci)
     pthread_cond_init(&cgps->thread_cond, NULL);
 
     cgps->thread_shutdown = false;
-    cgps->thread_running = false;
     cgps->timeout = CGPS_DEFAULT_TIMEOUT;
     cgps->pause_connect = CGPS_DEFAULT_PAUSE_CONNECT;
 

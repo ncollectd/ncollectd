@@ -75,7 +75,7 @@ static int entropy_read(void)
     rndpoolstat_t rs;
 
     if (fd < 0) {
-        fd = open(_PATH_URANDOM, O_RDONLY);
+        fd = open(_PATH_URANDOM, O_RDONLY | O_CLOEXEC);
         if (fd < 0) {
             PLUGIN_ERROR("Cannot open '%s': %s.", _PATH_URANDOM, STRERRNO);
             return -1;
@@ -90,7 +90,7 @@ static int entropy_read(void)
     }
 
     available = rs.curentropy;
-    poolsize = rs.poolsize;
+    poolsize = rs.maxentropy;
 #endif
 
     metric_family_append(&fams[FAM_HOST_ENTROPY_AVAILABLE_BITS],
@@ -114,6 +114,8 @@ static int entropy_init(void)
 
     path_proc_poolsize = plugin_procpath("sys/kernel/random/poolsize");
     if (path_proc_poolsize == NULL) {
+        free(path_proc_entropy_avail);
+        path_proc_entropy_avail = NULL;
         PLUGIN_ERROR("Cannot get proc path.");
         return -1;
     }
@@ -124,7 +126,9 @@ static int entropy_init(void)
 static int entropy_shutdown(void)
 {
     free(path_proc_entropy_avail);
+    path_proc_entropy_avail = NULL;
     free(path_proc_poolsize);
+    path_proc_poolsize = NULL;
     return 0;
 }
 #elif defined(KERNEL_NETBSD)

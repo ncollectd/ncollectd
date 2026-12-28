@@ -21,7 +21,7 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBwrite_udp\fP plugin send the metrics as UDP packets.
+The \fBwrite_udp\fP plugin sends the metrics as UDP packets.
 .Pp
 The following options are accepted within each \fBinstance\fP block:
 .Bl -tag -width Ds
@@ -31,12 +31,15 @@ Defaults to localhost.
 .It \fBport\fP \fIport\fP
 Service name or port number to connect to.
 .It \fBttl\fP \fIttl\fP
+Time-to-live (or hop limit for IPv6) for outgoing UDP packets, between \fB1\fP and \fB255\fP.
 .It \fBpacket-max-size\fP \fIsize\fP
 Maximum size of the UDP packets sent, between \fB1024\fP and \fB65507\fP bytes.
 Defaults to \fB1428\fP.
 Metrics larger than this size are sent in their own datagram.
 .It \fBflush-interval\fP \fIseconds\fP
+Time interval in seconds between periodic flushes of the send buffer.
 .It \fBflush-timeout\fP \fIseconds\fP
+Maximum time in seconds that metrics may stay buffered before being flushed.
 .It \fBformat-metric\fP \fIinfluxdb|graphite|kairosdb|opentsdb\fP
 Selects the format in which metrics are written.
 .Bl -tag -width Ds
@@ -45,7 +48,7 @@ Format the metrics with the influxdb line format.
 .It \fBgraphite\fP
 Format the metrics with the graphite plaintext format.
 .It \fBkairosdb\fP [\fIsec|msec\fP]
-Format the metrics with the karirosdb text format.
+Format the metrics with the kairosdb text format.
 .It \fBopentsdb\fP
 Format the metrics with the opentsdb text format.
 .El

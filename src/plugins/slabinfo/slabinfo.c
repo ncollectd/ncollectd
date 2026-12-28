@@ -60,12 +60,12 @@ static metric_family_t fams[FAM_SLABINFO_MAX] = {
 
 static exclist_t excl_cache;
 static plugin_filter_t *filter;
-static int64_t pagesize;
+static uint64_t pagesize;
 
 static int slabinfo_read(void)
 {
     if (path_proc_slabinfo == NULL)
-        return 0;
+        return -1;
 
     FILE *fh = fopen(path_proc_slabinfo, "r");
     if (unlikely(fh == NULL)) {
@@ -160,6 +160,13 @@ static int slabinfo_config(config_item_t *ci)
 
 static int slabinfo_init(void)
 {
+    long ps = sysconf(_SC_PAGESIZE);
+    if (ps <= 0) {
+        PLUGIN_ERROR("Cannot determine system page size.");
+        return -1;
+    }
+    pagesize = (uint64_t)ps;
+
     path_proc_slabinfo = plugin_procpath("slabinfo");
     if (path_proc_slabinfo == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
@@ -167,21 +174,22 @@ static int slabinfo_init(void)
     }
 
     if (access(path_proc_slabinfo, R_OK) != 0) {
-        PLUGIN_ERROR("Cannot access to '%s': %s.", path_proc_slabinfo, STRERRNO);
+        PLUGIN_ERROR("Cannot access '%s': %s.", path_proc_slabinfo, STRERRNO);
         free(path_proc_slabinfo);
         path_proc_slabinfo = NULL;
         return -1;
     }
 
-    pagesize = (int64_t)sysconf(_SC_PAGESIZE);
     return 0;
 }
 
 static int slabinfo_shutdown(void)
 {
     free(path_proc_slabinfo);
+    path_proc_slabinfo = NULL;
     exclist_reset(&excl_cache);
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

@@ -84,7 +84,9 @@ static int interval_attach(struct ply_probe *pb)
                                      data->interval, 0);
     if (data->fd < 0) {
         PLUGIN_ERROR("Interval attach failed.");
-        return data->fd;
+        int err = data->fd;
+        data->fd = -1;
+        return err;
     }
     return 0;
 }
@@ -92,9 +94,17 @@ static int interval_attach(struct ply_probe *pb)
 static int interval_detach(struct ply_probe *pb)
 {
     struct interval_data *data = pb->provider_data;
-    close(data->fd);
-    data->fd = -1;
+    if (data == NULL)
+        return 0;
+
+    if (data->fd >= 0) {
+        if (data->fd == pb->ply->group_fd)
+            pb->ply->group_fd = -1;
+        close(data->fd);
+        data->fd = -1;
+    }
     free(data);
+    pb->provider_data = NULL;
     return 0;
 }
 

@@ -136,7 +136,7 @@ static jcached_class_t classes[] = {
     { "org/ncollectd/api/MetricSummary", &gref.metric_summary.class, (jcached_method_t[]) {
         { "<init>",       "(DJLjava/util/List;)V", &gref.metric_summary.constructor },
         { "getSum",       "()D",                   &gref.metric_summary.get_sum       },
-        { "getCount",     "()D",                   &gref.metric_summary.get_count     },
+        { "getCount",     "()J",                   &gref.metric_summary.get_count     },
         { "getQuantiles", "()Ljava/util/List;",    &gref.metric_summary.get_quantiles },
         { NULL,           NULL,                    NULL                               }}},
     { "org/ncollectd/api/MetricSummaryQuantile", &gref.metric_summary_quantile.class, (jcached_method_t[]) {
@@ -177,6 +177,7 @@ int cjni_cache_classes(JNIEnv *jvm_env)
         if (class == NULL) {
             cjni_exception_check(jvm_env, "class lookup", classes[i].name);
             PLUGIN_ERROR("Looking up the '%s' class failed.", classes[i].name);
+            cjni_cache_classes_release(jvm_env);
             return -1;
         }
 
@@ -191,9 +192,10 @@ int cjni_cache_classes(JNIEnv *jvm_env)
                                                      methods[j].name, methods[j].signature);
             if (method_id == NULL) {
                 cjni_exception_check(jvm_env, "method lookup", methods[j].name);
-                PLUGIN_ERROR ("Looking method '%s' with signatute '%s' in class '%s' failed.",
+                PLUGIN_ERROR ("Looking method '%s' with signature '%s' in class '%s' failed.",
                               methods[j].name, methods[j].signature, classes[i].name);
                 (*jvm_env)->DeleteLocalRef (jvm_env, class);
+                cjni_cache_classes_release(jvm_env);
                 return -1;
             }
             *(methods[j].method_id) = method_id;
@@ -204,6 +206,7 @@ int cjni_cache_classes(JNIEnv *jvm_env)
             cjni_exception_check(jvm_env, "class lookup", classes[i].name);
             PLUGIN_ERROR ("Global class reference create failed for '%s'.", classes[i].name);
             (*jvm_env)->DeleteLocalRef (jvm_env, class);
+            cjni_cache_classes_release(jvm_env);
             return -1;
         }
         (*jvm_env)->DeleteLocalRef (jvm_env, class);
@@ -217,8 +220,10 @@ int cjni_cache_classes(JNIEnv *jvm_env)
 void cjni_cache_classes_release(JNIEnv *jvm_env)
 {
     for (size_t i = 0; classes[i].name != NULL; i++) {
-        if (*(classes[i].class) != NULL)
+        if (*(classes[i].class) != NULL) {
             (*jvm_env)->DeleteGlobalRef(jvm_env, *(classes[i].class));
+            *(classes[i].class) = NULL;
+        }
     }
 }
 
@@ -473,11 +478,11 @@ static int jtoc_label_pair(JNIEnv *jvm_env, label_set_t *label, jobject o_key, j
         return -1;
     }
 
-    label_set_add(label, true, s_key, s_value);
+    int status = label_set_add(label, true, s_key, s_value);
 
     (*jvm_env)->ReleaseStringUTFChars(jvm_env, o_value, s_value);
     (*jvm_env)->ReleaseStringUTFChars(jvm_env, o_key, s_key);
-    return 0;
+    return status;
 }
 
 int jtoc_label_set(JNIEnv *jvm_env, label_set_t *label, jobject object_ptr, jmethodID method_id)
@@ -630,10 +635,13 @@ int jtoc_state_set(JNIEnv *jvm_env, state_set_t *set, jobject object_ptr, jmetho
             goto out;
         }
 
-        state_set_add(set, s_key, b_value);
+        int ret = state_set_add(set, s_key, b_value);
 
         (*jvm_env)->ReleaseStringUTFChars(jvm_env, o_key, s_key);
         (*jvm_env)->DeleteLocalRef(jvm_env, o_key);
+
+        if (ret != 0)
+            goto out;
     }
 
     status = 0;

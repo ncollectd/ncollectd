@@ -6,14 +6,14 @@
 
 enum {
     FAM_REDIS_UP,
-    FAM_REDIS_VERSION_INFO,
+    FAM_REDIS_VERSION,
     FAM_REDIS_MODE,
     FAM_REDIS_UPTIME_SECONDS,
     FAM_REDIS_CLIENTS_CONNECTED,
     FAM_REDIS_CLUSTER_CONNECTIONS,
     FAM_REDIS_MAX_CLIENTS,
     FAM_REDIS_CLIENT_LONGEST_OUTPUT_LIST,
-    FAM_REDIS_CLIENT_BIGGEST_INPUT_BUF,
+    FAM_REDIS_CLIENT_BIGGEST_INPUT_BUF_BYTES,
     FAM_REDIS_CLIENT_RECENT_MAX_OUTPUT_BUFFER_BYTES,
     FAM_REDIS_CLIENT_RECENT_MAX_INPUT_BUFFER_BYTES,
     FAM_REDIS_CLIENTS_BLOCKED,
@@ -54,7 +54,7 @@ enum {
     FAM_REDIS_LOADING_DUMP_FILE,
     FAM_REDIS_RDB_CHANGES_SINCE_LAST_SAVE,
     FAM_REDIS_RDB_BGSAVE_IN_PROGRESS,
-    FAM_REDIS_RDB_LAST_SAVE_TIME,
+    FAM_REDIS_RDB_LAST_SAVE_TIME_SECONDS,
     FAM_REDIS_RDB_LAST_BGSAVE_STATUS,
     FAM_REDIS_RDB_LAST_BGSAVE_DURATION_SECONDS,
     FAM_REDIS_RDB_CURRENT_BGSAVE_DURATION_SECONDS,
@@ -142,7 +142,7 @@ enum {
     FAM_REDIS_DB_KEYS_EXPIRING,
     FAM_REDIS_ERRORS,
     FAM_REDIS_SLAVE_STATE,
-    FAM_REDIS_SLAVE_LAG,
+    FAM_REDIS_SLAVE_LAG_SECONDS,
     FAM_REDIS_SLAVE_OFFSET,
 
     FAM_REDIS_SENTINEL_MASTERS,
@@ -163,8 +163,8 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Could the redis server be reached.",
     },
-    [FAM_REDIS_VERSION_INFO] = {
-        .name = "redis_version_info",
+    [FAM_REDIS_VERSION] = {
+        .name = "redis_version",
         .type = METRIC_TYPE_INFO,
         .help = "Version of the Redis server.",
     },
@@ -198,10 +198,10 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Longest output list among current client connections.",
     },
-    [FAM_REDIS_CLIENT_BIGGEST_INPUT_BUF] = {
-        .name = "redis_client_biggest_input_buf",
+    [FAM_REDIS_CLIENT_BIGGEST_INPUT_BUF_BYTES] = {
+        .name = "redis_client_biggest_input_buf_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Biggest input buffer among current client connections.",
+        .help = "Biggest input buffer among current client connections in bytes.",
     },
     [FAM_REDIS_CLIENT_RECENT_MAX_OUTPUT_BUFFER_BYTES] = {
         .name = "redis_client_recent_max_output_buffer_bytes",
@@ -253,7 +253,7 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     [FAM_REDIS_MEMORY_USED_PEAK_RATIO] = {
         .name = "redis_memory_used_peak_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The percentage of used_memory_peak out of used_memory.",
+        .help = "The ratio of used_memory_peak out of used_memory.",
     },
     [FAM_REDIS_MEMORY_USED_OVERHEAD_BYTES] = {
         .name = "redis_memory_used_overhead_bytes",
@@ -275,7 +275,7 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     [FAM_REDIS_MEMORY_USED_DATASET_RATIO] = {
         .name = "redis_memory_used_dataset_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The percentage of used_memory_dataset out of the net memory usage "
+        .help = "The ratio of used_memory_dataset out of the net memory usage "
                 "(used_memory minus used_memory_startup).",
     },
     [FAM_REDIS_MEMORY_USED_LUA_BYTES] = {
@@ -336,12 +336,12 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     [FAM_REDIS_RSS_OVERHEAD_RATIO] = {
         .name = "redis_rss_overhead_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The total RSS overhead ratio, includinig fragmentation, but not just it.",
+        .help = "The total RSS overhead ratio, including fragmentation, but not just it.",
     },
     [FAM_REDIS_RSS_OVERHEAD_BYTES] = {
         .name = "redis_rss_overhead_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The total RSS overhead, includinig fragmentation, but not just it.",
+        .help = "The total RSS overhead, including fragmentation, but not just it.",
     },
     [FAM_REDIS_MEMORY_FRAGMENTATION_RATIO] = {
         .name = "redis_memory_fragmentation_ratio",
@@ -410,10 +410,10 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Flag indicating a RDB save is on-going.",
     },
-    [FAM_REDIS_RDB_LAST_SAVE_TIME] = {
-        .name = "redis_rdb_last_save_time",
+    [FAM_REDIS_RDB_LAST_SAVE_TIME_SECONDS] = {
+        .name = "redis_rdb_last_save_time_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Epoch-based timestamp of last successful RDB save.",
+        .help = "Epoch-based timestamp of last successful RDB save in seconds.",
     },
     [FAM_REDIS_RDB_LAST_BGSAVE_STATUS] = {
         .name = "redis_rdb_last_bgsave_status",
@@ -509,7 +509,7 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     },
     [FAM_REDIS_AOF_DELAYED_FSYNC] = {
         .name = "redis_aof_delayed_fsync",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_COUNTER,
         .help = "Delayed fsync counter.",
     },
     [FAM_REDIS_MODULE_FORK_IN_PROGRESS] = {
@@ -570,7 +570,7 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     [FAM_REDIS_EXPIRED_STALE_RATIO] = {
         .name = "redis_expired_stale_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The percentage of keys probably expired.",
+        .help = "The ratio of keys probably expired.",
     },
     [FAM_REDIS_EXPIRED_TIME_CAP_REACHED] = {
         .name = "redis_expired_time_cap_reached",
@@ -580,7 +580,7 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     [FAM_REDIS_EXPIRE_CYCLE_CPU_SECONDS] = {
         .name = "redis_expire_cycle_cpu_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The cumulative amount of time spend on active expiry cycles.",
+        .help = "The cumulative amount of time spent on active expiry cycles.",
     },
     [FAM_REDIS_EVICTED_KEYS] = {
         .name = "redis_evicted_keys",
@@ -631,7 +631,7 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     [FAM_REDIS_ACTIVE_DEFRAG_HITS] = {
         .name = "redis_active_defrag_hits",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of value reallocations performed by active the defragmentation process.",
+        .help = "Number of value reallocations performed by the active defragmentation process.",
     },
     [FAM_REDIS_ACTIVE_DEFRAG_MISSES] = {
         .name = "redis_active_defrag_misses",
@@ -651,18 +651,18 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     },
     [FAM_REDIS_TRACKING_KEYS] = {
         .name = "redis_tracking_keys",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of keys being tracked by the server.",
     },
     [FAM_REDIS_TRACKING_ITEMS] = {
         .name = "redis_tracking_items",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of items, that is the sum of clients number for each key, "
                 "that are being tracked.",
     },
     [FAM_REDIS_TRACKING_PREFIXES] = {
         .name = "redis_tracking_prefixes",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of tracked prefixes in server's prefix table "
                 "(only applicable for broadcast mode).",
     },
@@ -842,12 +842,12 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     [FAM_REDIS_DB_KEYS] = {
         .name = "redis_db_keys",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of keys in the database.",
     },
     [FAM_REDIS_DB_KEYS_EXPIRING] = {
         .name = "redis_db_keys_expiring",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of keys with an expiration set in the database.",
     },
     [FAM_REDIS_ERRORS] = {
         .name = "redis_errors",
@@ -858,17 +858,17 @@ static metric_family_t fams_redis[FAM_REDIS_MAX] = {
     [FAM_REDIS_SLAVE_STATE] = {
         .name = "redis_slave_state",
         .type = METRIC_TYPE_STATE_SET,
-        .help = NULL,
+        .help = "Replication state of the connected replica.",
     },
-    [FAM_REDIS_SLAVE_LAG] = {
-        .name = "redis_slave_lag",
+    [FAM_REDIS_SLAVE_LAG_SECONDS] = {
+        .name = "redis_slave_lag_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of seconds since the last ACK from the replica.",
     },
     [FAM_REDIS_SLAVE_OFFSET] = {
         .name = "redis_slave_offset",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Replication offset reported by the replica.",
     },
     [FAM_REDIS_SENTINEL_MASTERS] = {
         .name = "redis_sentinel_masters",

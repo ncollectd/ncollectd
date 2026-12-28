@@ -104,6 +104,7 @@ struct redfish_instance_s {
 #define REDFISH_MAX_RESPONSE_SIZE (16 * 1024 * 1024)
 
 static c_avl_tree_t *queries;
+static bool redfish_curl_initialized;
 
 static void redfish_request_reset(redfish_request_t *request)
 {
@@ -278,19 +279,36 @@ static int redfish_get_value(xson_value_t *xvalue, metric_type_t type, value_t *
             number += shift;
         *value = VALUE_GAUGE(number);
     } else if (type == METRIC_TYPE_COUNTER) {
-        if (xson_value_is_string(xvalue)) {
+        if ((scale == 0) && (shift == 0) && xson_value_is_string(xvalue)) {
             uint64_t number = 0;
-            if (parse_uinteger(xson_value_get_string(xvalue), &number) != 0)
+            if (parse_uinteger(xson_value_get_string(xvalue), &number) == 0) {
+                *value = VALUE_COUNTER(number);
+                return 0;
+            }
+        }
+
+        double number = 0;
+        if (xson_value_is_string(xvalue)) {
+            if (parse_double(xson_value_get_string(xvalue), &number) != 0)
                 return -1;
-            *value = VALUE_COUNTER(number);
         } else if (xson_value_is_number(xvalue)) {
-            double number = xson_value_get_number(xvalue);
-            if (!isfinite(number) || (number < 0) || (number >= 0x1p64))
-                return -1;
-            *value = VALUE_COUNTER((uint64_t)number);
+            number = xson_value_get_number(xvalue);
         } else {
             return -1;
         }
+
+        if (scale != 0)
+            number *= scale;
+        if (shift != 0)
+            number += shift;
+
+        if (!isfinite(number) || (number < 0))
+            return -1;
+
+        if ((scale == 0) && (shift == 0) && (number < 0x1p64) && (floor(number) == number))
+            *value = VALUE_COUNTER((uint64_t)number);
+        else
+            *value = VALUE_COUNTER_FLOAT64(number);
     } else {
         return -1;
     }
@@ -564,6 +582,13 @@ static size_t redfish_request_callback(void *buf, size_t size, size_t nmemb, voi
     if (request->parser == NULL)
         return 0;
 
+    long code = 0;
+    if ((request->curl != NULL) &&
+        (curl_easy_getinfo(request->curl, CURLINFO_RESPONSE_CODE, &code) == CURLE_OK) &&
+        (code != 0) && ((code < 200) || (code > 299))) {
+        return len;
+    }
+
     if (len > (REDFISH_MAX_RESPONSE_SIZE - request->received)) {
         PLUGIN_ERROR("Response size exceeds the limit of %d bytes.",
                      REDFISH_MAX_RESPONSE_SIZE);
@@ -713,14 +738,23 @@ static int redfish_request_init(redfish_request_t *request)
     while (hentry != NULL) {
         if (hentry->data != NULL) {
             struct curl_slist *temp = curl_slist_append(request->headers, hentry->data);
-            if (temp != NULL)
-                request->headers = temp;
+            if (temp == NULL) {
+                PLUGIN_ERROR("curl_slist_append failed.");
+                return -1;
+            }
+            request->headers = temp;
         }
         hentry = hentry->next;
     }
 
-    redfish_add_header(&request->headers, "Accept:", "application/json");
-    redfish_add_header(&request->headers, "OData-Version:", "4.0");
+    if (redfish_add_header(&request->headers, "Accept:", "application/json") != 0) {
+        PLUGIN_ERROR("Failed to add the Accept header.");
+        return -1;
+    }
+    if (redfish_add_header(&request->headers, "OData-Version:", "4.0") != 0) {
+        PLUGIN_ERROR("Failed to add the OData-Version header.");
+        return -1;
+    }
     if (request->instance->token != NULL) {
         /* Redfish session tokens are sent in the X-Auth-Token header (DSP0266). */
         if (redfish_add_header(&request->headers, "X-Auth-Token:",
@@ -900,11 +934,12 @@ static int redfish_request_end(redfish_request_t *request)
 
 static int redfish_read(user_data_t *user_data)
 {
-    redfish_instance_t *instance = user_data->data;
-    if (instance == NULL) {
+    if ((user_data == NULL) || (user_data->data == NULL)) {
         PLUGIN_ERROR("user_data pointer is NULL.");
-        return 0;
+        return -1;
     }
+
+    redfish_instance_t *instance = user_data->data;
 
     if (instance->curl_multi == NULL) {
         instance->curl_multi = curl_multi_init();
@@ -1044,8 +1079,11 @@ static int redfish_config_strlist(const config_item_t *ci, strlist_t *sl)
         }
     }
 
-    for (int i=0 ; i < ci->values_num; i++) {
-        strlist_append(sl, ci->values[i].value.string);
+    for (int i = 0; i < ci->values_num; i++) {
+        if (strlist_append(sl, ci->values[i].value.string) != 0) {
+            PLUGIN_ERROR("strlist_append failed.");
+            return -1;
+        }
     }
 
     return 0;
@@ -1526,7 +1564,12 @@ static int redfish_config_instance(config_item_t *ci)
         return -1;
     }
 
-    label_set_add(&instance->labels, true, "instance", instance->name);
+    status = label_set_add(&instance->labels, true, "instance", instance->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add the 'instance' label.");
+        redfish_instance_free(instance);
+        return -1;
+    }
 
     return plugin_register_complex_read("redfish", instance->name, redfish_read, &interval,
                                         &(user_data_t){.data = instance,
@@ -1559,7 +1602,11 @@ static int redfish_config(config_item_t *ci)
 
 static int redfish_init(void)
 {
-    curl_global_init(CURL_GLOBAL_DEFAULT);
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
+        PLUGIN_ERROR("curl_global_init failed.");
+        return -1;
+    }
+    redfish_curl_initialized = true;
 
     return 0;
 }
@@ -1577,7 +1624,10 @@ static int redfish_shutdown(void)
         queries = NULL;
     }
 
-    curl_global_cleanup();
+    if (redfish_curl_initialized) {
+        curl_global_cleanup();
+        redfish_curl_initialized = false;
+    }
 
     return 0;
 }

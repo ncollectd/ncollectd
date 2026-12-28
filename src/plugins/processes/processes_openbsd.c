@@ -94,7 +94,7 @@ int ps_read(void)
 
                     status = strjoin(cmdline, sizeof(cmdline), argv, argc, " ");
                     if (status < 0)
-                        WARNING("processes plugin: Command line did not fit into buffer.");
+                        PLUGIN_WARNING("Command line did not fit into buffer.");
                     else
                         have_cmdline = 1;
                 }
@@ -116,9 +116,9 @@ int ps_read(void)
             pse.vmem_majflt_counter = procs[i].p_uru_majflt;
 
             pse.cpu_user_counter =
-                    procs[i].p_uutime_usec + (1000000lu * procs[i].p_uutime_sec);
+                    (int64_t)procs[i].p_uutime_usec + (1000000LL * (int64_t)procs[i].p_uutime_sec);
             pse.cpu_system_counter =
-                    procs[i].p_ustime_usec + (1000000lu * procs[i].p_ustime_sec);
+                    (int64_t)procs[i].p_ustime_usec + (1000000LL * (int64_t)procs[i].p_ustime_sec);
 
             /* no I/O data */
             pse.io_rchar = -1;

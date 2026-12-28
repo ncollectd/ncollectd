@@ -44,12 +44,13 @@ Defaults to \f(CW27017\fP.
 .It \fBuser\fP \fIuser\fP
 .It \fBuser-env\fP \fIenv-name\fP
 .It \fBpassword\fP \fIpassword\fP
-Sets the information used when authenticating to a \fIMongoDB\fP database.
-The fields are optional (in which case no authentication is attempted),
-but if you want to use authentication all three fields must be set.
 .It \fBpassword-env\fP \fIenv-name\fP
-Get the password to authenticating to a \fIMongoDB\fP database from the
-environment variable \fIenv-name\fP.
+Sets the user name and password used when authenticating to a \fIMongoDB\fP
+database.
+The \fBuser-env\fP and \fBpassword-env\fP options read the values from the
+specified environment variable \fIenv-name\fP.
+The fields are optional (in which case no authentication is attempted),
+but if you want to use authentication both user and password must be set.
 .It \fBtls\fP \fItrue|false\fP
 Use TLS to connect to the server.
 Defaults to false.
@@ -65,7 +66,7 @@ If enabled, the queries are sent with the read preference \fIsecondaryPreferred\
 Defaults to false.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBinstance\fP block.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected from this
 instance.

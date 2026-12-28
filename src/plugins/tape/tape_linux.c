@@ -35,8 +35,10 @@ static bool is_tape(const char *filename)
         return false;
 
     const char *digits = filename + 2;
-    while(*digits != '\0') {
-        if(!isdigit((unsigned char)*digits))
+    if (*digits == '\0')
+        return false;
+    while (*digits != '\0') {
+        if (!isdigit((unsigned char)*digits))
             return false;
         digits++;
     }
@@ -44,13 +46,13 @@ static bool is_tape(const char *filename)
     return true;
 }
 
-static int64_t tape_calc_time_incr(int64_t delta_time, int64_t delta_ops)
+static uint64_t tape_calc_time_incr(uint64_t delta_time, uint64_t delta_ops)
 {
     double interval = CDTIME_T_TO_DOUBLE(plugin_get_interval());
     double avg_time = ((double)delta_time) / ((double)delta_ops);
     double avg_time_incr = interval * avg_time;
 
-    return (int64_t)(avg_time_incr + .5);
+    return (uint64_t)(avg_time_incr + .5);
 }
 
 static int tape_read_device(int dir_fd,  __attribute__((unused)) const char *dirname,
@@ -136,9 +138,6 @@ static int tape_read_device(int dir_fd,  __attribute__((unused)) const char *dir
         return 0;
     }
 
-    uint64_t diff_read_ops = read_cnt - ts->read_ops;
-    uint64_t diff_write_ops = write_cnt - ts->write_ops;
-
     uint64_t read_ns = 0;
     bool read_ns_found = false;
     if (filetouint_at(tape_fd, "stats/read_ns", &read_ns) == 0)
@@ -161,18 +160,24 @@ static int tape_read_device(int dir_fd,  __attribute__((unused)) const char *dir
                          VALUE_COUNTER_FLOAT64((double)write_ns/(double)1e9), NULL,
                          &LABEL_PAIR_CONST("device", tape), NULL);
 
-    uint64_t diff_read_time = read_ns - ts->read_time;
-    uint64_t diff_write_time = write_ns - ts->write_time;
+    if ((ts->poll_count > 0) && (read_cnt >= ts->read_ops) && (read_ns >= ts->read_time)) {
+        uint64_t diff_read_ops = read_cnt - ts->read_ops;
+        uint64_t diff_read_time = read_ns - ts->read_time;
+        if (diff_read_ops != 0)
+            ts->avg_read_time += tape_calc_time_incr(diff_read_time, diff_read_ops);
+    }
+
+    if ((ts->poll_count > 0) && (write_cnt >= ts->write_ops) && (write_ns >= ts->write_time)) {
+        uint64_t diff_write_ops = write_cnt - ts->write_ops;
+        uint64_t diff_write_time = write_ns - ts->write_time;
+        if (diff_write_ops != 0)
+            ts->avg_write_time += tape_calc_time_incr(diff_write_time, diff_write_ops);
+    }
 
     ts->read_ops = read_cnt;
     ts->write_ops = write_cnt;
     ts->read_time = read_ns;
     ts->write_time = write_ns;
-
-    if (diff_read_ops != 0)
-        ts->avg_read_time += tape_calc_time_incr(diff_read_time, diff_read_ops);
-    if (diff_write_ops != 0)
-        ts->avg_write_time += tape_calc_time_incr(diff_write_time, diff_write_ops);
 
     uint64_t io_ns = 0;
     if (filetouint_at(tape_fd, "stats/io_ns", &io_ns) == 0)
@@ -222,7 +227,9 @@ int tape_shutdown(void)
 {
     exclist_reset(&excl_tape);
     plugin_filter_free(tape_filter);
+    tape_filter = NULL;
     free(path_sys_tape);
+    path_sys_tape = NULL;
 
     while(tape_list != NULL) {
         tape_stats_t *next = tape_list->next;

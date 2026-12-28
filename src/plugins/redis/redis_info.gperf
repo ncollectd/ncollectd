@@ -16,14 +16,14 @@ struct redis_info {
     int fam;
 };
 %%
-redis_version,                   FAM_REDIS_VERSION_INFO
+redis_version,                   FAM_REDIS_VERSION
 redis_mode,                      FAM_REDIS_MODE
 uptime_in_seconds,               FAM_REDIS_UPTIME_SECONDS
 connected_clients,               FAM_REDIS_CLIENTS_CONNECTED
 cluster_connections,             FAM_REDIS_CLUSTER_CONNECTIONS
 maxclients,                      FAM_REDIS_MAX_CLIENTS
 client_longest_output_list,      FAM_REDIS_CLIENT_LONGEST_OUTPUT_LIST
-client_biggest_input_buf,        FAM_REDIS_CLIENT_BIGGEST_INPUT_BUF
+client_biggest_input_buf,        FAM_REDIS_CLIENT_BIGGEST_INPUT_BUF_BYTES
 client_recent_max_output_buffer, FAM_REDIS_CLIENT_RECENT_MAX_OUTPUT_BUFFER_BYTES
 client_recent_max_input_buffer,  FAM_REDIS_CLIENT_RECENT_MAX_INPUT_BUFFER_BYTES
 blocked_clients,                 FAM_REDIS_CLIENTS_BLOCKED
@@ -64,7 +64,7 @@ lazyfreed_objects,               FAM_REDIS_LAZYFREED_OBJECTS
 loading,                         FAM_REDIS_LOADING_DUMP_FILE
 rdb_changes_since_last_save,     FAM_REDIS_RDB_CHANGES_SINCE_LAST_SAVE
 rdb_bgsave_in_progress,          FAM_REDIS_RDB_BGSAVE_IN_PROGRESS
-rdb_last_save_time,              FAM_REDIS_RDB_LAST_SAVE_TIME
+rdb_last_save_time,              FAM_REDIS_RDB_LAST_SAVE_TIME_SECONDS
 rdb_last_bgsave_status,          FAM_REDIS_RDB_LAST_BGSAVE_STATUS
 rdb_last_bgsave_time_sec,        FAM_REDIS_RDB_LAST_BGSAVE_DURATION_SECONDS
 rdb_current_bgsave_time_sec,     FAM_REDIS_RDB_CURRENT_BGSAVE_DURATION_SECONDS

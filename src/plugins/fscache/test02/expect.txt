@@ -41,7 +41,7 @@ system_fscache_cookies_lru_expired_total{hostname="localhost.localdomain"} 302
 # HELP system_fscache_cookies_lru_removed Number of cookies removed from the LRU
 system_fscache_cookies_lru_removed_total{hostname="localhost.localdomain"} 303
 # TYPE system_fscache_cookies_lru_dropped counter
-# HELP system_fscache_cookies_lru_dropped Number of LRU’d cookies relinquished/withdrawn
+# HELP system_fscache_cookies_lru_dropped Number of LRU'd cookies relinquished/withdrawn
 system_fscache_cookies_lru_dropped_total{hostname="localhost.localdomain"} 304
 # TYPE system_fscache_cookies_lru_at gauge
 # HELP system_fscache_cookies_lru_at Time till next LRU cull (jiffies)
@@ -71,4 +71,5 @@ system_fscache_io_read_total{hostname="localhost.localdomain"} 801
 # HELP system_fscache_io_write Number of write operations in the cache.
 system_fscache_io_write_total{hostname="localhost.localdomain"} 802
 # TYPE system_fscache_dio_misfit counter
+# HELP system_fscache_dio_misfit Number of unaligned direct I/O requests.
 system_fscache_dio_misfit_total{hostname="localhost.localdomain"} 803

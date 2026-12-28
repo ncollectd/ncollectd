@@ -44,8 +44,9 @@ int memory_read(void)
     struct uvmexp_sysctl uvmexp = {0};
     size_t size = sizeof(uvmexp);
     if (sysctl(mib, STATIC_ARRAY_SIZE(mib), &uvmexp, &size, NULL, 0) < 0) {
-        PLUGIN_WARNING("sysctl failed: %s", STRERRNO);
-        return errno;
+        int status = errno;
+        PLUGIN_WARNING("sysctl failed: %s", STRERROR(status));
+        return status;
     }
 
     int64_t accounted = uvmexp.wired + uvmexp.active + uvmexp.inactive + uvmexp.free;
@@ -74,15 +75,17 @@ int memory_read(void)
     struct vmtotal vmtotal = {0};
     size_t size = sizeof(vmtotal);
     if (sysctl(mib, STATIC_ARRAY_SIZE(mib), &vmtotal, &size, NULL, 0) < 0) {
-        PLUGIN_ERROR("sysctl failed: %s", STRERRNO);
-        return errno;
+        int status = errno;
+        PLUGIN_ERROR("sysctl failed: %s", STRERROR(status));
+        return status;
     }
 
     metric_family_append(&memory_fams[FAM_MEMORY_ACTIVE_BYTES],
                          VALUE_GAUGE((double)vmtotal.t_arm * pagesize), NULL, NULL);
-    metric_family_append(&memory_fams[FAM_MEMORY_INACTIVE_BYTES],
-                         VALUE_GAUGE((double)(vmtotal.t_rm - vmtotal.t_arm) * pagesize),
-                         NULL, NULL);
+    if (vmtotal.t_rm >= vmtotal.t_arm)
+        metric_family_append(&memory_fams[FAM_MEMORY_INACTIVE_BYTES],
+                             VALUE_GAUGE((double)(vmtotal.t_rm - vmtotal.t_arm) * pagesize),
+                             NULL, NULL);
     metric_family_append(&memory_fams[FAM_MEMORY_FREE_BYTES],
                          VALUE_GAUGE((double)vmtotal.t_free * pagesize), NULL, NULL);
 
@@ -140,10 +143,13 @@ int memory_read(void)
         }
 
         if (status != 0) {
+            int err = errno;
+            if ((err == ENOENT) && (metrics[i].fam == FAM_MEMORY_CACHED_BYTES))
+                continue;
             PLUGIN_ONCE_WARNING(&metrics[i].complain, "sysctlbyname('%s') failed: %s",
-                                metrics[i].sysctl_key, STRERRNO);
+                                metrics[i].sysctl_key, STRERROR(err));
             if (i == 0)
-                break;
+                return err != 0 ? err : -1;
             continue;
         }
 

@@ -132,6 +132,7 @@ typedef struct {
     plugin_filter_t *filter;
     cdtime_t timeout;
     regex_t preg[POSTFIX_REGEX_MAX];
+    bool preg_compiled[POSTFIX_REGEX_MAX];
     postfix_stats_t stats;
     metric_family_t fams[FAM_POSTFIX_MAX];
 } postfix_ctx_t;
@@ -161,7 +162,7 @@ static postfix_buckets_t default_buckets_qmgr_inserts_size = {
 
 static const char *postfix_regex[POSTFIX_REGEX_MAX] = {
     [POSTFIX_REGEX_LOG] =
-        " ?postfix(-[a-zA-Z0-9_-]+)?(/([a-zA-Z0-9_-]+))?\\[[0-9]+\\]: (.*)",
+        " ?postfix(-[a-zA-Z0-9_-]+)?(/([a-zA-Z0-9_/-]+))?\\[[0-9]+\\]: (.*)",
     [POSTFIX_REGEX_LMTP_PIPE_SMTP] =
         ", relay=([^ \\t]+), .*, delays=([0-9\\.]+)/([0-9\\.]+)/([0-9\\.]+)/([0-9\\.]+)(,.*)",
     [POSTFIX_REGEX_QMGR_INSERT] =
@@ -258,7 +259,7 @@ static metric_family_t fams[FAM_POSTFIX_MAX] = {
     [FAM_POSTFIX_SMTP_CONNECTION_TIMED_OUT] = {
         .name = "postfix_smtp_connection_timed_out",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of messages that have been deferred on SMTP.", // FIXME
+        .help = "Total number of outgoing SMTP connection attempts that timed out.",
     },
     [FAM_POSTFIX_SMTPD_CONNECTS] = {
         .name = "postfix_smtpd_connects",
@@ -403,8 +404,7 @@ static void postfix_histogram_tree_free(c_avl_tree_t *tree)
         if (status != 0)
             break;
         free(name);
-        histogram_reset(histogram);
-        free(histogram);
+        histogram_destroy(histogram);
     }
 
     c_avl_destroy(tree);
@@ -466,8 +466,7 @@ static int postfix_histogram_tree_add(c_avl_tree_t *tree, char *name,
     status = c_avl_insert(tree, dup_name, histogram);
     if (status != 0) {
         free(dup_name);
-        histogram_reset(histogram);
-        free(histogram);
+        histogram_destroy(histogram);
         return -1;
     }
 
@@ -625,17 +624,17 @@ error:
     return status;
 }
 
-static char *postfix_regmatch(regmatch_t *match, char *line, int len)
+static char *postfix_regmatch(regmatch_t *match, char *line, size_t len)
 {
     if ((match->rm_so < 0) || (match->rm_eo < 0))
         return NULL;
     if (match->rm_so >= match->rm_eo)
         return NULL;
-    if (match->rm_eo > (len + 1))
+    if ((size_t)match->rm_eo > len)
         return NULL;
 
     char *str = line + match->rm_so;
-    str[match->rm_eo-match->rm_so] = '\0';
+    str[match->rm_eo - match->rm_so] = '\0';
     return str;
 }
 
@@ -951,8 +950,10 @@ static int postfix_read_journal(postfix_ctx_t *ctx)
             break;
 
         if (status < 0) {
-            PLUGIN_ERROR("Failed to read the next message in the journal.");
-            break;
+            PLUGIN_ERROR("Failed to read the next message in the journal: %s.", STRERROR(-status));
+            sd_journal_close(ctx->journal);
+            ctx->journal = NULL;
+            return -1;
         }
 
         char message[4096];
@@ -962,13 +963,20 @@ static int postfix_read_journal(postfix_ctx_t *ctx)
         if (message_len == 0)
             continue;
 
-        char subprocess[256];
-        size_t subprocess_len = postfix_journal_get_data(ctx->journal, "SYSLOG_IDENTIFIER",
-                                                         "SYSLOG_IDENTIFIER=postfix/",
-                                                         strlen("SYSLOG_IDENTIFIER=postfix/"),
-                                                         subprocess, sizeof(subprocess));
-        if (subprocess_len == 0)
+        char syslog_id[256];
+        size_t syslog_id_len = postfix_journal_get_data(ctx->journal, "SYSLOG_IDENTIFIER",
+                                                        "SYSLOG_IDENTIFIER=postfix",
+                                                        strlen("SYSLOG_IDENTIFIER=postfix"),
+                                                        syslog_id, sizeof(syslog_id));
+        if (syslog_id_len == 0)
             continue;
+        if ((syslog_id[0] != '/') && (syslog_id[0] != '-'))
+            continue;
+
+        char *subprocess = strrchr(syslog_id, '/');
+        if ((subprocess == NULL) || (subprocess[1] == '\0'))
+            continue;
+        subprocess++;
 
         postfix_parse_log_line(ctx, subprocess, message, message_len);
     }
@@ -1012,6 +1020,12 @@ static int postfix_read_log(postfix_ctx_t *ctx)
 
         char *subprocess = postfix_regmatch(&match[3], buf, len);
         if (subprocess == NULL)
+            continue;
+
+        char *slash = strrchr(subprocess, '/');
+        if (slash != NULL)
+            subprocess = slash + 1;
+        if (subprocess[0] == '\0')
             continue;
 
         char *message = postfix_regmatch(&match[4], buf, len);
@@ -1155,10 +1169,8 @@ static void postfix_ctx_free(void *arg)
     label_set_reset(&ctx->labels);
     plugin_filter_free(ctx->filter);
 
-    regex_t preg_zero = {0};
-
     for (size_t i = 0; i < POSTFIX_REGEX_MAX; i++) {
-        if (memcmp(&ctx->preg[i], &preg_zero, sizeof(regex_t)) != 0)
+        if (ctx->preg_compiled[i])
             regfree(&ctx->preg[i]);
     }
 
@@ -1205,6 +1217,7 @@ static postfix_ctx_t *postfix_ctx_alloc(void)
             PLUGIN_ERROR("Compiling the regular expression '%s' failed.", postfix_regex[i]);
             goto error;
         }
+        ctx->preg_compiled[i] = true;
     }
 
     memcpy(ctx->fams, fams, sizeof(ctx->fams[0])*FAM_POSTFIX_MAX);
@@ -1278,24 +1291,29 @@ static int postfix_config_instance (config_item_t *ci)
     }
     assert(ctx->name != NULL);
 
+    bool log_from_explicit = false;
     plugin_interval_t interval = {0};
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("unit", child->key) == 0) {
             status = cf_util_get_string(child, &ctx->unit);
-            ctx->log_from = POSTFIX_LOG_FROM_SD_JOURNAL;
+            if ((status == 0) && !log_from_explicit)
+                ctx->log_from = POSTFIX_LOG_FROM_SD_JOURNAL;
         } else if (strcasecmp("log-path", child->key) == 0) {
             status = cf_util_get_string(child, &ctx->log_path);
-            ctx->log_from = POSTFIX_LOG_FROM_FILE;
+            if ((status == 0) && !log_from_explicit)
+                ctx->log_from = POSTFIX_LOG_FROM_FILE;
         } else if (strcasecmp("log-from", child->key) == 0) {
             char *kind = NULL;
             status = cf_util_get_string(child, &kind);
             if (status == 0) {
                 if (strcmp(kind, "file") == 0) {
                     ctx->log_from = POSTFIX_LOG_FROM_FILE;
+                    log_from_explicit = true;
                 } else if (strcmp(kind, "systemd") == 0) {
                     ctx->log_from = POSTFIX_LOG_FROM_SD_JOURNAL;
+                    log_from_explicit = true;
                 } else {
                     PLUGIN_ERROR("Invalid value '%s' for option '%s' in %s:%d, "
                                  "must be 'file' or 'systemd'.",

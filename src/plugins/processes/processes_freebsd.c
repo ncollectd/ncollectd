@@ -125,10 +125,10 @@ int ps_read(void)
              * leave them 0.
              */
             if (procs[i].ki_flag & P_INMEM) {
-                pse.cpu_user_counter = procs[i].ki_rusage.ru_utime.tv_usec +
-                                       (1000000lu * procs[i].ki_rusage.ru_utime.tv_sec);
-                pse.cpu_system_counter = procs[i].ki_rusage.ru_stime.tv_usec +
-                                         (1000000lu * procs[i].ki_rusage.ru_stime.tv_sec);
+                pse.cpu_user_counter = (int64_t)procs[i].ki_rusage.ru_utime.tv_usec +
+                                       (1000000LL * (int64_t)procs[i].ki_rusage.ru_utime.tv_sec);
+                pse.cpu_system_counter = (int64_t)procs[i].ki_rusage.ru_stime.tv_usec +
+                                         (1000000LL * (int64_t)procs[i].ki_rusage.ru_stime.tv_sec);
             }
 
             /* no I/O data */

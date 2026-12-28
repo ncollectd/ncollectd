@@ -15,8 +15,8 @@
         \fBstaleness-delta\fP \fIseconds\fP
         \fBprivate-key\fP \fIfile-path\fP
         \fBprivate-key-password\fP \fIpassword\fP
-        \fBcertificate\fP
-        \fBtls-priority\fP
+        \fBcertificate\fP \fIfile-path\fP
+        \fBtls-priority\fP \fIpriorities\fP
         \fBauth-method\fP \fIbasic|digest\fP
         \fBuser\fP \fIuser\fP
         \fBuser-env\fP \fIenv-name\fP
@@ -35,7 +35,7 @@ The following options are accepted within each \fBinstance\fP block:
 .It \fBhost\fP \fIhost\fP
 Bind to the hostname / address \fIhost\fP.
 By default, the plugin will bind to the "any" address, i.e. accept packets sent
-to any of the hosts addresses.
+to any of the host's addresses.
 .Pp
 This option is supported only for libmicrohttpd newer than 0.9.0.
 .It \fBport\fP \fIport\fP
@@ -47,16 +47,33 @@ considered "stale" and removed: a metric is removed when it has not been
 updated for \fIseconds\fP or for twice its interval, whichever is longer.
 It defaults to \f(CW300\fP seconds (5 minutes).
 .It \fBprivate-key\fP \fIfile-path\fP
+Path to the PEM-encoded private key file used to enable HTTPS.
+Must be configured together with \fBcertificate\fP.
 .It \fBprivate-key-password\fP \fIpassword\fP
-.It \fBcertificate\fP
-.It \fBtls-priority\fP
+Passphrase used to decrypt the private key configured by \fBprivate-key\fP.
+Requires libmicrohttpd >= 0.9.40.
+.It \fBcertificate\fP \fIfile-path\fP
+Path to the PEM-encoded server certificate file used to enable HTTPS.
+Must be configured together with \fBprivate-key\fP.
+.It \fBtls-priority\fP \fIpriorities\fP
+GnuTLS priority string specifying allowed TLS protocol versions and ciphersuites.
 .It \fBauth-method\fP \fIbasic|digest\fP
+HTTP authentication scheme to use when \fBuser\fP and \fBpassword\fP are configured.
+Defaults to \fIbasic\fP.
 .It \fBuser\fP \fIuser\fP
+Username required for HTTP authentication.
+Must be configured together with \fBpassword\fP or \fBpassword-env\fP.
 .It \fBuser-env\fP \fIenv-name\fP
+Get the username for HTTP authentication from the environment variable \fIenv-name\fP.
 .It \fBpassword\fP \fIpassword\fP
+Password required for HTTP authentication.
+Must be configured together with \fBuser\fP or \fBuser-env\fP.
 .It \fBpassword-env\fP \fIenv-name\fP
+Get the password for HTTP authentication from the environment variable \fIenv-name\fP.
 .It \fBrealm\fP \fIrealm\fP
-.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|remote\fP
+Authentication realm presented to HTTP clients.
+Defaults to \f(CWncollectd\fP.
+.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
 Selects the format in which metrics are served.
 .Bl -tag -width Ds
 .It \fBinfluxdb\fP [\fIsec|msec|usec|nsec\fP]

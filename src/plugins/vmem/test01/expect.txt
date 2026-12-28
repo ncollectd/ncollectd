@@ -33,8 +33,8 @@ system_vm_pages_dirtied_total{hostname="localhost.localdomain"} 1278730
 system_vm_dirty_threshold{hostname="localhost.localdomain"} 1351745
 # TYPE system_vm_pages_written counter
 system_vm_pages_written_total{hostname="localhost.localdomain"} 1186570
-# TYPE system_vm_page_out counter
-system_vm_page_out_total{hostname="localhost.localdomain"} 6102077
+# TYPE system_vm_page_out_bytes counter
+system_vm_page_out_bytes_total{hostname="localhost.localdomain"} 6248526848
 # TYPE system_vm_dirty_background_threshold gauge
 system_vm_dirty_background_threshold{hostname="localhost.localdomain"} 675047
 # TYPE system_vm_swap_out counter
@@ -84,8 +84,8 @@ system_vm_workingset_restore_total{hostname="localhost.localdomain",type="anon"}
 system_vm_workingset_restore_total{hostname="localhost.localdomain",type="file"} 0
 # TYPE system_vm_workingset_nodereclaim counter
 system_vm_workingset_nodereclaim_total{hostname="localhost.localdomain"} 0
-# TYPE system_vm_page_in counter
-system_vm_page_in_total{hostname="localhost.localdomain"} 3593333
+# TYPE system_vm_page_in_bytes counter
+system_vm_page_in_bytes_total{hostname="localhost.localdomain"} 3679572992
 # TYPE system_vm_page_steal_direct counter
 system_vm_page_steal_direct_total{hostname="localhost.localdomain"} 0
 # TYPE system_vm_page_steal_kswapd counter

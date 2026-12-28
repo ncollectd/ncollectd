@@ -28,7 +28,7 @@ static char MetricFamily_doc[] =
     "The MetricFamily class is a wrapper around the ncollectd metric_family_t.\n"
     "It can be used to submit metrics.\n"
     "Metric families can be dispatched at any time and can be received with "
-    "register_read.";
+    "register_write.";
 
 static char fam_dispatch_doc[] =
     "dispatch([time]) -> None.  Dispatch metrics.\n"
@@ -65,17 +65,18 @@ static int MetricFamily_init(PyObject *s, PyObject *args, PyObject *kwds)
         return -1;
     }
 
-    if ((help != NULL) && !IS_BYTES_OR_UNICODE(help)) {
+    if ((help != NULL) && (help != Py_None) && !IS_BYTES_OR_UNICODE(help)) {
         PyErr_SetString(PyExc_TypeError, "help must be a str");
         return -1;
     }
 
-    if ((unit != NULL) && !IS_BYTES_OR_UNICODE(unit)) {
+    if ((unit != NULL) && (unit != Py_None) && !IS_BYTES_OR_UNICODE(unit)) {
         PyErr_SetString(PyExc_TypeError, "unit must be a str");
         return -1;
     }
 
-    if ((metrics != NULL) && (!PyTuple_Check(metrics) && !PyList_Check(metrics))) {
+    if ((metrics != NULL) && (metrics != Py_None) &&
+        (!PyTuple_Check(metrics) && !PyList_Check(metrics))) {
         PyErr_SetString(PyExc_TypeError, "metrics must be a list or a tuple");
         return -1;
     }
@@ -102,23 +103,32 @@ static int MetricFamily_init(PyObject *s, PyObject *args, PyObject *kwds)
     self->name = name;
     Py_XDECREF(old_name);
 
+    if (help == Py_None)
+        help = NULL;
     if (help != NULL) {
         PyObject *old_help = self->help;
         Py_INCREF(help);
         self->help = help;
         Py_XDECREF(old_help);
+    } else {
+        Py_CLEAR(self->help);
     }
 
+    if (unit == Py_None)
+        unit = NULL;
     if (unit != NULL) {
         PyObject *old_unit = self->unit;
         Py_INCREF(unit);
         self->unit = unit;
         Py_XDECREF(old_unit);
+    } else {
+        Py_CLEAR(self->unit);
     }
 
-    if (metrics == NULL) {
+    if ((metrics == NULL) || (metrics == Py_None)) {
         metrics = PyList_New(0); /* New reference. */
-        PyErr_Clear();
+        if (metrics == NULL)
+            return -1;
         PyObject *old_metrics = self->metrics;
         self->metrics = metrics;
         Py_XDECREF(old_metrics);
@@ -261,12 +271,12 @@ static PyObject *MetricFamily_dispatch(PyObject *s, PyObject *args, PyObject *kw
         return NULL;
     }
 
-    if ((self->help != NULL) && !IS_BYTES_OR_UNICODE(self->help)) {
+    if ((self->help != NULL) && (self->help != Py_None) && !IS_BYTES_OR_UNICODE(self->help)) {
         PyErr_SetString(PyExc_TypeError, "help must be str");
         return NULL;
     }
 
-    if ((self->unit != NULL) && !IS_BYTES_OR_UNICODE(self->unit)) {
+    if ((self->unit != NULL) && (self->unit != Py_None) && !IS_BYTES_OR_UNICODE(self->unit)) {
         PyErr_SetString(PyExc_TypeError, "unit must be str");
         return NULL;
     }
@@ -300,8 +310,8 @@ static PyObject *MetricFamily_dispatch(PyObject *s, PyObject *args, PyObject *kw
         Py_RETURN_NONE;
 
     PyObject *name = self->name;
-    PyObject *help = self->help;
-    PyObject *unit = self->unit;
+    PyObject *help = (self->help == Py_None) ? NULL : self->help;
+    PyObject *unit = (self->unit == Py_None) ? NULL : self->unit;
     Py_INCREF(name);
     Py_XINCREF(help);
     Py_XINCREF(unit);
@@ -342,7 +352,7 @@ static PyObject *MetricFamily_dispatch(PyObject *s, PyObject *args, PyObject *kw
 
     fam.metric.ptr = calloc(size, sizeof(*fam.metric.ptr));
     if (fam.metric.ptr == NULL) {
-        PyErr_SetString(PyExc_TypeError, "failed to alloc metrics");
+        PyErr_NoMemory();
         Py_DECREF(seq_metrics);
         goto error;
     }
@@ -595,6 +605,8 @@ static PyObject *MetricFamily_repr(PyObject *s)
         return NULL;
 
     PyObject *ret = cpy_string_to_unicode_or_bytes(s->ob_type->tp_name);
+    if (ret == NULL)
+        return NULL;
 
     CPY_STRCAT(&ret, l_open);
 
@@ -602,8 +614,11 @@ static PyObject *MetricFamily_repr(PyObject *s)
     const char *metric_type = cpy_metric_type(self->type);
     if (metric_type != NULL) {
         PyObject *type = cpy_string_to_unicode_or_bytes(metric_type);
-        if (type != NULL)
-            CPY_STRCAT_AND_DEL(&ret, type);
+        if (type == NULL) {
+            Py_XDECREF(ret);
+            return NULL;
+        }
+        CPY_STRCAT_AND_DEL(&ret, type);
     } else {
         PyObject *tmp = PyInt_FromLong(self->type);
         if (tmp == NULL) {

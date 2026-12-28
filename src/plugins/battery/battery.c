@@ -53,43 +53,43 @@ static char *path_sys_power_supply;
 #endif /* KERNEL_LINUX */
 
 enum {
-    FAM_BATTERY_POWER,
-    FAM_BATTERY_CURRENT,
-    FAM_BATTERY_VOLTAGE,
-    FAM_BATTERY_CAPACITY_CHARGED,
-    FAM_BATTERY_CAPACITY_FULL,
-    FAM_BATTERY_CAPACITY_DESIGN,
+    FAM_BATTERY_POWER_WATTS,
+    FAM_BATTERY_CURRENT_AMPERES,
+    FAM_BATTERY_VOLTAGE_VOLTS,
+    FAM_BATTERY_CAPACITY_CHARGED_WATT_HOURS,
+    FAM_BATTERY_CAPACITY_FULL_WATT_HOURS,
+    FAM_BATTERY_CAPACITY_DESIGN_WATT_HOURS,
     FAM_BATTERY_MAX,
 };
 
 static metric_family_t fams[FAM_BATTERY_MAX] = {
-    [FAM_BATTERY_POWER] = {
-        .name = "system_battery_power",
+    [FAM_BATTERY_POWER_WATTS] = {
+        .name = "system_battery_power_watts",
         .type = METRIC_TYPE_GAUGE,
         .help = "Power drawn from (negative) or supplied to the battery in watts.",
     },
-    [FAM_BATTERY_CURRENT] = {
-        .name = "system_battery_current",
+    [FAM_BATTERY_CURRENT_AMPERES] = {
+        .name = "system_battery_current_amperes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Current drawn from (negative) or supplied to the battery in amperes.",
     },
-    [FAM_BATTERY_VOLTAGE] = {
-        .name = "system_battery_voltage",
+    [FAM_BATTERY_VOLTAGE_VOLTS] = {
+        .name = "system_battery_voltage_volts",
         .type = METRIC_TYPE_GAUGE,
         .help = "Voltage of the battery in volts.",
     },
-    [FAM_BATTERY_CAPACITY_CHARGED] = {
-        .name = "system_battery_capacity_charged",
+    [FAM_BATTERY_CAPACITY_CHARGED_WATT_HOURS] = {
+        .name = "system_battery_capacity_charged_watt_hours",
         .type = METRIC_TYPE_GAUGE,
         .help = "Charged capacity of the battery in watt-hours.",
     },
-    [FAM_BATTERY_CAPACITY_FULL] = {
-        .name = "system_battery_capacity_full",
+    [FAM_BATTERY_CAPACITY_FULL_WATT_HOURS] = {
+        .name = "system_battery_capacity_full_watt_hours",
         .type = METRIC_TYPE_GAUGE,
         .help = "Capacity of the battery when fully charged in watt-hours.",
     },
-    [FAM_BATTERY_CAPACITY_DESIGN] = {
-        .name = "system_battery_capacity_design",
+    [FAM_BATTERY_CAPACITY_DESIGN_WATT_HOURS] = {
+        .name = "system_battery_capacity_design_watt_hours",
         .type = METRIC_TYPE_GAUGE,
         .help = "Design capacity of the battery in watt-hours.",
     },
@@ -102,21 +102,24 @@ static void submit_capacity(const char *device, double capacity_charged, double 
      * the design capacity and the charged capacity can be greater than the
      * full capacity. Only reject unknown or negative values. */
     if (!isnan(capacity_charged) && (capacity_charged >= 0.0)) {
-        metric_family_append(&fams[FAM_BATTERY_CAPACITY_CHARGED], VALUE_GAUGE(capacity_charged),
+        metric_family_append(&fams[FAM_BATTERY_CAPACITY_CHARGED_WATT_HOURS],
+                             VALUE_GAUGE(capacity_charged),
                              NULL, &LABEL_PAIR_CONST("battery", device), NULL);
     } else {
         PLUGIN_DEBUG("Ignoring charged capacity %g of battery '%s'.", capacity_charged, device);
     }
 
     if (!isnan(capacity_full) && (capacity_full >= 0.0)) {
-        metric_family_append(&fams[FAM_BATTERY_CAPACITY_FULL], VALUE_GAUGE(capacity_full),
+        metric_family_append(&fams[FAM_BATTERY_CAPACITY_FULL_WATT_HOURS],
+                             VALUE_GAUGE(capacity_full),
                              NULL, &LABEL_PAIR_CONST("battery", device), NULL);
     } else {
         PLUGIN_DEBUG("Ignoring full capacity %g of battery '%s'.", capacity_full, device);
     }
 
     if (!isnan(capacity_design) && (capacity_design >= 0.0)) {
-        metric_family_append(&fams[FAM_BATTERY_CAPACITY_DESIGN], VALUE_GAUGE(capacity_design),
+        metric_family_append(&fams[FAM_BATTERY_CAPACITY_DESIGN_WATT_HOURS],
+                             VALUE_GAUGE(capacity_design),
                              NULL, &LABEL_PAIR_CONST("battery", device), NULL);
     } else {
         PLUGIN_DEBUG("Ignoring design capacity %g of battery '%s'.", capacity_design, device);
@@ -304,14 +307,23 @@ static int battery_read_metrics(void)
     get_via_generic_iokit(&capacity_full, &capacity_design, &current, &voltage);
 #endif
 
+    /* IOKit reports capacity in mAh (converted to Ah above); multiply by voltage (V) for Wh. */
+    if (!isnan(voltage)) {
+        capacity_full *= voltage;
+        capacity_design *= voltage;
+    } else {
+        capacity_full = NAN;
+        capacity_design = NAN;
+    }
+
     capacity_charged = charge_rel * capacity_full / 100.0;
     submit_capacity("0", capacity_charged, capacity_full, capacity_design);
 
     if (!isnan(current))
-        metric_family_append(&fams[FAM_BATTERY_CURRENT], VALUE_GAUGE(current), NULL,
+        metric_family_append(&fams[FAM_BATTERY_CURRENT_AMPERES], VALUE_GAUGE(current), NULL,
                              &LABEL_PAIR_CONST("battery", "0"), NULL);
     if (!isnan(voltage))
-        metric_family_append(&fams[FAM_BATTERY_VOLTAGE], VALUE_GAUGE(voltage), NULL,
+        metric_family_append(&fams[FAM_BATTERY_VOLTAGE_VOLTS], VALUE_GAUGE(voltage), NULL,
                              &LABEL_PAIR_CONST("battery", "0"), NULL);
 
     return 0;
@@ -440,19 +452,19 @@ static int read_sysfs_callback(__attribute__((unused)) int dir_fd, char const *d
         /* Some drivers already report negative values when discharging. */
         if (discharging && (v > 0))
             v *= -1.0;
-        metric_family_append(&fams[FAM_BATTERY_POWER], VALUE_GAUGE(v * SYSFS_FACTOR), NULL,
+        metric_family_append(&fams[FAM_BATTERY_POWER_WATTS], VALUE_GAUGE(v * SYSFS_FACTOR), NULL,
                              &LABEL_PAIR_CONST("battery", device), NULL);
     }
     if (sysfs_file_to_gauge(dir, power_supply, "current_now", &v) == 0) {
         /* Some drivers already report negative values when discharging. */
         if (discharging && (v > 0))
             v *= -1.0;
-        metric_family_append(&fams[FAM_BATTERY_CURRENT], VALUE_GAUGE(v * SYSFS_FACTOR), NULL,
-                             &LABEL_PAIR_CONST("battery", device), NULL);
+        metric_family_append(&fams[FAM_BATTERY_CURRENT_AMPERES], VALUE_GAUGE(v * SYSFS_FACTOR),
+                             NULL, &LABEL_PAIR_CONST("battery", device), NULL);
     }
 
     if (sysfs_file_to_gauge(dir, power_supply, "voltage_now", &v) == 0)
-        metric_family_append(&fams[FAM_BATTERY_VOLTAGE], VALUE_GAUGE(v * SYSFS_FACTOR), NULL,
+        metric_family_append(&fams[FAM_BATTERY_VOLTAGE_VOLTS], VALUE_GAUGE(v * SYSFS_FACTOR), NULL,
                              &LABEL_PAIR_CONST("battery", device), NULL);
 
     return 0;
@@ -472,9 +484,9 @@ static int read_sysfs(void)
 }
 
 static int read_acpi_full_capacity(char const *dir, char const *power_supply,
-                                                    double *ret_capacity_full,
-                                                    double *ret_capacity_design)
-
+                                   double *ret_capacity_full, bool *ret_full_is_mah,
+                                   double *ret_capacity_design, bool *ret_design_is_mah,
+                                   double *ret_design_voltage)
 {
     char filename[PATH_MAX];
     char buffer[1024];
@@ -489,15 +501,21 @@ static int read_acpi_full_capacity(char const *dir, char const *power_supply,
     /* last full capacity: 40090 mWh */
     while (fgets(buffer, sizeof(buffer), fh) != NULL) {
         double *value_ptr;
+        bool *is_mah_ptr = NULL;
         int fields_num;
         char *fields[8];
         int index;
 
         if (strncmp("last full capacity:", buffer, strlen("last full capacity:")) == 0) {
             value_ptr = ret_capacity_full;
+            is_mah_ptr = ret_full_is_mah;
             index = 3;
         } else if (strncmp("design capacity:", buffer, strlen("design capacity:")) == 0) {
             value_ptr = ret_capacity_design;
+            is_mah_ptr = ret_design_is_mah;
+            index = 2;
+        } else if (strncmp("design voltage:", buffer, strlen("design voltage:")) == 0) {
+            value_ptr = ret_design_voltage;
             index = 2;
         } else {
             continue;
@@ -508,6 +526,10 @@ static int read_acpi_full_capacity(char const *dir, char const *power_supply,
             continue;
 
         strtodouble(fields[index], value_ptr);
+        if ((is_mah_ptr != NULL) && (fields_num > (index + 1)) &&
+            (strcmp(fields[index + 1], "mAh") == 0)) {
+            *is_mah_ptr = true;
+        }
     }
 
     fclose(fh);
@@ -519,9 +541,13 @@ static int read_acpi_callback(__attribute__((unused)) int dirfd, char const *dir
 {
     double power = NAN;
     double voltage = NAN;
+    double design_voltage = NAN;
     double capacity_charged = NAN;
     double capacity_full = NAN;
     double capacity_design = NAN;
+    bool charged_is_mah = false;
+    bool full_is_mah = false;
+    bool design_is_mah = false;
     bool charging = false;
     bool is_current = false;
 
@@ -573,10 +599,13 @@ static int read_acpi_callback(__attribute__((unused)) int dirfd, char const *dir
             strtodouble(fields[2], &power);
             if ((numfields >= 4) && (strcmp("mA", fields[3]) == 0))
                 is_current = true;
-        } else if ((strcmp(fields[0], "remaining") == 0) && (strcmp(fields[1], "capacity:") == 0))
+        } else if ((strcmp(fields[0], "remaining") == 0) && (strcmp(fields[1], "capacity:") == 0)) {
             strtodouble(fields[2], &capacity_charged);
-        else if ((strcmp(fields[0], "present") == 0) && (strcmp(fields[1], "voltage:") == 0))
+            if ((numfields >= 4) && (strcmp("mAh", fields[3]) == 0))
+                charged_is_mah = true;
+        } else if ((strcmp(fields[0], "present") == 0) && (strcmp(fields[1], "voltage:") == 0)) {
             strtodouble(fields[2], &voltage);
+        }
     } /* while (fgets (buffer, sizeof (buffer), fh) != NULL) */
 
     fclose(fh);
@@ -584,24 +613,37 @@ static int read_acpi_callback(__attribute__((unused)) int dirfd, char const *dir
     if (!charging)
         power *= -1.0;
 
-    read_acpi_full_capacity(dir, power_supply, &capacity_full, &capacity_design);
+    read_acpi_full_capacity(dir, power_supply, &capacity_full, &full_is_mah,
+                            &capacity_design, &design_is_mah, &design_voltage);
 
-    submit_capacity(device, capacity_charged * PROC_ACPI_FACTOR,
-                            capacity_full * PROC_ACPI_FACTOR,
-                            capacity_design * PROC_ACPI_FACTOR);
+    double voltage_v = (!isnan(voltage) ? voltage : design_voltage) * PROC_ACPI_FACTOR;
+    double cap_charged_wh = capacity_charged * PROC_ACPI_FACTOR;
+    if (charged_is_mah)
+        cap_charged_wh *= voltage_v;
+    double cap_full_wh = capacity_full * PROC_ACPI_FACTOR;
+    if (full_is_mah)
+        cap_full_wh *= voltage_v;
+    double cap_design_wh = capacity_design * PROC_ACPI_FACTOR;
+    if (design_is_mah)
+        cap_design_wh *= voltage_v;
+
+    submit_capacity(device, cap_charged_wh, cap_full_wh, cap_design_wh);
 
     if (!isnan(power)) {
         if (is_current) {
-            metric_family_append(&fams[FAM_BATTERY_CURRENT], VALUE_GAUGE(power * PROC_ACPI_FACTOR),
+            metric_family_append(&fams[FAM_BATTERY_CURRENT_AMPERES],
+                                 VALUE_GAUGE(power * PROC_ACPI_FACTOR),
                                  NULL, &LABEL_PAIR_CONST("battery", device), NULL);
         } else {
-            metric_family_append(&fams[FAM_BATTERY_POWER], VALUE_GAUGE(power * PROC_ACPI_FACTOR),
+            metric_family_append(&fams[FAM_BATTERY_POWER_WATTS],
+                                 VALUE_GAUGE(power * PROC_ACPI_FACTOR),
                                  NULL, &LABEL_PAIR_CONST("battery", device), NULL);
         }
     }
 
     if (!isnan(voltage))
-        metric_family_append(&fams[FAM_BATTERY_VOLTAGE], VALUE_GAUGE(voltage * PROC_ACPI_FACTOR),
+        metric_family_append(&fams[FAM_BATTERY_VOLTAGE_VOLTS],
+                             VALUE_GAUGE(voltage * PROC_ACPI_FACTOR),
                              NULL, &LABEL_PAIR_CONST("battery", device), NULL);
 
     return 0;
@@ -670,20 +712,27 @@ static int read_pmu(void)
         fclose(fh);
         fh = NULL;
 
-        if (!isnan(charge))
-            metric_family_append(&fams[FAM_BATTERY_CAPACITY_CHARGED], VALUE_GAUGE(charge / 1000.0),
+        if (!isnan(charge) && !isnan(voltage))
+            metric_family_append(&fams[FAM_BATTERY_CAPACITY_CHARGED_WATT_HOURS],
+                                 VALUE_GAUGE((charge / 1000.0) * (voltage / 1000.0)),
                                  NULL, &LABEL_PAIR_CONST("battery", device), NULL);
         if (!isnan(current))
-            metric_family_append(&fams[FAM_BATTERY_CURRENT], VALUE_GAUGE(current / 1000.0),
+            metric_family_append(&fams[FAM_BATTERY_CURRENT_AMPERES], VALUE_GAUGE(current / 1000.0),
                                  NULL, &LABEL_PAIR_CONST("battery", device), NULL);
         if (!isnan(voltage))
-            metric_family_append(&fams[FAM_BATTERY_VOLTAGE], VALUE_GAUGE(voltage / 1000.0),
+            metric_family_append(&fams[FAM_BATTERY_VOLTAGE_VOLTS], VALUE_GAUGE(voltage / 1000.0),
                                  NULL, &LABEL_PAIR_CONST("battery", device), NULL);
     }
 
     if (i == 0)
         return ENOENT;
     return 0;
+}
+
+static void battery_reset_fams(void)
+{
+    for (size_t i = 0; i < FAM_BATTERY_MAX; i++)
+        metric_family_metric_reset(&fams[i]);
 }
 
 static int battery_read_metrics(void)
@@ -694,16 +743,19 @@ static int battery_read_metrics(void)
     status = read_sysfs();
     if (status == 0)
         return 0;
+    battery_reset_fams();
 
     PLUGIN_DEBUG("Trying acpi ...");
     status = read_acpi();
     if (status == 0)
         return 0;
+    battery_reset_fams();
 
     PLUGIN_DEBUG("Trying pmu ...");
     status = read_pmu();
     if (status == 0)
         return 0;
+    battery_reset_fams();
 
     PLUGIN_ERROR("All available input methods failed.");
     return -1;
@@ -713,10 +765,12 @@ static int battery_read_metrics(void)
 static int battery_read(void)
 {
     int status = battery_read_metrics();
+    if (status != 0)
+        return status;
 
     plugin_dispatch_metric_family_array(fams, FAM_BATTERY_MAX, 0);
 
-    return status;
+    return 0;
 }
 
 #ifdef KERNEL_LINUX
@@ -731,12 +785,18 @@ static int battery_init(void)
     path_proc_acpi = plugin_procpath("acpi/battery");
     if (path_proc_acpi == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        free(path_proc);
+        path_proc = NULL;
         return -1;
     }
 
     path_sys_power_supply = plugin_syspath("class/power_supply");
     if (path_sys_power_supply == NULL) {
         PLUGIN_ERROR("Cannot get sys path.");
+        free(path_proc);
+        path_proc = NULL;
+        free(path_proc_acpi);
+        path_proc_acpi = NULL;
         return -1;
     }
 
@@ -746,8 +806,11 @@ static int battery_init(void)
 static int battery_shutdown(void)
 {
     free(path_proc);
+    path_proc = NULL;
     free(path_proc_acpi);
+    path_proc_acpi = NULL;
     free(path_sys_power_supply);
+    path_sys_power_supply = NULL;
 
     return 0;
 }

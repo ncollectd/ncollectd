@@ -39,8 +39,6 @@ static size_t logind_flags_size = STATIC_ARRAY_SIZE(logind_flags);
 
 static uint64_t logind_group_by = 0;
 
-static uint64_t sessions_total = 0;
-
 static size_t session_remote_size = 2;
 
 static char *session_types[] = {"other", "unspecified", "tty", "x11", "wayland", "mir", "web"};
@@ -369,36 +367,53 @@ static int logind_list_seats(sd_bus *bus, char **seats, size_t seats_size)
     }
 
     size_t n = 0;
+    int ret = 0;
 
     while (true) {
         char *seat_id = NULL;
         char *seat_object_path = NULL;
 
         status = sd_bus_message_read(reply, "(so)", &seat_id, &seat_object_path);
-        if (status <= 0)
-          break;
+        if (status < 0) {
+            PLUGIN_ERROR("sd_bus_message_read failed: %s", STRERROR(-status));
+            ret = -1;
+            break;
+        }
+        if (status == 0)
+            break;
 
         if (n >= seats_size)
             break;
 
         seats[n] = strdup(seat_id);
-        if (seats[n] == NULL)
+        if (seats[n] == NULL) {
+            PLUGIN_ERROR("strdup failed.");
+            ret = -1;
             break;
+        }
         n++;
     }
 
     sd_bus_message_exit_container(reply);
     sd_bus_message_unref(reply);
 
-    return n;
+    if (ret != 0) {
+        for (size_t i = 0; i < n; i++) {
+            free(seats[i]);
+            seats[i] = NULL;
+        }
+        return -1;
+    }
+
+    return (int)n;
 }
 
-static int logind_list_sessions(sd_bus *bus, c_avl_tree_t *sessions)
+static int logind_list_sessions(sd_bus *bus, c_avl_tree_t *sessions, uint64_t *sessions_total)
 {
     sd_bus_message *reply = NULL;
     sd_bus_error error = SD_BUS_ERROR_NULL;
 
-    sessions_total = 0;
+    *sessions_total = 0;
 
     int status = sd_bus_call_method(bus, "org.freedesktop.login1",
                                          "/org/freedesktop/login1",
@@ -425,8 +440,14 @@ static int logind_list_sessions(sd_bus *bus, c_avl_tree_t *sessions)
 
         status = sd_bus_message_read(reply, "(susso)", NULL, NULL, NULL,
                                                        &seat_id, &session_object_path);
-        if (status <= 0)
-          break;
+        if (status < 0) {
+            PLUGIN_ERROR("sd_bus_message_read failed: %s", STRERROR(-status));
+            sd_bus_message_exit_container(reply);
+            sd_bus_message_unref(reply);
+            return -1;
+        }
+        if (status == 0)
+            break;
 
         int remote = 0;
         if (logind_group_by & LOGIND_GROUP_BY_REMOTE) {
@@ -457,12 +478,16 @@ static int logind_list_sessions(sd_bus *bus, c_avl_tree_t *sessions)
             }
         }
 
-        sessions_total++;
-
-        logind_session_inc(sessions, seat_id, remote, type, class);
-
+        status = logind_session_inc(sessions, seat_id, remote, type, class);
         free(type);
         free(class);
+        if (status != 0) {
+            sd_bus_message_exit_container(reply);
+            sd_bus_message_unref(reply);
+            return -1;
+        }
+
+        (*sessions_total)++;
     }
 
     sd_bus_message_exit_container(reply);
@@ -490,14 +515,15 @@ static int logind_read(void)
         return -1;
     }
 
-    char *seats[1024];
+    char *seats[1024] = {0};
     size_t seats_size = 1;
     seats[0] = "none";
 
+    uint64_t sessions_total = 0;
     bool failed = false;
 
     if (logind_group_by & LOGIND_GROUP_BY_SEAT) {
-        int nseats = logind_list_seats(bus, seats + 1,  STATIC_ARRAY_SIZE(seats) - 1);
+        int nseats = logind_list_seats(bus, seats + 1, STATIC_ARRAY_SIZE(seats) - 1);
         if (nseats < 0) {
             PLUGIN_ERROR("Failed to list the seats.");
             failed = true;
@@ -506,7 +532,7 @@ static int logind_read(void)
         }
     }
 
-    if (!failed && (logind_list_sessions(bus, sessions) != 0)) {
+    if (!failed && (logind_list_sessions(bus, sessions, &sessions_total) != 0)) {
         PLUGIN_ERROR("Failed to list the sessions.");
         failed = true;
     }
@@ -515,9 +541,6 @@ static int logind_read(void)
 
     if (failed)
         goto cleanup;
-
-    logind_group_by &= (LOGIND_GROUP_BY_SEAT | LOGIND_GROUP_BY_REMOTE |
-                        LOGIND_GROUP_BY_TYPE | LOGIND_GROUP_BY_CLASS);
 
     if (logind_group_by == (LOGIND_GROUP_BY_SEAT | LOGIND_GROUP_BY_REMOTE |
                             LOGIND_GROUP_BY_TYPE | LOGIND_GROUP_BY_CLASS)) {
@@ -677,11 +700,25 @@ static int logind_config(config_item_t *ci)
             return -1;
     }
 
+    logind_group_by &= (LOGIND_GROUP_BY_SEAT | LOGIND_GROUP_BY_REMOTE |
+                        LOGIND_GROUP_BY_TYPE | LOGIND_GROUP_BY_CLASS);
+
+    return 0;
+}
+
+static int logind_init(void)
+{
+    if (sd_booted() <= 0) {
+        PLUGIN_ERROR("System was not booted with systemd.");
+        return -1;
+    }
+
     return 0;
 }
 
 void module_register(void)
 {
     plugin_register_config("logind", logind_config);
+    plugin_register_init("logind", logind_init);
     plugin_register_read("logind", logind_read);
 }

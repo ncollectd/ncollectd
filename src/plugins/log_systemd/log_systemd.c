@@ -116,16 +116,32 @@ static int sd_notification(const notification_t *n, user_data_t __attribute__((u
     }
 
     strbuf_t buf = STRBUF_CREATE;
-    int status = strbuf_print(&buf, "Notification: ");
+    int status = strbuf_print(&buf, "MESSAGE=Notification: ");
     status |= notification_marshal(&buf, n);
     if ((status != 0) || (buf.ptr == NULL)) {
         strbuf_destroy(&buf);
         return -1;
     }
 
-    log_msg_t msg = { .severity = log_severity, .msg = buf.ptr };
+    struct iovec iov[2];
+    size_t iov_cnt = 0;
 
-    sd_log(&msg, NULL);
+    char priority[64] = "";
+    if (sd_iov_set(&iov[iov_cnt], priority, sizeof(priority), "PRIORITY=%d", log_severity))
+        iov_cnt++;
+
+    iov[iov_cnt].iov_base = buf.ptr;
+    iov[iov_cnt].iov_len = strbuf_len(&buf);
+    iov_cnt++;
+
+    status = sd_journal_sendv(iov, iov_cnt);
+    if (status < 0) {
+        if (!atomic_flag_test_and_set(&sendv_error_reported))
+            fprintf(stderr, "log_systemd plugin: sd_journal_sendv failed: %s\n",
+                            STRERROR(-status));
+        strbuf_destroy(&buf);
+        return -1;
+    }
 
     strbuf_destroy(&buf);
     return 0;

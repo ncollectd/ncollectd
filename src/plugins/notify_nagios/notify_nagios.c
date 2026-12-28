@@ -6,6 +6,7 @@
 #include "libutils/common.h"
 
 #include <limits.h>
+#include <poll.h>
 
 #define NAGIOS_OK       0
 #define NAGIOS_WARNING  1
@@ -50,26 +51,86 @@ static int nagios_print(char const *buffer)
 
     PLUGIN_RELEASE_INFO(&nagios_complaint, "Nagios is reading again from \"%s\".", file);
 
-    /* Restore blocking mode for the write. */
-    int flags = fcntl(fd, F_GETFL);
-    if ((flags == -1) || (fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == -1)) {
-        PLUGIN_ERROR("Failed to set blocking mode on \"%s\": %s", file, STRERRNO);
-        close(fd);
-        return -1;
-    }
+    /* Keep O_NONBLOCK and use poll() with a bounded timeout so a full FIFO
+     * does not block the notification thread indefinitely. */
+    cdtime_t deadline = cdtime() + TIME_T_TO_CDTIME_T(5);
+    size_t len = strlen(buffer);
+    size_t off = 0;
 
-    /* No lseek: the command file is usually a FIFO (ESPIPE) and it is
-     * already opened with O_APPEND. */
-    int status = (int)swrite(fd, buffer, strlen(buffer));
-    if (status != 0) {
-        PLUGIN_ERROR("Writing to \"%s\" failed: %s", file, STRERRNO);
-        close(fd);
-        return -1;
+    while (off < len) {
+        ssize_t written = write(fd, buffer + off, len - off);
+        if (written < 0) {
+            if (errno == EINTR)
+                continue;
+#if defined(EWOULDBLOCK) && (EWOULDBLOCK != EAGAIN)
+            if ((errno != EAGAIN) && (errno != EWOULDBLOCK)) {
+#else
+            if (errno != EAGAIN) {
+#endif
+                PLUGIN_ERROR("Writing to \"%s\" failed: %s", file, STRERRNO);
+                close(fd);
+                return -1;
+            }
+
+            cdtime_t now = cdtime();
+            if (now >= deadline) {
+                PLUGIN_ERROR("Writing to \"%s\" timed out.", file);
+                close(fd);
+                return -1;
+            }
+
+            uint64_t remaining_ms = CDTIME_T_TO_MS(deadline - now);
+            int timeout = (remaining_ms >= (uint64_t)INT_MAX) ? INT_MAX : (int)remaining_ms + 1;
+
+            struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+            int status = poll(&pfd, 1, timeout);
+            if (status < 0) {
+                if (errno == EINTR)
+                    continue;
+                PLUGIN_ERROR("poll on \"%s\" failed: %s", file, STRERRNO);
+                close(fd);
+                return -1;
+            } else if (status == 0) {
+                PLUGIN_ERROR("Writing to \"%s\" timed out.", file);
+                close(fd);
+                return -1;
+            } else if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                PLUGIN_ERROR("Writing to \"%s\" failed: FIFO closed or error.", file);
+                close(fd);
+                return -1;
+            }
+            continue;
+        }
+        off += (size_t)written;
     }
 
     close(fd);
 
     return 0;
+}
+
+static int nagios_put_label_value(strbuf_t *buf, const char *str)
+{
+    int status = 0;
+    for (const char *p = str; *p != '\0'; p++) {
+        switch (*p) {
+        case ';':
+        case '\n':
+        case '\r':
+            status |= strbuf_putchar(buf, ' ');
+            break;
+        case '\\':
+            status |= strbuf_putstr(buf, "\\\\");
+            break;
+        case '"':
+            status |= strbuf_putstr(buf, "\\\"");
+            break;
+        default:
+            status |= strbuf_putchar(buf, *p);
+            break;
+        }
+    }
+    return status;
 }
 
 // [<timestamp>] PROCESS_SERVICE_CHECK_RESULT;<host_name>;<svc_description>;<return_code>;<plugin_output>
@@ -97,7 +158,7 @@ static int nagios_notify(const notification_t *n, __attribute__((unused)) user_d
                     status |= strbuf_putchar(&buf, ',');
                 status |= strbuf_putreplace_set(&buf, n->label.ptr[i].name, replace_svc, ' ');
                 status |= strbuf_putstr(&buf, "=\"");
-                status |= strbuf_putreplace_set(&buf, n->label.ptr[i].value, replace_svc, ' ');
+                status |= nagios_put_label_value(&buf, n->label.ptr[i].value);
                 status |= strbuf_putchar(&buf, '"');
             }
         }
@@ -132,11 +193,18 @@ static int nagios_notify(const notification_t *n, __attribute__((unused)) user_d
     }
 
     /* Writes larger than PIPE_BUF to a FIFO are not atomic and can be
-     * interleaved with other writers: truncate the command. */
+     * interleaved with other writers: truncate the command, avoiding cutting
+     * in the middle of a backslash escape sequence. */
     if (strbuf_len(&buf) > PIPE_BUF) {
         PLUGIN_WARNING("Command too long, truncating to %d bytes.", PIPE_BUF);
-        buf.ptr[PIPE_BUF - 1] = '\n';
-        buf.ptr[PIPE_BUF] = '\0';
+        size_t end = PIPE_BUF - 1;
+        size_t backslashes = 0;
+        while ((backslashes < end) && (buf.ptr[end - 1 - backslashes] == '\\'))
+            backslashes++;
+        if ((backslashes % 2) != 0)
+            end--;
+        buf.ptr[end] = '\n';
+        buf.ptr[end + 1] = '\0';
     }
 
     status = nagios_print(buf.ptr);

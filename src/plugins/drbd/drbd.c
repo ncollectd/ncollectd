@@ -257,35 +257,44 @@ static int drbd_read(void)
         return -1;
     }
 
-    char buffer[256];
+    char buffer[1024];
     long int resource = -1;
-    char *fields[16];
+    char *fields[32];
 
     while (fgets(buffer, sizeof(buffer), fh) != NULL) {
         int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
-        if (fields_num < 3)
+        if (fields_num < 1)
             continue;
 
-        /* ignore headers (first two iterations) */
+        /* ignore headers and sync/detail lines */
         if ((strcmp(fields[0], "version:") == 0) ||
             (strcmp(fields[0], "srcversion:") == 0) ||
             (strcmp(fields[0], "GIT-hash:") == 0) ||
-            (strcmp(fields[1], "sync'ed:") == 0) ||
-            (strcmp(fields[0], "finish:") == 0)) {
+            (strcmp(fields[0], "finish:") == 0) ||
+            (strcmp(fields[0], "resync:") == 0) ||
+            (strcmp(fields[0], "act_log:") == 0) ||
+            (strcmp(fields[0], "blocked") == 0) ||
+            ((fields_num >= 2) && (strcmp(fields[1], "sync'ed:") == 0))) {
             continue;
         }
 
-        if (isdigit(fields[0][0])) {
-            /* parse the resource line, next loop iteration
-                 will submit values for this resource */
-            resource = strtol(fields[0], NULL, 10);
-            drbd_status(resource, fields, fields_num);
-        } else {
-            /* handle stats data for the resource defined in the
-                 previous iteration */
-            drbd_metrics(resource, fields, fields_num);
-            resource = -1;
+        if (isdigit((unsigned char)fields[0][0])) {
+            char *endptr = NULL;
+            long int parsed = strtol(fields[0], &endptr, 10);
+            if ((endptr != NULL) && (*endptr == ':') && (endptr[1] == '\0')) {
+                if ((fields_num >= 2) && (strcmp(fields[1], "cs:Unconfigured") == 0)) {
+                    resource = -1;
+                    continue;
+                }
+                resource = parsed;
+                if (drbd_status(resource, fields, fields_num) != 0)
+                    resource = -1;
+                continue;
+            }
         }
+
+        if (resource >= 0)
+            drbd_metrics(resource, fields, fields_num);
     }
     fclose(fh);
 
@@ -307,6 +316,7 @@ static int drbd_init(void)
 static int drbd_shutdown(void)
 {
     free(path_proc_drbd);
+    path_proc_drbd = NULL;
     return 0;
 }
 

@@ -89,7 +89,8 @@ static int write_udp_flush_internal(write_udp_callback_t *cb, cdtime_t timeout)
 {
     int status;
 
-    PLUGIN_DEBUG("timeout = %.3f; send_buf_fill = %" PRIsz, (double)timeout, cb->send_buf_fill);
+    PLUGIN_DEBUG("timeout = %.3f; send_buf_fill = %" PRIsz,
+                 CDTIME_T_TO_DOUBLE(timeout), cb->send_buf_fill);
 
     /* timeout == 0  => flush unconditionally */
     if (timeout > 0) {
@@ -202,7 +203,7 @@ static void write_udp_callback_free(void *data)
 
 static int write_udp_flush(cdtime_t timeout, user_data_t *user_data)
 {
-    if (user_data == NULL)
+    if ((user_data == NULL) || (user_data->data == NULL))
         return -EINVAL;
 
     write_udp_callback_t *cb = user_data->data;
@@ -251,9 +252,14 @@ static int write_udp_send_message(write_udp_callback_t *cb, char const *message,
         }
 
         if (send(cb->sock_fd, message, message_len, 0) < 0) {
-            PLUGIN_ERROR("send to %s:%s failed: %s", cb->host, cb->service, STRERRNO);
+            PLUGIN_COMPLAIN_ERROR(&cb->send_complaint, "send to %s:%s failed: %s",
+                                  cb->host, cb->service, STRERRNO);
+            close(cb->sock_fd);
+            cb->sock_fd = -1;
             return -1;
         }
+
+        PLUGIN_RELEASE_INFO(&cb->send_complaint, "send to %s:%s succeeded.", cb->host, cb->service);
 
         return 0;
     }
@@ -274,7 +280,7 @@ static int write_udp_send_message(write_udp_callback_t *cb, char const *message,
 
 static int write_udp_write(metric_family_t const *fam, user_data_t *user_data)
 {
-    if ((fam == NULL) || (user_data == NULL))
+    if ((fam == NULL) || (user_data == NULL) || (user_data->data == NULL))
         return EINVAL;
 
     write_udp_callback_t *cb = user_data->data;
@@ -313,8 +319,6 @@ static int write_udp_config_instance(config_item_t *ci)
     }
     cb->sock_fd = -1;
     cb->name = NULL;
-    cb->host = strdup(DEFAULT_NODE);
-    cb->service = strdup(DEFAULT_SERVICE);
     cb->packet_size = SEND_BUF_SIZE;
 
     int status = cf_util_get_string(ci, &cb->name);
@@ -368,6 +372,24 @@ static int write_udp_config_instance(config_item_t *ci)
         return status;
     }
 
+    if (cb->host == NULL) {
+        cb->host = strdup(DEFAULT_NODE);
+        if (cb->host == NULL) {
+            PLUGIN_ERROR("strdup failed.");
+            write_udp_callback_free(cb);
+            return -1;
+        }
+    }
+
+    if (cb->service == NULL) {
+        cb->service = strdup(DEFAULT_SERVICE);
+        if (cb->service == NULL) {
+            PLUGIN_ERROR("strdup failed.");
+            write_udp_callback_free(cb);
+            return -1;
+        }
+    }
+
     cb->send_buf_size = cb->packet_size;
     cb->send_buf_free = cb->packet_size;
     cb->send_buf = malloc(cb->packet_size);
@@ -386,10 +408,9 @@ static int write_udp_config_instance(config_item_t *ci)
 
     write_udp_callback_init(cb);
 
-    plugin_register_write("write_udp", cb->name, write_udp_write,
-                          write_udp_flush, flush_interval, cb->flush_timeout,
-                          &(user_data_t){ .data = cb, .free_func = write_udp_callback_free });
-    return 0;
+    return plugin_register_write("write_udp", cb->name, write_udp_write,
+                                 write_udp_flush, flush_interval, cb->flush_timeout,
+                                 &(user_data_t){ .data = cb, .free_func = write_udp_callback_free });
 }
 
 static int write_udp_config(config_item_t *ci)

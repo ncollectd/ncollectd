@@ -23,6 +23,7 @@ typedef struct cpy_callback_s {
     char *name;
     PyObject *callback;
     PyObject *data;
+    bool *destroyed;
     struct cpy_callback_s *next;
 } cpy_callback_t;
 
@@ -206,20 +207,42 @@ static int cpy_num_callbacks;
 
 static pid_t config_pid;
 
+static void cpy_finalize(void)
+{
+    if (state != NULL) {
+        if (pthread_equal(pthread_self(), main_thread)) {
+            PyEval_RestoreThread(state);
+            state = NULL;
+        } else {
+            PyGILState_Ensure();
+        }
+    }
+
+    Py_CLEAR(sys_path);
+    Py_CLEAR(cpy_format_exception);
+    Py_CLEAR(NCollectdError);
+
+    Py_Finalize();
+}
+
 static void cpy_destroy_user_data(void *data)
 {
     cpy_callback_t *c = data;
+    if (c->destroyed != NULL)
+        *c->destroyed = true;
     free(c->name);
+    bool finalize = false;
     CPY_LOCK_THREADS
     Py_DECREF(c->callback);
     Py_XDECREF(c->data);
     free(c);
     --cpy_num_callbacks;
-    if (!cpy_num_callbacks && cpy_shutdown_triggered) {
-        Py_Finalize();
-        return;
-    }
+    if (!cpy_num_callbacks && cpy_shutdown_triggered)
+        finalize = true;
     CPY_RELEASE_THREADS
+
+    if (finalize)
+        cpy_finalize();
 }
 
 /* You must hold the GIL to call this function!
@@ -360,16 +383,20 @@ static PyObject *cpy_create_metric(metric_t *m, metric_type_t type)
     case METRIC_TYPE_UNKNOWN:
         if (m->value.unknown.type == UNKNOWN_FLOAT64) {
             PyObject *cpy_value = PyFloat_FromDouble(m->value.unknown.float64);
+            if (cpy_value == NULL)
+                return NULL;
             cpy_metric = MetricUnknownDouble_New(cpy_value);
-            Py_XDECREF(cpy_value);
+            Py_DECREF(cpy_value);
             if (cpy_metric != NULL) {
                 MetricUnknownDouble *unknown = (MetricUnknownDouble *) cpy_metric;
                 metric = &unknown->metric;
             }
         } else if (m->value.unknown.type == UNKNOWN_INT64) {
             PyObject *cpy_value = PyLong_FromLongLong(m->value.unknown.int64);
+            if (cpy_value == NULL)
+                return NULL;
             cpy_metric = MetricUnknownLong_New(cpy_value);
-            Py_XDECREF(cpy_value);
+            Py_DECREF(cpy_value);
             if (cpy_metric != NULL) {
                 MetricUnknownLong *unknown = (MetricUnknownLong *) cpy_metric;
                 metric = &unknown->metric;
@@ -379,16 +406,20 @@ static PyObject *cpy_create_metric(metric_t *m, metric_type_t type)
     case METRIC_TYPE_GAUGE:
         if (m->value.gauge.type == GAUGE_FLOAT64) {
             PyObject *cpy_value = PyFloat_FromDouble(m->value.gauge.float64);
+            if (cpy_value == NULL)
+                return NULL;
             cpy_metric = MetricGaugeDouble_New(cpy_value);
-            Py_XDECREF(cpy_value);
+            Py_DECREF(cpy_value);
             if (cpy_metric != NULL) {
                 MetricGaugeDouble *gauge = (MetricGaugeDouble *) cpy_metric;
                 metric = &gauge->metric;
             }
         } else if (m->value.gauge.type == GAUGE_INT64) {
             PyObject *cpy_value = PyLong_FromLongLong(m->value.gauge.int64);
+            if (cpy_value == NULL)
+                return NULL;
             cpy_metric = MetricGaugeLong_New(cpy_value);
-            Py_XDECREF(cpy_value);
+            Py_DECREF(cpy_value);
             if (cpy_metric != NULL) {
                 MetricGaugeLong *gauge = (MetricGaugeLong *) cpy_metric;
                 metric = &gauge->metric;
@@ -398,16 +429,20 @@ static PyObject *cpy_create_metric(metric_t *m, metric_type_t type)
     case METRIC_TYPE_COUNTER:
         if (m->value.counter.type == COUNTER_UINT64) {
             PyObject *cpy_value = PyLong_FromUnsignedLongLong(m->value.counter.uint64);
+            if (cpy_value == NULL)
+                return NULL;
             cpy_metric = MetricCounterULong_New(cpy_value);
-            Py_XDECREF(cpy_value);
+            Py_DECREF(cpy_value);
             if (cpy_metric != NULL) {
                 MetricCounterULong *counter = (MetricCounterULong *) cpy_metric;
                 metric = &counter->metric;
             }
         } else if (m->value.counter.type == COUNTER_FLOAT64) {
             PyObject *cpy_value = PyFloat_FromDouble(m->value.counter.float64);
+            if (cpy_value == NULL)
+                return NULL;
             cpy_metric = MetricCounterDouble_New(cpy_value);
-            Py_XDECREF(cpy_value);
+            Py_DECREF(cpy_value);
             if (cpy_metric != NULL) {
                 MetricCounterDouble *counter = (MetricCounterDouble *) cpy_metric;
                 metric = &counter->metric;
@@ -416,121 +451,177 @@ static PyObject *cpy_create_metric(metric_t *m, metric_type_t type)
         break;
     case METRIC_TYPE_STATE_SET: {
         PyObject *dict_set = PyDict_New();
-        if (dict_set != NULL) {
-            for (size_t i = 0; i < m->value.state_set.num ; i++) {
-                state_t *state_item = &m->value.state_set.ptr[i];
-                PyDict_SetItemString(dict_set, state_item->name,
-                                               state_item->enabled ? Py_True : Py_False);
+        if (dict_set == NULL)
+            return NULL;
+        for (size_t i = 0; i < m->value.state_set.num; i++) {
+            state_t *state_item = &m->value.state_set.ptr[i];
+            if (PyDict_SetItemString(dict_set, state_item->name,
+                                     state_item->enabled ? Py_True : Py_False) < 0) {
+                Py_DECREF(dict_set);
+                return NULL;
             }
-            cpy_metric = MetricStateSet_New(dict_set);
-            if (cpy_metric != NULL) {
-                MetricStateSet *set = (MetricStateSet *) cpy_metric;
-                metric = &set->metric;
-            }
-            Py_DECREF(dict_set);
         }
+        cpy_metric = MetricStateSet_New(dict_set);
+        if (cpy_metric != NULL) {
+            MetricStateSet *set = (MetricStateSet *) cpy_metric;
+            metric = &set->metric;
+        }
+        Py_DECREF(dict_set);
     }   break;
     case METRIC_TYPE_INFO: {
         PyObject *dict_info = PyDict_New();
-        if (dict_info != NULL) {
-            if (m->value.info.num > 0) {
-                for (size_t i = 0; i < m->value.info.num ; i++) {
-                    label_pair_t *pair = &m->value.info.ptr[i];
-                    PyObject *value = cpy_string_to_unicode_or_bytes(pair->value); /* New reference. */
-                    PyDict_SetItemString(dict_info, pair->name, value);
-                    Py_XDECREF(value);
-                }
+        if (dict_info == NULL)
+            return NULL;
+        for (size_t i = 0; i < m->value.info.num; i++) {
+            label_pair_t *pair = &m->value.info.ptr[i];
+            PyObject *value = cpy_string_to_unicode_or_bytes(pair->value); /* New reference. */
+            if (value == NULL) {
+                Py_DECREF(dict_info);
+                return NULL;
             }
-            cpy_metric = MetricInfo_New(dict_info);
-            if (cpy_metric != NULL) {
-                MetricInfo *info = (MetricInfo *) cpy_metric;
-                metric = &info->metric;
+            if (PyDict_SetItemString(dict_info, pair->name, value) < 0) {
+                Py_DECREF(value);
+                Py_DECREF(dict_info);
+                return NULL;
             }
-            Py_DECREF(dict_info);
+            Py_DECREF(value);
         }
+        cpy_metric = MetricInfo_New(dict_info);
+        if (cpy_metric != NULL) {
+            MetricInfo *info = (MetricInfo *) cpy_metric;
+            metric = &info->metric;
+        }
+        Py_DECREF(dict_info);
     }   break;
     case METRIC_TYPE_SUMMARY: {
         PyObject *quantiles = PyList_New(0);
-        if (quantiles != NULL) {
-            for (size_t i = 0; i < m->value.summary->num ; i++) {
-                summary_quantile_t *quantile = &m->value.summary->quantiles[i];
-                PyObject *tuple = PyTuple_New(2); /* New reference. */
-                if (tuple != NULL) {
-                    PyObject *o_quantile = PyFloat_FromDouble(quantile->quantile);
-                    if (o_quantile != NULL)
-                        PyTuple_SET_ITEM(tuple, 0, o_quantile);
-                    PyObject *o_value = PyFloat_FromDouble(quantile->value);
-                    if (o_value != NULL)
-                        PyTuple_SET_ITEM(tuple, 1, o_value);
-                    PyList_Append(quantiles, tuple);
-                    Py_DECREF(tuple);
-                }
+        if (quantiles == NULL)
+            return NULL;
+        for (size_t i = 0; i < m->value.summary->num; i++) {
+            summary_quantile_t *quantile = &m->value.summary->quantiles[i];
+            PyObject *tuple = PyTuple_New(2); /* New reference. */
+            if (tuple == NULL) {
+                Py_DECREF(quantiles);
+                return NULL;
             }
-            PyObject *cpy_sum = PyFloat_FromDouble(m->value.summary->sum);
-            PyObject *cpy_count = PyLong_FromUnsignedLongLong(m->value.summary->count);
-            cpy_metric = MetricSummary_New(cpy_sum, cpy_count, quantiles);
+            PyObject *o_quantile = PyFloat_FromDouble(quantile->quantile);
+            PyObject *o_value = PyFloat_FromDouble(quantile->value);
+            if ((o_quantile == NULL) || (o_value == NULL)) {
+                Py_XDECREF(o_quantile);
+                Py_XDECREF(o_value);
+                Py_DECREF(tuple);
+                Py_DECREF(quantiles);
+                return NULL;
+            }
+            PyTuple_SET_ITEM(tuple, 0, o_quantile);
+            PyTuple_SET_ITEM(tuple, 1, o_value);
+            if (PyList_Append(quantiles, tuple) < 0) {
+                Py_DECREF(tuple);
+                Py_DECREF(quantiles);
+                return NULL;
+            }
+            Py_DECREF(tuple);
+        }
+        PyObject *cpy_sum = PyFloat_FromDouble(m->value.summary->sum);
+        PyObject *cpy_count = PyLong_FromUnsignedLongLong(m->value.summary->count);
+        if ((cpy_sum == NULL) || (cpy_count == NULL)) {
             Py_XDECREF(cpy_sum);
             Py_XDECREF(cpy_count);
-            if (cpy_metric != NULL) {
-                MetricSummary *summary = (MetricSummary *) cpy_metric;
-                metric = &summary->metric;
-            }
             Py_DECREF(quantiles);
+            return NULL;
         }
+        cpy_metric = MetricSummary_New(cpy_sum, cpy_count, quantiles);
+        Py_DECREF(cpy_sum);
+        Py_DECREF(cpy_count);
+        if (cpy_metric != NULL) {
+            MetricSummary *summary = (MetricSummary *) cpy_metric;
+            metric = &summary->metric;
+        }
+        Py_DECREF(quantiles);
     }   break;
     case METRIC_TYPE_HISTOGRAM: {
         PyObject *buckets = PyList_New(0);
-        if (buckets != NULL) {
-            for (size_t i = 0; i < m->value.histogram->num ; i++) {
-                histogram_bucket_t *bucket = &m->value.histogram->buckets[i];
-                PyObject *tuple = PyTuple_New(2); /* New reference. */
-                if (tuple != NULL) {
-                    PyObject *o_counter = PyLong_FromUnsignedLongLong(bucket->counter);
-                    if (o_counter != NULL)
-                        PyTuple_SET_ITEM(tuple, 0, o_counter);
-                    PyObject *o_maximum = PyFloat_FromDouble(bucket->maximum);
-                    if (o_maximum != NULL)
-                        PyTuple_SET_ITEM(tuple, 1, o_maximum);
-                    PyList_Append(buckets, tuple);
-                    Py_DECREF(tuple);
-                }
+        if (buckets == NULL)
+            return NULL;
+        for (size_t i = 0; i < m->value.histogram->num; i++) {
+            histogram_bucket_t *bucket = &m->value.histogram->buckets[i];
+            PyObject *tuple = PyTuple_New(2); /* New reference. */
+            if (tuple == NULL) {
+                Py_DECREF(buckets);
+                return NULL;
             }
-            PyObject *cpy_sum = PyFloat_FromDouble(m->value.histogram->sum);
-            cpy_metric = MetricHistogram_New(cpy_sum, buckets);
-            Py_XDECREF(cpy_sum);
-            if (cpy_metric != NULL) {
-                MetricHistogram *histogram = (MetricHistogram *) cpy_metric;
-                metric = &histogram->metric;
+            PyObject *o_counter = PyLong_FromUnsignedLongLong(bucket->counter);
+            PyObject *o_maximum = PyFloat_FromDouble(bucket->maximum);
+            if ((o_counter == NULL) || (o_maximum == NULL)) {
+                Py_XDECREF(o_counter);
+                Py_XDECREF(o_maximum);
+                Py_DECREF(tuple);
+                Py_DECREF(buckets);
+                return NULL;
             }
-            Py_DECREF(buckets);
+            PyTuple_SET_ITEM(tuple, 0, o_counter);
+            PyTuple_SET_ITEM(tuple, 1, o_maximum);
+            if (PyList_Append(buckets, tuple) < 0) {
+                Py_DECREF(tuple);
+                Py_DECREF(buckets);
+                return NULL;
+            }
+            Py_DECREF(tuple);
         }
+        PyObject *cpy_sum = PyFloat_FromDouble(m->value.histogram->sum);
+        if (cpy_sum == NULL) {
+            Py_DECREF(buckets);
+            return NULL;
+        }
+        cpy_metric = MetricHistogram_New(cpy_sum, buckets);
+        Py_DECREF(cpy_sum);
+        if (cpy_metric != NULL) {
+            MetricHistogram *histogram = (MetricHistogram *) cpy_metric;
+            metric = &histogram->metric;
+        }
+        Py_DECREF(buckets);
     }   break;
     case METRIC_TYPE_GAUGE_HISTOGRAM: {
         PyObject *buckets = PyList_New(0);
-        if (buckets != NULL) {
-            for (size_t i = 0; i < m->value.histogram->num ; i++) {
-                histogram_bucket_t *bucket = &m->value.histogram->buckets[i];
-                PyObject *tuple = PyTuple_New(2); /* New reference. */
-                if (tuple != NULL) {
-                    PyObject *o_counter = PyLong_FromUnsignedLongLong(bucket->counter);
-                    if (o_counter != NULL)
-                        PyTuple_SET_ITEM(tuple, 0, o_counter);
-                    PyObject *o_maximum = PyFloat_FromDouble(bucket->maximum);
-                    if (o_maximum != NULL)
-                        PyTuple_SET_ITEM(tuple, 1, o_maximum);
-                    PyList_Append(buckets, tuple);
-                    Py_DECREF(tuple);
-                }
+        if (buckets == NULL)
+            return NULL;
+        for (size_t i = 0; i < m->value.histogram->num; i++) {
+            histogram_bucket_t *bucket = &m->value.histogram->buckets[i];
+            PyObject *tuple = PyTuple_New(2); /* New reference. */
+            if (tuple == NULL) {
+                Py_DECREF(buckets);
+                return NULL;
             }
-            PyObject *cpy_sum = PyFloat_FromDouble(m->value.histogram->sum);
-            cpy_metric = MetricGaugeHistogram_New(cpy_sum, buckets);
-            Py_XDECREF(cpy_sum);
-            if (cpy_metric != NULL) {
-                MetricGaugeHistogram *gauge_histogram = (MetricGaugeHistogram *) cpy_metric;
-                metric = &gauge_histogram->metric;
+            PyObject *o_counter = PyLong_FromUnsignedLongLong(bucket->counter);
+            PyObject *o_maximum = PyFloat_FromDouble(bucket->maximum);
+            if ((o_counter == NULL) || (o_maximum == NULL)) {
+                Py_XDECREF(o_counter);
+                Py_XDECREF(o_maximum);
+                Py_DECREF(tuple);
+                Py_DECREF(buckets);
+                return NULL;
             }
-            Py_DECREF(buckets);
+            PyTuple_SET_ITEM(tuple, 0, o_counter);
+            PyTuple_SET_ITEM(tuple, 1, o_maximum);
+            if (PyList_Append(buckets, tuple) < 0) {
+                Py_DECREF(tuple);
+                Py_DECREF(buckets);
+                return NULL;
+            }
+            Py_DECREF(tuple);
         }
+        PyObject *cpy_sum = PyFloat_FromDouble(m->value.histogram->sum);
+        if (cpy_sum == NULL) {
+            Py_DECREF(buckets);
+            return NULL;
+        }
+        cpy_metric = MetricGaugeHistogram_New(cpy_sum, buckets);
+        Py_DECREF(cpy_sum);
+        if (cpy_metric != NULL) {
+            MetricGaugeHistogram *gauge_histogram = (MetricGaugeHistogram *) cpy_metric;
+            metric = &gauge_histogram->metric;
+        }
+        Py_DECREF(buckets);
     }   break;
     }
 
@@ -540,11 +631,19 @@ static PyObject *cpy_create_metric(metric_t *m, metric_type_t type)
     metric->time = CDTIME_T_TO_DOUBLE(m->time);
     metric->interval = CDTIME_T_TO_DOUBLE(m->interval);
 
-    for (size_t i = 0; i < m->label.num ; i++) {
+    for (size_t i = 0; i < m->label.num; i++) {
         label_pair_t *pair = &m->label.ptr[i];
         PyObject *value = cpy_string_to_unicode_or_bytes(pair->value); /* New reference. */
-        PyDict_SetItemString(metric->labels, pair->name, value);
-        Py_XDECREF(value);
+        if (value == NULL) {
+            Py_DECREF(cpy_metric);
+            return NULL;
+        }
+        if (PyDict_SetItemString(metric->labels, pair->name, value) < 0) {
+            Py_DECREF(value);
+            Py_DECREF(cpy_metric);
+            return NULL;
+        }
+        Py_DECREF(value);
     }
 
     return cpy_metric;
@@ -591,9 +690,16 @@ static int cpy_write_callback(const metric_family_t *fam, user_data_t *data)
 
     PyObject *fam_name = cpy_string_to_unicode_or_bytes(fam->name); /* New reference. */
     PyObject *cpy_type = PyLong_FromLong(fam->type);
+    if ((fam_name == NULL) || (cpy_type == NULL)) {
+        Py_XDECREF(fam_name);
+        Py_XDECREF(cpy_type);
+        cpy_log_exception("failed to create MetricFamily object");
+        Py_DECREF(list);
+        CPY_RETURN_FROM_THREADS -1;
+    }
     PyObject *pymf = MetricFamily_New(fam_name, cpy_type); /* New reference. */
-    Py_XDECREF(fam_name);
-    Py_XDECREF(cpy_type);
+    Py_DECREF(fam_name);
+    Py_DECREF(cpy_type);
     if (pymf == NULL) {
         cpy_log_exception("failed to create MetricFamily object");
         Py_DECREF(list);
@@ -602,10 +708,28 @@ static int cpy_write_callback(const metric_family_t *fam, user_data_t *data)
 
     MetricFamily *mf = (MetricFamily *)pymf;
 
-    if (fam->help != NULL)
-        mf->help = cpy_string_to_unicode_or_bytes(fam->help); /* New reference. */
-    if (fam->unit != NULL)
-        mf->unit = cpy_string_to_unicode_or_bytes(fam->unit); /* New reference. */
+    if (fam->help != NULL) {
+        PyObject *help = cpy_string_to_unicode_or_bytes(fam->help); /* New reference. */
+        if (help == NULL) {
+            cpy_log_exception("failed to set MetricFamily help");
+            Py_DECREF(pymf);
+            Py_DECREF(list);
+            CPY_RETURN_FROM_THREADS -1;
+        }
+        Py_XDECREF(mf->help);
+        mf->help = help;
+    }
+    if (fam->unit != NULL) {
+        PyObject *unit = cpy_string_to_unicode_or_bytes(fam->unit); /* New reference. */
+        if (unit == NULL) {
+            cpy_log_exception("failed to set MetricFamily unit");
+            Py_DECREF(pymf);
+            Py_DECREF(list);
+            CPY_RETURN_FROM_THREADS -1;
+        }
+        Py_XDECREF(mf->unit);
+        mf->unit = unit;
+    }
 
     Py_CLEAR(mf->metrics);
     mf->metrics = list;
@@ -634,9 +758,13 @@ static int cpy_notification_callback(const notification_t *notification, user_da
     CPY_LOCK_THREADS
 
     PyObject *name = cpy_string_to_unicode_or_bytes(notification->name); /* New reference. */
+    if (name == NULL) {
+        cpy_log_exception("failed to create Notification object");
+        CPY_RETURN_FROM_THREADS -1;
+    }
 
     PyObject *notify = Notification_New(name); /* New reference. */
-    Py_XDECREF(name);
+    Py_DECREF(name);
     if (notify == NULL) {
         cpy_log_exception("failed to create Notification object");
         CPY_RETURN_FROM_THREADS -1;
@@ -649,24 +777,40 @@ static int cpy_notification_callback(const notification_t *notification, user_da
 
     if (n->labels == NULL)
         n->labels = PyDict_New(); /* New reference. */
-    if (n->labels != NULL) {
-        for (size_t i = 0; i < notification->label.num ; i++) {
-            label_pair_t *pair = &notification->label.ptr[i];
-            PyObject *value = cpy_string_to_unicode_or_bytes(pair->value); /* New reference. */
-            PyDict_SetItemString(n->labels, pair->name, value);
+    if (n->labels == NULL) {
+        cpy_log_exception("failed to create Notification labels");
+        Py_DECREF(notify);
+        CPY_RETURN_FROM_THREADS -1;
+    }
+    for (size_t i = 0; i < notification->label.num; i++) {
+        label_pair_t *pair = &notification->label.ptr[i];
+        PyObject *value = cpy_string_to_unicode_or_bytes(pair->value); /* New reference. */
+        if ((value == NULL) || (PyDict_SetItemString(n->labels, pair->name, value) < 0)) {
             Py_XDECREF(value);
+            cpy_log_exception("failed to populate Notification labels");
+            Py_DECREF(notify);
+            CPY_RETURN_FROM_THREADS -1;
         }
+        Py_DECREF(value);
     }
 
     if (n->annotations == NULL)
         n->annotations = PyDict_New(); /* New reference. */
-    if (n->annotations != NULL) {
-        for (size_t i = 0; i < notification->annotation.num ; i++) {
-            label_pair_t *pair = &notification->annotation.ptr[i];
-            PyObject *value = cpy_string_to_unicode_or_bytes(pair->value); /* New reference. */
-            PyDict_SetItemString(n->annotations, pair->name, value);
+    if (n->annotations == NULL) {
+        cpy_log_exception("failed to create Notification annotations");
+        Py_DECREF(notify);
+        CPY_RETURN_FROM_THREADS -1;
+    }
+    for (size_t i = 0; i < notification->annotation.num; i++) {
+        label_pair_t *pair = &notification->annotation.ptr[i];
+        PyObject *value = cpy_string_to_unicode_or_bytes(pair->value); /* New reference. */
+        if ((value == NULL) || (PyDict_SetItemString(n->annotations, pair->name, value) < 0)) {
             Py_XDECREF(value);
+            cpy_log_exception("failed to populate Notification annotations");
+            Py_DECREF(notify);
+            CPY_RETURN_FROM_THREADS -1;
         }
+        Py_DECREF(value);
     }
 
     ret = PyObject_CallFunctionObjArgs(c->callback, n, c->data, (void *)0); /* New reference. */
@@ -692,6 +836,11 @@ static void cpy_log_callback(const log_msg_t *msg, user_data_t *data)
     PyErr_Fetch(&exc_type, &exc_value, &exc_traceback);
 
     PyObject *text = cpy_string_to_unicode_or_bytes(msg->msg); /* New reference. */
+    if (text == NULL) {
+        PyErr_Clear();
+        PyErr_Restore(exc_type, exc_value, exc_traceback);
+        CPY_RETURN_FROM_THREADS;
+    }
     PyObject *ret;
 
     if (c->data == NULL) {
@@ -815,13 +964,18 @@ static PyObject *cpy_register_generic_userdata(void *reg, void *handler,
     c->data = data;
     c->next = NULL;
 
+    bool destroyed = false;
+    c->destroyed = &destroyed;
     ++cpy_num_callbacks;
 
     int status = register_function("python", buf, handler,
                                    &(user_data_t){.data = c,
                                                   .free_func = cpy_destroy_user_data});
+    if (!destroyed)
+        c->destroyed = NULL;
     if (status != 0) {
-        /* The user data has already been released by the register function. */
+        if (!destroyed)
+            cpy_destroy_user_data(c);
         PyErr_Format(PyExc_RuntimeError, "Unable to register callback '%s'.", buf);
         return NULL;
     }
@@ -870,6 +1024,8 @@ static PyObject *cpy_register_read(__attribute__((unused)) PyObject *self,
     c->data = data;
     c->next = NULL;
 
+    bool destroyed = false;
+    c->destroyed = &destroyed;
     ++cpy_num_callbacks;
 
     if (interval < 0 || isnan(interval))
@@ -880,7 +1036,11 @@ static PyObject *cpy_register_read(__attribute__((unused)) PyObject *self,
                                                 .interval = DOUBLE_TO_CDTIME_T(interval) },
                                                &(user_data_t){ .data = c, 
                                                                .free_func = cpy_destroy_user_data });
+    if (!destroyed)
+        c->destroyed = NULL;
     if (status != 0) {
+        if (!destroyed)
+            cpy_destroy_user_data(c);
         PyErr_SetString(PyExc_TypeError, "plugin_register_complex_read failed.");
         return NULL;
     }
@@ -937,12 +1097,18 @@ static PyObject *cpy_register_write(__attribute__((unused)) PyObject *self,
     c->data = data;
     c->next = NULL;
 
+    bool destroyed = false;
+    c->destroyed = &destroyed;
     ++cpy_num_callbacks;
 
     int status = plugin_register_write("python", buf, cpy_write_callback, NULL, 0, 0,
                                        &(user_data_t){.data = c,
                                                       .free_func = cpy_destroy_user_data});
+    if (!destroyed)
+        c->destroyed = NULL;
     if (status != 0) {
+        if (!destroyed)
+            cpy_destroy_user_data(c);
         PyErr_SetString(PyExc_TypeError, "plugin_register_write failed.");
         return NULL;
     }
@@ -1247,7 +1413,7 @@ static int cpy_shutdown(void)
     if (!Py_IsInitialized())
         return 0;
 
-    if (!state) {
+    if (do_interactive) {
         printf("================================================================\n");
         printf("ncollectd shutdown while running an interactive session.\n");
         printf("This will probably leave your terminal in a mess.\n");
@@ -1256,6 +1422,8 @@ static int cpy_shutdown(void)
         printf("close ncollectd and avoid this problem in the future.\n");
         printf("================================================================\n");
     }
+
+    bool finalize = false;
 
     CPY_LOCK_THREADS
 
@@ -1272,17 +1440,20 @@ static int cpy_shutdown(void)
 
     PyGC_Collect(); // FIXME
 
-    if (cpy_num_callbacks == 0) {
-        Py_Finalize();
-        return 0;
-    }
+    if (cpy_num_callbacks == 0)
+        finalize = true;
 
     CPY_RELEASE_THREADS
+
+    if (finalize)
+        cpy_finalize();
+
     return 0;
 }
 
-static void *cpy_interactive(void *pipefd)
+static void *cpy_interactive(void *arg)
 {
+    int pipefd = (int)(intptr_t)arg;
     PyOS_sighandler_t cur_sig;
 
     PyGILState_STATE gilstate = PyGILState_Ensure();
@@ -1310,9 +1481,12 @@ static void *cpy_interactive(void *pipefd)
      * This will make sure that SIGINT won't kill ncollectd but
      * still interrupt syscalls like sleep and pause. */
 
-    if (PyImport_ImportModule("readline") == NULL) {
+    PyObject *readline = PyImport_ImportModule("readline"); /* New reference. */
+    if (readline == NULL) {
         /* This interactive session will suck. */
         cpy_log_exception("interactive session init");
+    } else {
+        Py_DECREF(readline);
     }
     cur_sig = PyOS_setsig(SIGINT, python_sigint_handler);
 #if PY_VERSION_HEX < 0x03090000
@@ -1320,7 +1494,7 @@ static void *cpy_interactive(void *pipefd)
 #else
     Py_Initialize();
 #endif
-    close(*(int *)pipefd);
+    close(pipefd);
     PyRun_InteractiveLoop(stdin, "<stdin>");
     PyOS_setsig(SIGINT, cur_sig);
     PyErr_Print();
@@ -1342,7 +1516,6 @@ static int cpy_init(void)
     if (!Py_IsInitialized()) {
         PLUGIN_WARNING("Plugin loaded but not configured.");
         plugin_unregister_shutdown("python");
-        Py_Finalize();
         return 0;
     }
     
@@ -1357,25 +1530,23 @@ static int cpy_init(void)
     main_thread = pthread_self();
     if (do_interactive) {
         if (pipe(pipefd)) {
-            PLUGIN_ERROR(" Unable to create pipe.");
+            PLUGIN_ERROR("Unable to create pipe.");
             return 1;
         }
 
         state = PyEval_SaveThread();
 
-        if (plugin_thread_create(&thread, cpy_interactive, pipefd + 1, "python interpreter")) {
+        if (plugin_thread_create(&thread, cpy_interactive, (void *)(intptr_t)pipefd[1],
+                                 "python interpreter")) {
             close(pipefd[0]);
             close(pipefd[1]);
-            PyEval_RestoreThread(state);
-            state = NULL;
-            PLUGIN_ERROR(" Error creating thread for interactive interpreter.");
-            /* Leave the initialized interpreter detached for shutdown. */
-            state = PyEval_SaveThread();
+            PLUGIN_ERROR("Error creating thread for interactive interpreter.");
             return 1;
         }
-        if (read(pipefd[0], &buf, 1)) {
-            //FIXME
-        }
+        ssize_t r;
+        do {
+            r = read(pipefd[0], &buf, 1);
+        } while ((r < 0) && (errno == EINTR));
         (void)close(pipefd[0]);
     } else {
 #if PY_VERSION_HEX < 0x03090000
@@ -1402,26 +1573,40 @@ static PyObject *cpy_config_to_pyconfig(config_item_t *ci, PyObject *parent)
         return NULL;
 
     for (int i = 0; i < ci->values_num; ++i) {
-        switch(ci->values[i].type) {
+        PyObject *val = NULL;
+        switch (ci->values[i].type) {
         case CONFIG_TYPE_STRING:
         case CONFIG_TYPE_REGEX:
-            PyTuple_SET_ITEM(values, i, cpy_string_to_unicode_or_bytes(ci->values[i].value.string));
+            val = cpy_string_to_unicode_or_bytes(ci->values[i].value.string);
             break;
         case CONFIG_TYPE_NUMBER:
         case CONFIG_TYPE_DURATION:
         case CONFIG_TYPE_SIZE:
-            PyTuple_SET_ITEM(values, i, PyFloat_FromDouble(ci->values[i].value.number));
+            val = PyFloat_FromDouble(ci->values[i].value.number);
             break;
         case CONFIG_TYPE_BOOLEAN:
-            PyTuple_SET_ITEM(values, i, PyBool_FromLong(ci->values[i].value.boolean));
+            val = PyBool_FromLong(ci->values[i].value.boolean);
+            break;
+        default:
+            Py_INCREF(Py_None);
+            val = Py_None;
             break;
         }
+        if (val == NULL) {
+            Py_DECREF(values);
+            return NULL;
+        }
+        PyTuple_SET_ITEM(values, i, val);
     }
 
     PyObject *tmp = cpy_string_to_unicode_or_bytes(ci->key);
+    if (tmp == NULL) {
+        Py_DECREF(values);
+        return NULL;
+    }
     PyObject *item = PyObject_CallFunction((void *)&ConfigType, "OOOO", tmp, parent, values, Py_None);
-    Py_XDECREF(tmp);
-    Py_XDECREF(values);
+    Py_DECREF(tmp);
+    Py_DECREF(values);
     if (item == NULL)
         return NULL;
 
@@ -1482,16 +1667,19 @@ static int cpy_init_python(void)
 #if PY_VERSION_ATLEAST(3, 8)
     PyConfig config = {0};
     PyConfig_InitPythonConfig(&config);
-    PyConfig_SetBytesArgv(&config, 1, (char *[]){""});
-    PyStatus status = Py_InitializeFromConfig(&config);
+    PyStatus status = PyConfig_SetBytesArgv(&config, 1, (char *[]){""});
+    if (!PyStatus_Exception(status))
+        status = Py_InitializeFromConfig(&config);
     if (PyStatus_IsError(status)) {
         PyOS_setsig(SIGINT, cur_sig);
         PLUGIN_ERROR("python initialization: Py_InitializeFromConfig(): %s", status.err_msg);
+        PyConfig_Clear(&config);
         return 1;
     } else if (PyStatus_IsExit(status)) {
         PyOS_setsig(SIGINT, cur_sig);
         PLUGIN_ERROR("python initialization: Py_InitializeFromConfig() returned exit code %d",
                      status.exitcode);
+        PyConfig_Clear(&config);
         return 1;
     }
     PyConfig_Clear(&config);
@@ -1589,9 +1777,29 @@ static int cpy_init_python(void)
     }
 
     errordict = PyDict_New();
-    PyDict_SetItemString(errordict, "__doc__",
-                         cpy_string_to_unicode_or_bytes(NCollectdError_doc)); /* New reference. */
+    if (errordict == NULL) {
+        cpy_log_exception("python initialization");
+        return 1;
+    }
+    PyObject *errordoc = cpy_string_to_unicode_or_bytes(NCollectdError_doc); /* New reference. */
+    if (errordoc == NULL) {
+        Py_DECREF(errordict);
+        cpy_log_exception("python initialization");
+        return 1;
+    }
+    if (PyDict_SetItemString(errordict, "__doc__", errordoc) < 0) {
+        Py_DECREF(errordoc);
+        Py_DECREF(errordict);
+        cpy_log_exception("python initialization");
+        return 1;
+    }
+    Py_DECREF(errordoc);
     NCollectdError = PyErr_NewException("ncollectd.NCollectdError", NULL, errordict);
+    Py_DECREF(errordict);
+    if (NCollectdError == NULL) {
+        cpy_log_exception("python initialization");
+        return 1;
+    }
     sys = PyImport_ImportModule("sys"); /* New reference. */
     if (sys == NULL) {
         cpy_log_exception("python initialization");
@@ -1738,6 +1946,9 @@ static int cpy_init_python(void)
     PyModule_AddIntConstant(module, "METRIC_HISTOGRAM", METRIC_TYPE_HISTOGRAM);
     PyModule_AddIntConstant(module, "METRIC_GAUGE_HISTOGRAM", METRIC_TYPE_GAUGE_HISTOGRAM);
 
+#ifdef IS_PY3K
+    Py_DECREF(module);
+#endif
     return 0;
 
 error:
@@ -1771,12 +1982,17 @@ static int cpy_config_module(config_item_t *ci)
 
     free(name);
 
+    PyObject *pyconfig = cpy_config_to_pyconfig(ci, NULL);
+    if (pyconfig == NULL) {
+        cpy_log_exception("loading module");
+        return -1;
+    }
+
     PyObject *ret;
     if (c->data == NULL)
-        ret = PyObject_CallFunction(c->callback, "N", cpy_config_to_pyconfig(ci, NULL)); /* New reference. */
+        ret = PyObject_CallFunction(c->callback, "N", pyconfig); /* New reference. */
     else
-        ret = PyObject_CallFunction(c->callback, "NO", cpy_config_to_pyconfig(ci, NULL),
-                                                 c->data); /* New reference. */
+        ret = PyObject_CallFunction(c->callback, "NO", pyconfig, c->data); /* New reference. */
     if (ret == NULL) {
         cpy_log_exception("loading module");
         return -1;

@@ -98,12 +98,12 @@ enum {
     FAM_UNBOUND_RRSET_BOGUS,
     FAM_UNBOUND_UNWANTED_QUERIES,
     FAM_UNBOUND_UNWANTED_REPLIES,
-    FAM_UNBOUND_MESAGE_CACHE_SIZE,
-    FAM_UNBOUND_RRSET_CACHE_SIZE,
-    FAM_UNBOUND_INFRA_CACHE_SIZE,
-    FAM_UNBOUND_KEY_CACHE_SIZE,
-    FAM_UNBOUND_DNSCRYPT_SHARED_SECRET_CACHE_SIZE,
-    FAM_UNBOUND_DNSCRYPT_NONCE_CACHE_SIZE,
+    FAM_UNBOUND_MESSAGE_CACHE_ITEMS,
+    FAM_UNBOUND_RRSET_CACHE_ITEMS,
+    FAM_UNBOUND_INFRA_CACHE_ITEMS,
+    FAM_UNBOUND_KEY_CACHE_ITEMS,
+    FAM_UNBOUND_DNSCRYPT_SHARED_SECRET_CACHE_ITEMS,
+    FAM_UNBOUND_DNSCRYPT_NONCE_CACHE_ITEMS,
     FAM_UNBOUND_QUERY_AUTHZONE_UP,
     FAM_UNBOUND_QUERY_AUTHZONE_DOWN,
     FAM_UNBOUND_QUERY_AGGRESSIVE_NOERROR,
@@ -441,7 +441,7 @@ static metric_family_t fams[FAM_UNBOUND_MAX] = {
     [FAM_UNBOUND_QUERY_FLAG] = {
         .name = "unbound_query_flag",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The number of queries that had the RD flag set in the header.",
+        .help = "The number of queries that had the flag set in the header.",
     },
     [FAM_UNBOUND_QUERY_EDNS_PRESENT] = {
         .name = "unbound_query_edns_present",
@@ -502,33 +502,33 @@ static metric_family_t fams[FAM_UNBOUND_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Replies that were unwanted or unsolicited.",
     },
-    [FAM_UNBOUND_MESAGE_CACHE_SIZE] = {
-        .name = "unbound_mesage_cache_size",
+    [FAM_UNBOUND_MESSAGE_CACHE_ITEMS] = {
+        .name = "unbound_message_cache_items",
         .type = METRIC_TYPE_GAUGE,
         .help = "The number of items (DNS replies) in the message cache.",
     },
-    [FAM_UNBOUND_RRSET_CACHE_SIZE] = {
-        .name = "unbound_rrset_cache_size",
+    [FAM_UNBOUND_RRSET_CACHE_ITEMS] = {
+        .name = "unbound_rrset_cache_items",
         .type = METRIC_TYPE_GAUGE,
         .help = "The number of RRsets in the rrset cache.",
     },
-    [FAM_UNBOUND_INFRA_CACHE_SIZE] = {
-        .name = "unbound_infra_cache_size",
+    [FAM_UNBOUND_INFRA_CACHE_ITEMS] = {
+        .name = "unbound_infra_cache_items",
         .type = METRIC_TYPE_GAUGE,
         .help = "The number of items in the infra cache.",
     },
-    [FAM_UNBOUND_KEY_CACHE_SIZE] = {
-        .name = "unbound_key_cache_size",
+    [FAM_UNBOUND_KEY_CACHE_ITEMS] = {
+        .name = "unbound_key_cache_items",
         .type = METRIC_TYPE_GAUGE,
         .help = "The number of items in the key cache.",
     },
-    [FAM_UNBOUND_DNSCRYPT_SHARED_SECRET_CACHE_SIZE] = {
-        .name = "unbound_dnscrypt_shared_secret_cache_size",
+    [FAM_UNBOUND_DNSCRYPT_SHARED_SECRET_CACHE_ITEMS] = {
+        .name = "unbound_dnscrypt_shared_secret_cache_items",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The  number of items in the shared secret cache.",
+        .help = "The number of items in the shared secret cache.",
     },
-    [FAM_UNBOUND_DNSCRYPT_NONCE_CACHE_SIZE] = {
-        .name = "unbound_dnscrypt_nonce_cache_size",
+    [FAM_UNBOUND_DNSCRYPT_NONCE_CACHE_ITEMS] = {
+        .name = "unbound_dnscrypt_nonce_cache_items",
         .type = METRIC_TYPE_GAUGE,
         .help = "The number of items in the client nonce cache.",
     },
@@ -592,6 +592,7 @@ static int unbound_parse_metric(unbound_t *unbound, char *line)
         return -1;
     *value = '\0';
     value++;
+    strstripnewline(value);
     if (*value == '\0')
         return -1;
 
@@ -665,7 +666,10 @@ static int unbound_parse_metric(unbound_t *unbound, char *line)
             return -1;
         mvalue = VALUE_COUNTER(counter);
     } else if (unbound->fams[um->fam].type == METRIC_TYPE_GAUGE) {
-        mvalue = VALUE_GAUGE(atof(value));
+        double gauge = 0;
+        if (strtodouble(value, &gauge) != 0)
+            return -1;
+        mvalue = VALUE_GAUGE(gauge);
     } else {
         return 0;
     }
@@ -695,6 +699,8 @@ static void unbound_free(void *data)
     free(unbound->control_cert_file);
     label_set_reset(&unbound->labels);
     plugin_filter_free(unbound->filter);
+    for (size_t i = 0; i < FAM_UNBOUND_MAX; i++)
+        metric_family_metric_reset(&unbound->fams[i]);
 
     free(unbound);
 }
@@ -782,11 +788,13 @@ static int unbound_read_ssl(unbound_t *unbound)
 
     SSL_set_mode(ssl, SSL_MODE_AUTO_RETRY);
     SSL_set_fd(ssl, fd);
+    ERR_clear_error();
     status = SSL_do_handshake(ssl);
     if (status != 1) {
-        PLUGIN_ERROR("SSL handshake failed.");
-        unsigned long err = ERR_peek_error();
-        PLUGIN_ERROR("could not SSL_do_handshake %d %s", fd, ERR_reason_error_string(err) );
+        unsigned long err = ERR_get_error();
+        const char *reason = ERR_reason_error_string(err);
+        PLUGIN_ERROR("SSL_do_handshake failed on fd %d: %s", fd,
+                     reason != NULL ? reason : "unknown error");
         status = -1;
         goto error;
     }
@@ -808,10 +816,12 @@ static int unbound_read_ssl(unbound_t *unbound)
     const char *command = "UBCT1 stats_noreset\n";
     int command_len = strlen(command);
 
+    ERR_clear_error();
     status = SSL_write(ssl, command, command_len);
     if (status != command_len) {
-        unsigned long  err = ERR_peek_error();
-        PLUGIN_ERROR("could not SSL_write %s", ERR_reason_error_string(err) );
+        unsigned long err = ERR_get_error();
+        const char *reason = ERR_reason_error_string(err);
+        PLUGIN_ERROR("SSL_write failed: %s", reason != NULL ? reason : "unknown error");
         status = -1;
         goto error;
     }
@@ -820,12 +830,15 @@ static int unbound_read_ssl(unbound_t *unbound)
     while (true) {
         char buffer[4096];
         int buffer_size = sizeof(buffer);
+        ERR_clear_error();
         int rsize = SSL_read(ssl, buffer, buffer_size - 1);
         if (rsize == 0)
             break;
-        if (rsize <= 0) {
-            unsigned long err = ERR_peek_error();
-            PLUGIN_ERROR("could not SSL_read %d %s", rsize,  ERR_reason_error_string(err) );
+        if (rsize < 0) {
+            unsigned long err = ERR_get_error();
+            const char *reason = ERR_reason_error_string(err);
+            PLUGIN_ERROR("SSL_read failed (%d): %s", rsize,
+                         reason != NULL ? reason : "unknown error");
             strbuf_destroy(&buf);
             status = -1;
             goto error;
@@ -847,14 +860,19 @@ static int unbound_read_ssl(unbound_t *unbound)
         }
     }
 
-    if (strbuf_len(&buf) > 0) {
-        char *ptr = buf.ptr;
-        char *saveptr = NULL;
-        char *line;
-        while ((line = strtok_r(ptr, "\n\r", &saveptr)) != NULL) {
-            ptr = NULL;
-            unbound_parse_metric(unbound, line);
-        }
+    if (strbuf_len(&buf) == 0) {
+        PLUGIN_ERROR("Empty response from unbound.");
+        strbuf_destroy(&buf);
+        status = -1;
+        goto error;
+    }
+
+    char *ptr = buf.ptr;
+    char *saveptr = NULL;
+    char *line;
+    while ((line = strtok_r(ptr, "\n\r", &saveptr)) != NULL) {
+        ptr = NULL;
+        unbound_parse_metric(unbound, line);
     }
 
     strbuf_destroy(&buf);
@@ -892,7 +910,7 @@ static int unbound_read_stream(unbound_t *unbound)
     const char *command = "UBCT1 stats_noreset\n";
     int command_len = strlen(command);
     if (send(fd, command, command_len, 0) < command_len) {
-        PLUGIN_ERROR("unix socket send command failed");
+        PLUGIN_ERROR("Failed to send command to unbound: %s", STRERRNO);
         close(fd);
         return -1;
     }

@@ -6,7 +6,7 @@
 
 enum {
     FAM_DS389_UP = 0,
-    FAM_DS389_VERSION_INFO,
+    FAM_DS389_VERSION,
     FAM_DS389_START_TIME_SECONDS,
     FAM_DS389_THREADS,
     FAM_DS389_CURRENT_CONNECTIONS,
@@ -55,7 +55,7 @@ enum {
     FAM_DS389_NDN_CACHE_SIZE_BYTES,
     FAM_DS389_NDN_CACHE_MAX_SIZE,
     FAM_DS389_NDN_CACHE_COUNT,
-    FAM_DS389_NDN_CACHE_THREADSIZE,
+    FAM_DS389_NDN_CACHE_THREAD_SIZE_BYTES,
     FAM_DS389_NDN_CACHE_THREADSLOTS,
     FAM_DS389_DB_ABORT_RATE,
     FAM_DS389_DB_ACTIVE_TXNS,
@@ -133,8 +133,8 @@ static metric_family_t fams_ds389[FAM_DS389_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Could the ds389 server be reached.",
     },
-    [FAM_DS389_VERSION_INFO] = {
-        .name = "ds389_version_info",
+    [FAM_DS389_VERSION] = {
+        .name = "ds389_version",
         .type = METRIC_TYPE_INFO,
         .help = "Ds389 server version.",
     },
@@ -358,7 +358,7 @@ static metric_family_t fams_ds389[FAM_DS389_MAX] = {
     [FAM_DS389_NDN_CACHE_HIT_RATIO] = {
         .name = "ds389_ndn_cache_hit_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Percentage of the normalized DNs found in the cache.",
+        .help = "The ratio of normalized DN cache hits to normalized DN cache tries.",
     },
     [FAM_DS389_NDN_CACHE_EVICTIONS] = {
         .name = "ds389_ndn_cache_evictions",
@@ -380,10 +380,10 @@ static metric_family_t fams_ds389[FAM_DS389_MAX] = {
         .type = METRIC_TYPE_GAUGE,
          .help = "The number of normalized cached DNs.",
     },
-    [FAM_DS389_NDN_CACHE_THREADSIZE] = {
-        .name = "ds389_ndn_cache_thread_size",
+    [FAM_DS389_NDN_CACHE_THREAD_SIZE_BYTES] = {
+        .name = "ds389_ndn_cache_thread_size_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The size of the normalized DN cache of each thread.",
+        .help = "The size of the normalized DN cache of each thread in bytes.",
     },
     [FAM_DS389_NDN_CACHE_THREADSLOTS] = {
         .name = "ds389_ndn_cache_thread_slots",
@@ -611,12 +611,12 @@ static metric_family_t fams_ds389[FAM_DS389_MAX] = {
     },
     [FAM_DS389_LINK_CONNECTION_OPERATION] = {
         .name = "ds389_link_connection_operation",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "The number of open connections for normal operations.",
     },
     [FAM_DS389_LINK_CONNECTION_BIND] = {
         .name = "ds389_link_connection_bind",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "The number of open connections for bind operations.",
     },
     [FAM_DS389_BACKEND_READONLY] = {
@@ -639,8 +639,7 @@ static metric_family_t fams_ds389[FAM_DS389_MAX] = {
     [FAM_DS389_BACKEND_ENTRY_CACHE_HIT_RATIO] = {
         .name = "ds389_backend_entry_cache_hit_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Ratio that indicates the number of entry cache tries "
-                "to successful entry cache lookups.",
+        .help = "The ratio of successful entry cache lookups to entry cache tries.",
     },
     [FAM_DS389_BACKEND_ENTRY_CACHE_SIZE] = {
         .name = "ds389_backend_entry_cache_size_bytes",
@@ -679,7 +678,7 @@ static metric_family_t fams_ds389[FAM_DS389_MAX] = {
     [FAM_DS389_BACKEND_DN_CACHE_HIT_RATIO] = {
         .name = "ds389_backend_dn_cache_hit_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The ratio of cache tries to successful cache hits.",
+        .help = "The ratio of successful DN cache hits to DN cache tries.",
     },
     [FAM_DS389_BACKEND_DN_CACHE_SIZE] = {
         .name = "ds389_backend_dn_cache_size_bytes",

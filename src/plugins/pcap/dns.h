@@ -19,7 +19,7 @@ enum {
 
 struct counter_list_s {
     unsigned int key;
-    unsigned int value;
+    uint64_t value;
     struct counter_list_s *next;
 };
 typedef struct counter_list_s counter_list_t;

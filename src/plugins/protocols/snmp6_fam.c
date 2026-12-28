@@ -512,10 +512,12 @@ int snmp6_init(void)
 int snmp6_shutdown(void)
 {
     free(path_proc_snmp6);
+    path_proc_snmp6 = NULL;
+    proc_snmp6_found = false;
     return 0;
 }
 
-int snmp6_read(uint64_t flags, plugin_filter_t *filter)
+int snmp6_read(uint64_t flags, plugin_filter_t *filter, cdtime_t submit)
 {
     if (!proc_snmp6_found)
         return 0;
@@ -581,7 +583,7 @@ int snmp6_read(uint64_t flags, plugin_filter_t *filter)
 
     fclose(fh);
 
-    plugin_dispatch_metric_family_array_filtered(fams, FAM_SNMP6_MAX, filter, 0);
+    plugin_dispatch_metric_family_array_filtered(fams, FAM_SNMP6_MAX, filter, submit);
 
     return 0;
 }

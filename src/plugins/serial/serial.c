@@ -67,7 +67,7 @@ static int serial_read(void)
 
     char buffer[1024];
     while (fgets(buffer, sizeof(buffer), fh) != NULL) {
-        char *fields[16];
+        char *fields[32];
         int numfields = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
         if (numfields < 6)
             continue;
@@ -83,8 +83,18 @@ static int serial_read(void)
             continue;
         fields[0][len - 1] = '\0';
 
+        const char *irq = NULL;
+        for (int i = 1; i < numfields; i++) {
+            if ((strncmp(fields[i], "irq:", 4) == 0) && (fields[i][4] != '\0')) {
+                irq = fields[i] + 4;
+                break;
+            }
+        }
+
         metric_t m = {0};
         metric_label_set(&m, "line", fields[0]);
+        if (irq != NULL)
+            metric_label_set(&m, "irq", irq);
 
         uint64_t value = 0;
 
@@ -94,10 +104,6 @@ static int serial_read(void)
                 continue;
 
             switch (fields[i][0]) {
-            case 'i':
-                if (strncmp(fields[i], "irq:", 4) == 0)
-                    metric_label_set(&m, "irq", fields[i]+4);
-                break;
             case 't':
                 if (strncmp(fields[i], "tx:", 3) == 0) {
                     if (strtouint(fields[i] + 3, &value) == 0) {

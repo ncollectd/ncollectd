@@ -32,7 +32,7 @@ Format the metrics with the graphite plaintext format.
 .It \fBjson\fP
 Format the metrics as json message.
 .It \fBkairosdb\fP [\fItelnet [sec|msec]|json\fP]
-Format the metrics with the karirosdb text format or json format.
+Format the metrics with the kairosdb text format or json format.
 .It \fBopentsdb\fP [telnet|json]
 Format the metrics with the opentsdb text format or json format.
 .It \fBopenmetrics\fP [text|protob]
@@ -48,9 +48,9 @@ Selects the format in which notifications are written.
 If set to \fImetrics\fP (the default) the plugin will handle metrics.
 If set to \fInotifications\fP the plugin will handle notifications.
 .It \fBfile\fP "\fIfile-name\fP"
-If the filename is \fIstderr\fP the metrics are send to standard error,
-if the filename is \fIstdout\fP the metrics are send to standard output.
-If the option \fBfile\fP is not set the metrics are send to the standard error.
+If the filename is \fIstderr\fP the metrics are sent to standard error,
+if the filename is \fIstdout\fP the metrics are sent to standard output.
+If the option \fBfile\fP is not set the metrics are sent to the standard error.
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

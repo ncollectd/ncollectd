@@ -22,27 +22,32 @@ static bool bind_json_number(void *ctx, const char *number_val, size_t number_le
 
     char number[256];
     sstrnncpy(number, sizeof(number), number_val, number_len);
+    uint64_t cnt = 0;
+    double val = 0.0;
 
     switch (sctx->depth) {
     case 2:
         switch (sctx->stack[0]) {
         case BIND_JSON_OPCODES:
-            metric_family_append(&sctx->fams[FAM_BIND_INCOMING_REQUESTS],
-                                 VALUE_COUNTER(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("opcode", sctx->value1),
-                                 NULL);
+            if (strtouint(number, &cnt) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_INCOMING_REQUESTS],
+                                     VALUE_COUNTER(cnt), sctx->labels,
+                                     &LABEL_PAIR_CONST("opcode", sctx->value1),
+                                     NULL);
             break;
         case BIND_JSON_RCODES:
-            metric_family_append(&sctx->fams[FAM_BIND_RESPONSE_RCODES],
-                                 VALUE_COUNTER(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("rcode", sctx->value1),
-                                 NULL);
+            if (strtouint(number, &cnt) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_RESPONSE_RCODES],
+                                     VALUE_COUNTER(cnt), sctx->labels,
+                                     &LABEL_PAIR_CONST("rcode", sctx->value1),
+                                     NULL);
             break;
         case BIND_JSON_QTYPES:
-            metric_family_append(&sctx->fams[FAM_BIND_INCOMING_QUERIES],
-                                 VALUE_COUNTER(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("qtype", sctx->value1),
-                                 NULL);
+            if (strtouint(number, &cnt) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_INCOMING_QUERIES],
+                                     VALUE_COUNTER(cnt), sctx->labels,
+                                     &LABEL_PAIR_CONST("qtype", sctx->value1),
+                                     NULL);
             break;
         case BIND_JSON_NSSTATS:
             bind_append_metric(sctx->fams, sctx->labels, "nsstats:", sctx->value1,
@@ -109,18 +114,20 @@ static bool bind_json_number(void *ctx, const char *number_val, size_t number_le
                                            "view", sctx->value1, number);
             break;
         case BIND_JSON_VIEWS_RESOLVER_QTYPES:
-            metric_family_append(&sctx->fams[FAM_BIND_RESOLVER_QUERIES],
-                                 VALUE_COUNTER(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("view", sctx->value1),
-                                 &LABEL_PAIR_CONST("type", sctx->value2),
-                                 NULL);
+            if (strtouint(number, &cnt) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_RESOLVER_QUERIES],
+                                     VALUE_COUNTER(cnt), sctx->labels,
+                                     &LABEL_PAIR_CONST("view", sctx->value1),
+                                     &LABEL_PAIR_CONST("type", sctx->value2),
+                                     NULL);
             break;
         case BIND_JSON_VIEWS_RESOLVER_CACHE:
-            metric_family_append(&sctx->fams[FAM_BIND_RESOLVER_CACHE_RRSETS],
-                                 VALUE_GAUGE(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("view", sctx->value1),
-                                 &LABEL_PAIR_CONST("type", sctx->value2),
-                                 NULL);
+            if (strtodouble(number, &val) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_RESOLVER_CACHE_RRSETS],
+                                     VALUE_GAUGE(val), sctx->labels,
+                                     &LABEL_PAIR_CONST("view", sctx->value1),
+                                     &LABEL_PAIR_CONST("type", sctx->value2),
+                                     NULL);
             break;
         case BIND_JSON_VIEWS_RESOLVER_CACHESTATS:
             bind_append_metric(sctx->fams, sctx->labels, "cachestats:", sctx->value2,
@@ -430,5 +437,12 @@ int bind_json_parse_end(bind_json_ctx_t *ctx)
     }
 
     json_parser_free(&ctx->handle);
+    memset(&ctx->handle, 0, sizeof(ctx->handle));
     return 0;
+}
+
+void bind_json_parse_free(bind_json_ctx_t *ctx)
+{
+    json_parser_free(&ctx->handle);
+    memset(&ctx->handle, 0, sizeof(ctx->handle));
 }

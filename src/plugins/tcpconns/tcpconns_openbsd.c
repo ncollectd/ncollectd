@@ -74,6 +74,11 @@ static kvm_t *kvmd;
 
 int conn_read(void)
 {
+    if (kvmd == NULL) {
+        PLUGIN_ERROR("kvmd is not initialized.");
+        return -1;
+    }
+
     int fcnt = 0;
     struct kinfo_file *kf = kvm_getfiles(kvmd, KERN_FILE_BYFILE, DTYPE_SOCKET, sizeof(*kf), &fcnt);
     if (kf == NULL) {

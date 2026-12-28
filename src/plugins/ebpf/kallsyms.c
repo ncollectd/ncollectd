@@ -136,13 +136,29 @@ static int kfunc_list_build(struct kfunc_list *kfuncs)
             continue;
 
         if (count >= size) {
-            size = size ? (size * 2) : 1024;
-            list = realloc(list, size * sizeof(*list));
-            assert(list);
+            int nsize = size ? (size * 2) : 1024;
+            char **tmp = realloc(list, nsize * sizeof(*list));
+            if (tmp == NULL) {
+                for (int i = 0; i < count; i++)
+                    free(list[i]);
+                free(list);
+                free(line);
+                fclose(fp);
+                return -ENOMEM;
+            }
+            list = tmp;
+            size = nsize;
         }
 
         list[count] = strndup(p, sizeof(ksym->sym) - 1);
-        assert(list[count]);
+        if (list[count] == NULL) {
+            for (int i = 0; i < count; i++)
+                free(list[i]);
+            free(list);
+            free(line);
+            fclose(fp);
+            return -ENOMEM;
+        }
 
         count++;
     }
@@ -191,6 +207,7 @@ static int ksym_parse(FILE *fp, struct ksym *ksym, char **line, size_t *len)
             continue;
 
         strncpy(ksym->sym, p, sizeof(ksym->sym) - 1);
+        ksym->sym[sizeof(ksym->sym) - 1] = '\0';
         return 0;
     }
 

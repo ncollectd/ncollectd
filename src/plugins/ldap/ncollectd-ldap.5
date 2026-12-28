@@ -52,17 +52,17 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fPldap\fP plugin connect to a ldap server to do search queries and
+The \fBldap\fP plugin connects to an LDAP server to do search queries and
 read back the results.
 You can configure how each result is interpreted and the plugin
-will generate one or more metrics por each result.
+will generate one or more metrics for each result.
 .Pp
 The configuration of the \fBldap\fP plugin consists of one or more
 \fBinstance\fP and \fBquery\fP blocks.
 Each block requires one string argument as the name.
 .Bl -tag -width Ds
 .It \fBinstance\fP \fIdatabase\fP
-The instance blocks define a connection to a ldap server and which search
+The instance blocks define a connection to an LDAP server and which search
 queries should be sent to that server.
 The instance name will be used as the label instance.
 In order for the plugin to work correctly, each instance name must be unique.
@@ -132,15 +132,15 @@ See \fBFILTER CONFIGURATION\fP in
 .Xr ncollectd.conf 5 .
 .El
 .It \fBquery\fP \fIquery-name\fP
-The query blocks define a ldap search and how the returned data should
+The query blocks define an LDAP search and how the returned data should
 be interpreted.
 .Bl -tag -width Ds
 .It \fBbase\fP \fIsearchbase\fP
 Use \fIsearchbase\fP as the starting point for the search instead
 of the default.
 .It \fBscope\fP \fIbase|one|sub|children\fP
- Specify  the scope of the search to be one of \fIbase\fP, \fIone\fP,
-\fIsub\fP \fIchildren\fP to specify a base object, one-level, subtree,
+Specify the scope of the search to be one of \fIbase\fP, \fIone\fP,
+\fIsub\fP, or \fIchildren\fP to specify a base object, one-level, subtree,
 or children search.
 The default is \fIsub\fP.
 .It \fBfilter\fP \fIfilter\fP
@@ -175,7 +175,7 @@ each \fBmetric\fP block.
 .It \fBhelp\fP \fIhelp\fP
 Set the \fBhelp\fP text for the metric.
 .It \fBhelp-from\fP \fIattribute\fP
-Read the \fBhelp\fP text for the the metric from the named attribute.
+Read the \fBhelp\fP text for the metric from the named attribute.
 .It \fBtype\fP \fIcounter|gauge\fP
 The \fBtype\fP that's used for each metric returned.
 Must be \fIgauge\fP or \fIcounter\fP.

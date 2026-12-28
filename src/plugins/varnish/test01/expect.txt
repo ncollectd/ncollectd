@@ -16,8 +16,8 @@ varnish_mgt_child_dump_total{hostname="localhost.localdomain",instance="local"} 
 varnish_mgt_child_panic_total{hostname="localhost.localdomain",instance="local"} 1575707
 # TYPE varnish_summs counter
 varnish_summs_total{hostname="localhost.localdomain",instance="local"} 1670327
-# TYPE varnish_uptime_seconds counter
-varnish_uptime_seconds_total{hostname="localhost.localdomain",instance="local"} 6423927
+# TYPE varnish_uptime_seconds gauge
+varnish_uptime_seconds{hostname="localhost.localdomain",instance="local"} 6423927
 # TYPE varnish_session counter
 varnish_session_total{hostname="localhost.localdomain",instance="local"} 5062744
 # TYPE varnish_session_fail counter

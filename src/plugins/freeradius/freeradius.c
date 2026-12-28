@@ -192,7 +192,7 @@ enum {
     FAM_FREERADIUS_OUTSTANDING_REQUESTS,
     FAM_FREERADIUS_QUEUE_PPS_IN,
     FAM_FREERADIUS_QUEUE_PPS_OUT,
-    FAM_FREERADIUS_QUEUE_USE_PERCENTAGE,
+    FAM_FREERADIUS_QUEUE_USE_RATIO,
     FAM_FREERADIUS_MAX
 };
 
@@ -252,7 +252,7 @@ static struct {
     [FREERADIUS_STATS_SERVER_OUTSTANDING_REQUESTS]   = { FAM_FREERADIUS_OUTSTANDING_REQUESTS,          1.0  },
     [FREERADIUS_QUEUE_PPS_IN]                        = { FAM_FREERADIUS_QUEUE_PPS_IN,                  1.0  },
     [FREERADIUS_QUEUE_PPS_OUT]                       = { FAM_FREERADIUS_QUEUE_PPS_OUT,                 1.0  },
-    [FREERADIUS_QUEUE_USE_PERCENTAGE]                = { FAM_FREERADIUS_QUEUE_USE_PERCENTAGE,          1.0  },
+    [FREERADIUS_QUEUE_USE_PERCENTAGE]                = { FAM_FREERADIUS_QUEUE_USE_RATIO,               0.01 },
 };
 static size_t freeradius_stats_size = STATIC_ARRAY_SIZE(freeradius_stats);
 
@@ -508,7 +508,7 @@ static metric_family_t fams[FAM_FREERADIUS_MAX] = {
     [FAM_FREERADIUS_EMA_WINDOW] = {
         .name = "freeradius_ema_window",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Exponential moving average of home server response time",
+        .help = "Window size in packets for exponential moving average of home server response time",
     },
     [FAM_FREERADIUS_EMA_WINDOW1_SECONDS] = {
         .name = "freeradius_ema_window1_seconds",
@@ -535,10 +535,10 @@ static metric_family_t fams[FAM_FREERADIUS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Queue PPS out",
     },
-    [FAM_FREERADIUS_QUEUE_USE_PERCENTAGE] = {
-        .name = "freeradius_queue_use_percentage",
+    [FAM_FREERADIUS_QUEUE_USE_RATIO] = {
+        .name = "freeradius_queue_use_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Queue usage percentage",
+        .help = "Queue usage ratio",
     },
 };
 
@@ -609,13 +609,15 @@ static int freeradius_read(user_data_t *user_data)
     if (ctx == NULL)
         return -1;
 
+    cdtime_t timeout = (ctx->timeout > 0) ? ctx->timeout : (plugin_get_interval() / 2);
+
     if (ctx->fd < 0) {
         ctx->fd = socket_connect_udp(ctx->host, ctx->port, 0);
         if (ctx->fd < 0)
             goto error;
 
-        struct timeval tv = CDTIME_T_TO_TIMEVAL(ctx->timeout);
-        int status = setsockopt (ctx->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof (tv));
+        struct timeval tv = CDTIME_T_TO_TIMEVAL(timeout);
+        int status = setsockopt(ctx->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         if (status != 0) {
             PLUGIN_ERROR("setsockopt setting SO_RCVTIMEO failed: %s", STRERRNO);
             goto error;
@@ -653,23 +655,52 @@ static int freeradius_read(user_data_t *user_data)
         goto error;
     }
 
-    uint8_t resp[1452];
+    uint8_t resp[4096];
     ssize_t rsize = 0;
-    cdtime_t end = cdtime() + ctx->timeout;
+    cdtime_t end = cdtime() + timeout;
     while (true) {
-        rsize = recv(ctx->fd, resp, sizeof(resp), 0);
-        if (rsize <= 0) {
+        cdtime_t now = cdtime();
+        if (now >= end) {
+            PLUGIN_ERROR("Error receiving packet: timed out waiting for response.");
+            goto error;
+        }
+
+        cdtime_t rem = end - now;
+        int poll_ms = (CDTIME_T_TO_MS(rem) > INT_MAX) ? INT_MAX : (int)CDTIME_T_TO_MS(rem);
+        if (poll_ms <= 0)
+            poll_ms = 1;
+
+        struct pollfd pfd = {
+            .fd = ctx->fd,
+            .events = POLLIN,
+        };
+        int pstatus = poll(&pfd, 1, poll_ms);
+        if (pstatus < 0) {
+            if (errno == EINTR)
+                continue;
+            PLUGIN_ERROR("Error polling socket: %s.", STRERRNO);
+            goto error;
+        }
+        if (pstatus == 0) {
+            PLUGIN_ERROR("Error receiving packet: timed out waiting for response.");
+            goto error;
+        }
+
+        rsize = recv(ctx->fd, resp, sizeof(resp), MSG_DONTWAIT);
+        if (rsize < 0) {
+            if ((errno == EINTR) || (errno == EAGAIN) || (errno == EWOULDBLOCK))
+                continue;
             PLUGIN_ERROR("Error receiving packet: %s.", STRERRNO);
+            goto error;
+        }
+        if (rsize == 0) {
+            PLUGIN_ERROR("Error receiving packet: empty response.");
             goto error;
         }
         /* Discard the late responses to previous requests. */
         if ((rsize >= (ssize_t)sizeof(radius_hdr_t)) &&
             (((radius_hdr_t *)resp)->id == pkt.hdr.id))
             break;
-        if (cdtime() >= end) {
-            PLUGIN_ERROR("Error receiving packet: no response with the expected id.");
-            goto error;
-        }
     }
 
     cdtime_t submit = cdtime();
@@ -874,21 +905,26 @@ static int freeradius_config_instance (config_item_t *ci)
         ctx->port = 18121;
 
     if (ctx->timeout == 0) {
-        if (interval.interval == 0)
-            interval.interval = plugin_get_interval();
-        ctx->timeout = interval.interval / 2.0;
+        if (interval.interval != 0)
+            ctx->timeout = interval.interval / 2;
     } else {
-        if (interval.interval == 0)
-            interval.interval = plugin_get_interval();
-        if (ctx->timeout >= interval.interval) {
-            PLUGIN_ERROR("Timeout: %.3f it's bigger than plugin interval: %.3f.",
-                         CDTIME_T_TO_DOUBLE(ctx->timeout), CDTIME_T_TO_DOUBLE(interval.interval));
+        cdtime_t eff_interval = interval.interval;
+        if (eff_interval == 0)
+            eff_interval = plugin_get_ctx().interval.interval;
+        if ((eff_interval != 0) && (ctx->timeout >= eff_interval)) {
+            PLUGIN_ERROR("Timeout: %.3f is bigger than plugin interval: %.3f.",
+                         CDTIME_T_TO_DOUBLE(ctx->timeout), CDTIME_T_TO_DOUBLE(eff_interval));
             freeradius_free(ctx);
             return -1;
         }
     }
 
-    label_set_add(&ctx->labels, true, "instance", ctx->name);
+    status = label_set_add(&ctx->labels, true, "instance", ctx->name);
+    if (status != 0) {
+        PLUGIN_ERROR("label_set_add failed.");
+        freeradius_free(ctx);
+        return status;
+    }
 
     return plugin_register_complex_read("freeradius", ctx->name, freeradius_read, &interval,
                                         &(user_data_t){.data = ctx, .free_func = freeradius_free});

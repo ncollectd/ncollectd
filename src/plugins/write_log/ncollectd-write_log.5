@@ -9,15 +9,15 @@
 .Bd -literal -compact
 \fBload-plugin\fP write_log
 \fBplugin\fP write_log {
-    \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
+    \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry\fP
 }
 .Ed
 .Sh DESCRIPTION
-The \fBwrite_log plugin\fP plugin writes metrics as INFO log messages.
+The \fBwrite_log\fP plugin writes metrics as INFO log messages.
 .Pp
 The plugin has the following options:
 .Bl -tag -width Ds
-.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|remote\fP
+.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry\fP
 Selects the format in which metrics are written.
 .Bl -tag -width Ds
 .It \fBinfluxdb\fP [\fIsec|msec|usec|nsec\fP]
@@ -27,15 +27,13 @@ Format the metrics with the graphite plaintext format.
 .It \fBjson\fP
 Format the metrics as json message.
 .It \fBkairosdb\fP [\fItelnet [sec|msec]|json\fP]
-Format the metrics with the karirosdb text format or json format.
+Format the metrics with the kairosdb text format or json format.
 .It \fBopentsdb\fP [telnet|json]
 Format the metrics with the opentsdb text format or json format.
-.It \fBopenmetrics\fP [text|protob]
+.It \fBopenmetrics\fP [text]
 Format the metrics with the openmetrics text format.
 .It \fBopentelemetry\fP [json]
 Format the metrics with the opentelemetry json format.
-.It \fBremote\fP [metadata]
-Format the metrics with the protocol buffer remote format.
 .El
 .El
 .Sh "SEE ALSO"

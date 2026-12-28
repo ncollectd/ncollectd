@@ -93,7 +93,7 @@ static int rt_cache_read(void)
         return -1;
     }
 
-    char buffer[256];
+    char buffer[1024];
     if (fgets(buffer, sizeof(buffer), fh) == NULL) {
         fclose(fh);
         PLUGIN_WARNING("Unable to read  '%s'", path_proc_rt_cache);
@@ -102,7 +102,8 @@ static int rt_cache_read(void)
 
     bool entries_found = false;
     char *fields[17];
-    for (int ncpu = 0; fgets(buffer, sizeof(buffer), fh) != NULL ; ncpu++) {
+    int ncpu = 0;
+    while (fgets(buffer, sizeof(buffer), fh) != NULL) {
         int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
 
         if (fields_num < 17)
@@ -118,6 +119,7 @@ static int rt_cache_read(void)
 
         char cpu[64];
         ssnprintf(cpu, sizeof(cpu), "%d", ncpu);
+        ncpu++;
 
         for (size_t i = 0; i < field_fam_size; i++) {
             uint64_t val = (uint64_t)strtoull(fields[field_fam[i].field], NULL, 16);

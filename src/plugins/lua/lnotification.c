@@ -98,7 +98,8 @@ static int lnotification_add_label(lua_State *L)
     if ((name == NULL) || (value == NULL))
         return luaL_error(L, "Notification.add_label requires two string arguments.");
 
-    label_set_add(&n->label, true, name, value);
+    if (label_set_add(&n->label, true, name, value) != 0)
+        return luaL_error(L, "Notification.add_label: failed to add label '%s'.", name);
 
     return 0;
 }
@@ -113,10 +114,10 @@ static int lnotification_add_annotation(lua_State *L)
     if (n == NULL)
         return 0;
 
-    if (lua_isnil(L, 1) || !lua_isstring(L, 2))
+    if (lua_isnil(L, 2) || !lua_isstring(L, 2))
         return luaL_error(L, "Notification.add_annotation requires two string arguments.");
 
-    if (lua_isnil(L, 2) || !lua_isstring(L, 3))
+    if (lua_isnil(L, 3) || !lua_isstring(L, 3))
         return luaL_error(L, "Notification.add_annotation requires two string arguments.");
 
     const char *name = luaL_checkstring(L, 2);
@@ -124,7 +125,8 @@ static int lnotification_add_annotation(lua_State *L)
     if ((name == NULL) || (value == NULL))
         return luaL_error(L, "Notification.add_annotation requires two string arguments.");
 
-    label_set_add(&n->annotation, true, name, value);
+    if (label_set_add(&n->annotation, true, name, value) != 0)
+        return luaL_error(L, "Notification.add_annotation: failed to add annotation '%s'.", name);
 
     return 0;
 }
@@ -148,46 +150,51 @@ static int lnotification_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    strbuf_putstr(&buf, "notification{ ");
-    strbuf_putstr(&buf, "name = \"");
-    strbuf_putstr(&buf, n->name == NULL ? "" : n->name);
-    strbuf_putstr(&buf, "\", severity = ");
+    int status = strbuf_putstr(&buf, "notification{ ");
+    status |= strbuf_putstr(&buf, "name = \"");
+    status |= strbuf_putstr(&buf, n->name == NULL ? "" : n->name);
+    status |= strbuf_putstr(&buf, "\", severity = ");
     switch (n->severity) {
     case NOTIF_FAILURE:
-        strbuf_putstr(&buf, "NOTIF_FAILURE");
+        status |= strbuf_putstr(&buf, "NOTIF_FAILURE");
         break;
     case NOTIF_WARNING:
-        strbuf_putstr(&buf, "NOTIF_WARNING");
+        status |= strbuf_putstr(&buf, "NOTIF_WARNING");
         break;
     case NOTIF_OKAY:
-        strbuf_putstr(&buf, "NOTIF_OKAY");
+        status |= strbuf_putstr(&buf, "NOTIF_OKAY");
         break;
     }
-    strbuf_putstr(&buf, ", time = ");
-    strbuf_putdouble(&buf, CDTIME_T_TO_DOUBLE(n->time));
-    strbuf_putstr(&buf, ", labels = {");
+    status |= strbuf_putstr(&buf, ", time = ");
+    status |= strbuf_putdouble(&buf, CDTIME_T_TO_DOUBLE(n->time));
+    status |= strbuf_putstr(&buf, ", labels = {");
     for (size_t i = 0; i < n->label.num; i++) {
         label_pair_t *pair = &n->label.ptr[i];
         if (i > 0)
-            strbuf_putchar(&buf, ',');
-        strbuf_putstr(&buf, " \"");
-        strbuf_putstr(&buf, pair->name);
-        strbuf_putstr(&buf, "\" = \"");
-        strbuf_putstr(&buf, pair->value);
-        strbuf_putstr(&buf, "\"");
+            status |= strbuf_putchar(&buf, ',');
+        status |= strbuf_putstr(&buf, " \"");
+        status |= strbuf_putstr(&buf, pair->name);
+        status |= strbuf_putstr(&buf, "\" = \"");
+        status |= strbuf_putstr(&buf, pair->value);
+        status |= strbuf_putstr(&buf, "\"");
     }
-    strbuf_putstr(&buf, "}, annotations = {");
+    status |= strbuf_putstr(&buf, "}, annotations = {");
     for (size_t i = 0; i < n->annotation.num; i++) {
         label_pair_t *pair = &n->annotation.ptr[i];
         if (i > 0)
-            strbuf_putchar(&buf, ',');
-        strbuf_putstr(&buf, " \"");
-        strbuf_putstr(&buf, pair->name);
-        strbuf_putstr(&buf, "\" = \"");
-        strbuf_putstr(&buf, pair->value);
-        strbuf_putstr(&buf, "\"");
+            status |= strbuf_putchar(&buf, ',');
+        status |= strbuf_putstr(&buf, " \"");
+        status |= strbuf_putstr(&buf, pair->name);
+        status |= strbuf_putstr(&buf, "\" = \"");
+        status |= strbuf_putstr(&buf, pair->value);
+        status |= strbuf_putstr(&buf, "\"");
     }
-    strbuf_putstr(&buf, "} }");
+    status |= strbuf_putstr(&buf, "} }");
+
+    if ((status != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 

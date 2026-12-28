@@ -56,7 +56,7 @@ static int Metric_init(PyObject *s, PyObject *args, PyObject *kwds)
     self->time = time;
     self->interval = interval;
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -207,7 +207,7 @@ static int MetricUnknownDouble_init(PyObject *s, PyObject *args, PyObject *kwds)
     self->metric.time = time;
     self->metric.interval = interval;
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -362,7 +362,7 @@ static int MetricUnknownLong_init(PyObject *s, PyObject *args, PyObject *kwds)
     self->metric.time = time;
     self->metric.interval = interval;
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -517,7 +517,7 @@ static int MetricGaugeDouble_init(PyObject *s, PyObject *args, PyObject *kwds)
     self->metric.time = time;
     self->metric.interval = interval;
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -672,7 +672,7 @@ static int MetricGaugeLong_init(PyObject *s, PyObject *args, PyObject *kwds)
     self->metric.time = time;
     self->metric.interval = interval;
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -819,6 +819,11 @@ static int MetricCounterDouble_init(PyObject *s, PyObject *args, PyObject *kwds)
     if (status == 0)
         return -1;
 
+    if (isnan(value) || (value < 0.0)) {
+        PyErr_SetString(PyExc_ValueError, "counter value must be a non-negative number");
+        return -1;
+    }
+
     if ((labels != NULL) && (labels != Py_None) && !PyDict_Check(labels)) {
         PyErr_SetString(PyExc_TypeError, "labels must be a dict");
         return -1;
@@ -828,7 +833,7 @@ static int MetricCounterDouble_init(PyObject *s, PyObject *args, PyObject *kwds)
     self->metric.time = time;
     self->metric.interval = interval;
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -908,8 +913,36 @@ static void MetricCounterDouble_dealloc(PyObject *self)
     self->ob_type->tp_free(self);
 }
 
-static PyMemberDef MetricCounterDouble_members[] = {
-    {"value", T_DOUBLE, offsetof(MetricCounterDouble, value), 0, MetricCounterDouble_value_doc},
+static PyObject *MetricCounterDouble_get_value(PyObject *s, __attribute__((unused)) void *closure)
+{
+    MetricCounterDouble *self = (MetricCounterDouble *)s;
+    return PyFloat_FromDouble(self->value);
+}
+
+static int MetricCounterDouble_set_value(PyObject *s, PyObject *value,
+                                         __attribute__((unused)) void *closure)
+{
+    if (value == NULL) {
+        PyErr_SetString(PyExc_TypeError, "Cannot delete the value attribute");
+        return -1;
+    }
+
+    double d = PyFloat_AsDouble(value);
+    if ((d == -1.0) && PyErr_Occurred())
+        return -1;
+
+    if (isnan(d) || (d < 0.0)) {
+        PyErr_SetString(PyExc_ValueError, "counter value must be a non-negative number");
+        return -1;
+    }
+
+    MetricCounterDouble *self = (MetricCounterDouble *)s;
+    self->value = d;
+    return 0;
+}
+
+static PyGetSetDef MetricCounterDouble_getset[] = {
+    {"value", MetricCounterDouble_get_value, MetricCounterDouble_set_value, MetricCounterDouble_value_doc, NULL},
     {NULL}
 };
 
@@ -941,8 +974,8 @@ PyTypeObject MetricCounterDoubleType = {
     0,                                             /* tp_iter */
     0,                                             /* tp_iternext */
     0,                                             /* tp_methods */
-    MetricCounterDouble_members,                   /* tp_members */
-    0,                                             /* tp_getset */
+    0,                                             /* tp_members */
+    MetricCounterDouble_getset,                    /* tp_getset */
     0,                                             /* tp_base */
     0,                                             /* tp_dict */
     0,                                             /* tp_descr_get */
@@ -962,16 +995,24 @@ static char MetricCounterULong_doc[] =
 static int MetricCounterULong_init(PyObject *s, PyObject *args, PyObject *kwds)
 {
     MetricCounterULong *self = (MetricCounterULong *)s;
-    unsigned long long value = 0;
+    PyObject *value_obj = NULL;
     double time = 0;
     double interval = 0;
     PyObject *labels = NULL;
 
     static char *kwlist[] = {"value", "labels", "time", "interval", NULL};
 
-    int status = PyArg_ParseTupleAndKeywords(args, kwds, "K|Odd", kwlist,
-                                             &value, &labels, &time, &interval);
+    int status = PyArg_ParseTupleAndKeywords(args, kwds, "O|Odd", kwlist,
+                                             &value_obj, &labels, &time, &interval);
     if (status == 0)
+        return -1;
+
+    PyObject *idx = PyNumber_Index(value_obj);
+    if (idx == NULL)
+        return -1;
+    unsigned long long value = PyLong_AsUnsignedLongLong(idx);
+    Py_DECREF(idx);
+    if ((value == (unsigned long long)-1) && PyErr_Occurred())
         return -1;
 
     if ((labels != NULL) && (labels != Py_None) && !PyDict_Check(labels)) {
@@ -983,7 +1024,7 @@ static int MetricCounterULong_init(PyObject *s, PyObject *args, PyObject *kwds)
     self->metric.time = time;
     self->metric.interval = interval;
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -1157,7 +1198,7 @@ static int MetricInfo_init(PyObject *s, PyObject *args, PyObject *kwds)
         Py_XDECREF(old_info);
     }
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -1338,7 +1379,7 @@ static int MetricStateSet_init(PyObject *s, PyObject *args, PyObject *kwds)
         Py_XDECREF(old_set);
     }
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -1501,7 +1542,7 @@ static int MetricSummary_init(PyObject *s, PyObject *args, PyObject *kwds)
         return -1;
 
     if ((quantiles != NULL) && (!PyTuple_Check(quantiles) && !PyList_Check(quantiles))) {
-        PyErr_SetString(PyExc_TypeError, "quantiles must be a list");
+        PyErr_SetString(PyExc_TypeError, "quantiles must be a list or a tuple");
         return -1;
     }
 
@@ -1529,7 +1570,7 @@ static int MetricSummary_init(PyObject *s, PyObject *args, PyObject *kwds)
         Py_XDECREF(old_quantiles);
     }
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -1712,8 +1753,8 @@ static int MetricHistogram_init(PyObject *s, PyObject *args, PyObject *kwds)
     if (status == 0)
         return -1;
 
-    if ((buckets!= NULL) && (!PyTuple_Check(buckets) && !PyList_Check(buckets))) {
-        PyErr_SetString(PyExc_TypeError, "set must be a list");
+    if ((buckets != NULL) && (!PyTuple_Check(buckets) && !PyList_Check(buckets))) {
+        PyErr_SetString(PyExc_TypeError, "buckets must be a list or a tuple");
         return -1;
     }
 
@@ -1740,7 +1781,7 @@ static int MetricHistogram_init(PyObject *s, PyObject *args, PyObject *kwds)
         Py_XDECREF(old_buckets);
     }
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;
@@ -1911,8 +1952,8 @@ static int MetricGaugeHistogram_init(PyObject *s, PyObject *args, PyObject *kwds
     if (status == 0)
         return -1;
 
-    if ((buckets!= NULL) && (!PyTuple_Check(buckets) && !PyList_Check(buckets))) {
-        PyErr_SetString(PyExc_TypeError, "set must be a list");
+    if ((buckets != NULL) && (!PyTuple_Check(buckets) && !PyList_Check(buckets))) {
+        PyErr_SetString(PyExc_TypeError, "buckets must be a list or a tuple");
         return -1;
     }
 
@@ -1939,7 +1980,7 @@ static int MetricGaugeHistogram_init(PyObject *s, PyObject *args, PyObject *kwds
         Py_XDECREF(old_buckets);
     }
 
-    if (labels == NULL) {
+    if ((labels == NULL) || (labels == Py_None)) {
         labels = PyDict_New();
         if (labels == NULL)
             return -1;

@@ -38,7 +38,7 @@ metric_family_t tape_fams[FAM_TAPE_MAX] = {
     [FAM_TAPE_READ_WEIGHTED_TIME] = {
         .name = "system_tape_read_weighted_time_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The average time in seconds "
+        .help = "The weighted time in seconds "
                 "for read requests to complete.",
     },
     [FAM_TAPE_WRITE_BYTES] = {
@@ -60,8 +60,8 @@ metric_family_t tape_fams[FAM_TAPE_MAX] = {
     [FAM_TAPE_WRITE_WEIGHTED_TIME] = {
         .name = "system_tape_write_weighted_time_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The average time in seconds "
-                "for write requests to complete.", 
+        .help = "The weighted time in seconds "
+                "for write requests to complete.",
     },
     [FAM_TAPE_RESIDUAL] = {
         .name = "system_tape_residual",

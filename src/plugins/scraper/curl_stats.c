@@ -156,12 +156,20 @@ int curl_stats_dispatch(CURL *curl, uint64_t flags, plugin_filter_t *filter,
                 code = curl_easy_getinfo(curl, curl_stats_field_specs[field].info, &raw);
                 if (code != CURLE_OK)
                     continue;
+                if (((curl_stats_field_specs[field].flag == COLLECT_CONTENT_LENGTH_DOWNLOAD) ||
+                     (curl_stats_field_specs[field].flag == COLLECT_CONTENT_LENGTH_UPLOAD)) &&
+                    (raw < 0))
+                    continue;
                 value = VALUE_GAUGE(raw);
             }   break;
             case DISPATCH_OFF_T: {
                 curl_off_t raw;
                 code = curl_easy_getinfo(curl, curl_stats_field_specs[field].info, &raw);
                 if (code != CURLE_OK)
+                    continue;
+                if (((curl_stats_field_specs[field].flag == COLLECT_CONTENT_LENGTH_DOWNLOAD) ||
+                     (curl_stats_field_specs[field].flag == COLLECT_CONTENT_LENGTH_UPLOAD)) &&
+                    (raw < 0))
                     continue;
                 value = VALUE_GAUGE(raw);
             }   break;

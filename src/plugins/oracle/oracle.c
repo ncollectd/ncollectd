@@ -30,6 +30,7 @@ typedef struct {
     OCISvcCtx *oci_service_context;
     OCIEnv *oci_env;
     OCIError *oci_error;
+    unsigned int server_version;
 } o_database_t;
 
 static db_query_t **queries;
@@ -80,6 +81,62 @@ static void o_report_error(const char *where, const char *db_name, const char *q
     }
 }
 
+static void o_free_statement(db_query_preparation_area_t *prep_area)
+{
+    if (prep_area == NULL)
+        return;
+
+    OCIStmt *oci_statement = db_query_preparation_area_get_user_data(prep_area);
+    if (oci_statement != NULL) {
+        OCIHandleFree(oci_statement, OCI_HTYPE_STMT);
+        db_query_preparation_area_set_user_data(prep_area, NULL);
+    }
+}
+
+static void o_free_statements(o_database_t *db)
+{
+    if (db->q_prep_areas == NULL)
+        return;
+
+    for (size_t i = 0; i < db->queries_num; i++)
+        o_free_statement(db->q_prep_areas[i]);
+}
+
+static unsigned int o_server_version(o_database_t *db)
+{
+    OraText buffer[512];
+    memset(buffer, 0, sizeof(buffer));
+
+    int status = OCIServerVersion(db->oci_service_context, db->oci_error,
+                                  buffer, (ub4)sizeof(buffer), OCI_HTYPE_SVCCTX);
+    if (status != OCI_SUCCESS) {
+        o_report_error("o_server_version", db->name, NULL, "OCIServerVersion", db->oci_error);
+        return 0;
+    }
+    buffer[sizeof(buffer) - 1] = '\0';
+
+    unsigned int major = 0;
+    unsigned int minor = 0;
+    unsigned int patch = 0;
+
+    const char *p = strstr((const char *)buffer, "Release ");
+    if (p != NULL) {
+        p += strlen("Release ");
+        if (sscanf(p, "%u.%u.%u", &major, &minor, &patch) >= 2)
+            return major * 10000 + minor * 100 + patch;
+    }
+
+    for (p = (const char *)buffer; *p != '\0'; p++) {
+        if (isdigit((unsigned char)*p) &&
+            (sscanf(p, "%u.%u.%u", &major, &minor, &patch) >= 2))
+            return major * 10000 + minor * 100 + patch;
+    }
+
+    PLUGIN_WARNING("o_server_version (%s): Cannot parse version from '%s'.",
+                   db->name, (const char *)buffer);
+    return 0;
+}
+
 static void o_database_free(void *arg)
 {
     o_database_t *db = arg;
@@ -96,21 +153,16 @@ static void o_database_free(void *arg)
     label_set_reset(&db->labels);
     plugin_filter_free(db->filter);
 
+    o_free_statements(db);
+    if (db->q_prep_areas != NULL) {
+        for (size_t i = 0; i < db->queries_num; i++)
+            db_query_delete_preparation_area(db->q_prep_areas[i]);
+    }
+    free(db->q_prep_areas);
+
     /* OCILogoff ends the session and frees the handles allocated by OCILogon. */
     if (db->oci_service_context != NULL)
         OCILogoff(db->oci_service_context, db->oci_error);
-
-    if (db->q_prep_areas != NULL) {
-        for (size_t i = 0; i < db->queries_num; i++) {
-            OCIStmt *oci_statement = db_query_preparation_area_get_user_data(db->q_prep_areas[i]);
-            if (oci_statement != NULL) {
-                OCIHandleFree(oci_statement, OCI_HTYPE_STMT);
-                db_query_preparation_area_set_user_data(db->q_prep_areas[i], NULL);
-            }
-            db_query_delete_preparation_area(db->q_prep_areas[i]);
-        }
-    }
-    free(db->q_prep_areas);
 
     if (db->oci_env != NULL)
         OCIHandleFree(db->oci_env, OCI_HTYPE_ENV);
@@ -165,6 +217,7 @@ static int o_read_database_query(o_database_t *db,
     if (status != OCI_SUCCESS) {
         o_report_error("o_read_database_query", db->name, db_query_get_name(q),
                        "OCIStmtExecute", db->oci_error);
+        o_free_statement(prep_area);
         return -1;
     }
 
@@ -178,11 +231,20 @@ static int o_read_database_query(o_database_t *db,
         if (status != OCI_SUCCESS) {
             o_report_error("o_read_database_query", db->name, db_query_get_name(q),
                            "OCIAttrGet", db->oci_error);
+            o_free_statement(prep_area);
             return -1;
         }
 
         column_num = (size_t)param_counter;
     } while (0);
+
+    if (column_num == 0) {
+        PLUGIN_ERROR("o_read_database_query (%s, %s): "
+                     "the statement did not return a result set.",
+                     db->name, db_query_get_name(q));
+        o_free_statement(prep_area);
+        return -1;
+    }
 
 /* Allocate the following buffers:
  *
@@ -190,25 +252,24 @@ static int o_read_database_query(o_database_t *db,
  *  ! Name          ! Size                              !
  *  +---------------+-----------------------------------+
  *  ! column_names  ! column_num x DATA_MAX_NAME_LEN    !
- *  ! column_values ! column_num x DATA_MAX_NAME_LEN    !
+ *  ! values_buf    ! column_num x DATA_MAX_NAME_LEN    !
  *  ! oci_defines   ! column_num x sizeof (OCIDefine *) !
  *  ! indicators    ! column_num x sizeof (sb2)         !
  *  +---------------+-----------------------------------+
  *
  */
-#define NUMBER_BUFFER_SIZE 64
-
 #define FREE_ALL                  \
-    if (column_names != NULL) {   \
-        free(column_names[0]);   \
-        free(column_names);      \
-    }                             \
-    if (column_values != NULL) {  \
-        free(column_values[0]);  \
-        free(column_values);     \
-    }                             \
-    free(oci_defines);            \
-    free(indicators)
+    do {                          \
+        o_free_statement(prep_area); \
+        if (column_names != NULL) { \
+            free(column_names[0]); \
+            free(column_names);   \
+        }                         \
+        free(values_buf);         \
+        free(column_values);      \
+        free(oci_defines);        \
+        free(indicators);         \
+    } while (0)
 
 #define ALLOC_OR_FAIL(ptr, ptr_size)                               \
     do {                                                           \
@@ -224,6 +285,7 @@ static int o_read_database_query(o_database_t *db,
     /* Initialize everything to NULL so the above works. */
     char **column_names = NULL;
     char **column_values = NULL;
+    char *values_buf = NULL;
     OCIDefine **oci_defines = NULL;
     sb2 *indicators = NULL;
 
@@ -233,9 +295,7 @@ static int o_read_database_query(o_database_t *db,
         column_names[i] = column_names[i - 1] + DATA_MAX_NAME_LEN;
 
     ALLOC_OR_FAIL(column_values, column_num * sizeof(char *));
-    ALLOC_OR_FAIL(column_values[0], column_num * DATA_MAX_NAME_LEN);
-    for (size_t i = 1; i < column_num; i++)
-        column_values[i] = column_values[i - 1] + DATA_MAX_NAME_LEN;
+    ALLOC_OR_FAIL(values_buf, column_num * DATA_MAX_NAME_LEN);
 
     ALLOC_OR_FAIL(oci_defines, column_num * sizeof(OCIDefine *));
     ALLOC_OR_FAIL(indicators, column_num * sizeof(sb2));
@@ -288,8 +348,9 @@ static int o_read_database_query(o_database_t *db,
                      i, column_names[i], (uint32_t)column_name_length);
 
         status = OCIDefineByPos(oci_statement, &oci_defines[i], db->oci_error,
-                                               (ub4)(i + 1), column_values[i], DATA_MAX_NAME_LEN,
-                                               SQLT_STR, &indicators[i], NULL, NULL, OCI_DEFAULT);
+                                (ub4)(i + 1), values_buf + (i * DATA_MAX_NAME_LEN),
+                                DATA_MAX_NAME_LEN, SQLT_STR, &indicators[i],
+                                NULL, NULL, OCI_DEFAULT);
         if (status != OCI_SUCCESS) {
             o_report_error("o_read_database_query", db->name, db_query_get_name(q),
                            "OCIDefineByPos", db->oci_error);
@@ -307,6 +368,7 @@ static int o_read_database_query(o_database_t *db,
         return -1;
     }
 
+    int ret = 0;
     /* Fetch and handle all the rows that matched the query. */
     while (true) {
         status = OCIStmtFetch2(oci_statement, db->oci_error,
@@ -317,17 +379,21 @@ static int o_read_database_query(o_database_t *db,
         } else if ((status != OCI_SUCCESS) && (status != OCI_SUCCESS_WITH_INFO)) {
             o_report_error("o_read_database_query", db->name, db_query_get_name(q),
                            "OCIStmtFetch2", db->oci_error);
+            ret = -1;
             break;
         }
 
         for (size_t i = 0; i < column_num; i++) {
             if (indicators[i] == -1) {
                 /* NULL value: the buffer was not written by the fetch. */
-                column_values[i][0] = '\0';
-            } else if (indicators[i] != 0) {
-                PLUGIN_WARNING("o_read_database_query (%s, %s): value of column '%s' "
-                               "was truncated.", db->name, db_query_get_name(q),
-                               column_names[i]);
+                column_values[i] = NULL;
+            } else {
+                column_values[i] = values_buf + (i * DATA_MAX_NAME_LEN);
+                if (indicators[i] != 0) {
+                    PLUGIN_WARNING("o_read_database_query (%s, %s): value of column '%s' "
+                                   "was truncated.", db->name, db_query_get_name(q),
+                                   column_names[i]);
+                }
             }
         }
 
@@ -343,7 +409,7 @@ static int o_read_database_query(o_database_t *db,
     /* DEBUG ("oracle plugin: o_read_database_query: This statement succeeded: %s", q->statement); */
     FREE_ALL;
 
-    return 0;
+    return ret;
 #undef FREE_ALL
 #undef ALLOC_OR_FAIL
 }
@@ -382,8 +448,10 @@ static int o_read_database(user_data_t *ud)
 
         if (connection_status != OCI_SERVER_NORMAL) {
             PLUGIN_INFO("Connection to %s lost. Trying to reconnect.", db->name);
+            o_free_statements(db);
             OCILogoff(db->oci_service_context, db->oci_error);
             db->oci_service_context = NULL;
+            db->server_version = 0;
         }
     }
 
@@ -420,19 +488,29 @@ static int o_read_database(user_data_t *ud)
             PLUGIN_WARNING("The 'timeout' option is not supported by this OCI version.");
 #endif
         }
+
+        db->server_version = o_server_version(db);
     }
 
     PLUGIN_DEBUG("o_read_database: db->connect_id = %s; db->oci_service_context = %p;",
                   db->connect_id, (void *)db->oci_service_context);
 
     int success = 0;
+    size_t attempted = 0;
     for (size_t i = 0; i < db->queries_num; i++) {
+        /* Check if we know the database's version and if so, if this query applies
+         * to that version. */
+        if ((db->server_version != 0) &&
+            (db_query_check_version(db->queries[i], db->server_version) == 0))
+            continue;
+
+        attempted++;
         status = o_read_database_query(db, db->queries[i], db->q_prep_areas[i]);
         if (status == 0)
             success++;
     }
 
-    if ((db->queries_num > 0) && (success == 0))
+    if ((attempted > 0) && (success == 0))
         return -1;
 
     return 0;
@@ -527,15 +605,19 @@ static int o_config_add_database(config_item_t *ci)
     /* Check that all necessary options have been given. */
     while (status == 0) {
         if (db->connect_id == NULL) {
-            PLUGIN_WARNING("'connect-id' not given for query `%s'", db->name);
+            PLUGIN_WARNING("'connect-id' not given for instance '%s'", db->name);
             status = -1;
         }
         if (db->username == NULL) {
-            PLUGIN_WARNING("'username' not given for query `%s'", db->name);
+            PLUGIN_WARNING("'user' not given for instance '%s'", db->name);
             status = -1;
         }
         if (db->password == NULL) {
-            PLUGIN_WARNING("'password' not given for query `%s'", db->name);
+            PLUGIN_WARNING("'password' not given for instance '%s'", db->name);
+            status = -1;
+        }
+        if (db->queries_num == 0) {
+            PLUGIN_WARNING("No 'query' option given for instance '%s'", db->name);
             status = -1;
         }
 
@@ -586,7 +668,12 @@ static int o_config_add_database(config_item_t *ci)
         return -1;
     }
 
-    label_set_add(&db->labels, true, "instance", db->name);
+    status = label_set_add(&db->labels, true, "instance", db->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
+        o_database_free(db);
+        return -1;
+    }
 
     return plugin_register_complex_read("oracle", db->name, o_read_database, &interval,
                                         &(user_data_t){.data=db, .free_func=o_database_free });

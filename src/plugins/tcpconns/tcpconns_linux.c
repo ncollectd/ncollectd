@@ -391,9 +391,10 @@ int conn_init(void)
     path_proc_tcp6 = plugin_procpath("net/tcp6");
     if (path_proc_tcp6 == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        free(path_proc_tcp);
+        path_proc_tcp = NULL;
         return -1;
     }
-
 
     return 0;
 }
@@ -401,7 +402,9 @@ int conn_init(void)
 int conn_shutdown(void)
 {
     free(path_proc_tcp);
+    path_proc_tcp = NULL;
     free(path_proc_tcp6);
+    path_proc_tcp6 = NULL;
 
     return 0;
 }

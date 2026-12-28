@@ -5,6 +5,10 @@
 #include "plugin.h"
 #include "libutils/common.h"
 
+#ifndef KERNEL_LINUX
+#error "No applicable input method."
+#endif
+
 enum {
     FAM_ISCSI_LUN_COMMANDS,
     FAM_ISCSI_LUN_READ_BYTES,
@@ -108,7 +112,9 @@ static int iscsi_read_tpgt(int dir_fd, __attribute__((unused)) const char *path,
 static int iscsi_read_iqn(int dir_fd, __attribute__((unused)) const char *path,
                         const char *entry, __attribute__((unused))  void *ud)
 {
-    if (strncmp(entry, "iqn", strlen("iqn")) != 0)
+    if ((strncmp(entry, "iqn.", strlen("iqn.")) != 0) &&
+        (strncmp(entry, "eui.", strlen("eui.")) != 0) &&
+        (strncmp(entry, "naa.", strlen("naa.")) != 0))
         return 0;
 
     iscsi_labels_t ll = {0};
@@ -140,6 +146,7 @@ static int iscsi_init(void)
 static int iscsi_shutdown(void)
 {
     free(path_sys_target_scsi);
+    path_sys_target_scsi = NULL;
     return 0;
 }
 

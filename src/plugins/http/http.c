@@ -54,8 +54,10 @@ static size_t chttp_curl_callback(void *buf, size_t size, size_t nmemb, void *us
     if (ctx == NULL)
         return 0;
 
+    size_t current_len = strbuf_len(&ctx->buffer);
     if ((ctx->max_response_size > 0) &&
-        ((strbuf_len(&ctx->buffer) + len) > ctx->max_response_size)) {
+        ((current_len > ctx->max_response_size) ||
+         (len > (ctx->max_response_size - current_len)))) {
         PLUGIN_ERROR("Response from '%s' is larger than %u bytes.",
                      ctx->url, ctx->max_response_size);
         return 0;
@@ -348,7 +350,7 @@ static int chttp_read(user_data_t *ud)
 
     if (chttp_curl_init(ctx) != 0) {
         chttpd_curl_cleanup(ctx);
-        return 0;
+        return -1;
     }
 
     strbuf_reset(&ctx->buffer);
@@ -357,7 +359,7 @@ static int chttp_read(user_data_t *ud)
     if (status != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_perform failed with status %i: %s", status, ctx->curl_errbuf);
         chttpd_curl_cleanup(ctx);
-        return 0;
+        return -1;
     }
 
     curl_stats_dispatch(ctx->curl, ctx->curl_stats_flags, ctx->filter,
@@ -403,6 +405,7 @@ static int chttp_config_instance(config_item_t *ci)
     ctx->verify_peer = true;
     ctx->verify_host = true;
     ctx->timeout = 0;
+    ctx->max_response_size = HTTP_MAX_RESPONSE_SIZE_DEFAULT;
 
     ctx->instance = strdup(ci->values[0].value.string);
     if (ctx->instance == NULL) {
@@ -523,21 +526,23 @@ static int chttp_config_instance(config_item_t *ci)
         break;
     }
 
+    if (status == 0)
+        status = label_set_add(&ctx->labels, true, "instance", ctx->instance);
+
     if (status != 0) {
         chttp_free(ctx);
         return status;
     }
 
-    label_set_add(&ctx->labels, true, "instance", ctx->instance);
-
     return plugin_register_complex_read("http", ctx->instance, chttp_read, &interval,
                                         &(user_data_t){.data=ctx, .free_func=chttp_free});
 }
 
+static bool curl_initialized;
+
 static int chttp_config(config_item_t *ci)
 {
     /* Initialize libcurl before any other libcurl function is used. */
-    static bool curl_initialized = false;
     if (!curl_initialized) {
         CURLcode rcode = curl_global_init(CURL_GLOBAL_SSL);
         if (rcode != CURLE_OK) {
@@ -563,7 +568,17 @@ static int chttp_config(config_item_t *ci)
     return 0;
 }
 
+static int chttp_shutdown(void)
+{
+    if (curl_initialized) {
+        curl_global_cleanup();
+        curl_initialized = false;
+    }
+    return 0;
+}
+
 void module_register(void)
 {
     plugin_register_config("http", chttp_config);
+    plugin_register_shutdown("http", chttp_shutdown);
 }

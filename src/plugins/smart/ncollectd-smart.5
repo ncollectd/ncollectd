@@ -20,13 +20,16 @@
 .Sh DESCRIPTION
 The \fBsmart\fP plugin collects SMART information from physical
 disks.
-Values collectd include temperature, power cycle count, poweron
+Values collected include temperature, power cycle count, poweron
 time and bad sectors.
 Also, all SMART attributes are collected along with the normalized current
 value, the worst value, the threshold and a human readable value.
 The plugin can also collect SMART attributes for NVMe disks
 (present in accordance with NVMe 1.4 spec) and additional
 SMART Attributes from Intel® NVMe disks.
+.Pp
+The metrics use base units: times are reported in seconds, sizes in bytes and
+temperatures in degrees Celsius, as shown by the suffix of the metric name.
 .Pp
 Using the following two options you can ignore some disks or configure the
 collection only of specific disks.
@@ -39,6 +42,8 @@ See \fBINCLUDE AND EXCLUDE LISTS\fP in
 .It \fBserial\fP [\fIincl|include|excl|exclude\fP] \fBserial-number\fP
 Select the disk serial number \fIserial-name\fP to collect metrics.
 If no \fBserial\fP option is configured, all disks are collected.
+A disk without serial number is matched as an empty string, so it is not
+collected if there is an include list.
 See \fBINCLUDE AND EXCLUDE LISTS\fP in
 .Xr ncollectd.conf 5 .
 .It \fBignore-sleep-mode\fP \fItrue|false\fP

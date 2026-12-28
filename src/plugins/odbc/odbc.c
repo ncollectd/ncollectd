@@ -38,6 +38,7 @@ typedef struct codbc_database_s codbc_database_t;
 static db_query_t **queries;
 static size_t queries_num;
 static size_t databases_num;
+static int did_init;
 
 static int codbc_read_database(user_data_t *ud);
 
@@ -137,7 +138,9 @@ static unsigned int codbc_version(codbc_database_t *db)
         return 0;
     }
 
-    if (len > (SQLSMALLINT)(sizeof(buffer) - 1))
+    if (len < 0)
+        len = 0;
+    else if (len > (SQLSMALLINT)(sizeof(buffer) - 1))
         len = sizeof(buffer) - 1;
 
     buffer[len] = '\0';
@@ -212,11 +215,13 @@ static int codbc_ping(codbc_database_t *db)
     return 1;
 }
 
-static int codbc_get_data(SQLHSTMT hstmt, SQLUSMALLINT idx, char *buffer, size_t buffer_size)
+static int codbc_get_data(SQLHSTMT hstmt, SQLUSMALLINT idx, char *buffer, size_t buffer_size,
+                          bool *is_null)
 {
     /* Always fetch the data as a NUL terminated string: the driver converts
      * binary columns to hexadecimal and bits to "0"/"1". */
     buffer[0] = '\0';
+    *is_null = false;
     SQLLEN ptr = 0;
     SQLRETURN rc = SQLGetData(hstmt, idx, SQL_C_CHAR, buffer, buffer_size, &ptr);
     if (!SQL_SUCCEEDED(rc)) {
@@ -227,7 +232,7 @@ static int codbc_get_data(SQLHSTMT hstmt, SQLUSMALLINT idx, char *buffer, size_t
     }
 
     if (ptr == SQL_NULL_DATA) {
-        buffer[0] = '\0';
+        *is_null = true;
         return 0;
     }
 
@@ -276,6 +281,7 @@ static int codbc_read_database_query(codbc_database_t *db, db_query_t *q,
     size_t column_num;
     char **column_names = NULL;
     char **column_values = NULL;
+    char *values_buf = NULL;
     SQLSMALLINT *column_types = NULL;
     SQLHSTMT hstmt = SQL_NULL_HSTMT;
     SQLRETURN rc;
@@ -356,14 +362,12 @@ static int codbc_read_database_query(codbc_database_t *db, db_query_t *q,
         goto error;
     }
 
-    column_values[0] = calloc(column_num, DATA_MAX_NAME_LEN);
-    if (column_values[0] == NULL) {
+    values_buf = calloc(column_num, DATA_MAX_NAME_LEN);
+    if (values_buf == NULL) {
         PLUGIN_ERROR("calloc failed.");
         status = -1;
         goto error;
     }
-    for (size_t i = 1; i < column_num; i++)
-        column_values[i] = column_values[i - 1] + DATA_MAX_NAME_LEN;
 
     column_types = calloc(column_num, sizeof(SQLSMALLINT));
     if (column_types == NULL) {
@@ -421,8 +425,10 @@ static int codbc_read_database_query(codbc_database_t *db, db_query_t *q,
 
         /* Copy the value of the columns to `column_values' */
         for (size_t i = 0; i < column_num; i++) {
+            char *buf = values_buf + (i * DATA_MAX_NAME_LEN);
+            bool is_null = false;
             status = codbc_get_data(hstmt, (SQLUSMALLINT)(i + 1),
-                                           column_values[i], DATA_MAX_NAME_LEN);
+                                    buf, DATA_MAX_NAME_LEN, &is_null);
 
             if (status != 0) {
                 PLUGIN_ERROR("codbc_read_database_query (%s, %s): "
@@ -431,6 +437,7 @@ static int codbc_read_database_query(codbc_database_t *db, db_query_t *q,
                 status = -1;
                 goto error;
             }
+            column_values[i] = is_null ? NULL : buf;
         }
 
         /* If all values were copied successfully, call `db_query_handle_result'
@@ -455,10 +462,8 @@ error:
         free(column_names);
     }
 
-    if (column_values != NULL) {
-        free(column_values[0]);
-        free(column_values);
-    }
+    free(values_buf);
+    free(column_values);
 
     if (column_types != NULL) {
         free(column_types);
@@ -577,7 +582,7 @@ static int codbc_read_database(user_data_t *ud)
     }
 
     if (success == 0) {
-        PLUGIN_ERROR("All queries failed for database `%s'.", db->name);
+        PLUGIN_ERROR("All queries failed for instance '%s'.", db->name);
         return -1;
     }
 
@@ -611,7 +616,7 @@ static int codbc_read_database(user_data_t *ud)
 static int codbc_config_add_database(config_item_t *ci)
 {
     if ((ci->values_num != 1) || (ci->values[0].type != CONFIG_TYPE_STRING)) {
-        PLUGIN_WARNING("The 'database' block needs exactly one string argument.");
+        PLUGIN_WARNING("The 'instance' block needs exactly one string argument.");
         return -1;
     }
 
@@ -674,11 +679,15 @@ static int codbc_config_add_database(config_item_t *ci)
     /* Check that all necessary options have been given. */
     if (status == 0) {
         if ((db->dsn == NULL) && (db->conn == NULL)) {
-            PLUGIN_WARNING("'dsn' or 'connection' not given for database '%s'", db->name);
+            PLUGIN_WARNING("'dsn' or 'connection' not given for instance '%s'", db->name);
             status = -1;
         }
         if ((db->dsn != NULL) && (db->conn != NULL)) {
-            PLUGIN_WARNING("Only 'dsn' or 'connection' can be given for database '%s'", db->name);
+            PLUGIN_WARNING("Only 'dsn' or 'connection' can be given for instance '%s'", db->name);
+            status = -1;
+        }
+        if (db->queries_num == 0) {
+            PLUGIN_WARNING("No 'query' option given for instance '%s'", db->name);
             status = -1;
         }
     }
@@ -709,12 +718,19 @@ static int codbc_config_add_database(config_item_t *ci)
         return -1;
     }
 
-    databases_num++;
+    status = label_set_add(&db->labels, true, "instance", db->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
+        codbc_database_free(db);
+        return -1;
+    }
 
-    label_set_add(&db->labels, true, "instance", db->name);
+    status = plugin_register_complex_read("odbc", db->name, codbc_read_database, &interval,
+                                          &(user_data_t){.data = db, .free_func = codbc_database_free});
+    if (status == 0)
+        databases_num++;
 
-    return plugin_register_complex_read("odbc", db->name, codbc_read_database, &interval,
-                                        &(user_data_t){.data=db, .free_func=codbc_database_free });
+    return status;
 }
 
 static int codbc_config(config_item_t *ci)
@@ -741,8 +757,6 @@ static int codbc_config(config_item_t *ci)
 
 static int codbc_init(void)
 {
-    static int did_init;
-
     if (did_init != 0)
         return 0;
 
@@ -753,7 +767,7 @@ static int codbc_init(void)
     }
 
     if (databases_num == 0) {
-        PLUGIN_ERROR("No 'database' blocks have been found. Without them, "
+        PLUGIN_ERROR("No 'instance' blocks have been found. Without them, "
                      "this plugin can't do anything useful, so we will return an error.");
         return -1;
     }
@@ -765,6 +779,7 @@ static int codbc_init(void)
 
 static int codbc_shutdown(void)
 {
+    did_init = 0;
     databases_num = 0;
     db_query_free(queries, queries_num);
     queries = NULL;

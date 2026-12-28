@@ -28,7 +28,7 @@ struct __attribute__((packed)) nvme_additional_smart_log_item {
         } wear_level;
         struct __attribute__((packed)) thermal_throttle {
             __u8 pct;
-            __u32 count;
+            __le32 count;
         } thermal_throttle;
     };
     __u8 _rp;

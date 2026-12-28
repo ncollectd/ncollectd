@@ -9,20 +9,22 @@
 .Bd -literal -compact
 \fBload-plugin\fP buddyinfo
 \fBplugin\fP buddyinfo {
-    \fBzone\fP \fIzone-name\fP
+    \fBzone\fP [\fIincl|include|excl|exclude\fP] \fIzone-name\fP
 }
 .Ed
 .Sh DESCRIPTION
 The \fBbuddyinfo\fP plugin collects information by reading
 \fI/proc/buddyinfo\fP.
-This file contains information about the number of available contagious
+This file contains information about the number of available contiguous
 physical pages at the moment.
 .Pp
-The plugin has de following options:
+The plugin has the following options:
 .Bl -tag -width Ds
-.It \fBzone\fP \fIzone-name\fP
+.It \fBzone\fP [\fIincl|include|excl|exclude\fP] \fIzone-name\fP
 Zone to collect info about.
 Will collect all zones by default.
+See \fBINCLUDE AND EXCLUDE LISTS\fP in
+.Xr ncollectd.conf 5 .
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

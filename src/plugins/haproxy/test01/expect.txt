@@ -72,20 +72,20 @@ haproxy_process_max_backend_ssl_key_rate{hostname="localhost.localdomain",instan
 haproxy_process_ssl_cache_lookups_total{hostname="localhost.localdomain",instance="local",proxy="edge1"} 136
 # TYPE haproxy_process_ssl_cache_misses counter
 haproxy_process_ssl_cache_misses_total{hostname="localhost.localdomain",instance="local",proxy="edge1"} 137
-# TYPE haproxy_process_http_comp_bytes_in counter
-haproxy_process_http_comp_bytes_in_total{hostname="localhost.localdomain",instance="local",proxy="edge1"} 138
-# TYPE haproxy_process_http_comp_bytes_out counter
-haproxy_process_http_comp_bytes_out_total{hostname="localhost.localdomain",instance="local",proxy="edge1"} 139
+# TYPE haproxy_process_http_comp_bytes_in_rate gauge
+haproxy_process_http_comp_bytes_in_rate{hostname="localhost.localdomain",instance="local",proxy="edge1"} 138
+# TYPE haproxy_process_http_comp_bytes_out_rate gauge
+haproxy_process_http_comp_bytes_out_rate{hostname="localhost.localdomain",instance="local",proxy="edge1"} 139
 # TYPE haproxy_process_limit_http_comp gauge
 haproxy_process_limit_http_comp{hostname="localhost.localdomain",instance="local",proxy="edge1"} 140
-# TYPE haproxy_process_current_zlib_memory gauge
-haproxy_process_current_zlib_memory{hostname="localhost.localdomain",instance="local",proxy="edge1"} 141
-# TYPE haproxy_process_max_zlib_memory gauge
-haproxy_process_max_zlib_memory{hostname="localhost.localdomain",instance="local",proxy="edge1"} 142
+# TYPE haproxy_process_current_zlib_memory_bytes gauge
+haproxy_process_current_zlib_memory_bytes{hostname="localhost.localdomain",instance="local",proxy="edge1"} 141
+# TYPE haproxy_process_max_zlib_memory_bytes gauge
+haproxy_process_max_zlib_memory_bytes{hostname="localhost.localdomain",instance="local",proxy="edge1"} 142
 # TYPE haproxy_process_current_tasks gauge
 haproxy_process_current_tasks{hostname="localhost.localdomain",instance="local",proxy="edge1"} 143
-# TYPE haproxy_process_idle_time_percent gauge
-haproxy_process_idle_time_percent{hostname="localhost.localdomain",instance="local",proxy="edge1"} 145
+# TYPE haproxy_process_idle_time_ratio gauge
+haproxy_process_idle_time_ratio{hostname="localhost.localdomain",instance="local",proxy="edge1"} 1.45
 # TYPE haproxy_process_stopping gauge
 haproxy_process_stopping{hostname="localhost.localdomain",instance="local",proxy="edge1"} 146
 # TYPE haproxy_process_jobs gauge
@@ -204,14 +204,14 @@ haproxy_frontend_h1_sessions_total{hostname="localhost.localdomain",instance="lo
 haproxy_frontend_h2_sessions_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1106
 # TYPE haproxy_frontend_h3_sessions counter
 haproxy_frontend_h3_sessions_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1107
-# TYPE haproxy_frontend_other_request counter
-haproxy_frontend_other_request_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1108
-# TYPE haproxy_frontend_h1_request counter
-haproxy_frontend_h1_request_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1109
-# TYPE haproxy_frontend_h2_request counter
-haproxy_frontend_h2_request_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1110
-# TYPE haproxy_frontend_h3_request counter
-haproxy_frontend_h3_request_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1111
+# TYPE haproxy_frontend_other_requests counter
+haproxy_frontend_other_requests_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1108
+# TYPE haproxy_frontend_h1_requests counter
+haproxy_frontend_h1_requests_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1109
+# TYPE haproxy_frontend_h2_requests counter
+haproxy_frontend_h2_requests_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1110
+# TYPE haproxy_frontend_h3_requests counter
+haproxy_frontend_h3_requests_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1111
 # TYPE haproxy_frontend_ssl_sessions counter
 haproxy_frontend_ssl_sessions_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1114
 # TYPE haproxy_frontend_ssl_reused_sessions counter
@@ -312,8 +312,8 @@ haproxy_frontend_h3_message_error_total{hostname="localhost.localdomain",instanc
 haproxy_frontend_h3_connect_error_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1162
 # TYPE haproxy_frontend_h3_version_fallback counter
 haproxy_frontend_h3_version_fallback_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1163
-# TYPE haproxy_frontend_h3_pack_decompression_failed counter
-haproxy_frontend_h3_pack_decompression_failed_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1164
+# TYPE haproxy_frontend_h3_qpack_decompression_failed counter
+haproxy_frontend_h3_qpack_decompression_failed_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1164
 # TYPE haproxy_frontend_h3_qpack_encoder_stream_error counter
 haproxy_frontend_h3_qpack_encoder_stream_error_total{hostname="localhost.localdomain",instance="local",proxy="fe1"} 1165
 # TYPE haproxy_frontend_h3_qpack_decoder_stream_error counter

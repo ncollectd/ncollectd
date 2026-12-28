@@ -175,6 +175,7 @@ static int ksm_init(void)
 static int ksm_shutdown(void)
 {
     free(path_sys_ksm);
+    path_sys_ksm = NULL;
     return 0;
 }
 

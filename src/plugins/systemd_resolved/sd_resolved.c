@@ -16,9 +16,9 @@ enum {
     FAM_SYSTEMD_RESOLVED_FAILURE_RESPONSES,
     FAM_SYSTEMD_RESOLVED_FAILURE_RESPONSES_SERVED_STALE,
     FAM_SYSTEMD_RESOLVED_CACHE_SIZE,
-    FAM_SYSTEMD_RESOLVED_CACHE_HIT,
-    FAM_SYSTEMD_RESOLVED_CACHE_MISS,
-    FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICT,
+    FAM_SYSTEMD_RESOLVED_CACHE_HITS,
+    FAM_SYSTEMD_RESOLVED_CACHE_MISSES,
+    FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICTS,
     FAM_SYSTEMD_RESOLVED_MAX
 };
 
@@ -63,20 +63,20 @@ static metric_family_t fams[FAM_SYSTEMD_RESOLVED_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Current Cache Size."
     },
-    [FAM_SYSTEMD_RESOLVED_CACHE_HIT] = {
-        .name = "systemd_resolved_cache_hit",
+    [FAM_SYSTEMD_RESOLVED_CACHE_HITS] = {
+        .name = "systemd_resolved_cache_hits",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of cache hits.",
     },
-    [FAM_SYSTEMD_RESOLVED_CACHE_MISS] = {
-        .name = "systemd_resolved_cache_miss",
+    [FAM_SYSTEMD_RESOLVED_CACHE_MISSES] = {
+        .name = "systemd_resolved_cache_misses",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of cache misses.",
     },
-    [FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICT] = {
-        .name = "systemd_resolved_dnssec_verdict",
+    [FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICTS] = {
+        .name = "systemd_resolved_dnssec_verdicts",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total DNSSEC verdicts by type",
+        .help = "Total DNSSEC verdicts by type.",
     },
 };
 
@@ -154,8 +154,9 @@ static bool sd_resolved_json_number(void *ctx, const char *str, size_t str_len)
 static bool sd_resolved_json_start_map(void *ctx)
 {
     sd_resolved_json_ctx_t *sctx = ctx;
-    sctx->depth++;
-    sctx->stack[sctx->depth] = SD_RESOLVED_JSON_NONE;
+    if (sctx->depth >= JSON_MAX_DEPTH)
+        return false;
+    sctx->stack[sctx->depth++] = SD_RESOLVED_JSON_NONE;
     return true;
 }
 
@@ -205,12 +206,11 @@ static bool sd_resolved_json_end_map(void *ctx)
 {
     sd_resolved_json_ctx_t *sctx = ctx;
 
+    if (sctx->depth == 0)
+        return false;
+
     sctx->depth--;
-    if (sctx->depth > 0) {
-        sctx->stack[sctx->depth-1] = SD_RESOLVED_JSON_NONE;
-    } else {
-        sctx->depth = 0;
-    }
+    sctx->stack[sctx->depth] = SD_RESOLVED_JSON_NONE;
 
     return true;
 }
@@ -264,23 +264,37 @@ static int sd_resolved_read_varlink(void)
     json_parser_init(&handle, 0, &sd_resolved_json_callbacks, &ctx);
 
     char buffer[4096];
-    ssize_t len = 0;
     bool done = false;
-    while ((len = read(fd, buffer, sizeof(buffer))) > 0) {
-        if (buffer[len-1] == '\0') {
-            if (len > 0)
-                len--;
-            done = true;
+    bool read_error = false;
+    while (!done) {
+        ssize_t len = read(fd, buffer, sizeof(buffer));
+        if (len < 0) {
+            if (errno == EINTR)
+                continue;
+            PLUGIN_ERROR("Failed to read from '%s': %s", path, STRERRNO);
+            read_error = true;
+            break;
         }
-        json_status_t status = json_parser_parse(&handle, (unsigned char *)buffer, len);
-        if (status != JSON_STATUS_OK)
+        if (len == 0)
             break;
 
-        if (done)
-            break;
+        if (buffer[len - 1] == '\0') {
+            len--;
+            done = true;
+        }
+        if (len > 0) {
+            json_status_t status = json_parser_parse(&handle, (unsigned char *)buffer, (size_t)len);
+            if (status != JSON_STATUS_OK)
+                break;
+        }
     }
 
     close(fd);
+
+    if (read_error) {
+        json_parser_free(&handle);
+        return -1;
+    }
 
     json_status_t status = json_parser_complete(&handle);
     if (status != JSON_STATUS_OK) {

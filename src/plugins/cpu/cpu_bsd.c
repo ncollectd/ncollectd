@@ -74,6 +74,7 @@ static uint64_t (*cpuinfo)[CPUSTATES];
 static int numcpu;
 #ifdef HAVE_SYSCTL_KERN_CP_TIMES
 static int maxcpu;
+static unsigned long (*cpuinfo)[CPUSTATES];
 #endif
 
 #endif
@@ -95,6 +96,7 @@ int cpu_read(void)
     }
 
     memset(cpuinfo, 0, numcpu * sizeof(*cpuinfo));
+    bool have_per_cpu = true;
 #if defined(KERN_CP_TIME) && defined(KERNEL_NETBSD)
     for (size_t i = 0; i < numcpu; i++) {
         int mib[] = {CTL_KERN, KERN_CP_TIME, (int)i};
@@ -110,7 +112,7 @@ int cpu_read(void)
 #if defined(KERN_CPTIME2)
     if (numcpu > 1) {
         for (size_t i = 0; i < numcpu; i++) {
-            int mib[] = {CTL_KERN, KERN_CPTIME2, i};
+            int mib[] = {CTL_KERN, KERN_CPTIME2, (int)i};
 
             cpuinfo_size = sizeof(cpuinfo[0]);
 
@@ -124,7 +126,7 @@ int cpu_read(void)
 #endif
     {
         int mib[] = {CTL_KERN, KERN_CPTIME};
-        long cpuinfo_tmp[CPUSTATES];
+        unsigned long cpuinfo_tmp[CPUSTATES];
 
         cpuinfo_size = sizeof(cpuinfo_tmp);
 
@@ -137,6 +139,7 @@ int cpu_read(void)
         for (int i = 0; i < CPUSTATES; i++) {
             cpuinfo[0][i] = cpuinfo_tmp[i];
         }
+        have_per_cpu = (numcpu == 1);
     }
 #endif
     uint64_t cpu_all_user = 0;
@@ -146,43 +149,54 @@ int cpu_read(void)
     uint64_t cpu_all_interrupt = 0;
 #ifdef CP_SPIN
     uint64_t cpu_all_spin = 0;
-#endif 
+#endif
 
-    for (size_t i = 0; i < numcpu; i++) {
-        char buffer_cpu[ITOA_MAX];
-        itoa(i, buffer_cpu);
+    if (have_per_cpu) {
+        for (size_t i = 0; i < numcpu; i++) {
+            char buffer_cpu[ITOA_MAX];
+            itoa(i, buffer_cpu);
 
-        cpu_all_user += cpuinfo[i][CP_USER];
-        metric_family_append(&fams[FAM_CPU_USAGE],
-                             VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_USER]/tick_hz), NULL,
-                             &LABEL_PAIR_CONST("state", "user"),
-                             &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
-        cpu_all_nice += cpuinfo[i][CP_NICE];
-        metric_family_append(&fams[FAM_CPU_USAGE],
-                             VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_NICE]/tick_hz), NULL,
-                             &LABEL_PAIR_CONST("state", "nice"),
-                             &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
-        cpu_all_system += cpuinfo[i][CP_SYS];
-        metric_family_append(&fams[FAM_CPU_USAGE],
-                             VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_SYS]/tick_hz), NULL,
-                             &LABEL_PAIR_CONST("state", "system"),
-                             &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
-        cpu_all_idle += cpuinfo[i][CP_IDLE];
-        metric_family_append(&fams[FAM_CPU_USAGE],
-                             VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_IDLE]/tick_hz), NULL,
-                             &LABEL_PAIR_CONST("state", "idle"),
-                             &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
-        cpu_all_interrupt += cpuinfo[i][CP_INTR];
-        metric_family_append(&fams[FAM_CPU_USAGE],
-                             VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_INTR]/tick_hz), NULL,
-                             &LABEL_PAIR_CONST("state", "interrupt"),
-                             &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
-#ifdef CP_SPIN           
-        cpu_all_spin += cpuinfo[i][CP_SPIN];
-        metric_family_append(&fams[FAM_CPU_USAGE],
-                             VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_SPIN]/tick_hz), NULL,
-                             &LABEL_PAIR_CONST("state", "spin"),
-                             &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
+            cpu_all_user += cpuinfo[i][CP_USER];
+            metric_family_append(&fams[FAM_CPU_USAGE],
+                                 VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_USER]/tick_hz), NULL,
+                                 &LABEL_PAIR_CONST("state", "user"),
+                                 &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
+            cpu_all_nice += cpuinfo[i][CP_NICE];
+            metric_family_append(&fams[FAM_CPU_USAGE],
+                                 VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_NICE]/tick_hz), NULL,
+                                 &LABEL_PAIR_CONST("state", "nice"),
+                                 &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
+            cpu_all_system += cpuinfo[i][CP_SYS];
+            metric_family_append(&fams[FAM_CPU_USAGE],
+                                 VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_SYS]/tick_hz), NULL,
+                                 &LABEL_PAIR_CONST("state", "system"),
+                                 &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
+            cpu_all_idle += cpuinfo[i][CP_IDLE];
+            metric_family_append(&fams[FAM_CPU_USAGE],
+                                 VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_IDLE]/tick_hz), NULL,
+                                 &LABEL_PAIR_CONST("state", "idle"),
+                                 &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
+            cpu_all_interrupt += cpuinfo[i][CP_INTR];
+            metric_family_append(&fams[FAM_CPU_USAGE],
+                                 VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_INTR]/tick_hz), NULL,
+                                 &LABEL_PAIR_CONST("state", "interrupt"),
+                                 &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
+#ifdef CP_SPIN
+            cpu_all_spin += cpuinfo[i][CP_SPIN];
+            metric_family_append(&fams[FAM_CPU_USAGE],
+                                 VALUE_COUNTER_FLOAT64((double)cpuinfo[i][CP_SPIN]/tick_hz), NULL,
+                                 &LABEL_PAIR_CONST("state", "spin"),
+                                 &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
+#endif
+        }
+    } else {
+        cpu_all_user = cpuinfo[0][CP_USER];
+        cpu_all_nice = cpuinfo[0][CP_NICE];
+        cpu_all_system = cpuinfo[0][CP_SYS];
+        cpu_all_idle = cpuinfo[0][CP_IDLE];
+        cpu_all_interrupt = cpuinfo[0][CP_INTR];
+#ifdef CP_SPIN
+        cpu_all_spin = cpuinfo[0][CP_SPIN];
 #endif
     }
 
@@ -210,16 +224,25 @@ int cpu_read(void)
 #elif defined(HAVE_SYSCTLBYNAME) && defined(HAVE_SYSCTL_KERN_CP_TIMES)
 
     /* Only on BSD variant */
-    long cpuinfo[maxcpu][CPUSTATES];
-    size_t cpuinfo_size;
+    if ((numcpu < 1) || (maxcpu < 1) || (cpuinfo == NULL)) {
+        PLUGIN_ERROR("Invalid CPU count configuration.");
+        return -1;
+    }
 
-    memset(cpuinfo, 0, sizeof(cpuinfo));
+    size_t cpuinfo_size = (size_t)maxcpu * sizeof(*cpuinfo);
+    memset(cpuinfo, 0, cpuinfo_size);
 
-    cpuinfo_size = sizeof(cpuinfo);
-    if (sysctlbyname("kern.cp_times", &cpuinfo, &cpuinfo_size, NULL, 0) < 0) {
+    if (sysctlbyname("kern.cp_times", cpuinfo, &cpuinfo_size, NULL, 0) < 0) {
         PLUGIN_ERROR("sysctlbyname failed: %s.", STRERRNO);
         return -1;
     }
+
+    int ncpus = numcpu;
+    if (ncpus > maxcpu)
+        ncpus = maxcpu;
+    size_t avail_cpus = cpuinfo_size / sizeof(*cpuinfo);
+    if ((size_t)ncpus > avail_cpus)
+        ncpus = (int)avail_cpus;
 
     uint64_t cpu_all_user = 0;
     uint64_t cpu_all_nice = 0;
@@ -227,7 +250,7 @@ int cpu_read(void)
     uint64_t cpu_all_idle = 0;
     uint64_t cpu_all_interrupt = 0;
 
-    for (int i = 0; i < numcpu; i++) {
+    for (int i = 0; i < ncpus; i++) {
         char buffer_cpu[ITOA_MAX];
         itoa(i, buffer_cpu);
 
@@ -276,7 +299,7 @@ int cpu_read(void)
 
 #elif defined(HAVE_SYSCTLBYNAME)
     /* Only on BSD variant */
-    long cpuinfo[CPUSTATES];
+    unsigned long cpuinfo[CPUSTATES];
     size_t cpuinfo_size;
 
     cpuinfo_size = sizeof(cpuinfo);
@@ -384,11 +407,28 @@ int cpu_init(void)
         return -1;
     }
 
+    if (numcpu < 1) {
+        PLUGIN_ERROR("Could not determine number of installed CPUs using sysctlbyname(3).");
+        return -1;
+    }
+
 #ifdef HAVE_SYSCTL_KERN_CP_TIMES
     numcpu_size = sizeof(maxcpu);
 
     if (sysctlbyname("kern.smp.maxcpus", &maxcpu, &numcpu_size, NULL, 0) < 0) {
         PLUGIN_WARNING("sysctlbyname(kern.smp.maxcpus): %s", STRERRNO);
+        return -1;
+    }
+
+    if (maxcpu < 1) {
+        PLUGIN_ERROR("Invalid kern.smp.maxcpus value: %d.", maxcpu);
+        return -1;
+    }
+
+    free(cpuinfo);
+    cpuinfo = calloc((size_t)maxcpu, sizeof(*cpuinfo));
+    if (cpuinfo == NULL) {
+        PLUGIN_ERROR("calloc failed.");
         return -1;
     }
 #else
@@ -406,6 +446,11 @@ int cpu_shutdown(void)
     free(cpuinfo);
     cpuinfo = NULL;
     numcpu = 0;
+#elif defined(HAVE_SYSCTLBYNAME) && defined(HAVE_SYSCTL_KERN_CP_TIMES)
+    free(cpuinfo);
+    cpuinfo = NULL;
+    numcpu = 0;
+    maxcpu = 0;
 #endif
     return 0;
 }

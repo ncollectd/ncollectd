@@ -34,9 +34,10 @@ typedef struct {
     label_set_t labels;
     plugin_filter_t *filter;
     metric_parser_t *mp;
-    int status;
     pid_t pid;
     bool running;
+    bool shutting_down;
+    bool env_initialized;
     bool thread_started;
     pthread_t thread;
     pthread_mutex_t lock;
@@ -76,6 +77,10 @@ static void *exec_read_one(void *arg)
 
     pthread_mutex_lock(&pm->lock);
     pm->pid = pid;
+    if (pm->shutting_down) {
+        kill(pm->pid, SIGTERM);
+        PLUGIN_INFO("Sent SIGTERM to %d", (int)pm->pid);
+    }
     pthread_mutex_unlock(&pm->lock);
 
     struct pollfd fds[2] = {{0}};
@@ -203,6 +208,13 @@ static void *exec_read_one(void *arg)
                 break;
             } else if (len == 0) {
                 /* We've reached EOF */
+                if (pbuffer_err > buffer_err) {
+                    *pbuffer_err = '\0';
+                    if (*(pbuffer_err - 1) == '\r')
+                        *(pbuffer_err - 1) = '\0';
+                    PLUGIN_ERROR("exec_read_one: error = %s", buffer_err);
+                    pbuffer_err = buffer_err;
+                }
                 PLUGIN_DEBUG("Program '%s' has closed STDERR.", pm->exec.exec);
 
                 /* Clean up file descriptor */
@@ -253,8 +265,18 @@ static void *exec_read_one(void *arg)
     /* Parse the last line if it does not end with a newline. */
     if (!discard && (pbuffer > buffer)) {
         *pbuffer = '\0';
+        if (*(pbuffer - 1) == '\r')
+            *(pbuffer - 1) = '\0';
         if (metric_parse_line(pm->mp, buffer) < 0)
             PLUGIN_WARNING("Cannot parse line: '%s'.", buffer);
+    }
+
+    if (pbuffer_err > buffer_err) {
+        *pbuffer_err = '\0';
+        if (*(pbuffer_err - 1) == '\r')
+            *(pbuffer_err - 1) = '\0';
+        PLUGIN_ERROR("exec_read_one: error = %s", buffer_err);
+        pbuffer_err = buffer_err;
     }
 
     metric_parser_dispatch(pm->mp, plugin_dispatch_metric_family_filtered, pm->filter, 0);
@@ -296,9 +318,21 @@ static int exec_read(user_data_t *user_data)
 
     pthread_mutex_lock(&pm->lock);
 
-    if (pm->running) {
+    if (pm->running || pm->shutting_down) {
         pthread_mutex_unlock(&pm->lock);
         return 0;
+    }
+
+    if (!pm->env_initialized) {
+        if (pm->interval.interval == 0)
+            pm->interval.interval = plugin_get_interval();
+        char interval[DTOA_MAX];
+        dtoa(CDTIME_T_TO_DOUBLE(pm->interval.interval), interval, DTOA_MAX);
+        if (cexec_append_env(&pm->exec, "NCOLLECTD_INTERVAL", interval) != 0) {
+            pthread_mutex_unlock(&pm->lock);
+            return -1;
+        }
+        pm->env_initialized = true;
     }
 
     /* Join the previous thread, it has already finished. */
@@ -332,6 +366,7 @@ static void exec_free(void *arg)
         return;
 
     pthread_mutex_lock(&pm->lock);
+    pm->shutting_down = true;
     if (pm->pid > 0) {
         kill(pm->pid, SIGTERM);
         PLUGIN_INFO("Sent SIGTERM to %d", (int)pm->pid);
@@ -363,7 +398,8 @@ static void exec_free(void *arg)
 static int exec_config_exec(config_item_t *ci)
 {
     if ((ci->values_num != 1) || (ci->values[0].type != CONFIG_TYPE_STRING)) {
-        PLUGIN_WARNING("The 'exec' block needs exactly one string argument.");
+        PLUGIN_ERROR("The 'instance' block in %s:%d needs exactly one string argument.",
+                     cf_get_file(ci), cf_get_lineno(ci));
         return -1;
     }
 
@@ -372,12 +408,11 @@ static int exec_config_exec(config_item_t *ci)
         PLUGIN_ERROR("calloc failed.");
         return -1;
     }
-    pm->interval.interval = plugin_get_interval();
     pthread_mutex_init(&pm->lock, NULL);
 
     int status = cf_util_get_string(ci, &pm->instance);
     if (status != 0) {
-        PLUGIN_ERROR("Invalid exec name.");
+        PLUGIN_ERROR("Invalid instance name.");
         exec_free(pm);
         return -1;
     }
@@ -386,6 +421,14 @@ static int exec_config_exec(config_item_t *ci)
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("cmd", child->key) == 0) {
+            free(pm->exec.exec);
+            pm->exec.exec = NULL;
+            if (pm->exec.argv != NULL) {
+                for (size_t j = 0; pm->exec.argv[j] != NULL; j++)
+                    free(pm->exec.argv[j]);
+                free(pm->exec.argv);
+                pm->exec.argv = NULL;
+            }
             status = cf_util_exec_cmd(child, &pm->exec);
         } else if (strcasecmp("user", child->key) == 0) {
             status = cf_util_get_string(child, &pm->exec.user);
@@ -429,9 +472,15 @@ static int exec_config_exec(config_item_t *ci)
         return -1;
     }
 
-    char interval[DTOA_MAX];
-    dtoa(CDTIME_T_TO_DOUBLE(pm->interval.interval), interval, DTOA_MAX);
-    cexec_append_env(&pm->exec, "NCOLLECTD_INTERVAL", interval);
+    if (pm->interval.interval != 0) {
+        char interval[DTOA_MAX];
+        dtoa(CDTIME_T_TO_DOUBLE(pm->interval.interval), interval, DTOA_MAX);
+        if (cexec_append_env(&pm->exec, "NCOLLECTD_INTERVAL", interval) != 0) {
+            exec_free(pm);
+            return -1;
+        }
+        pm->env_initialized = true;
+    }
 
     return plugin_register_complex_read("exec", pm->instance, exec_read, &pm->interval,
                                         &(user_data_t){.data = pm, .free_func = exec_free});

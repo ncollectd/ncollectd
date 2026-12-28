@@ -8,12 +8,15 @@
 
 #include <libpq-fe.h>
 
-static void normalize (char *unit, double *value, char **suffix)
+static void normalize (const char *unit, double *value, char **suffix)
 {
-    switch (unit[0]){
+    double mul = 1.0;
+    double div = 1.0;
+
+    switch (unit[0]) {
     case 'u':
         if ((unit[1] == 's') && (unit[2] == '\0')) {
-            *value /= 1000000;
+            div = 1000000.0;
             *suffix = "_seconds";
         }
         break;
@@ -23,22 +26,22 @@ static void normalize (char *unit, double *value, char **suffix)
         break;
     case 'm':
         if ((unit[1] == 's') && (unit[2] == '\0')) {
-            *value /= 1000;
+            div = 1000.0;
             *suffix = "_seconds";
         } else if ((unit[1] == 'i') && (unit[2] == 'n') && (unit[3] == '\0')) {
-            *value *= 60;
+            mul = 60.0;
             *suffix = "_seconds";
         }
         break;
     case 'h':
         if (unit[1] == '\0') {
-            *value *= 3600;
+            mul = 3600.0;
             *suffix = "_seconds";
         }
         break;
     case 'd':
         if (unit[1] == '\0') {
-            *value *= 86400;
+            mul = 86400.0;
             *suffix = "_seconds";
         }
         break;
@@ -48,76 +51,84 @@ static void normalize (char *unit, double *value, char **suffix)
         break;
     case 'k':
         if ((unit[1] == 'B') && (unit[2] == '\0')) {
-            *value *= 1024;
+            mul = 1024.0;
             *suffix = "_bytes";
         }
         break;
     case 'M':
         if ((unit[1] == 'B') && (unit[2] == '\0')) {
-            *value *= 1048576;
+            mul = 1048576.0;
             *suffix = "_bytes";
         }
         break;
     case 'G':
         if ((unit[1] == 'B') && (unit[2] == '\0')) {
-            *value *= 1073741824;
+            mul = 1073741824.0;
             *suffix = "_bytes";
         }
         break;
     case 'T':
         if ((unit[1] == 'B') && (unit[2] == '\0')) {
-            *value *= 1099511627776L;
+            mul = 1099511627776.0;
             *suffix = "_bytes";
         }
         break;
     case '1':
         if ((unit[1] == 'k') && (unit[2] == 'B') && (unit[3] == '\0')) {
-            *value *= 1024;
+            mul = 1024.0;
             *suffix = "_bytes";
         } else if ((unit[1] == '6') && (unit[2] == 'k') && (unit[3] == 'B') && (unit[4] == '\0')) {
-            *value *= 16384;
+            mul = 16384.0;
             *suffix = "_bytes";
         } else if ((unit[1] == '6') && (unit[2] == 'M') && (unit[3] == 'B') && (unit[4] == '\0')) {
-            *value *= 16777216;
+            mul = 16777216.0;
             *suffix = "_bytes";
         }
         break;
     case '2':
         if ((unit[1] == 'k') && (unit[2] == 'B') && (unit[3] == '\0')) {
-            *value *= 2048;
+            mul = 2048.0;
             *suffix = "_bytes";
         }
         break;
     case '3':
         if ((unit[1] == '2') && (unit[2] == 'k') && (unit[3] == 'B') && (unit[4] == '\0')) {
-            *value *= 32768;
+            mul = 32768.0;
             *suffix = "_bytes";
         } else if ((unit[1] == '2') && (unit[2] == 'M') && (unit[3] == 'B') && (unit[4] == '\0')) {
-            *value *= 33554432;
+            mul = 33554432.0;
             *suffix = "_bytes";
         }
         break;
     case '4':
         if ((unit[1] == 'k') && (unit[2] == 'B') && (unit[3] == '\0')) {
-            *value *= 4096;
+            mul = 4096.0;
             *suffix = "_bytes";
         }
         break;
     case '6':
         if ((unit[1] == '4') && (unit[2] == 'k') && (unit[3] == 'B') && (unit[4] == '\0')) {
-            *value *= 65536;
+            mul = 65536.0;
             *suffix = "_bytes";
         } else if ((unit[1] == '4') && (unit[2] == 'M') && (unit[3] == 'B') && (unit[4] == '\0')) {
-            *value *= 67108864;
+            mul = 67108864.0;
             *suffix = "_bytes";
         }
         break;
     case '8':
         if ((unit[1] == 'k') && (unit[2] == 'B') && (unit[3] == '\0')) {
-            *value *= 8192;
+            mul = 8192.0;
             *suffix = "_bytes";
         }
         break;
+    }
+
+    /* PostgreSQL uses -1 as a sentinel for disabled/unset parameters; do not scale it. */
+    if (*value != -1.0) {
+        if (div != 1.0)
+            *value /= div;
+        else if (mul != 1.0)
+            *value *= mul;
     }
 }
 
@@ -204,6 +215,8 @@ int pg_settings(PGconn *conn, int version, plugin_filter_t *filter, label_set_t 
         while (*c != '\0') {
             if ((*c == '.') || (*c == '-'))
                 *c = '_';
+            else
+                *c = (char)tolower((unsigned char)*c);
             c++;
         }
 

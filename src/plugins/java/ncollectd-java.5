@@ -43,7 +43,7 @@ Execute \f(CWjava --help\fP for details.
 .Pp
 Please note that \fBall\fP these options must appear \fBbefore\fP (i. e. above)
 any other options! When another option is found, the JVM will be started and
-later options will have to be ignored!.
+later options will have to be ignored!
 .Pp
 The JVM is always started with \fB-Xrs\fP: the signals SIGINT, SIGTERM,
 SIGHUP and SIGQUIT are handled by ncollectd and not by the JVM.
@@ -54,13 +54,13 @@ methods with the server.
 .Pp
 When the first such option is found, the virtual machine (JVM) is created.
 This means that all \fBjvm-arg\fP options must appear before (i. e. above) all
-\fBload-plugin\fP options!.
+\fBload-plugin\fP options!
 .It \fBplugin\fP "\fIname\fP"
 The entire block is passed to the Java plugin as an
 \f(CWorg.ncollectd.api.ConfigItem\fP object.
 .Pp
 For this to work, the plugin has to register a configuration callback first,
-see.
+see \fB"registerConfig"\fP below.
 This means, that the \fBplugin\fP block must appear after the appropriate
 \fBload-plugin\fP block.
 Also note, that \fIname\fP depends on the (Java) plugin registering the
@@ -117,7 +117,7 @@ Corresponds to \f(CWhistogram_t\fP,
 defined in \f(CWsrc/libmetric/histogram.h\fP.
 .It \fBorg.ncollectd.api.MetricSummary\fP
 Corresponds to \f(CWsummary_t\fP,
-defined in \f(CWsrc/libmetric/histogram.h\fP.
+defined in \f(CWsrc/libmetric/summary.h\fP.
 .El
 .Pp
 In the remainder of this document, we'll use the short form of these names, for
@@ -232,7 +232,7 @@ Sends a log message with severity \fBDEBUG\fP to the daemon.
 .Sh REGISTERING CALLBACKS
 When starting up, ncollectd creates an object of each configured class.
 The constructor of this class should then register "callbacks" with the daemon,
-using the appropriate static functions in \fBncollectd\fP,
+using the appropriate static functions in \fBNCollectd\fP,
 see \fBEXPORTED API FUNCTIONS\fP above.
 To register a callback, the object being passed to one of the register
 functions must implement an appropriate interface, which are all in the
@@ -254,7 +254,7 @@ This method is passed a \fBConfigItem\fP object, if both, method and
 configuration, are available.
 \fBConfigItem\fP is the root of a tree representing the configuration
 for this plugin.
-The root itself is the representation of the \fBPlugin\fP block,
+The root itself is the representation of the \fBplugin\fP block,
 so in next to all cases the children of the root are the first
 interesting objects.
 .Pp
@@ -270,7 +270,7 @@ Signature: \fIint\fP \fBinit\fP ()
 .Pp
 This method is called after the configuration has been handled.
 It is supposed to set up the plugin. e. g. start threads, open connections,
-or check if can do anything useful at all.
+or check if it can do anything useful at all.
 .Pp
 To signal success, this method has to return zero.
 Anything else will be considered an error condition and the plugin will be
@@ -285,7 +285,7 @@ Signature: \fIint\fP \fBread\fP ()
 This method is called periodically and is supposed to gather statistics in
 whatever fashion.
 These statistics are represented as a \fBMetricFamily\fP object and sent to
-the daemon using \fBddispatchMetricFamily\fP.
+the daemon using \fBdispatchMetricFamily\fP.
 .Pp
 To signal success, this method has to return zero.
 Anything else will be considered an error condition and cause an appropriate
@@ -511,9 +511,9 @@ If the given object name is not unique and multiple MBeans are returned,
 the values of those properties usually differ.
 .It \fBmetric-prefix\fP "\fIprefix\fP"
 .It \fBmetric\fP \fIname\fP
-The \fBmetric\fP blocks map one or more attributes of an \fImben\fP
-to a value list in \fIncollectd\fP.
-There must be at least one Value block within each \fIMBean\fP block.
+The \fBmetric\fP blocks map one or more attributes of an \fIMBean\fP
+to a metric in \fIncollectd\fP.
+There must be at least one \fBmetric\fP block within each \fIMBean\fP block.
 .Bl -tag -width Ds
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 .It \fBlabel-from\fP \fIkey\fP \fIproperty\fP

@@ -53,7 +53,7 @@ metric_family_t fams[FAM_VARNISH_MAX] = {
     },
     [FAM_VARNISH_UPTIME_SECONDS] = {
         .name = "varnish_uptime_seconds",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "How long the child process has been running.",
     },
     [FAM_VARNISH_SESSION] = {
@@ -1418,7 +1418,7 @@ metric_family_t fams[FAM_VARNISH_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total client response body bytes for pipes.",
     },
-    [FAM_VARNISH_ACCG_CLIENT_REPONSE] = {
+    [FAM_VARNISH_ACCG_CLIENT_RESPONSE] = {
         .name = "varnish_accg_client_response",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total client response by http response code.",

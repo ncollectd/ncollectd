@@ -8,11 +8,14 @@
 #include "libutils/common.h"
 #include "libutils/avltree.h"
 
+#include <math.h>
+#include <stdatomic.h>
+
 #include <cadef.h>
 
 typedef union {
     double float64;
-    uint64_t int64;
+    int64_t int64;
 } epics_value_t;
 
 typedef struct {
@@ -57,7 +60,7 @@ static label_set_t g_labels;
 static c_avl_tree_t *pv_tree;
 static pthread_mutex_t pv_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t thread_id;
-static volatile bool thread_loop;
+static atomic_bool thread_loop;
 static bool thread_failed;
 static bool thread_started;
 
@@ -279,6 +282,7 @@ static void connection_handler(struct connection_handler_args args)
     epics_pv_t *pv = (epics_pv_t *)ca_puser(args.chid);
 
     pthread_mutex_lock(&pv_lock);
+    pv->id = args.chid;
 
     switch (args.op) {
     case CA_OP_CONN_UP:
@@ -307,17 +311,22 @@ static void connection_handler(struct connection_handler_args args)
                              dbf_type_to_text(ch_type), pv->name);
                 pthread_mutex_unlock(&pv_lock);
                 return;
-                break;
             }
 
             long int count = ca_element_count(pv->id);
+            if (count <= 0) {
+                PLUGIN_ERROR("Invalid element count %ld for channel '%s'.",
+                             count, pv->name);
+                pthread_mutex_unlock(&pv_lock);
+                return;
+            }
 
             /* A previous connection may have failed to create the subscription. */
             free(pv->vl.ptr);
             pv->vl.num = 0;
-            pv->vl.ptr = calloc(count, sizeof(*pv->vl.ptr));
+            pv->vl.ptr = calloc((size_t)count, sizeof(*pv->vl.ptr));
             if (pv->vl.ptr == NULL) {
-                PLUGIN_ERROR("Cannot allocate memory for %ld values or channel '%s'",
+                PLUGIN_ERROR("Cannot allocate memory for %ld values for channel '%s'",
                              count, pv->name);
             } else {
                 pv->vl.num = count;
@@ -327,12 +336,16 @@ static void connection_handler(struct connection_handler_args args)
                     }
                 }
 
+                evid eid = 0;
+                pthread_mutex_unlock(&pv_lock);
                 int ret = ca_create_subscription(pv->ch_type, pv->vl.num, pv->id,
-                                         DBE_VALUE | DBE_ALARM, event_handler, pv, &pv->eid);
+                                         DBE_VALUE | DBE_ALARM, event_handler, pv, &eid);
+                pthread_mutex_lock(&pv_lock);
                 if (ret != ECA_NORMAL) {
                     PLUGIN_ERROR("CA error %s occurred while trying to create "
                                  "subscription for channel '%s'", ca_message(ret), pv->name);
                 } else {
+                    pv->eid = eid;
                     pv->is_active = true;
                 }
             }
@@ -340,12 +353,16 @@ static void connection_handler(struct connection_handler_args args)
         case EPICS_PV_LABEL: {
             pv->ch_type = DBR_STRING;
 
+            evid eid = 0;
+            pthread_mutex_unlock(&pv_lock);
             int ret = ca_create_subscription(pv->ch_type, 1, pv->id, DBE_VALUE,
-                                             event_handler, pv, &pv->eid);
+                                             event_handler, pv, &eid);
+            pthread_mutex_lock(&pv_lock);
             if (ret != ECA_NORMAL) {
                 PLUGIN_ERROR("CA error %s occurred while trying to create "
                              "subscription for channel '%s'", ca_message(ret), pv->name);
             } else {
+                pv->eid = eid;
                 pv->is_active = true;
             }
         }   break;
@@ -380,7 +397,10 @@ static void *epics_thread(__attribute__ ((__unused__)) void *args)
     char *name = NULL;
     epics_pv_t *pv = NULL;
     while (c_avl_iterator_next(iter, (void *)&name, (void *)&pv) == 0) {
-        ret = ca_create_channel(pv->name, &connection_handler, pv, 0, &pv->id);
+        chid id = NULL;
+        pthread_mutex_unlock(&pv_lock);
+        ret = ca_create_channel(pv->name, &connection_handler, pv, 0, &id);
+        pthread_mutex_lock(&pv_lock);
         if (ret != ECA_NORMAL) {
             PLUGIN_ERROR("CA error %s occurred while trying to create channel \"%s\"",
                          ca_message(ret), pv->name);
@@ -390,13 +410,14 @@ static void *epics_thread(__attribute__ ((__unused__)) void *args)
             pthread_mutex_unlock(&pv_lock);
             goto error;
         }
+        pv->id = id;
     }
     c_avl_iterator_destroy(iter);
 
     pthread_mutex_unlock(&pv_lock);
 
     const double timeout = 2.0;
-    while (thread_loop != 0) {
+    while (atomic_load(&thread_loop)) {
         ca_pend_event(timeout);
     }
 
@@ -406,14 +427,19 @@ error:
 
     iter = c_avl_get_iterator(pv_tree);
     while (c_avl_iterator_next(iter, (void *)&name, (void *)&pv) == 0) {
-        if (pv->eid) {
-            ca_clear_subscription(pv->eid);
-            pv->eid = 0;
-        }
-        if (pv->id != NULL) {
-            ca_clear_channel(pv->id);
-            pv->id = NULL;
-        }
+        evid eid = pv->eid;
+        pv->eid = 0;
+        chid id = pv->id;
+        pv->id = NULL;
+        pv->is_active = false;
+        pthread_mutex_unlock(&pv_lock);
+
+        if (eid)
+            ca_clear_subscription(eid);
+        if (id != NULL)
+            ca_clear_channel(id);
+
+        pthread_mutex_lock(&pv_lock);
     }
 
     c_avl_iterator_destroy(iter);
@@ -474,9 +500,19 @@ static int epics_dispatch_metric(epics_metric_t *em)
 
     if (em->type == METRIC_TYPE_COUNTER) {
         if (pv_value->ch_type == DBR_LONG) {
-            value = VALUE_COUNTER(pv_value->vl.ptr[em->value_idx].int64);
+            int64_t val = pv_value->vl.ptr[em->value_idx].int64;
+            if (val < 0) {
+                label_set_reset(&labels);
+                return -1;
+            }
+            value = VALUE_COUNTER((uint64_t)val);
         } else if (pv_value->ch_type == DBR_DOUBLE) {
-            value = VALUE_COUNTER_FLOAT64(pv_value->vl.ptr[em->value_idx].float64);
+            double val = pv_value->vl.ptr[em->value_idx].float64;
+            if (!isfinite(val) || (val < 0.0)) {
+                label_set_reset(&labels);
+                return -1;
+            }
+            value = VALUE_COUNTER_FLOAT64(val);
         } else {
             label_set_reset(&labels);
             return -1;
@@ -573,7 +609,7 @@ static int epics_config_value_from(config_item_t *ci, char **ret_str, long int *
     if (ci->values_num == 2)
         idx = ci->values[1].value.number;
 
-    if ((idx < 0) || (idx > INT_MAX)) {
+    if (!isfinite(idx) || (idx < 0) || (idx > INT_MAX)) {
         PLUGIN_ERROR("The index of the '%s' option in %s:%d must be between 0 and %d.",
                      ci->key, cf_get_file(ci), cf_get_lineno(ci), INT_MAX);
         return -1;
@@ -711,11 +747,11 @@ static int epics_config(config_item_t *ci)
 
 static int epics_init(void)
 {
-    if (thread_loop == 0) {
-        thread_loop = 1;
+    if (!atomic_load(&thread_loop)) {
+        atomic_store(&thread_loop, true);
         int status = plugin_thread_create(&thread_id, epics_thread, (void *)0, "epics");
         if (status != 0) {
-            thread_loop = 0;
+            atomic_store(&thread_loop, false);
             PLUGIN_ERROR("Starting thread failed: %d", status);
             return -1;
         }
@@ -727,11 +763,12 @@ static int epics_init(void)
 
 static int epics_shutdown(void)
 {
-    thread_loop = 0;
+    atomic_store(&thread_loop, false);
     if (thread_started) {
         pthread_join(thread_id, NULL);
         thread_started = false;
     }
+    thread_failed = false;
 
     epics_pv_tree_free(pv_tree);
     pv_tree = NULL;

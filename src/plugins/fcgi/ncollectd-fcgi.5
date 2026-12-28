@@ -13,7 +13,7 @@
         \fBhost\fP \fIhostname\fP
         \fBport\fP \fIport-number\fP
         \fBsocket-path\fP \fIpath-to-socket\fP
-        \fBmetric-prefix\fP \fImetric\fP
+        \fBmetric-prefix\fP \fIprefix\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBmeasure-response-time\fP \fItrue|false\fP
         \fBmeasure-response-code\fP \fItrue|false\fP
@@ -31,23 +31,26 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBfcgi\fP plugin can connect to a fcgi application to use the match
+The \fBfcgi\fP plugin can connect to a FastCGI application to use the match
 infrastructure to obtain metrics from data.
 In the \fBplugin\fP block, there may be one or more \fBinstance\fP blocks,
-each defining a fcgi application and one or more "matches" to be performed
+each defining a FastCGI application and one or more "matches" to be performed
 on the returned data.
 The string argument to the \fBinstance\fP block is used as instance label.
 .Pp
 The following options are valid within \fBinstance\fP blocks:
 .Bl -tag -width Ds
 .It \fBhost\fP \fIhostname\fP
+Hostname or IP address of the FastCGI server.
 .It \fBport\fP \fIport-number\fP
+TCP port number of the FastCGI server.
 .It \fBsocket-path\fP \fIpath-to-socket\fP
-.It \fBmetric-prefix\fP \fImetric\fP
-Prepends \fIprefix\fP to the metrics name in the \fBmatch\fP block.
+Path to the UNIX domain socket of the FastCGI server.
+.It \fBmetric-prefix\fP \fIprefix\fP
+Prepends \fIprefix\fP to the metric names.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBinstance\fP block.
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBmeasure-response-time\fP \fItrue|false\fP
 Measure response time for the request.
 If this setting is enabled, \fBmatch\fP blocks (see below) are optional.
@@ -59,6 +62,7 @@ Disabled by default.
 .It \fBparam\fP \fIkey\fP \fIvalue\fP
 Sets a parameter that will be passed to the FastCGI server.
 .It \fBdata\fP \fIdata\fP
+Data sent via \f(CWFCGI_STDIN\fP to the FastCGI server.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected from this
 instance.
@@ -68,8 +72,10 @@ What is not set is inherited, see the description of \fBinterval\fP in
 .It \fBtimeout\fP \fIseconds\fP
 The \fBtimeout\fP option sets the overall timeout for FCGI requests,
 in seconds.
-By default, the configured \fBinterval\fP is used to set the timeout.
+By default, half the configured \fBinterval\fP is used to set the timeout.
 .It \fBmatch\fP \fItype\fP
+One or more \fBmatch\fP blocks that define how to match information in the data
+returned by the FastCGI server.
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in

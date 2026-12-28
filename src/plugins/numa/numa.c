@@ -67,8 +67,13 @@ static int numa_read_node(int dir_fd, __attribute__((unused)) const char *path,
 
     const char *node = entry + strlen("node");
 
-    if (!isdigit(*node))
+    if (*node == '\0')
         return 0;
+
+    for (const char *p = node; *p != '\0'; p++) {
+        if (!isdigit((unsigned char)*p))
+            return 0;
+    }
 
     char path_numastat[PATH_MAX];
     ssnprintf(path_numastat, sizeof(path_numastat), "%s/numastat", entry);
@@ -142,6 +147,7 @@ static int numa_init(void)
 static int numa_shutdown(void)
 {
     free(path_sys_node);
+    path_sys_node = NULL;
 
     return 0;
 }

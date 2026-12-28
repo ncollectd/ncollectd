@@ -56,7 +56,6 @@ typedef enum {
     PERF_METRIC_GAUGE,
     PERF_METRIC_LONGRUNAVG,
     PERF_METRIC_HISTOGRAM,
-    PERF_METRIC_XXX // FIXME
 } perf_metric_t;
 
 typedef enum {
@@ -140,7 +139,7 @@ typedef struct {
 
 extern const char valid_metric_chars[256];
 
-static char *metric_pair(char *prefix, char *suffix)
+static char *metric_pair(const char *prefix, const char *suffix)
 {
     size_t len_prefix = strlen(prefix);
     size_t len_suffix = strlen(suffix);
@@ -151,28 +150,80 @@ static char *metric_pair(char *prefix, char *suffix)
         return NULL;
     }
 
-    if (valid_metric_chars[(unsigned char)prefix[0]] != 1)
-        metric[0] = '_';
-    else
-        metric[0] = prefix[0];
-
-    for (size_t i=1; i < len_prefix; i++) {
-        if (valid_metric_chars[(unsigned char)prefix[i]] == 0)
-            metric[i] = '_';
+    if (len_prefix > 0) {
+        unsigned char c0 = (unsigned char)tolower((unsigned char)prefix[0]);
+        if (valid_metric_chars[c0] != 1)
+            metric[0] = '_';
         else
-            metric[i] = prefix[i];
+            metric[0] = (char)c0;
+
+        for (size_t i = 1; i < len_prefix; i++) {
+            unsigned char c = (unsigned char)tolower((unsigned char)prefix[i]);
+            if (valid_metric_chars[c] == 0)
+                metric[i] = '_';
+            else
+                metric[i] = (char)c;
+        }
     }
 
     metric[len_prefix] = '_';
 
-    for (size_t i=0; i < len_suffix; i++) {
-        if (valid_metric_chars[(unsigned char)suffix[i]] == 0)
+    for (size_t i = 0; i < len_suffix; i++) {
+        unsigned char c = (unsigned char)tolower((unsigned char)suffix[i]);
+        if (valid_metric_chars[c] == 0)
             metric[i + len_prefix + 1] = '_';
         else
-            metric[i + len_prefix + 1] = suffix[i];
+            metric[i + len_prefix + 1] = (char)c;
     }
 
     metric[len_prefix + len_suffix + 1] = '\0';
+
+    return metric;
+}
+
+static char *ceph_metric_name(const char *subsystem, const char *counter, bool is_counter)
+{
+    const char *ns = "ceph_";
+    size_t len_ns = strlen(ns);
+    size_t len_sub = strlen(subsystem);
+    size_t len_cnt = strlen(counter);
+
+    char *metric = malloc(len_ns + len_sub + 1 + len_cnt + 1);
+    if (metric == NULL) {
+        PLUGIN_ERROR("malloc failed.");
+        return NULL;
+    }
+
+    memcpy(metric, ns, len_ns);
+
+    for (size_t i = 0; i < len_sub; i++) {
+        unsigned char c = (unsigned char)tolower((unsigned char)subsystem[i]);
+        if (valid_metric_chars[c] == 0)
+            metric[len_ns + i] = '_';
+        else
+            metric[len_ns + i] = (char)c;
+    }
+
+    metric[len_ns + len_sub] = '_';
+
+    for (size_t i = 0; i < len_cnt; i++) {
+        unsigned char c = (unsigned char)tolower((unsigned char)counter[i]);
+        if (valid_metric_chars[c] == 0)
+            metric[len_ns + len_sub + 1 + i] = '_';
+        else
+            metric[len_ns + len_sub + 1 + i] = (char)c;
+    }
+
+    size_t total_len = len_ns + len_sub + 1 + len_cnt;
+    metric[total_len] = '\0';
+
+    if (is_counter) {
+        const size_t suffix_len = strlen("_total");
+        if ((total_len > len_ns + suffix_len) &&
+            (strcmp(metric + total_len - suffix_len, "_total") == 0)) {
+            metric[total_len - suffix_len] = '\0';
+        }
+    }
 
     return metric;
 }
@@ -251,16 +302,23 @@ static bool ceph_schema_cb_number(void *ctx, const char *number_val, size_t numb
         } else {
             state->perf_value->perf_metric = PERF_METRIC_GAUGE;
         }
-        state->perf_value->metric = metric_pair(state->perf_key->name, state->perf_value->name);
+        state->perf_value->metric =
+            ceph_metric_name(state->perf_key->name, state->perf_value->name,
+                             state->perf_value->perf_metric == PERF_METRIC_COUNTER);
+        if (state->perf_value->metric == NULL)
+            return false;
 
-        if ((state->perf_value->metric != NULL) &&
-            (state->perf_value->perf_metric == PERF_METRIC_LONGRUNAVG)) {
+        if (state->perf_value->perf_metric == PERF_METRIC_LONGRUNAVG) {
             state->perf_value->metric_longrun[PERF_LONGRUN_AVGCOUNT] =
                 metric_pair(state->perf_value->metric, "avgcount");
             state->perf_value->metric_longrun[PERF_LONGRUN_SUM] =
                 metric_pair(state->perf_value->metric, "sum");
             state->perf_value->metric_longrun[PERF_LONGRUN_AVGTIME] =
                 metric_pair(state->perf_value->metric,  "avgtime");
+            if ((state->perf_value->metric_longrun[PERF_LONGRUN_AVGCOUNT] == NULL) ||
+                (state->perf_value->metric_longrun[PERF_LONGRUN_SUM] == NULL) ||
+                (state->perf_value->metric_longrun[PERF_LONGRUN_AVGTIME] == NULL))
+                return false;
         }
 
 #if 0
@@ -502,7 +560,7 @@ static bool ceph_data_cb_number(void *ctx, const char *number_val, size_t number
 
     switch(state->depth) {
     case 2:
-        if (state->perf_value != NULL) {
+        if ((state->perf_value != NULL) && (state->perf_value->metric != NULL)) {
             if (state->perf_value->perf_metric == PERF_METRIC_GAUGE) {
                 metric_family_t fam = {
                     .name = state->perf_value->metric,
@@ -526,36 +584,44 @@ static bool ceph_data_cb_number(void *ctx, const char *number_val, size_t number
         }
         break;
     case 3:
-        if (state->perf_value != NULL) {
+        if ((state->perf_value != NULL) &&
+            (state->perf_value->perf_metric == PERF_METRIC_LONGRUNAVG)) {
             switch (state->perf_longrun) {
-            case PERF_LONGRUN_SUM: {
-                metric_family_t fam = {
-                    .name = state->perf_value->metric_longrun[PERF_LONGRUN_SUM],
-                    .type = METRIC_TYPE_COUNTER,
-                    .help = state->perf_value->description,
-                };
-                metric_family_append(&fam, VALUE_COUNTER_FLOAT64(atof(num)), state->labels, NULL);
-                plugin_dispatch_metric_family_filtered(&fam, state->filter, state->time);
-            }   break;
-            case PERF_LONGRUN_AVGTIME: {
-                metric_family_t fam = {
-                    .name = state->perf_value->metric_longrun[PERF_LONGRUN_AVGTIME],
-                    .type = METRIC_TYPE_GAUGE,
-                    .help = state->perf_value->description,
-                };
-                metric_family_append(&fam, VALUE_GAUGE(atof(num)), state->labels, NULL);
-                plugin_dispatch_metric_family_filtered(&fam, state->filter, state->time);
-            }   break;
-            case PERF_LONGRUN_AVGCOUNT: {
-                metric_family_t fam = {
-                    .name = state->perf_value->metric_longrun[PERF_LONGRUN_AVGCOUNT],
-                    .type = METRIC_TYPE_COUNTER,
-                    .help = state->perf_value->description,
-                };
-                metric_family_append(&fam, VALUE_COUNTER(strtoull(num, NULL, 10)),
-                                     state->labels, NULL);
-                plugin_dispatch_metric_family_filtered(&fam, state->filter, state->time);
-            }   break;
+            case PERF_LONGRUN_SUM:
+                if (state->perf_value->metric_longrun[PERF_LONGRUN_SUM] != NULL) {
+                    metric_family_t fam = {
+                        .name = state->perf_value->metric_longrun[PERF_LONGRUN_SUM],
+                        .type = METRIC_TYPE_COUNTER,
+                        .help = state->perf_value->description,
+                    };
+                    metric_family_append(&fam, VALUE_COUNTER_FLOAT64(atof(num)),
+                                         state->labels, NULL);
+                    plugin_dispatch_metric_family_filtered(&fam, state->filter, state->time);
+                }
+                break;
+            case PERF_LONGRUN_AVGTIME:
+                if (state->perf_value->metric_longrun[PERF_LONGRUN_AVGTIME] != NULL) {
+                    metric_family_t fam = {
+                        .name = state->perf_value->metric_longrun[PERF_LONGRUN_AVGTIME],
+                        .type = METRIC_TYPE_GAUGE,
+                        .help = state->perf_value->description,
+                    };
+                    metric_family_append(&fam, VALUE_GAUGE(atof(num)), state->labels, NULL);
+                    plugin_dispatch_metric_family_filtered(&fam, state->filter, state->time);
+                }
+                break;
+            case PERF_LONGRUN_AVGCOUNT:
+                if (state->perf_value->metric_longrun[PERF_LONGRUN_AVGCOUNT] != NULL) {
+                    metric_family_t fam = {
+                        .name = state->perf_value->metric_longrun[PERF_LONGRUN_AVGCOUNT],
+                        .type = METRIC_TYPE_COUNTER,
+                        .help = state->perf_value->description,
+                    };
+                    metric_family_append(&fam, VALUE_COUNTER(strtoull(num, NULL, 10)),
+                                         state->labels, NULL);
+                    plugin_dispatch_metric_family_filtered(&fam, state->filter, state->time);
+                }
+                break;
             default:
                 break;
             }
@@ -646,6 +712,8 @@ static bool ceph_data_cb_map_key(void *ctx, const char *key, size_t string_len)
         int status = c_avl_get(state->tree, name, (void *)&perf_key);
         if (status == 0)
             state->perf_key = perf_key;
+        else
+            state->perf_key = NULL;
     }   break;
     case 2:
         if (state->perf_key != NULL) {
@@ -746,6 +814,12 @@ static int ceph_conn_connect(ceph_conn_t *io)
 
     int err;
     int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0) {
+        err = -errno;
+        PLUGIN_ERROR("ceph_conn_connect: fcntl(%d, F_GETFL) error %d", fd, err);
+        close(fd);
+        return err;
+    }
     if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
         err = -errno;
         PLUGIN_ERROR("ceph_conn_connect: fcntl(%d, O_NONBLOCK) error %d", fd, err);
@@ -859,7 +933,7 @@ static int ceph_conn_validate_revents(ceph_conn_t *io, int revents)
     case CSTATE_READ_VERSION:
     case CSTATE_READ_AMT:
     case CSTATE_READ_JSON:
-        return (revents & POLLIN) ? 0 : -EINVAL;
+        return (revents & (POLLIN | POLLHUP)) ? 0 : -EINVAL;
     default:
         PLUGIN_ERROR("ceph_conn_validate_revents(name=%s) got to illegal state.", io->d->name);
         return -EDOM;
@@ -1049,15 +1123,20 @@ static ssize_t ceph_conn_loop(ceph_daemon_t *cd, uint32_t request_type)
         }
 
         cdtime_t now = cdtime();
-        if (now > end) {
+        if (now >= end) {
             ret = -ETIMEDOUT;
             PLUGIN_WARNING("ceph_conn_loop: timed out.");
             goto done;
         }
 
         cdtime_t diff = end - now;
+        if (diff < MS_TO_CDTIME_T(1))
+            diff = MS_TO_CDTIME_T(1);
+        uint64_t timeout_ms = CDTIME_T_TO_MS(diff);
+        if (timeout_ms > INT_MAX)
+            timeout_ms = INT_MAX;
 
-        RETRY_ON_EINTR(ret, poll(&fd, 1, CDTIME_T_TO_MS(diff)));
+        RETRY_ON_EINTR(ret, poll(&fd, 1, (int)timeout_ms));
         if (ret < 0) {
             PLUGIN_ERROR("poll(2) error: %zd", ret);
             goto done;

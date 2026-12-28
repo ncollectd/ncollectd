@@ -5,6 +5,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "plugin.h"
+#include "libmetric/metric_chars.h"
 #include "libutils/avltree.h"
 #include "libutils/common.h"
 
@@ -98,7 +99,7 @@ static int statsd_metric_lookup_unsafe(statsd_instance_t *si, char const *name, 
     sstrncpy(&key[2], name, sizeof(key) - 2);
     if (tags != NULL) {
         size_t len = strlen(key);
-        if ((len + strlen(tags)) >= sizeof(key))
+        if ((len + 1 + strlen(tags)) >= sizeof(key))
             return -1;
         key[len] = ',';
         sstrncpy(&key[len+1], tags, sizeof(key) - len - 1);
@@ -359,6 +360,25 @@ static int statsd_handle_set(statsd_instance_t *si, char const *name, char const
     return 0;
 }
 
+static void statsd_sanitize_tags(char *tags)
+{
+    char *ptr = tags;
+    while (*ptr != '\0') {
+        char *eq = strchr(ptr, '=');
+        char *comma = strchr(ptr, ',');
+        if ((eq != NULL) && ((comma == NULL) || (eq < comma))) {
+            for (char *k = ptr; k < eq; k++) {
+                char valid = valid_label_chars[(unsigned char)*k];
+                if ((valid == 0) || ((k == ptr) && (valid != 1)))
+                    *k = '_';
+            }
+        }
+        if (comma == NULL)
+            break;
+        ptr = comma + 1;
+    }
+}
+
 static int statsd_parse_line(statsd_instance_t *si, char *buffer)
 {
     char *name = buffer;
@@ -436,6 +456,12 @@ static int statsd_parse_line(statsd_instance_t *si, char *buffer)
         }
     }
 
+    if (*name == '\0')
+        return -1;
+
+    if (tags != NULL)
+        statsd_sanitize_tags(tags);
+
     /* The sample rate is ignored for gauges and sets. */
     if (strcmp("c", type) == 0)
         return statsd_handle_counter(si, name, tags, value, scale);
@@ -453,8 +479,15 @@ static void statsd_parse_buffer(statsd_instance_t *si, char *buffer)
 {
     while (buffer != NULL) {
         char *next = strchr(buffer, '\n');
-        if (next != NULL)
+        if (next != NULL) {
+            if ((next > buffer) && (*(next - 1) == '\r'))
+                *(next - 1) = 0;
             *(next++) = 0;
+        } else {
+            size_t len = strlen(buffer);
+            if ((len > 0) && (buffer[len - 1] == '\r'))
+                buffer[len - 1] = 0;
+        }
 
         if (*buffer == 0) {
             buffer = next;
@@ -474,8 +507,8 @@ static void statsd_parse_buffer(statsd_instance_t *si, char *buffer)
 
 static void statsd_network_read(statsd_instance_t *si, int fd)
 {
-    char buffer[4096];
-    ssize_t status = recv(fd, buffer, sizeof(buffer), /* flags = */ MSG_DONTWAIT);
+    char buffer[65536];
+    ssize_t status = recv(fd, buffer, sizeof(buffer) - 1, /* flags = */ MSG_DONTWAIT);
     if (status < 0) {
 #if EAGAIN != EWOULDBLOCK
         if ((errno == EAGAIN) || (errno == EWOULDBLOCK))
@@ -489,10 +522,7 @@ static void statsd_network_read(statsd_instance_t *si, int fd)
         return;
     }
 
-    size_t buffer_size = (size_t)status;
-    if (buffer_size >= sizeof(buffer))
-        buffer_size = sizeof(buffer) - 1;
-    buffer[buffer_size] = 0;
+    buffer[status] = 0;
 
     statsd_parse_buffer(si, buffer);
 }
@@ -681,7 +711,7 @@ static int statsd_metric_submit_unsafe(statsd_instance_t *si, char const *name,
                  key != NULL;
                  key = strtok_r(NULL, ",", &saveptr)) {
             char *value = strchr(key, '=');
-            if (value != NULL) {
+            if ((value != NULL) && (value != key)) {
                 *(value++) = 0;
                 metric_label_set(&m, key, value);
             }
@@ -710,7 +740,12 @@ static int statsd_metric_submit_unsafe(statsd_instance_t *si, char const *name,
         m.value = VALUE_GAUGE(metric->value);
         break;
     case STATSD_TIMER:
-        m.value.histogram = histogram_clone(metric->histogram);
+        if (metric->histogram == NULL) {
+            label_set_reset(&m.label);
+            strbuf_destroy(&buf);
+            return 0;
+        }
+        m.value.histogram = metric->histogram;
         break;
     case STATSD_SET:
         if (metric->set == NULL)
@@ -732,7 +767,7 @@ static int statsd_metric_submit_unsafe(statsd_instance_t *si, char const *name,
     }
 
     metric_family_metric_append(&fam, m);
-    metric_reset(&m, fam.type);
+    label_set_reset(&m.label);
 
     plugin_dispatch_metric_family_filtered(&fam, si->filter, 0);
 

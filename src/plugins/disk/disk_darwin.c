@@ -51,14 +51,14 @@ static mach_port_t io_master_port = MACH_PORT_NULL;
  * major version. */
 extern bool disk_use_bsd_name;
 
-static signed long long dict_get_value(CFDictionaryRef dict, const char *key)
+static bool dict_get_value(CFDictionaryRef dict, const char *key, uint64_t *ret_val)
 {
     /* `key_obj' needs to be released. */
     CFStringRef key_obj = CFStringCreateWithCString(kCFAllocatorDefault, key,
                                                     kCFStringEncodingASCII);
     if (key_obj == NULL) {
         PLUGIN_DEBUG("CFStringCreateWithCString (%s) failed.", key);
-        return -1LL;
+        return false;
     }
 
     /* get => we don't need to release (== free) the object */
@@ -68,16 +68,17 @@ static signed long long dict_get_value(CFDictionaryRef dict, const char *key)
 
     if (val_obj == NULL) {
         PLUGIN_DEBUG("CFDictionaryGetValue (%s) failed.", key);
-        return -1LL;
+        return false;
     }
 
-    signed long long val_int;
+    int64_t val_int = 0;
     if (!CFNumberGetValue(val_obj, kCFNumberSInt64Type, &val_int)) {
         PLUGIN_DEBUG("CFNumberGetValue (%s) failed.", key);
-        return -1LL;
+        return false;
     }
 
-    return val_int;
+    *ret_val = (uint64_t)val_int;
+    return true;
 }
 
 int disk_read(void)
@@ -90,8 +91,8 @@ int disk_read(void)
     CFStringRef tmp_cf_string_ref;
     kern_return_t status;
 
-    signed long long read_ops, read_byt, read_tme;
-    signed long long write_ops, write_byt, write_tme;
+    uint64_t read_ops, read_byt, read_tme;
+    uint64_t write_ops, write_byt, write_tme;
 
     int disk_major, disk_minor;
     char disk_name[DATA_MAX_NAME_LEN];
@@ -135,8 +136,9 @@ int disk_read(void)
             CFStringGetCString(tmp_cf_string_ref, child_disk_name_bsd,
                                sizeof(child_disk_name_bsd), kCFStringEncodingUTF8);
         }
-        disk_major = (int)dict_get_value(child_dict, kIOBSDMajorKey);
-        disk_minor = (int)dict_get_value(child_dict, kIOBSDMinorKey);
+        uint64_t major_val = 0, minor_val = 0;
+        disk_major = dict_get_value(child_dict, kIOBSDMajorKey, &major_val) ? (int)major_val : -1;
+        disk_minor = dict_get_value(child_dict, kIOBSDMinorKey, &minor_val) ? (int)minor_val : -1;
         PLUGIN_DEBUG("child_disk_name_bsd=\"%s\" major=%d minor=%d",
                     child_disk_name_bsd, disk_major, disk_minor);
         CFRelease(child_dict);
@@ -193,33 +195,33 @@ int disk_read(void)
         }
 
         /* extract the stats */
-        read_ops = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsReadsKey);
-        read_byt = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsBytesReadKey);
-        read_tme = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsTotalReadTimeKey);
-        write_ops = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsWritesKey);
-        write_byt = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsBytesWrittenKey);
-        write_tme = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsTotalWriteTimeKey);
+        bool has_read_ops = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsReadsKey, &read_ops);
+        bool has_read_byt = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsBytesReadKey, &read_byt);
+        bool has_read_tme = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsTotalReadTimeKey, &read_tme);
+        bool has_write_ops = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsWritesKey, &write_ops);
+        bool has_write_byt = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsBytesWrittenKey, &write_byt);
+        bool has_write_tme = dict_get_value(stats_dict, kIOBlockStorageDriverStatisticsTotalWriteTimeKey, &write_tme);
         CFRelease(props_dict);
         IOObjectRelease(disk);
 
-        /* and submit, dict_get_value returns -1 if the key is missing */
-        if (read_byt >= 0)
+        /* and submit if the key is present */
+        if (has_read_byt)
             metric_family_append(&disk_fams[FAM_DISK_READ_BYTES], VALUE_COUNTER(read_byt), NULL,
                                  &LABEL_PAIR_CONST("device", disk_name), NULL);
-        if (write_byt >= 0)
+        if (has_write_byt)
             metric_family_append(&disk_fams[FAM_DISK_WRITE_BYTES], VALUE_COUNTER(write_byt), NULL,
                                  &LABEL_PAIR_CONST("device", disk_name), NULL);
-        if (read_ops >= 0)
+        if (has_read_ops)
             metric_family_append(&disk_fams[FAM_DISK_READ_OPS], VALUE_COUNTER(read_ops), NULL,
                                  &LABEL_PAIR_CONST("device", disk_name), NULL);
-        if (write_ops >= 0)
+        if (has_write_ops)
             metric_family_append(&disk_fams[FAM_DISK_WRITE_OPS], VALUE_COUNTER(write_ops), NULL,
                                  &LABEL_PAIR_CONST("device", disk_name), NULL);
-        if (read_tme >= 0)
+        if (has_read_tme)
             metric_family_append(&disk_fams[FAM_DISK_READ_TIME],
                                  VALUE_COUNTER_FLOAT64((double)read_tme * 1e-9), NULL,
                                  &LABEL_PAIR_CONST("device", disk_name), NULL);
-        if (write_tme >= 0)
+        if (has_write_tme)
             metric_family_append(&disk_fams[FAM_DISK_WRITE_TIME],
                                  VALUE_COUNTER_FLOAT64((double)write_tme * 1e-9), NULL,
                                  &LABEL_PAIR_CONST("device", disk_name), NULL);

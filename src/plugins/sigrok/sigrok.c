@@ -177,7 +177,7 @@ static const char *sigrok_units(const struct sr_datafeed_analog *analog)
     case SR_UNIT_VOLT:
         return "_volts";
     case SR_UNIT_AMPERE:
-        return "_amps";
+        return "_amperes";
     case SR_UNIT_OHM:
         return "_ohms";
     case SR_UNIT_FARAD:
@@ -211,7 +211,7 @@ static const char *sigrok_units(const struct sr_datafeed_analog *analog)
     case SR_UNIT_REVOLUTIONS_PER_MINUTE:
         return "_revolutions_per_minute";
     case SR_UNIT_VOLT_AMPERE:
-        return "_volts_amps";
+        return "_volt_amperes";
     case SR_UNIT_WATT:
         return "_watts";
     case SR_UNIT_WATT_HOUR:
@@ -221,7 +221,7 @@ static const char *sigrok_units(const struct sr_datafeed_analog *analog)
     case SR_UNIT_HECTOPASCAL:
         return "_hectopascals";
     case SR_UNIT_HUMIDITY_293K:
-        return "_relative_humidity_293K";
+        return "_relative_humidity_293k";
     case SR_UNIT_DEGREE:
         return "_degrees";
     case SR_UNIT_HENRY:
@@ -327,7 +327,7 @@ static void sigrok_feed_callback(const struct sr_dev_inst *sdi,
     if ((channel != NULL) && (channel->name != NULL))
         metric_label_set(&m, "channel", channel->name);
 
-    if (analog->num_samples == 0) {
+    if (analog->num_samples <= 0) {
         metric_reset(&m, METRIC_TYPE_GAUGE);
         return;
     }
@@ -374,18 +374,15 @@ static void sigrok_feed_callback(const struct sr_dev_inst *sdi,
     metric_family_t fam = {0};
     fam.type = METRIC_TYPE_GAUGE;
 
-    if (cfdev->metric_prefix != NULL)
-        strbuf_print(&buf, cfdev->metric_prefix);
-    else
-        strbuf_print(&buf, "sigrok_");
-
-    strbuf_print(&buf, type);
+    int status = strbuf_print(&buf,
+                              cfdev->metric_prefix != NULL ? cfdev->metric_prefix : "sigrok_");
+    status |= strbuf_print(&buf, type);
 
     const char *units = sigrok_units(analog);
     if (units != NULL)
-        strbuf_print(&buf, units);
+        status |= strbuf_print(&buf, units);
 
-    if (buf.ptr == NULL) {
+    if ((status != 0) || (buf.ptr == NULL)) {
         PLUGIN_ERROR("Failed to build the metric name.");
         metric_reset(&m, METRIC_TYPE_GAUGE);
         strbuf_destroy(&buf);
@@ -578,12 +575,15 @@ static void sigrok_run_session(void)
             /* Main loop, runs until the acquisition ends or the shutdown
              * callback stops the session. */
             pthread_mutex_lock(&sr_lock);
-            sr_session_running = true;
-            if (sr_stop_requested)
+            bool run_session = !sr_stop_requested;
+            if (run_session)
+                sr_session_running = true;
+            else
                 sr_session_stop(sr_sess);
             pthread_mutex_unlock(&sr_lock);
 
-            sr_session_run(sr_sess);
+            if (run_session)
+                sr_session_run(sr_sess);
         }
     }
 
@@ -604,6 +604,7 @@ cleanup:
     if (sr_sess != NULL) {
         sr_session_dev_remove_all(sr_sess);
         sr_session_destroy(sr_sess);
+        sr_sess = NULL;
     }
 
     sr_exit(sr_ctx);
@@ -810,6 +811,7 @@ static int sigrok_shutdown(void)
         sigrok_device_free(l->data);
     }
     g_slist_free(config_devices);
+    config_devices = NULL;
 
     return 0;
 }

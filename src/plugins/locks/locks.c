@@ -138,6 +138,7 @@ static int locks_init(void)
 static int locks_shutdown(void)
 {
     free(path_proc_locks);
+    path_proc_locks = NULL;
     return 0;
 }
 

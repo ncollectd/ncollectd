@@ -36,14 +36,14 @@ enum {
     FAM_ATS_TRANSACTION_HITS,
     FAM_ATS_TRANSACTION_MISSES,
     FAM_ATS_TRANSACTION_OTHERS,
-    FAM_ATS_TRANSACTIONS_TIME,
+    FAM_ATS_TRANSACTIONS_TIME_SECONDS,
     FAM_ATS_TRANSACTIONS,
     FAM_ATS_REQUEST_SIZE_BYTES,
     FAM_ATS_RESPONSE_SIZE_BYTES,
     FAM_ATS_REQUEST_HEADER_SIZE_BYTES,
-    FAM_ATS_REPONSE_HEADER_SIZE_BYTES,
+    FAM_ATS_RESPONSE_HEADER_SIZE_BYTES,
     FAM_ATS_REQUEST_DOCUMENT_SIZE_BYTES,
-    FAM_ATS_REPONSE_DOCUMENT_SIZE_BYTES,
+    FAM_ATS_RESPONSE_DOCUMENT_SIZE_BYTES,
     FAM_ATS_CACHE_VOLUME_USED_BYTES,
     FAM_ATS_CACHE_VOLUME_TOTAL_BYTES,
     FAM_ATS_CACHE_VOLUME_RAM_CACHE_USED_BYTES,
@@ -181,8 +181,8 @@ static metric_family_t fams_ats[FAM_ATS_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Transaction other/unclassified counts",
     },
-    [FAM_ATS_TRANSACTIONS_TIME] = {
-        .name = "ats_transactions_time",
+    [FAM_ATS_TRANSACTIONS_TIME_SECONDS] = {
+        .name = "ats_transactions_time_seconds",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total transaction time in seconds",
     },
@@ -206,8 +206,8 @@ static metric_family_t fams_ats[FAM_ATS_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_ATS_REPONSE_HEADER_SIZE_BYTES] = {
-        .name = "ats_reponse_header_size_bytes",
+    [FAM_ATS_RESPONSE_HEADER_SIZE_BYTES] = {
+        .name = "ats_response_header_size_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
@@ -216,8 +216,8 @@ static metric_family_t fams_ats[FAM_ATS_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_ATS_REPONSE_DOCUMENT_SIZE_BYTES] = {
-        .name = "ats_reponse_document_size_bytes",
+    [FAM_ATS_RESPONSE_DOCUMENT_SIZE_BYTES] = {
+        .name = "ats_response_document_size_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
@@ -329,15 +329,25 @@ static bool ats_json_string(void *ctx, const char *number_val, size_t number_len
 
         value_t value = {0};
         if (fam->type == METRIC_TYPE_COUNTER) {
-            if (sctx->scale != 0)
-                value = VALUE_COUNTER_FLOAT64(atof(number) * sctx->scale);
-            else
-                value = VALUE_COUNTER(atol(number));
+            if (sctx->scale != 0) {
+                double val = 0;
+                if (strtodouble(number, &val) != 0)
+                    return true;
+                value = VALUE_COUNTER_FLOAT64(val * sctx->scale);
+            } else {
+                uint64_t val = 0;
+                if (strtouint(number, &val) != 0)
+                    return true;
+                value = VALUE_COUNTER(val);
+            }
         } else if (fam->type == METRIC_TYPE_GAUGE) {
+            double val = 0;
+            if (strtodouble(number, &val) != 0)
+                return true;
             if (sctx->scale != 0)
-                value = VALUE_GAUGE(atof(number) * sctx->scale);
+                value = VALUE_GAUGE(val * sctx->scale);
             else
-                value = VALUE_GAUGE(atof(number));
+                value = VALUE_GAUGE(val);
         } else {
             return true;
         }
@@ -440,7 +450,7 @@ static bool ats_json_map_key(void * ctx, const char *ukey, size_t key_len)
                         sstrncpy(bkey, "proxy.process.cache.volume", sizeof(bkey));
                         sstrnncpy(bkey + vol_len, sizeof(bkey) - vol_len, end, end_len);
                         pkey = bkey;
-                        key_len = vol_len + end_len;
+                        key_len = strlen(bkey);
                     }
                 }
             }
@@ -474,12 +484,10 @@ static bool ats_json_end_map(void *ctx)
 {
     ats_json_ctx_t *sctx = ctx;
 
-    sctx->depth--;
-    if (sctx->depth > 0) {
-        sctx->stack[sctx->depth-1] = ATS_JSON_NONE;
-    } else {
-        sctx->depth = 0;
-    }
+    if (sctx->depth > 0)
+        sctx->depth--;
+    if (sctx->depth > 0)
+        sctx->stack[sctx->depth - 1] = ATS_JSON_NONE;
 
     return true;
 }
@@ -489,7 +497,7 @@ static xson_callbacks_t ats_json_callbacks = {
     .xson_boolean     = NULL,
     .xson_integer     = NULL,
     .xson_double      = NULL,
-    .xson_number      = NULL,
+    .xson_number      = ats_json_string,
     .xson_string      = ats_json_string,
     .xson_start_map   = ats_json_start_map,
     .xson_map_key     = ats_json_map_key,
@@ -777,7 +785,21 @@ static int ats_config(config_item_t *ci)
     return 0;
 }
 
+static int ats_init(void)
+{
+    curl_global_init(CURL_GLOBAL_SSL);
+    return 0;
+}
+
+static int ats_shutdown(void)
+{
+    curl_global_cleanup();
+    return 0;
+}
+
 void module_register(void)
 {
     plugin_register_config("ats", ats_config);
+    plugin_register_init("ats", ats_init);
+    plugin_register_shutdown("ats", ats_shutdown);
 }

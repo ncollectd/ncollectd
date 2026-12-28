@@ -14,11 +14,10 @@
 #endif
 
 #ifdef KERNEL_NETBSD
-#include <malloc.h>
-#include <sys/evcnt.h>
+#include <sys/types.h>
 #include <sys/param.h>
 #include <sys/sysctl.h>
-#include <sys/types.h>
+#include <sys/evcnt.h>
 #endif
 
 enum {
@@ -189,21 +188,27 @@ static int irq_read(void)
             free(buf);
         buflen = newlen;
     }
-    evs = buf;
-    last_evs = (void *)((char *)buf + buflen);
-    buflen /= sizeof(uint64_t);
-    while (evs < last_evs && buflen > sizeof(*evs) / sizeof(uint64_t) && buflen >= evs->ev_len) {
-        char irqname[80];
+    if ((buf != NULL) && (buflen > 0)) {
+        evs = buf;
+        last_evs = (const void *)((const char *)buf + buflen);
+        buflen /= sizeof(uint64_t);
+        while ((evs < last_evs) &&
+               (buflen > sizeof(*evs) / sizeof(uint64_t)) &&
+               (evs->ev_len > sizeof(*evs) / sizeof(uint64_t)) &&
+               (buflen >= evs->ev_len)) {
+            char irqname[80];
 
-        snprintf(irqname, 80, "%s-%s", evs->ev_strings, evs->ev_strings + evs->ev_grouplen + 1);
+            ssnprintf(irqname, sizeof(irqname), "%s-%s",
+                      evs->ev_strings, evs->ev_strings + evs->ev_grouplen + 1);
 
-        if (exclist_match(&excl_irq, irqname)) {
-            metric_family_append(&fams[FAM_IRQ_INTERRUPTS], VALUE_COUNTER(evs->ev_count), NULL,
-                                 &LABEL_PAIR_CONST("irq", irqname), NULL);
+            if (exclist_match(&excl_irq, irqname)) {
+                metric_family_append(&fams[FAM_IRQ_INTERRUPTS], VALUE_COUNTER(evs->ev_count), NULL,
+                                     &LABEL_PAIR_CONST("irq", irqname), NULL);
+            }
+
+            buflen -= evs->ev_len;
+            evs = (const void *)((const uint64_t *)evs + evs->ev_len);
         }
-
-        buflen -= evs->ev_len;
-        evs = (const void *)((const uint64_t *)evs + evs->ev_len);
     }
     free(buf);
 #endif
@@ -250,6 +255,7 @@ static int irq_shutdown(void)
 {
 #ifdef KERNEL_LINUX
     free(path_proc_interrupts);
+    path_proc_interrupts = NULL;
 #endif
     exclist_reset(&excl_irq);
     return 0;

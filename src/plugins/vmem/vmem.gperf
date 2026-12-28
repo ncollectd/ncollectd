@@ -79,8 +79,8 @@ nr_sec_page_table_pages,        FAM_VM_NODE_PAGE_STATE,  "state", "sec_page_tabl
 nr_swapcached,                  FAM_VM_NODE_PAGE_STATE,  "state", "swapcached"
 nr_dirty_threshold,             FAM_VM_DIRTY_THRESHOLD, NULL, NULL
 nr_dirty_background_threshold,  FAM_VM_DIRTY_BACKGROUND_THRESHOLD, NULL, NULL
-pgpgin,                         FAM_VM_PAGE_IN,  NULL, NULL
-pgpgout,                        FAM_VM_PAGE_OUT, NULL, NULL
+pgpgin,                         FAM_VM_PAGE_IN_BYTES,  NULL, NULL
+pgpgout,                        FAM_VM_PAGE_OUT_BYTES, NULL, NULL
 pswpin,                         FAM_VM_SWAP_IN,  NULL, NULL
 pswpout,                        FAM_VM_SWAP_OUT, NULL, NULL
 pgfault,                        FAM_VM_PAGE_FAULTS, NULL, NULL

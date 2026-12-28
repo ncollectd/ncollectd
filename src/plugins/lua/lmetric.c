@@ -8,6 +8,7 @@
 
 #include <lua.h>
 #include <lauxlib.h>
+#include <math.h>
 
 #include "utils.h"
 #include "lmetric.h"
@@ -95,7 +96,10 @@ static int lmetric_unknown_double_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_unknown_double_tostring_buffer(&buf, m);
+    if ((lmetric_unknown_double_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -292,7 +296,10 @@ static int lmetric_unknown_integer_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_unknown_integer_tostring_buffer(&buf, m);
+    if ((lmetric_unknown_integer_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -489,7 +496,10 @@ static int lmetric_gauge_double_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_gauge_double_tostring_buffer(&buf, m);
+    if ((lmetric_gauge_double_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -686,7 +696,10 @@ static int lmetric_gauge_integer_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_gauge_integer_tostring_buffer(&buf, m);
+    if ((lmetric_gauge_integer_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -815,7 +828,10 @@ static int lmetric_counter_double_new(lua_State *L)
     if ((argc > 0) && !lua_isnil(L, 1)) {
         if (!lua_isnumber(L, 1))
             return luaL_error(L, "Value must be a number.");
-        m->value.counter.float64 = luaL_checknumber(L, 1);
+        double val = luaL_checknumber(L, 1);
+        if (isnan(val) || (val < 0.0))
+            return luaL_error(L, "Counter value must be a non-negative number.");
+        m->value.counter.float64 = val;
     }
 
     if ((argc > 1) && !lua_isnil(L, 2)) {
@@ -883,7 +899,10 @@ static int lmetric_counter_double_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_counter_double_tostring_buffer(&buf, m);
+    if ((lmetric_counter_double_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -970,7 +989,10 @@ static int lmetric_counter_double_set(lua_State *L)
             break;
         case 'v':
             if (strcmp(key, "value") == 0) {
-                m->value.counter.float64 = luaL_checknumber(L, 3);
+                double val = luaL_checknumber(L, 3);
+                if (isnan(val) || (val < 0.0))
+                    return luaL_error(L, "Counter value must be a non-negative number.");
+                m->value.counter.float64 = val;
                 return 0;
             }
             break;
@@ -1080,7 +1102,10 @@ static int lmetric_counter_integer_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_counter_integer_tostring_buffer(&buf, m);
+    if ((lmetric_counter_integer_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -1287,7 +1312,10 @@ static int lmetric_info_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_info_tostring_buffer(&buf, m);
+    if ((lmetric_info_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -1531,7 +1559,10 @@ static int lmetric_state_set_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_state_set_tostring_buffer(&buf, m);
+    if ((lmetric_state_set_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -1671,11 +1702,6 @@ static int luac_to_quantiles(lua_State *L, int idx, double *quantile, double *va
     if (lua_rawlen(L, idx) != 2)
         return -1;
 
-    size_t size = lua_rawlen(L, idx);
-    if (size != 2) {
-        return -1;
-    }
-
     lua_rawgeti(L, idx, 1);
     lua_rawgeti(L, idx, 2);
 
@@ -1687,6 +1713,9 @@ static int luac_to_quantiles(lua_State *L, int idx, double *quantile, double *va
     *quantile = lua_tonumber(L, -2);
     *value = lua_tonumber(L, -1);
     lua_pop(L, 2);
+
+    if (!((*quantile >= 0.0) && (*quantile <= 1.0)))
+        return -1;
 
     return 0;
 }
@@ -1714,7 +1743,13 @@ static int luac_to_summary_quantiles(lua_State *L, int idx, value_t *svalue)
             lua_pop(L, 1);
             return -1;
         }
-        svalue->summary = summary_quantile_append(svalue->summary, quantile, value);
+        size_t prev_num = svalue->summary->num;
+        summary_t *ns = summary_quantile_append(svalue->summary, quantile, value);
+        if ((ns == NULL) || (ns->num == prev_num)) {
+            lua_pop(L, 1);
+            return -1;
+        }
+        svalue->summary = ns;
         lua_pop(L, 1);
     }
 
@@ -1835,7 +1870,10 @@ static int lmetric_summary_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_summary_tostring_buffer(&buf, m);
+    if ((lmetric_summary_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -2035,6 +2073,9 @@ static int luac_to_bucket(lua_State *L, int idx, uint64_t *counter, double *maxi
     *maximum = lua_tonumber(L, -1);
     lua_pop(L, 2);
 
+    if (isnan(*maximum))
+        return -1;
+
     return 0;
 }
 
@@ -2061,7 +2102,13 @@ static int luac_to_histogram_buckets(lua_State *L, int idx, value_t *hvalue)
             lua_pop(L, 1);
             return -1;
         }
-        hvalue->histogram = histogram_bucket_append(hvalue->histogram, maximum, counter);
+        size_t prev_num = hvalue->histogram->num;
+        histogram_t *nh = histogram_bucket_append(hvalue->histogram, maximum, counter);
+        if ((nh == NULL) || ((maximum != INFINITY) && (nh->num == prev_num))) {
+            lua_pop(L, 1);
+            return -1;
+        }
+        hvalue->histogram = nh;
         lua_pop(L, 1);
     }
 
@@ -2173,7 +2220,10 @@ static int lmetric_histogram_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_histogram_tostring_buffer(&buf, m);
+    if ((lmetric_histogram_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -2438,7 +2488,10 @@ static int lmetric_gauge_histogram_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    lmetric_gauge_histogram_tostring_buffer(&buf, m);
+    if ((lmetric_gauge_histogram_tostring_buffer(&buf, m) != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 

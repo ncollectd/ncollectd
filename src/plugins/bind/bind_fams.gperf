@@ -38,7 +38,7 @@ nsstats:QryNXDOMAIN,         FAM_BIND_RESPONSES, "result", "NXDOMAIN"
 nsstats:XfrRej,              FAM_BIND_ZONE_TRANSFER_REJECTED, NULL, NULL
 zonestat:XfrSuccess,         FAM_BIND_ZONE_TRANSFER_SUCCESS, NULL, NULL
 zonestat:XfrFail,            FAM_BIND_ZONE_TRANSFER_FAILURE, NULL, NULL
-resstat:ValAttempt,          FAM_BIND_RESOLVER_DNSSEC_VALIDATION_SUCCESS, "result", "attempt"
+resstat:ValAttempt,          FAM_BIND_RESOLVER_DNSSEC_VALIDATION_ATTEMPTS, NULL, NULL
 resstat:ValOk,               FAM_BIND_RESOLVER_DNSSEC_VALIDATION_SUCCESS, "result", "ok"
 resstat:ValNegOk,            FAM_BIND_RESOLVER_DNSSEC_VALIDATION_SUCCESS, "result", "negative-ok"
 resstat:ValFail,             FAM_BIND_RESOLVER_DNSSEC_VALIDATION_ERRORS, NULL, NULL

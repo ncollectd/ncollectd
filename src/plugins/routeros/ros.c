@@ -534,7 +534,9 @@ static ros_reply_t *receive_sentence (ros_connection_t *c, int *ret_status)
             *val = 0;
             val++;
 
-            reply_add_keyval (r, key, val);
+            status = reply_add_keyval (r, key, val);
+            if (status != 0)
+                break;
         } else {
 //            ros_debug ("receive_sentence: Ignoring unknown word: %s\n", buffer);
         }
@@ -580,7 +582,8 @@ static ros_reply_t *receive_reply (ros_connection_t *c, int *ret_status)
             tail = tmp;
         }
 
-        if (strcmp ("done", tmp->status) == 0)
+        if ((strcmp ("done", tmp->status) == 0) ||
+            (strcmp ("fatal", tmp->status) == 0))
             break;
     }
 

@@ -152,6 +152,11 @@ static jint JNICALL cjni_api_register_read_time(JNIEnv *jvm_env,
                                                 __attribute__((unused)) jobject this,
                                                 jobject o_name, jobject o_read, jlong interval)
 {
+    if (interval < 0) {
+        PLUGIN_ERROR("Invalid negative interval: %" PRIi64, (int64_t)interval);
+        return -1;
+    }
+
     cjni_callback_info_t *cbi;
 
     cbi = cjni_callback_info_create(jvm_env, o_name, o_read, CB_TYPE_READ);
@@ -252,7 +257,7 @@ static void JNICALL cjni_api_log(JNIEnv *jvm_env, __attribute__((unused)) jobjec
         severity = LOG_DEBUG;
 
     if (o_message == NULL) {
-        plugin_log(severity, NULL, 0, NULL, "%s", "null");
+        plugin_log(severity, "java", 0, "?", "%s", "null");
         return;
     }
 
@@ -262,7 +267,7 @@ static void JNICALL cjni_api_log(JNIEnv *jvm_env, __attribute__((unused)) jobjec
         return;
     }
 
-    plugin_log(severity, NULL, 0, NULL, "%s", c_str);
+    plugin_log(severity, "java", 0, "?", "%s", c_str);
 
     (*jvm_env)->ReleaseStringUTFChars(jvm_env, o_message, c_str);
 }
@@ -880,23 +885,18 @@ static void cjni_callback_info_destroy(void *arg)
     PLUGIN_DEBUG("(arg = %p);", arg);
 
     cjni_callback_info_t *cbi = (cjni_callback_info_t *)arg;
-
-    /* This condition can occur when shutting down. */
-    if (jvm == NULL) {
-        cjni_callback_info_free(cbi);
+    if (cbi == NULL)
         return;
+
+    /* jvm == NULL can occur when shutting down. */
+    if (jvm != NULL) {
+        JNIEnv *jvm_env = cjni_thread_attach();
+        if (jvm_env == NULL) {
+            PLUGIN_ERROR("cjni_thread_attach failed.");
+        } else {
+            (*jvm_env)->DeleteGlobalRef(jvm_env, cbi->object);
+        }
     }
-
-    if (arg == NULL)
-        return;
-
-    JNIEnv *jvm_env = cjni_thread_attach();
-    if (jvm_env == NULL) {
-        PLUGIN_ERROR("cjni_thread_attach failed.");
-        return;
-    }
-
-    (*jvm_env)->DeleteGlobalRef(jvm_env, cbi->object);
 
     cbi->method = NULL;
     cbi->object = NULL;
@@ -1115,64 +1115,73 @@ static int cjni_shutdown_plugins(JNIEnv *jvm_env)
 
 static int cjni_shutdown(void)
 {
-    if (jvm == NULL)
-        return 0;
+    int ret = 0;
 
-    JNIEnv *jvm_env = NULL;
-    JavaVMAttachArgs args = {0};
-    args.version = JNI_VERSION_1_2;
-
-    int status = (*jvm)->AttachCurrentThread(jvm, (void *)&jvm_env, &args);
-    if (status != 0) {
-        PLUGIN_ERROR("AttachCurrentThread failed with status %i.", status);
-        return -1;
+    if (config_block != NULL) {
+        config_free(config_block);
+        config_block = NULL;
     }
 
-    /* Execute all the shutdown functions registered by plugins. */
-    cjni_shutdown_plugins(jvm_env);
+    if (jvm != NULL) {
+        JNIEnv *jvm_env = NULL;
+        JavaVMAttachArgs args = {0};
+        args.version = JNI_VERSION_1_2;
 
-    /* Release all the global references to callback functions */
-    for (size_t i = 0; i < java_callbacks_num; i++) {
-        if (java_callbacks[i].object != NULL) {
-            (*jvm_env)->DeleteGlobalRef(jvm_env, java_callbacks[i].object);
-            java_callbacks[i].object = NULL;
+        int status = (*jvm)->AttachCurrentThread(jvm, (void *)&jvm_env, &args);
+        if (status != 0) {
+            PLUGIN_ERROR("AttachCurrentThread failed with status %i.", status);
+            ret = -1;
+        } else {
+            /* Execute all the shutdown functions registered by plugins. */
+            cjni_shutdown_plugins(jvm_env);
+
+            /* Release all the global references to callback functions */
+            for (size_t i = 0; i < java_callbacks_num; i++) {
+                if (java_callbacks[i].object != NULL) {
+                    (*jvm_env)->DeleteGlobalRef(jvm_env, java_callbacks[i].object);
+                    java_callbacks[i].object = NULL;
+                }
+                free(java_callbacks[i].name);
+            }
+            java_callbacks_num = 0;
+            free(java_callbacks);
+            java_callbacks = NULL;
+
+            /* Release all the global references to directly loaded classes. */
+            for (size_t i = 0; i < java_classes_list_len; i++) {
+                if (java_classes_list[i].object != NULL) {
+                    (*jvm_env)->DeleteGlobalRef(jvm_env, java_classes_list[i].object);
+                    java_classes_list[i].object = NULL;
+                }
+                free(java_classes_list[i].name);
+            }
+            java_classes_list_len = 0;
+            free(java_classes_list);
+            java_classes_list = NULL;
+
+            cjni_cache_classes_release(jvm_env);
+
+            /* Destroy the JVM. Clear `jvm' and the thread-specific key first, so that
+             * callbacks and exiting threads do not use the JVM while it is destroyed. */
+            PLUGIN_DEBUG("Destroying the JVM.");
+            JavaVM *vm = jvm;
+            jvm = NULL;
+
+            pthread_key_delete(jvm_env_key);
+
+            (*vm)->DestroyJavaVM(vm);
+            jvm_env = NULL;
         }
-        free(java_callbacks[i].name);
     }
-    java_callbacks_num = 0;
-    free(java_callbacks);
-
-    /* Release all the global references to directly loaded classes. */
-    for (size_t i = 0; i < java_classes_list_len; i++) {
-        if (java_classes_list[i].object != NULL) {
-            (*jvm_env)->DeleteGlobalRef(jvm_env, java_classes_list[i].object);
-            java_classes_list[i].object = NULL;
-        }
-        free(java_classes_list[i].name);
-    }
-    java_classes_list_len = 0;
-    free(java_classes_list);
-
-    cjni_cache_classes_release(jvm_env);
-
-    /* Destroy the JVM. Clear `jvm' and the thread-specific key first, so that
-     * callbacks and exiting threads do not use the JVM while it is destroyed. */
-    PLUGIN_DEBUG("Destroying the JVM.");
-    JavaVM *vm = jvm;
-    jvm = NULL;
-
-    pthread_key_delete(jvm_env_key);
-
-    (*vm)->DestroyJavaVM(vm);
-    jvm_env = NULL;
 
     /* Free the JVM argument list */
     for (size_t i = 0; i < jvm_argc; i++)
         free(jvm_argv[i]);
     jvm_argc = 0;
     free(jvm_argv);
+    jvm_argv = NULL;
 
-    return 0;
+    return ret;
 }
 
 /* Initialization: Create a JVM, load all configured classes and call their
@@ -1187,6 +1196,7 @@ static int cjni_init(void)
     if (config_block != NULL) {
         cjni_config_perform(config_block);
         config_free(config_block);
+        config_block = NULL;
     }
 
     if (jvm == NULL) {

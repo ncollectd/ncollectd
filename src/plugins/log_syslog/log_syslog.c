@@ -8,6 +8,7 @@
 #include "libutils/common.h"
 #include "libutils/socket.h"
 
+#include <stdatomic.h>
 #ifdef HAVE_SYSLOG_H
 #include <syslog.h>
 #endif
@@ -75,7 +76,7 @@ typedef struct {
     int facility;
     int log_level;
     severity_t notif_severity;
-    int rc;
+    atomic_int rc;
 } syslog_ctx_t;
 
 static int sl_fmt_msg(strbuf_t *buf, const log_msg_t *msg)
@@ -107,7 +108,8 @@ static int sl_fmt_msg(strbuf_t *buf, const log_msg_t *msg)
     if ((msg->plugin != NULL) || (msg->func != NULL) || (msg->file != NULL))
         status |= strbuf_putstrn(buf, ": ", strlen(": "));
 
-    status |= strbuf_putstr(buf, msg->msg);
+    if (msg->msg != NULL)
+        status |= strbuf_putstr(buf, msg->msg);
     return status;
 }
 
@@ -146,12 +148,18 @@ static int sl_rfc5424(int fd, cdtime_t time, int facility, int severity, const c
 
     status |= strbuf_putstr(&buf, msg);
 
-    if (status != 0)
+    if ((status != 0) || (buf.ptr == NULL)) {
         PLUGIN_WARNING("Failed to format message.");
+        strbuf_destroy(&buf);
+        return -1;
+    }
 
     ssize_t ret = send(fd, buf.ptr, strbuf_len(&buf), MSG_DONTWAIT);
-    if (ret < 0)
+    if (ret < 0) {
         PLUGIN_WARNING("Failed to write message: %s.", STRERRNO);
+        strbuf_destroy(&buf);
+        return -1;
+    }
 
     strbuf_destroy(&buf);
 
@@ -189,12 +197,18 @@ static int sl_rfc3164(int fd, cdtime_t time, int facility, int severity, const c
     status |= strbuf_putstr(&buf, "]: ");
 
     status |= strbuf_putstr(&buf, msg);
-    if (status != 0)
+    if ((status != 0) || (buf.ptr == NULL)) {
         PLUGIN_WARNING("Failed to format message.");
+        strbuf_destroy(&buf);
+        return -1;
+    }
 
     ssize_t ret = send(fd, buf.ptr, strbuf_len(&buf), MSG_DONTWAIT);
-    if (ret < 0)
+    if (ret < 0) {
         PLUGIN_WARNING("Failed to write message: %s.", STRERRNO);
+        strbuf_destroy(&buf);
+        return -1;
+    }
 
     strbuf_destroy(&buf);
 
@@ -203,10 +217,10 @@ static int sl_rfc3164(int fd, cdtime_t time, int facility, int severity, const c
 
 static void sl_log(const log_msg_t *msg, user_data_t *ud)
 {
-    syslog_ctx_t *ctx = ud->data;
-
-    if (msg == NULL)
+    if ((ud == NULL) || (ud->data == NULL) || (msg == NULL))
         return;
+
+    syslog_ctx_t *ctx = ud->data;
 
     if (msg->severity > ctx->log_level)
         return;
@@ -216,8 +230,8 @@ static void sl_log(const log_msg_t *msg, user_data_t *ud)
     sl_in_log = true;
 
     strbuf_t buf = STRBUF_CREATE;
-    sl_fmt_msg(&buf, msg);
-    if (buf.ptr == NULL) {
+    int status = sl_fmt_msg(&buf, msg);
+    if ((status != 0) || (buf.ptr == NULL)) {
         strbuf_destroy(&buf);
         sl_in_log = false;
         return;
@@ -242,10 +256,10 @@ static void sl_log(const log_msg_t *msg, user_data_t *ud)
 
 static int sl_notification(const notification_t *n, user_data_t *ud)
 {
-    syslog_ctx_t *ctx = ud->data;
+    if ((ud == NULL) || (ud->data == NULL) || (n == NULL))
+        return -1;
 
-    if (n == NULL)
-        return 0;
+    syslog_ctx_t *ctx = ud->data;
 
     if (n->severity > ctx->notif_severity)
         return 0;
@@ -270,12 +284,12 @@ static int sl_notification(const notification_t *n, user_data_t *ud)
     sl_in_log = true;
 
     strbuf_t buf = STRBUF_CREATE;
-    strbuf_putstr(&buf, "Notification: ");
-    notification_marshal(&buf, n);
-    if (buf.ptr == NULL) {
+    int status = strbuf_putstr(&buf, "Notification: ");
+    status |= notification_marshal(&buf, n);
+    if ((status != 0) || (buf.ptr == NULL)) {
         strbuf_destroy(&buf);
         sl_in_log = false;
-        return 0;
+        return -1;
     }
 
     switch(ctx->kind) {
@@ -283,10 +297,10 @@ static int sl_notification(const notification_t *n, user_data_t *ud)
         syslog((ctx->facility << 3) | log_severity, "%s", buf.ptr);
         break;
     case SYSLOG_RFC3164:
-        sl_rfc3164(ctx->fd, n->time, ctx->facility, log_severity, buf.ptr);
+        status = sl_rfc3164(ctx->fd, n->time, ctx->facility, log_severity, buf.ptr);
         break;
     case SYSLOG_RFC5424:
-        sl_rfc5424(ctx->fd, n->time, ctx->facility, log_severity, buf.ptr);
+        status = sl_rfc5424(ctx->fd, n->time, ctx->facility, log_severity, buf.ptr);
         break;
     }
 
@@ -294,7 +308,7 @@ static int sl_notification(const notification_t *n, user_data_t *ud)
 
     strbuf_destroy(&buf);
 
-    return 0;
+    return status;
 }
 
 static void sl_free(void *arg)
@@ -304,8 +318,7 @@ static void sl_free(void *arg)
     if (ctx == NULL)
         return;
 
-    ctx->rc--;
-    if (ctx->rc > 0)
+    if (atomic_fetch_sub(&ctx->rc, 1) > 1)
         return;
 
     if (ctx->fd >= 0)
@@ -380,6 +393,7 @@ static int sl_config_instance(config_item_t *ci)
         PLUGIN_ERROR("calloc failed.");
         return -1;
     }
+    atomic_init(&ctx->rc, 1);
 
     int status = cf_util_get_string(ci, &ctx->instance);
     if (status != 0) {
@@ -418,6 +432,11 @@ static int sl_config_instance(config_item_t *ci)
             status = sl_config_kind(child, &ctx->kind);
         } else if (strcasecmp(child->key, "ttl") == 0) {
             status = cf_util_get_int(child, &ttl);
+            if ((status == 0) && ((ttl < 1) || (ttl > 255))) {
+                PLUGIN_ERROR("Option 'ttl' in %s:%d must be between 1 and 255.",
+                             cf_get_file(child), cf_get_lineno(child));
+                status = -1;
+            }
         } else {
             PLUGIN_ERROR("Invalid configuration option: %s.", child->key);
             status = -1;
@@ -452,13 +471,25 @@ static int sl_config_instance(config_item_t *ci)
     user_data_t user_data = { .data = ctx, .free_func = sl_free };
 
     /* The context is shared by both callbacks and is freed when both have
-     * released it, a failed registration releases its reference. */
-    ctx->rc = 2;
-    int status_log = plugin_register_log("log_syslog", ctx->instance, sl_log, &user_data);
-    int status_notif = plugin_register_notification("log_syslog", ctx->instance,
-                                                    sl_notification, &user_data);
-    if ((status_log != 0) || (status_notif != 0)) {
-        PLUGIN_ERROR("Failed to register the log or notification callback.");
+     * released it. */
+    atomic_fetch_add(&ctx->rc, 1);
+    status = plugin_register_log("log_syslog", ctx->instance, sl_log, &user_data);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to register the log callback.");
+        atomic_store(&ctx->rc, 1);
+        sl_free(ctx);
+        return -1;
+    }
+
+    status = plugin_register_notification("log_syslog", ctx->instance,
+                                          sl_notification, &user_data);
+    if (status != 0) {
+        char *full_name = ssnprintf_alloc("log_syslog/%s", ctx->instance);
+        if (full_name != NULL) {
+            plugin_unregister_log(full_name);
+            free(full_name);
+        }
+        PLUGIN_ERROR("Failed to register the notification callback.");
         return -1;
     }
 

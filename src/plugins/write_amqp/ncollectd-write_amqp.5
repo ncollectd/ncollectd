@@ -9,7 +9,7 @@
 .Bd -literal -compact
 \fBload-plugin\fP write_amqp
 \fBplugin\fP write_amqp {
-    \fBinstance\fP \fBname\fP {
+    \fBinstance\fP \fIname\fP {
         \fBhost\fP \fIhost\fP [\fIhost\fP ...]
         \fBport\fP \fIport\fP
         \fBvhost\fP \fIvhost\fP
@@ -20,9 +20,9 @@
         \fBtls-enabled\fP \fItrue|false\fP
         \fBtls-verify-peer\fP \fItrue|false\fP
         \fBtls-verify-hostname\fP \fItrue|false\fP
-        \fBtls-ca-cert\fP \fI/proc/to/ca\fP
-        \fBtls-client-cert\fP \fI/proc/to/cert\fP
-        \fBtls-client-key\fP \fI/proc/to/key\fP
+        \fBtls-ca-cert\fP \fI/path/to/ca\fP
+        \fBtls-client-cert\fP \fI/path/to/cert\fP
+        \fBtls-client-key\fP \fI/path/to/key\fP
         \fBexchange\fP \fIexchange\fP
         \fBexchange-type\fP \fItype\fP
         \fBrouting-key\fP \fIkey\fP
@@ -77,12 +77,12 @@ Requires rabbitmq-c >= 0.8.
 If set to \fItrue\fP (the default) then the server host name is verified.
 Setting this to \fIfalse\fP will skip verification (insecure).
 Requires rabbitmq-c >= 0.8.
-.It \fBtls-ca-cert\fP \fI/proc/to/ca\fP
+.It \fBtls-ca-cert\fP \fI/path/to/ca\fP
 Path to the CA cert file in PEM format.
-.It \fBtls-client-cert\fP \fI/proc/to/cert\fP
+.It \fBtls-client-cert\fP \fI/path/to/cert\fP
 Path to the client certificate in PEM format.
 If this is set, then \fBtls-client-key\fP must be set as well.
-.It \fBtls-client-key\fP \fI/proc/to/key\fP
+.It \fBtls-client-key\fP \fI/path/to/key\fP
 Path to the client key in PEM format.
 If this is set, then \fBtls-client-cert\fP must be set as well.
 .It \fBexchange\fP \fIexchange\fP
@@ -98,15 +98,15 @@ the "amq." prefix is reserved by the broker.
 This configures the routing key to set on all outgoing messages.
 .It \fBpersistent\fP \fItrue|false\fP
 Selects the \fIdelivery method\fP to use.
-If set to \fBtrue\fP, the \fIpersistent\fP mode will be used,
-i. e. delivery is guaranteed.
+If set to \fItrue\fP, the \fIpersistent\fP mode will be used,
+i.e. delivery is guaranteed.
 If set to \fIfalse\fP (the default), the \fItransient\fP delivery mode will be
 used, i.e. messages may be lost due to high load, overflowing queues or similar
 issues.
 .It \fBconnection-retry-delay\fP \fIseconds\fP
 When the connection to the AMQP broker is lost, defines the time in seconds to
 wait before attempting to reconnect.
-Defaults to 0, which implies ncollectd will attempt to reconnect at each time
+Defaults to 0, which implies ncollectd will attempt to reconnect each time a
 metric is submitted.
 .It \fBtimeout\fP \fIseconds\fP
 Timeout for establishing the connection to the AMQP broker and, with
@@ -114,7 +114,7 @@ rabbitmq-c >= 0.9, for each RPC call to the broker (login, channel open,
 exchange declare, close).
 If set to 0 the calls will block until the broker answers.
 Defaults to 10 seconds.
-.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|remote\fP
+.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
 Selects the format in which messages are sent to the intermediary.
 .Bl -tag -width Ds
 .It \fBinfluxdb\fP [\fIsec|msec|usec|nsec\fP]

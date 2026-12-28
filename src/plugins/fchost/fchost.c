@@ -6,22 +6,26 @@
 #include "libutils/common.h"
 #include "libutils/exclist.h"
 
+#ifndef KERNEL_LINUX
+#error "No applicable input method."
+#endif
+
 enum {
     FAM_FCHOST_PORT_ONLINE,
     FAM_FCHOST_TX_FRAMES,
     FAM_FCHOST_TX_BYTES,
     FAM_FCHOST_RX_FRAMES,
     FAM_FCHOST_RX_BYTES,
-    FAM_FCHOST_LIP,
-    FAM_FCHOST_NOS,
+    FAM_FCHOST_LIPS,
+    FAM_FCHOST_NOS_EVENTS,
     FAM_FCHOST_ERROR_FRAMES,
     FAM_FCHOST_DUMPED_FRAMES,
-    FAM_FCHOST_LINK_FAILURE,
+    FAM_FCHOST_LINK_FAILURES,
     FAM_FCHOST_LOSS_OF_SYNC,
     FAM_FCHOST_LOSS_OF_SIGNAL,
-    FAM_FCHOST_PRIMITIVE_SEQUENCE_PROTOCOL_ERROR,
-    FAM_FCHOST_INVALID_TX_WORD,
-    FAM_FCHOST_INVALID_CRC,
+    FAM_FCHOST_PRIMITIVE_SEQUENCE_PROTOCOL_ERRORS,
+    FAM_FCHOST_INVALID_TX_WORDS,
+    FAM_FCHOST_INVALID_CRCS,
     FAM_FCHOST_FCP_INPUT_REQUESTS,
     FAM_FCHOST_FCP_OUTPUT_REQUESTS,
     FAM_FCHOST_FCP_CONTROL_REQUESTS,
@@ -56,13 +60,13 @@ static metric_family_t fams[FAM_FCHOST_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Received FC bytes.",
     },
-    [FAM_FCHOST_LIP] = {
-        .name = "system_fchost_lip",
+    [FAM_FCHOST_LIPS] = {
+        .name = "system_fchost_lips",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of LIP sequences.",
     },
-    [FAM_FCHOST_NOS] = {
-        .name = "system_fchost_nos",
+    [FAM_FCHOST_NOS_EVENTS] = {
+        .name = "system_fchost_nos_events",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of NOS sequences.",
     },
@@ -76,8 +80,8 @@ static metric_family_t fams[FAM_FCHOST_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of frames that are lost because of lack of host resources.",
     },
-    [FAM_FCHOST_LINK_FAILURE] = {
-        .name = "system_fchost_link_failure",
+    [FAM_FCHOST_LINK_FAILURES] = {
+        .name = "system_fchost_link_failures",
         .type = METRIC_TYPE_COUNTER,
         .help = "Link failure count.",
     },
@@ -91,18 +95,18 @@ static metric_family_t fams[FAM_FCHOST_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Loss of signal count.",
     },
-    [FAM_FCHOST_PRIMITIVE_SEQUENCE_PROTOCOL_ERROR] = {
-        .name = "system_fchost_primitive_sequence_protocol_error",
+    [FAM_FCHOST_PRIMITIVE_SEQUENCE_PROTOCOL_ERRORS] = {
+        .name = "system_fchost_primitive_sequence_protocol_errors",
         .type = METRIC_TYPE_COUNTER,
         .help = "Primitive sequence protocol error count.",
     },
-    [FAM_FCHOST_INVALID_TX_WORD] = {
-        .name = "system_fchost_invalid_tx_word",
+    [FAM_FCHOST_INVALID_TX_WORDS] = {
+        .name = "system_fchost_invalid_tx_words",
         .type = METRIC_TYPE_COUNTER,
         .help = "Invalid transmission word count.",
     },
-    [FAM_FCHOST_INVALID_CRC] = {
-        .name = "system_fchost_invalid_crc",
+    [FAM_FCHOST_INVALID_CRCS] = {
+        .name = "system_fchost_invalid_crcs",
         .type = METRIC_TYPE_COUNTER,
         .help = "Invalid CRC count.",
     },
@@ -140,25 +144,25 @@ typedef struct {
 } fchost_stats_t;
 
 static fchost_stats_t fchost_stats[] = {
-    { "statistics/tx_frames",                    0, FAM_FCHOST_TX_FRAMES                         },
-    { "statistics/tx_words",                     2, FAM_FCHOST_TX_BYTES                          },
-    { "statistics/rx_frames",                    0, FAM_FCHOST_RX_FRAMES                         },
-    { "statistics/rx_words",                     2, FAM_FCHOST_RX_BYTES                          },
-    { "statistics/lip_count",                    0, FAM_FCHOST_LIP                               },
-    { "statistics/nos_count",                    0, FAM_FCHOST_NOS                               },
-    { "statistics/error_frames",                 0, FAM_FCHOST_ERROR_FRAMES                      },
-    { "statistics/dumped_frames",                0, FAM_FCHOST_DUMPED_FRAMES                     },
-    { "statistics/link_failure_count",           0, FAM_FCHOST_LINK_FAILURE                      },
-    { "statistics/loss_of_sync_count",           0, FAM_FCHOST_LOSS_OF_SYNC                      },
-    { "statistics/loss_of_signal_count",         0, FAM_FCHOST_LOSS_OF_SIGNAL                    },
-    { "statistics/prim_seq_protocol_err_count",  0, FAM_FCHOST_PRIMITIVE_SEQUENCE_PROTOCOL_ERROR },
-    { "statistics/invalid_tx_word_count",        0, FAM_FCHOST_INVALID_TX_WORD                   },
-    { "statistics/invalid_crc_count",            0, FAM_FCHOST_INVALID_CRC                       },
-    { "statistics/fcp_input_requests",           0, FAM_FCHOST_FCP_INPUT_REQUESTS                },
-    { "statistics/fcp_output_requests",          0, FAM_FCHOST_FCP_OUTPUT_REQUESTS               },
-    { "statistics/fcp_control_requests",         0, FAM_FCHOST_FCP_CONTROL_REQUESTS              },
-    { "statistics/fcp_input_megabytes",         20, FAM_FCHOST_FCP_INPUT_BYTES                   },
-    { "statistics/fcp_output_megabytes",        20, FAM_FCHOST_FCP_OUTPUT_BYTES                  },
+    { "statistics/tx_frames",                    0, FAM_FCHOST_TX_FRAMES                          },
+    { "statistics/tx_words",                     2, FAM_FCHOST_TX_BYTES                           },
+    { "statistics/rx_frames",                    0, FAM_FCHOST_RX_FRAMES                          },
+    { "statistics/rx_words",                     2, FAM_FCHOST_RX_BYTES                           },
+    { "statistics/lip_count",                    0, FAM_FCHOST_LIPS                               },
+    { "statistics/nos_count",                    0, FAM_FCHOST_NOS_EVENTS                         },
+    { "statistics/error_frames",                 0, FAM_FCHOST_ERROR_FRAMES                       },
+    { "statistics/dumped_frames",                0, FAM_FCHOST_DUMPED_FRAMES                      },
+    { "statistics/link_failure_count",           0, FAM_FCHOST_LINK_FAILURES                      },
+    { "statistics/loss_of_sync_count",           0, FAM_FCHOST_LOSS_OF_SYNC                       },
+    { "statistics/loss_of_signal_count",         0, FAM_FCHOST_LOSS_OF_SIGNAL                     },
+    { "statistics/prim_seq_protocol_err_count",  0, FAM_FCHOST_PRIMITIVE_SEQUENCE_PROTOCOL_ERRORS },
+    { "statistics/invalid_tx_word_count",        0, FAM_FCHOST_INVALID_TX_WORDS                   },
+    { "statistics/invalid_crc_count",            0, FAM_FCHOST_INVALID_CRCS                       },
+    { "statistics/fcp_input_requests",           0, FAM_FCHOST_FCP_INPUT_REQUESTS                 },
+    { "statistics/fcp_output_requests",          0, FAM_FCHOST_FCP_OUTPUT_REQUESTS                },
+    { "statistics/fcp_control_requests",         0, FAM_FCHOST_FCP_CONTROL_REQUESTS               },
+    { "statistics/fcp_input_megabytes",         20, FAM_FCHOST_FCP_INPUT_BYTES                    },
+    { "statistics/fcp_output_megabytes",        20, FAM_FCHOST_FCP_OUTPUT_BYTES                   },
 };
 
 static size_t fchost_stats_size = STATIC_ARRAY_SIZE(fchost_stats);
@@ -173,26 +177,28 @@ static int fchost_read_hosts(int dir_fd, const char *path, const char *filename,
     struct stat statbuf;
     int status = fstatat(dir_fd, filename, &statbuf, 0);
     if (status != 0) {
-        PLUGIN_ERROR("stat (%s) in %s failed: %s.", filename, path, STRERRNO);
-        return -1;
+        if (errno != ENOENT)
+            PLUGIN_ERROR("stat (%s) in %s failed: %s.", filename, path, STRERRNO);
+        return 0;
     }
 
     if (S_ISDIR(statbuf.st_mode)) {
         if (!exclist_match(&excl_host, filename))
             return 0;
 
-        int dir_host_fd = openat(dir_fd, filename, O_RDONLY | O_DIRECTORY);
+        int dir_host_fd = openat(dir_fd, filename, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (dir_host_fd < 0) {
-            PLUGIN_ERROR("open (%s) in %s failed: %s.", filename, path, STRERRNO);
-            return -1;
+            if (errno != ENOENT)
+                PLUGIN_ERROR("open (%s) in %s failed: %s.", filename, path, STRERRNO);
+            return 0;
         }
 
         char port_name[256];
         ssize_t len = read_file_at(dir_host_fd, "port_name", port_name, sizeof(port_name));
         if (len <= 0) {
-            PLUGIN_ERROR("open 'port_name' in %s failed: %s.", path, STRERRNO);
+            PLUGIN_ERROR("read 'port_name' in %s/%s failed: %s.", path, filename, STRERRNO);
             close(dir_host_fd);
-            return -1;
+            return 0;
         }
         strstripnewline(port_name);
 
@@ -200,7 +206,7 @@ static int fchost_read_hosts(int dir_fd, const char *path, const char *filename,
         char port_state[64];
         len = read_file_at(dir_host_fd, "port_state", port_state, sizeof(port_state));
         if (len <= 0) {
-            PLUGIN_ERROR("open 'port_state' in %s failed: %s.", path, STRERRNO);
+            PLUGIN_ERROR("read 'port_state' in %s/%s failed: %s.", path, filename, STRERRNO);
         } else {
             strstripnewline(port_state);
             if (strcasecmp(port_state, "Online") == 0)
@@ -290,6 +296,7 @@ static int fchost_init(void)
 static int fchost_shutdown(void)
 {
     free(path_sys_fchost);
+    path_sys_fchost = NULL;
     exclist_reset(&excl_host);
     return 0;
 }

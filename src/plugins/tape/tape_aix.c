@@ -114,21 +114,26 @@ int tape_read(void)
         uint64_t write_bytes = stat_tape[i].wblks * stat_tape[i].bsize;
 
         uint64_t read_ops = stat_tape[i].rxfers;
-        uint64_t write_ops = stat_tape[i].xfers - stat_tape[i].rxfers;
+        uint64_t write_ops = (stat_tape[i].xfers >= stat_tape[i].rxfers)
+                                 ? (stat_tape[i].xfers - stat_tape[i].rxfers)
+                                 : 0;
 
         uint64_t read_time = HTIC2NANOSEC(stat_tape[i].rserv);
         uint64_t write_time = HTIC2NANOSEC(stat_tape[i].wserv);
 
-        uint64_t diff_read_ops = read_ops - ts->read_ops;
-        uint64_t diff_write_ops = write_ops - ts->write_ops;
+        if ((ts->poll_count > 0) && (read_ops >= ts->read_ops) && (read_time >= ts->read_time)) {
+            uint64_t diff_read_ops = read_ops - ts->read_ops;
+            uint64_t diff_read_time = read_time - ts->read_time;
+            if (diff_read_ops != 0)
+                ts->avg_read_time += tape_calc_time_incr (diff_read_time, diff_read_ops);
+        }
 
-        uint64_t diff_read_time = read_time - ts->read_time;
-        uint64_t diff_write_time = write_time - ts->write_time;
-
-        if (diff_read_ops != 0)
-            ts->avg_read_time += tape_calc_time_incr (diff_read_time, diff_read_ops);
-        if (diff_write_ops != 0)
-            ts->avg_write_time += tape_calc_time_incr (diff_write_time, diff_write_ops);
+        if ((ts->poll_count > 0) && (write_ops >= ts->write_ops) && (write_time >= ts->write_time)) {
+            uint64_t diff_write_ops = write_ops - ts->write_ops;
+            uint64_t diff_write_time = write_time - ts->write_time;
+            if (diff_write_ops != 0)
+                ts->avg_write_time += tape_calc_time_incr (diff_write_time, diff_write_ops);
+        }
 
         ts->read_ops = read_ops;
         ts->read_time = read_time;
@@ -173,7 +178,10 @@ int tape_shutdown(void)
 {
     exclist_reset(&excl_tape);
     plugin_filter_free(tape_filter);
+    tape_filter = NULL;
     free(stat_tape);
+    stat_tape = NULL;
+    pnumtape = 0;
 
     while(tape_list != NULL) {
         tape_stats_t *next = tape_list->next;

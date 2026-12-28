@@ -31,7 +31,7 @@ Values are selected based on column numbers.
 .Pp
 The configuration consists of one or more \fBtable\fP blocks, each of which
 configures one file to parse.
-Within each \fBtable\fP block, there are one or more \fBresult\fP blocks,
+Within each \fBtable\fP block, there are one or more \fBmetric\fP blocks,
 which configure which data to select and how to interpret it.
 .Pp
 The following options are available inside a \fBmatch\fP block:
@@ -47,6 +47,10 @@ A horizontal tab, newline and carriage return may be specified by \f(CW\\t\fP,
 \f(CW\\n\fP and \f(CW\\r\fP respectively.
 Please note that the double backslashes are required because of ncollectd's
 config parsing.
+.Pp
+Each line of the data is parsed as a row of the table and lines with fewer
+columns than required are skipped.
+If the separator contains a newline the whole data is parsed as a single row.
 .It \fBskip-lines\fP \fIlines\fP
 Skip the number of \fIlines\fP at the beginning of the data handed to the
 match.
@@ -55,7 +59,7 @@ like \fBhttp\fP or \fBfcgi\fP.
 Do not set it with plugins that match line by line, like \fBtail\fP:
 every line would be skipped.
 .It \fBmetric-prefix\fP \fIprefix\fP
-Prepends the \fIprefix\fP to the metric name in the block \fBresult\fP.
+Prepends the \fIprefix\fP to the metric name in the \fBmetric\fP block.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 Can appear multiple time in the \fBtable\fP block.

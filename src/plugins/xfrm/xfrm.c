@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Manuel Sanmartín
-// SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com
+// SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "plugin.h"
 #include "libutils/common.h"
@@ -120,7 +120,7 @@ static metric_family_t fams[FAM_XFRM_MAX] = {
     [FAM_XFRM_ACQUIRE_ERROR] = {
         .name = "system_xfrm_acquire_error",
         .type = METRIC_TYPE_COUNTER,
-        .help = "State hasn’t been fully acquired before use.",
+        .help = "State hasn't been fully acquired before use.",
     },
     [FAM_XFRM_FORWARD_HEADER_ERROR] = {
         .name = "system_xfrm_forward_header_error",
@@ -200,12 +200,12 @@ static metric_family_t fams[FAM_XFRM_MAX] = {
     [FAM_XFRM_IN_IPTFS_ERROR] = {
         .name = "system_xfrm_in_iptfs_error",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Inbound IP-TFS packet processing error.",
     },
     [FAM_XFRM_OUT_NO_QUEUE_SPACE] = {
         .name = "system_xfrm_out_no_queue_space",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "No queue space for outbound packet.",
     }
 };
 
@@ -213,6 +213,9 @@ static char *path_proc_xfrm;
 
 static int xfrm_read(void)
 {
+    if (path_proc_xfrm == NULL)
+        return -1;
+
     FILE *fh = fopen(path_proc_xfrm, "r");
     if (fh == NULL) {
         PLUGIN_ERROR("Unable to open '%s': %s", path_proc_xfrm, STRERRNO);
@@ -256,6 +259,7 @@ static int xfrm_init(void)
 static int xfrm_shutdown(void)
 {
     free(path_proc_xfrm);
+    path_proc_xfrm = NULL;
     return 0;
 }
 

@@ -200,7 +200,6 @@ static void nagios_check_dispatch_notification(program_t *pm, char *output, cons
 
     if (long_output != NULL) {
         strstripnewline(long_output);
-        notification_annotation_set(&n, "long_output", long_output);
         long_output = strntrim(long_output, strlen(long_output));
         if (*long_output != '\0')
             notification_annotation_set(&n, "long_output", long_output);
@@ -212,20 +211,35 @@ static void nagios_check_dispatch_notification(program_t *pm, char *output, cons
     label_set_reset(&n.annotation);
 }
 
-/* Wait for the child until the deadline.
+/* Wait for the child until the deadline (or indefinitely if deadline == 0).
+ * Clears pm->pid under pm->lock as soon as waitpid reaps the child.
  * Returns 0 if the child has exited, 1 on timeout and -1 on error. */
-static int nagios_check_wait(pid_t pid, int *ret_status, cdtime_t deadline)
+static int nagios_check_wait(program_t *pm, cdtime_t deadline)
 {
     while (true) {
-        pid_t ret = waitpid(pid, ret_status, WNOHANG);
-        if (ret == pid)
+        pthread_mutex_lock(&pm->lock);
+        if (pm->pid <= 0) {
+            pthread_mutex_unlock(&pm->lock);
             return 0;
-        if (ret < 0) {
-            if (errno == EINTR)
-                continue;
+        }
+        pid_t pid = pm->pid;
+        pid_t ret = waitpid(pid, &pm->status, WNOHANG);
+        if (ret == pid) {
+            pm->pid = 0;
+            pthread_mutex_unlock(&pm->lock);
+            return 0;
+        }
+        int err = errno;
+        if ((ret < 0) && (err != EINTR)) {
+            if (err == ECHILD)
+                pm->pid = 0;
+            pthread_mutex_unlock(&pm->lock);
+            errno = err;
             return -1;
         }
-        if (cdtime() >= deadline)
+        pthread_mutex_unlock(&pm->lock);
+
+        if ((deadline > 0) && (cdtime() >= deadline))
             return 1;
         struct timespec ts = {.tv_sec = 0, .tv_nsec = 10000000};
         nanosleep(&ts, NULL);
@@ -252,11 +266,12 @@ static void *nagios_check_read_one(void *arg)
         pthread_mutex_unlock(&pm->lock);
         pthread_exit((void *)1);
     }
+    pid_t child_pid = status;
     pthread_mutex_lock(&pm->lock);
-    pm->pid = status;
+    pm->pid = child_pid;
     pthread_mutex_unlock(&pm->lock);
 
-    assert(pm->pid != 0);
+    assert(child_pid != 0);
 
     struct pollfd fds[2] = {{0}};
     fds[0].fd = fd;
@@ -272,18 +287,20 @@ static void *nagios_check_read_one(void *arg)
     cdtime_t deadline = cdtime() + timeout;
     bool timed_out = false;
 
-    while (true) {
+    while ((fds[0].fd >= 0) || (fds[1].fd >= 0)) {
         cdtime_t now = cdtime();
         if (now >= deadline) {
             timed_out = true;
             break;
         }
 
-        int poll_timeout = (int)CDTIME_T_TO_MS(deadline - now);
+        int64_t poll_timeout = CDTIME_T_TO_MS(deadline - now);
         if (poll_timeout <= 0)
             poll_timeout = 1;
+        else if (poll_timeout > INT_MAX)
+            poll_timeout = INT_MAX;
 
-        status = poll(fds, STATIC_ARRAY_SIZE(fds), poll_timeout);
+        status = poll(fds, STATIC_ARRAY_SIZE(fds), (int)poll_timeout);
         if (status < 0) {
             if (errno == EINTR)
                 continue;
@@ -298,9 +315,20 @@ static void *nagios_check_read_one(void *arg)
             if (len < 0) {
                 if (errno == EAGAIN || errno == EINTR)
                     continue;
-                break;
+                if (fd >= 0)
+                    close(fd);
+                fd = -1;
+                fds[0].fd = -1;
+                fds[0].events = 0;
+                continue;
             } else if (len == 0) {
-                break; /* We've reached EOF */
+                /* We've reached EOF on STDOUT; keep draining STDERR until it closes too. */
+                if (fd >= 0)
+                    close(fd);
+                fd = -1;
+                fds[0].fd = -1;
+                fds[0].events = 0;
+                continue;
             }
 
             pbuffer[len] = '\0';
@@ -329,7 +357,11 @@ static void *nagios_check_read_one(void *arg)
             }
         } else if (fds[0].revents & (POLLERR | POLLNVAL)) {
             PLUGIN_ERROR("Failed to read pipe from '%s'.", pm->exec.exec);
-            break;
+            if (((fds[0].revents & POLLNVAL) == 0) && (fd >= 0))
+                close(fd);
+            fd = -1;
+            fds[0].fd = -1;
+            fds[0].events = 0;
         } else if (fds[1].revents & (POLLIN | POLLHUP)) {
             int len = read(fd_err, pbuffer_err,
                                    sizeof(buffer_err) - 1 - (pbuffer_err - buffer_err));
@@ -337,13 +369,26 @@ static void *nagios_check_read_one(void *arg)
             if (len < 0) {
                 if (errno == EAGAIN || errno == EINTR)
                     continue;
-                break;
+                if (fd_err >= 0)
+                    close(fd_err);
+                fd_err = -1;
+                fds[1].fd = -1;
+                fds[1].events = 0;
+                continue;
             } else if (len == 0) {
                 /* We've reached EOF */
                 PLUGIN_DEBUG("Program '%s' has closed STDERR.", pm->exec.exec);
 
+                if (pbuffer_err > buffer_err) {
+                    *pbuffer_err = '\0';
+                    if (*(pbuffer_err - 1) == '\r')
+                        *(pbuffer_err - 1) = '\0';
+                    PLUGIN_WARNING("Instance '%s': stderr: %s", pm->instance, buffer_err);
+                    pbuffer_err = buffer_err;
+                }
+
                 /* Clean up file descriptor */
-                if (fd_err > 0)
+                if (fd_err >= 0)
                     close(fd_err);
                 fd_err = -1;
                 fds[1].fd = -1;
@@ -384,31 +429,45 @@ static void *nagios_check_read_one(void *arg)
         } else if (fds[1].revents & (POLLERR | POLLNVAL)) {
             PLUGIN_WARNING("Ignoring STDERR for program '%s'.", pm->exec.exec);
             /* Clean up file descriptor */
-            if ((fds[1].revents & POLLNVAL) == 0) {
-                if (fd_err > 0)
-                    close(fd_err);
-                fd_err = -1;
-            }
+            if (((fds[1].revents & POLLNVAL) == 0) && (fd_err >= 0))
+                close(fd_err);
+            fd_err = -1;
             fds[1].fd = -1;
             fds[1].events = 0;
         }
     }
 
+    if (pbuffer_err > buffer_err) {
+        *pbuffer_err = '\0';
+        if (*(pbuffer_err - 1) == '\r')
+            *(pbuffer_err - 1) = '\0';
+        PLUGIN_WARNING("Instance '%s': stderr: %s", pm->instance, buffer_err);
+        pbuffer_err = buffer_err;
+    }
+
     PLUGIN_DEBUG("Waiting for '%s' to exit.", pm->exec.exec);
     if (!timed_out) {
-        status = nagios_check_wait(pm->pid, &pm->status, deadline);
+        status = nagios_check_wait(pm, deadline);
         if (status > 0)
             timed_out = true;
     }
 
     if (timed_out) {
         PLUGIN_WARNING("Instance '%s': check timed out after %.3f seconds, killing pid %d.",
-                       pm->instance, CDTIME_T_TO_DOUBLE(timeout), (int)pm->pid);
-        kill(pm->pid, SIGTERM);
-        status = nagios_check_wait(pm->pid, &pm->status, cdtime() + TIME_T_TO_CDTIME_T(1));
+                       pm->instance, CDTIME_T_TO_DOUBLE(timeout), (int)child_pid);
+        pthread_mutex_lock(&pm->lock);
+        if (pm->pid > 0)
+            kill(pm->pid, SIGTERM);
+        pthread_mutex_unlock(&pm->lock);
+
+        status = nagios_check_wait(pm, cdtime() + TIME_T_TO_CDTIME_T(1));
         if (status > 0) {
-            kill(pm->pid, SIGKILL);
-            status = waitpid(pm->pid, &pm->status, 0) < 0 ? -1 : 0;
+            pthread_mutex_lock(&pm->lock);
+            if (pm->pid > 0)
+                kill(pm->pid, SIGKILL);
+            pthread_mutex_unlock(&pm->lock);
+
+            status = nagios_check_wait(pm, 0);
         }
     }
 
@@ -420,7 +479,7 @@ static void *nagios_check_read_one(void *arg)
                   CDTIME_T_TO_DOUBLE(timeout));
         nagios_check_dispatch_notification(pm, buf.ptr, error);
     } else {
-        PLUGIN_DEBUG("Child %i exited with status %i.", (int)pm->pid, pm->status);
+        PLUGIN_DEBUG("Child %i exited with status %i.", (int)child_pid, pm->status);
         nagios_check_dispatch_notification(pm, buf.ptr, NULL);
     }
 
@@ -431,7 +490,8 @@ static void *nagios_check_read_one(void *arg)
     pm->running = false;
     pthread_mutex_unlock(&pm->lock);
 
-    close(fd);
+    if (fd >= 0)
+        close(fd);
     if (fd_err >= 0)
         close(fd_err);
 

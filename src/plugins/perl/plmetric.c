@@ -171,8 +171,9 @@ SV *cpl_metric_to_sv(pTHX_ metric_type_t type, const metric_t *m)
         HV *set = newHV();
         for (size_t i = 0; i < m->value.state_set.num; i++) {
             const state_t *state = &m->value.state_set.ptr[i];
-            (void)hv_store(set, state->name, (I32)strlen(state->name),
-                           newSVsv(boolSV(state->enabled)), 0);
+            SV *val = newSVsv(boolSV(state->enabled));
+            if (hv_store(set, state->name, (I32)strlen(state->name), val, 0) == NULL)
+                SvREFCNT_dec(val);
         }
         cpl_object_set(aTHX_ hv, "set", newRV_noinc((SV *)set));
     }   break;
@@ -253,8 +254,8 @@ static cdtime_t cpl_metric_time(pTHX_ HV *hv, const char *key)
         return 0;
 
     double value = cpl_sv_to_double(aTHX_ sv, key);
-    if (value < 0)
-        croak("%s must be a positive number", key);
+    if (!(isfinite(value) && (value >= 0.0)))
+        croak("%s must be a finite non-negative number", key);
 
     return DOUBLE_TO_CDTIME_T(value);
 }
@@ -290,12 +291,15 @@ void cpl_metric_build(pTHX_ metric_type_t type, SV *sv, metric_t *m)
                                            cpl_metric_required(aTHX_ hv, "value"), "value"));
         break;
     case METRIC_TYPE_COUNTER:
-        if (sv_derived_from(sv, CPL_CLASS_METRIC_COUNTER_DOUBLE))
-            m->value = VALUE_COUNTER_FLOAT64(cpl_sv_to_double(aTHX_
-                                             cpl_metric_required(aTHX_ hv, "value"), "value"));
-        else
+        if (sv_derived_from(sv, CPL_CLASS_METRIC_COUNTER_DOUBLE)) {
+            double value = cpl_sv_to_double(aTHX_ cpl_metric_required(aTHX_ hv, "value"), "value");
+            if (!(isfinite(value) && (value >= 0.0)))
+                croak("value must be a finite non-negative number");
+            m->value = VALUE_COUNTER_FLOAT64(value);
+        } else {
             m->value = VALUE_COUNTER_UINT64(cpl_sv_to_uint64(aTHX_
                                             cpl_metric_required(aTHX_ hv, "value"), "value"));
+        }
         break;
     case METRIC_TYPE_STATE_SET:
         cpl_build_state_set(aTHX_ cpl_object_get(aTHX_ hv, "set"), &m->value.state_set);

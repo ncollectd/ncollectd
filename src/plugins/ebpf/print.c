@@ -210,7 +210,7 @@ struct printxf printf_printxf = {
 /* The daemon has no standard output: log every line of the output. */
 static void print_log(FILE *fp, char **buf)
 {
-    if (fclose(fp) == 0) {
+    if ((fclose(fp) == 0) && (*buf != NULL)) {
         char *saveptr = NULL;
         for (char *line = strtok_r(*buf, "\n", &saveptr); line != NULL;
              line = strtok_r(NULL, "\n", &saveptr))

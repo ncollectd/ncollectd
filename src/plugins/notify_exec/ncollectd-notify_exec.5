@@ -26,8 +26,9 @@ notifications to the outside world.
 .Bl -tag -width Ds
 .It \fBif-match\fP \fImatch\fP
 The program is forked once for each notification that is handled by the daemon.
-The notification is passed to the program on \f(CWSTDIN\fP in a fashion similar
-to HTTP-headers.
+The notification is passed to the program on \f(CWSTDIN\fP (or via environment
+variables when \fBformat\fP is set to \fIenv\fP or \fIenvironment\fP),
+defaulting to \fIjson\fP.
 Only one instance of the program is run at a time for each \fBif-match\fP
 block: notifications received while the program is still running are
 discarded.
@@ -51,12 +52,13 @@ user/group here.
 If the daemon is run with superuser privileges, you must supply a non-root
 user here.
 .It \fBenv\fP \fIkey\fP \fIvalue\fP
-Set the eviroment variable \f(CWkey=value\fP for the executed program.
+Set the environment variable \f(CWkey=value\fP for the executed program.
 The program does not inherit the environment of the daemon, only the
 variables set with \fBenv\fP (and the notification variables with the
 \fIenv\fP format) are passed, so set \fBPATH\fP if the program needs it.
 .It \fBformat\fP \fItext|json|protob|env|environment\fP
 How the notification is passed to the program.
+Defaults to \fIjson\fP.
 .It \fBtimeout\fP \fIseconds\fP
 Maximum time to wait for the program to read the notification and exit.
 When the timeout expires the program is terminated with \fBSIGTERM\fP

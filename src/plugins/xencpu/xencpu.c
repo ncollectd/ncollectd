@@ -18,7 +18,7 @@ static xc_interface *xc_handle;
 #define xc_strerror(xc_interface, errcode) strerror(errcode)
 #define XC_INTERFACE_INIT_ARGS
 typedef int xc_interface;
-static xc_interface xc_handle = 0;
+static xc_interface xc_handle = -1;
 #endif
 
 static uint32_t num_cpus = 0;
@@ -49,7 +49,7 @@ static int xencpu_read(void)
         }
     }
 
-    int nr_cpus;
+    int nr_cpus = 0;
 
     int rc = xc_getcpuinfo(xc_handle, num_cpus, cpu_info, &nr_cpus);
     if (rc < 0) {
@@ -73,14 +73,17 @@ static int xencpu_read(void)
 
 static void xencpu_close(void)
 {
-    if (xc_handle) {
+#ifdef XENCTRL_HAS_XC_INTERFACE
+    if (xc_handle != NULL) {
         xc_interface_close(xc_handle);
-#if XENCTRL_HAS_XC_INTERFACE
         xc_handle = NULL;
-#else
-        xc_handle = 0;
-#endif
     }
+#else
+    if (xc_handle >= 0) {
+        xc_interface_close(xc_handle);
+        xc_handle = -1;
+    }
+#endif
 }
 
 static int xencpu_shutdown(void)
@@ -99,7 +102,7 @@ static int xencpu_init(void)
 #else
     /* In xen-3.4/xen-4.0 xc_interface_open returns -1 on failure. */
     if (xc_handle < 0) {
-        xc_handle = 0;
+        xc_handle = -1;
 #endif
         PLUGIN_ERROR("xc_interface_open() failed");
         return -1;

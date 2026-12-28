@@ -226,16 +226,23 @@ int ply_fparse(struct ply *ply, FILE *fp)
 int ply_parsef(struct ply *ply, const char *fmt, ...)
 {
     va_list ap;
-    size_t bufsz;
-    char *buf;
+    size_t bufsz = 0;
+    char *buf = NULL;
     FILE *fp;
     int err;
 
     fp = open_memstream(&buf, &bufsz);
+    if (fp == NULL)
+        return -ENOMEM;
 
     va_start(ap, fmt);
-    vfprintf(fp, fmt, ap);
+    int ret = vfprintf(fp, fmt, ap);
     va_end(ap);
+    if ((ret < 0) || (fflush(fp) != 0) || (buf == NULL)) {
+        fclose(fp);
+        free(buf);
+        return -ENOMEM;
+    }
 
     rewind(fp);
     err = ply_fparse(ply, fp);
@@ -447,9 +454,11 @@ struct ply_return ply_load(struct ply *ply)
 
     ret = ply_load_attach(ply);
     if (ret.err || ret.exit)
-        goto err_free_prog;
+        goto err_detach;
 
     return ret;
+err_detach:
+    ply_unload_detach(ply);
 err_free_prog:
     ply_unload_bpf(ply);
 err_free_map:

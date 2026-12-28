@@ -42,12 +42,43 @@ static int schedstat_read(void)
 
     char buffer[4096];
     char *fields[16];
+    if (fgets(buffer, sizeof(buffer), fh) == NULL) {
+        fclose(fh);
+        PLUGIN_WARNING("Unable to read '%s'.", path_proc_schedstat);
+        return -1;
+    }
+
+    int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
+    uint64_t version = 0;
+    if ((fields_num < 2) || (strcmp(fields[0], "version") != 0) ||
+        (strtouint(fields[1], &version) != 0)) {
+        fclose(fh);
+        PLUGIN_WARNING("Unable to parse version header in '%s'.", path_proc_schedstat);
+        return -1;
+    }
+
+    if (version < 15) {
+        fclose(fh);
+        PLUGIN_WARNING("Unsupported schedstat version %" PRIu64 " in '%s'.",
+                       version, path_proc_schedstat);
+        return -1;
+    }
+
+    if (version > 17) {
+        static bool warned;
+        if (!warned) {
+            PLUGIN_WARNING("Untested schedstat version %" PRIu64 " in '%s', "
+                           "trying to parse it anyway.", version, path_proc_schedstat);
+            warned = true;
+        }
+    }
+
     while(fgets(buffer, sizeof(buffer), fh) != NULL) {
-        int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
+        fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
         if (unlikely(fields_num < 10))
             continue;
 
-        if (strncmp(fields[0], "cpu", 3) != 0)
+        if ((strncmp(fields[0], "cpu", 3) != 0) || !isdigit((unsigned char)fields[0][3]))
             continue;
 
         char *ncpu = fields[0] + 3;

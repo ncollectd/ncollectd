@@ -40,6 +40,7 @@
 #include <time.h>
 
 #include <curl/curl.h>
+#include <libxml/parser.h>
 
 #ifndef BIND_DEFAULT_URL
 #define BIND_DEFAULT_URL "http://localhost:8053/"
@@ -117,16 +118,6 @@ static metric_family_t fams_bind[FAM_BIND_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of responses sent",
     },
-    [FAM_BIND_TASKS_RUNNING] = {
-        .name = "bind_tasks_running",
-        .type = METRIC_TYPE_GAUGE,
-        .help = "Number of running tasks."
-    },
-    [FAM_BIND_WORKER_THREADS] = {
-        .name = "bind_worker_threads",
-        .type = METRIC_TYPE_GAUGE,
-        .help = "Total number of available worker threads."
-    },
     [FAM_BIND_ZONE_TRANSFER_FAILURE] = {
         .name = "bind_zone_transfer_failure",
         .type = METRIC_TYPE_COUNTER,
@@ -161,6 +152,11 @@ static metric_family_t fams_bind[FAM_BIND_MAX] = {
         .name = "bind_resolver_query_edns0_errors",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of EDNS(0) query errors.",
+    },
+    [FAM_BIND_RESOLVER_DNSSEC_VALIDATION_ATTEMPTS] = {
+        .name = "bind_resolver_dnssec_validation_attempts",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Number of DNSSEC validation attempts.",
     },
     [FAM_BIND_RESOLVER_DNSSEC_VALIDATION_SUCCESS] = {
         .name = "bind_resolver_dnssec_validation_success",
@@ -217,48 +213,43 @@ static metric_family_t fams_bind[FAM_BIND_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of queries that were not in cache.",
     },
-    [FAM_BIND_RESOLVER_QUERY_DURATION_SECONDS] = {
-        .name = "bind_resolver_query_duration_seconds",
-        .type = METRIC_TYPE_HISTOGRAM,
-        .help = "Resolver query round-trip time in seconds."
-    },
-    [FAM_BIND_TRAFFIC_INCOMING_REQUESTS_UDP4_SIZE] = {
-        .name = "bind_traffic_incoming_requests_udp4_size",
+    [FAM_BIND_TRAFFIC_INCOMING_REQUESTS_UDP4_SIZE_BYTES] = {
+        .name = "bind_traffic_incoming_requests_udp4_size_bytes",
         .type = METRIC_TYPE_HISTOGRAM,
         .help = "Size of DNS requests (UDP/IPv4).",
     },
-    [FAM_BIND_TRAFFIC_INCOMING_REQUESTS_UDP6_SIZE] = {
-        .name = "bind_traffic_incoming_requests_udp6_size",
+    [FAM_BIND_TRAFFIC_INCOMING_REQUESTS_UDP6_SIZE_BYTES] = {
+        .name = "bind_traffic_incoming_requests_udp6_size_bytes",
         .type = METRIC_TYPE_HISTOGRAM,
         .help =  "Size of DNS requests (UDP/IPv6).",
     },
-    [FAM_BIND_TRAFFIC_INCOMING_REQUESTS_TCP4_SIZE] = {
-        .name = "bind_traffic_incoming_requests_tcp4_size",
+    [FAM_BIND_TRAFFIC_INCOMING_REQUESTS_TCP4_SIZE_BYTES] = {
+        .name = "bind_traffic_incoming_requests_tcp4_size_bytes",
         .type = METRIC_TYPE_HISTOGRAM,
         .help = "Size of DNS requests (TCP/IPv4).",
     },
-    [FAM_BIND_TRAFFIC_INCOMING_REQUESTS_TCP6_SIZE] = {
-        .name = "bind_traffic_incoming_requests_tcp6_size",
+    [FAM_BIND_TRAFFIC_INCOMING_REQUESTS_TCP6_SIZE_BYTES] = {
+        .name = "bind_traffic_incoming_requests_tcp6_size_bytes",
         .type = METRIC_TYPE_HISTOGRAM,
         .help = "Size of DNS requests (TCP/IPv6).",
     },
-    [FAM_BIND_TRAFFIC_RESPONSES_UDP4_SIZE] = {
-        .name = "bind_traffic_responses_udp4_size",
+    [FAM_BIND_TRAFFIC_RESPONSES_UDP4_SIZE_BYTES] = {
+        .name = "bind_traffic_responses_udp4_size_bytes",
         .type = METRIC_TYPE_HISTOGRAM,
         .help = "Size of DNS responses (UDP/IPv4).",
     },
-    [FAM_BIND_TRAFFIC_RESPONSES_UDP6_SIZE] = {
-        .name = "bind_traffic_responses_udp6_size",
+    [FAM_BIND_TRAFFIC_RESPONSES_UDP6_SIZE_BYTES] = {
+        .name = "bind_traffic_responses_udp6_size_bytes",
         .type = METRIC_TYPE_HISTOGRAM,
         .help = "Size of DNS responses (UDP/IPv6).",
     },
-    [FAM_BIND_TRAFFIC_RESPONSES_TCP4_SIZE] = {
-        .name = "bind_traffic_responses_tcp4_size",
+    [FAM_BIND_TRAFFIC_RESPONSES_TCP4_SIZE_BYTES] = {
+        .name = "bind_traffic_responses_tcp4_size_bytes",
         .type = METRIC_TYPE_HISTOGRAM,
         .help = "Size of DNS responses (TCP/IPv4).",
     },
-    [FAM_BIND_TRAFFIC_RESPONSES_TCP6_SIZE] = {
-        .name = "bind_traffic_responses_tcp6_size",
+    [FAM_BIND_TRAFFIC_RESPONSES_TCP6_SIZE_BYTES] = {
+        .name = "bind_traffic_responses_tcp6_size_bytes",
         .type = METRIC_TYPE_HISTOGRAM,
         .help = "Size of DNS responses (TCP/IPv6).",
     },
@@ -364,6 +355,7 @@ typedef struct {
 
     metric_family_t fams[FAM_BIND_MAX];
 
+    int http_status;
     bind_format_t fmt;
     union {
         bind_xml_ctx_t ctx_xml;
@@ -383,14 +375,14 @@ static int bind_traffic_histograms(metric_family_t *fams, label_set_t *labels, h
         size_t traffic;
         size_t fam;
     } tf[8] = {
-        { BIND_TRAFFIC_INCOMING_REQUESTS_UDP4_SIZE, FAM_BIND_TRAFFIC_INCOMING_REQUESTS_UDP4_SIZE },
-        { BIND_TRAFFIC_INCOMING_REQUESTS_UDP6_SIZE, FAM_BIND_TRAFFIC_INCOMING_REQUESTS_UDP6_SIZE },
-        { BIND_TRAFFIC_INCOMING_REQUESTS_TCP4_SIZE, FAM_BIND_TRAFFIC_INCOMING_REQUESTS_TCP4_SIZE },
-        { BIND_TRAFFIC_INCOMING_REQUESTS_TCP6_SIZE, FAM_BIND_TRAFFIC_INCOMING_REQUESTS_TCP6_SIZE },
-        { BIND_TRAFFIC_RESPONSES_UDP4_SIZE, FAM_BIND_TRAFFIC_RESPONSES_UDP4_SIZE },
-        { BIND_TRAFFIC_RESPONSES_UDP6_SIZE, FAM_BIND_TRAFFIC_RESPONSES_UDP6_SIZE },
-        { BIND_TRAFFIC_RESPONSES_TCP4_SIZE, FAM_BIND_TRAFFIC_RESPONSES_TCP4_SIZE },
-        { BIND_TRAFFIC_RESPONSES_TCP6_SIZE, FAM_BIND_TRAFFIC_RESPONSES_TCP6_SIZE },
+        { BIND_TRAFFIC_INCOMING_REQUESTS_UDP4_SIZE, FAM_BIND_TRAFFIC_INCOMING_REQUESTS_UDP4_SIZE_BYTES },
+        { BIND_TRAFFIC_INCOMING_REQUESTS_UDP6_SIZE, FAM_BIND_TRAFFIC_INCOMING_REQUESTS_UDP6_SIZE_BYTES },
+        { BIND_TRAFFIC_INCOMING_REQUESTS_TCP4_SIZE, FAM_BIND_TRAFFIC_INCOMING_REQUESTS_TCP4_SIZE_BYTES },
+        { BIND_TRAFFIC_INCOMING_REQUESTS_TCP6_SIZE, FAM_BIND_TRAFFIC_INCOMING_REQUESTS_TCP6_SIZE_BYTES },
+        { BIND_TRAFFIC_RESPONSES_UDP4_SIZE, FAM_BIND_TRAFFIC_RESPONSES_UDP4_SIZE_BYTES },
+        { BIND_TRAFFIC_RESPONSES_UDP6_SIZE, FAM_BIND_TRAFFIC_RESPONSES_UDP6_SIZE_BYTES },
+        { BIND_TRAFFIC_RESPONSES_TCP4_SIZE, FAM_BIND_TRAFFIC_RESPONSES_TCP4_SIZE_BYTES },
+        { BIND_TRAFFIC_RESPONSES_TCP6_SIZE, FAM_BIND_TRAFFIC_RESPONSES_TCP6_SIZE_BYTES },
     };
 
     for (size_t i = 0; i < 8; i++) {
@@ -439,10 +431,13 @@ int bind_traffic_histogram_append(histogram_t **rh, const char *maximum, const c
         const char *c = strchr(maximum, '-');
         if (c == NULL)
             return -1;
-        max = atof(c + 1);
+        if (strtodouble(c + 1, &max) != 0)
+            return -1;
     }
 
-    uint64_t cnt = atoll(counter);
+    uint64_t cnt = 0;
+    if (strtouint(counter, &cnt) != 0)
+        return -1;
     h = histogram_bucket_append(h, max, cnt);
     if (h == NULL)
         return -1;
@@ -510,9 +505,15 @@ int bind_append_metric(metric_family_t *fams, label_set_t *labels,
     value_t mvalue = {0};
 
     if (fams[bm->fam].type == METRIC_TYPE_COUNTER) {
-        mvalue = VALUE_COUNTER(atoll(value));
+        uint64_t cnt = 0;
+        if (strtouint(value, &cnt) != 0)
+            return 0;
+        mvalue = VALUE_COUNTER(cnt);
     } else if (fams[bm->fam].type == METRIC_TYPE_GAUGE) {
-        mvalue = VALUE_GAUGE(atof(value));
+        double val = 0.0;
+        if ((strtodouble(value, &val) != 0) || !isfinite(val))
+            return 0;
+        mvalue = VALUE_GAUGE(val);
     } else {
         return 0;
     }
@@ -538,6 +539,33 @@ int bind_append_metric(metric_family_t *fams, label_set_t *labels,
     return 0;
 }
 
+static void bind_reset_parser(bind_instance_t *bi, bool free_parser)
+{
+    histogram_t **partial = NULL;
+    if (bi->fmt == BIND_FORMAT_XML) {
+        if (free_parser)
+            bind_xml_parse_free(&bi->ctx_xml);
+        partial = bi->ctx_xml.traffic;
+    } else if (bi->fmt == BIND_FORMAT_JSON) {
+        if (free_parser)
+            bind_json_parse_free(&bi->ctx_json);
+        partial = bi->ctx_json.traffic;
+    }
+
+    if (partial != NULL) {
+        for (size_t i = 0; i < BIND_TRAFFIC_MAX; i++) {
+            if (partial[i] != NULL) {
+                histogram_destroy(partial[i]);
+                partial[i] = NULL;
+            }
+        }
+    }
+
+    bi->fmt = BIND_FORMAT_NONE;
+    for (size_t i = 0; i < FAM_BIND_MAX; i++)
+        metric_family_metric_reset(&bi->fams[i]);
+}
+
 size_t bind_header_callback(char *buffer, size_t size, size_t nitems, void *user_data)
 {
     bind_instance_t *bi = user_data;
@@ -550,36 +578,62 @@ size_t bind_header_callback(char *buffer, size_t size, size_t nitems, void *user
     if (len == 0)
         return 0;
 
-    const char *content_type = "Content-Type: ";
+    if ((len >= strlen("HTTP/")) && (strncasecmp(buffer, "HTTP/", strlen("HTTP/")) == 0)) {
+        bind_reset_parser(bi, true);
+        bi->http_status = 0;
+        const char *sp = memchr(buffer, ' ', len);
+        if (sp != NULL) {
+            const char *end = buffer + len;
+            while ((sp < end) && (*sp == ' '))
+                sp++;
+            int code = 0;
+            while ((sp < end) && (*sp >= '0') && (*sp <= '9')) {
+                code = code * 10 + (*sp - '0');
+                sp++;
+            }
+            bi->http_status = code;
+        }
+        return len;
+    }
+
+    const char *content_type = "Content-Type:";
     const size_t content_type_len = strlen(content_type);
     if (len <= content_type_len)
         return len;
 
     if (strncasecmp(buffer, content_type, content_type_len) == 0) {
+        bind_reset_parser(bi, true);
+
+        /* Ignore Content-Type headers from redirect (3xx) or interim (1xx) responses. */
+        if ((bi->http_status != 0) && ((bi->http_status < 200) || (bi->http_status >= 300)))
+            return len;
+
         buffer += content_type_len;
         size_t rlen = len - content_type_len;
-
-        /* Only the first supported Content-Type creates a parser. */
-        if (bi->fmt != BIND_FORMAT_NONE)
-            return len;
+        while ((rlen > 0) && ((*buffer == ' ') || (*buffer == '\t'))) {
+            buffer++;
+            rlen--;
+        }
 
         if ((rlen >= strlen("text/xml")) &&
             (strncasecmp(buffer, "text/xml", strlen("text/xml")) == 0)) {
-            bi->fmt = BIND_FORMAT_XML;
             memset(&bi->ctx_xml, 0, sizeof(bi->ctx_xml));
             bi->ctx_xml.fams = bi->fams;
             bi->ctx_xml.labels = &bi->labels;
-            bind_xml_parse(&bi->ctx_xml);
+            if (bind_xml_parse(&bi->ctx_xml) != 0)
+                return 0;
+            bi->fmt = BIND_FORMAT_XML;
             return len;
         }
 
         if ((rlen >= strlen("application/json")) &&
             (strncasecmp(buffer, "application/json", strlen("application/json")) == 0)) {
-            bi->fmt = BIND_FORMAT_JSON;
             memset(&bi->ctx_json, 0, sizeof(bi->ctx_json));
             bi->ctx_json.fams = bi->fams;
             bi->ctx_json.labels = &bi->labels;
-            bind_json_parse(&bi->ctx_json);
+            if (bind_json_parse(&bi->ctx_json) != 0)
+                return 0;
+            bi->fmt = BIND_FORMAT_JSON;
             return len;
         }
     }
@@ -606,9 +660,8 @@ static size_t bind_curl_callback(void *buf, size_t size, size_t nmemb, void *use
         status = bind_json_parse_chunk(&bi->ctx_json, buf, len);
     }
 
-    if (status != 0) {
-
-    }
+    if (status != 0)
+        return 0;
 
     return len;
 }
@@ -745,29 +798,12 @@ static int bind_read(user_data_t *user_data)
     }
 
     bi->fmt = BIND_FORMAT_NONE;
+    bi->http_status = 0;
 
     if (curl_easy_perform(bi->curl) != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_perform failed: %s", bi->bind_curl_error);
         /* Free the parser and discard the data of the partial response. */
-        histogram_t **partial = NULL;
-        if (bi->fmt == BIND_FORMAT_XML) {
-            bind_xml_parse_end(&bi->ctx_xml);
-            partial = bi->ctx_xml.traffic;
-        } else if (bi->fmt == BIND_FORMAT_JSON) {
-            bind_json_parse_end(&bi->ctx_json);
-            partial = bi->ctx_json.traffic;
-        }
-        if (partial != NULL) {
-            for (size_t i = 0; i < BIND_TRAFFIC_MAX; i++) {
-                if (partial[i] != NULL) {
-                    histogram_destroy(partial[i]);
-                    partial[i] = NULL;
-                }
-            }
-        }
-        bi->fmt = BIND_FORMAT_NONE;
-        for (size_t i = 0; i < FAM_BIND_MAX; i++)
-            metric_family_metric_reset(&bi->fams[i]);
+        bind_reset_parser(bi, true);
         metric_family_append(&bi->fams[FAM_BIND_UP], VALUE_GAUGE(0), &bi->labels, NULL);
         plugin_dispatch_metric_family_filtered(&bi->fams[FAM_BIND_UP], bi->filter, 0);
         bind_curl_cleanup(bi);
@@ -786,18 +822,27 @@ static int bind_read(user_data_t *user_data)
         return 0;
     }
 
-    metric_family_append(&bi->fams[FAM_BIND_UP], VALUE_GAUGE(1), &bi->labels, NULL);
-
+    int status = 0;
     histogram_t **traffic = NULL;
     if (bi->fmt == BIND_FORMAT_XML) {
-        bind_xml_parse_end(&bi->ctx_xml);
+        status = bind_xml_parse_end(&bi->ctx_xml);
         traffic = bi->ctx_xml.traffic;
     } else if (bi->fmt == BIND_FORMAT_JSON) {
-        bind_json_parse_end(&bi->ctx_json);
+        status = bind_json_parse_end(&bi->ctx_json);
         traffic = bi->ctx_json.traffic;
     }
 
+    if (status != 0) {
+        bind_reset_parser(bi, false);
+        metric_family_append(&bi->fams[FAM_BIND_UP], VALUE_GAUGE(0), &bi->labels, NULL);
+        plugin_dispatch_metric_family_filtered(&bi->fams[FAM_BIND_UP], bi->filter, 0);
+        return 0;
+    }
+
+    metric_family_append(&bi->fams[FAM_BIND_UP], VALUE_GAUGE(1), &bi->labels, NULL);
+
     bind_traffic_histograms(bi->fams, &bi->labels, traffic);
+    bi->fmt = BIND_FORMAT_NONE;
 
     plugin_dispatch_metric_family_array_filtered(bi->fams, FAM_BIND_MAX, bi->filter, 0);
 
@@ -810,6 +855,8 @@ static void bind_instance_free(void *arg)
 
     if (bi == NULL)
         return;
+
+    bind_reset_parser(bi, true);
 
     if (bi->curl != NULL) {
         curl_easy_cleanup(bi->curl);
@@ -870,7 +917,12 @@ static int bind_config_instance(config_item_t *ci)
         return -1;
     }
 
-    label_set_add(&bi->labels, true, "instance", bi->instance);
+    status = label_set_add(&bi->labels, true, "instance", bi->instance);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add the 'instance' label.");
+        bind_instance_free(bi);
+        return -1;
+    }
 
     return plugin_register_complex_read("bind", bi->instance, bind_read, &interval,
                     &(user_data_t){ .data = bi, .free_func = bind_instance_free, });
@@ -898,7 +950,22 @@ static int bind_config(config_item_t *ci)
     return 0;
 }
 
+static int bind_init(void)
+{
+    curl_global_init(CURL_GLOBAL_SSL);
+    xmlInitParser();
+    return 0;
+}
+
+static int bind_shutdown(void)
+{
+    curl_global_cleanup();
+    return 0;
+}
+
 void module_register(void)
 {
     plugin_register_config("bind", bind_config);
+    plugin_register_init("bind", bind_init);
+    plugin_register_shutdown("bind", bind_shutdown);
 }

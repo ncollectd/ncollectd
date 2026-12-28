@@ -10,7 +10,5 @@
 
 void conn_submit_all(const char *tcp_state[], int tcp_state_min, int tcp_state_max);
 
-void conn_free_port_entries(void);
-
 int conn_handle_ports(struct sockaddr *local, struct sockaddr *remote, uint8_t state,
                       int tcp_state_min, int tcp_state_max);

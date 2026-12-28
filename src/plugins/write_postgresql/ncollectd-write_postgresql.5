@@ -29,10 +29,10 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBwrite_postgresql\fP plugin writes metrics in a PostgreSQL databases.
+The \fBwrite_postgresql\fP plugin writes metrics in PostgreSQL databases.
 It keeps a persistent connection to all configured databases and tries to
 reconnect if the connection has been interrupted.
-A database is configured by specifying a \fBinstance\fP block as described
+A database is configured by specifying an \fBinstance\fP block as described
 below.
 .Pp
 The following options are accepted within each \fBinstance\fP block:
@@ -55,7 +55,7 @@ variable
 .It \fBpassword\fP \fIpassword\fP
 Specify the password to be used when connecting to the server.
 .It \fBpassword-env\fP \fIenv-name\fP
-Get the the password to be used when connecting to the server from the
+Get the password to be used when connecting to the server from the
 environment variable
 \fIenv-name\fP.
 .It \fBssl-mode\fP \fIdisable|allow|prefer|require\fP

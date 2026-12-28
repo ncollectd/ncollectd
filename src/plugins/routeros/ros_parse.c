@@ -122,31 +122,32 @@ int ros_sstrto_rx_tx_counters (const char *str, uint64_t *rx, uint64_t *tx)
  * is hours or minutes. External code should use the sstrtodate() macro. */
 uint64_t _ros_sstrtodate (const char *str, bool have_hour)
 {
-    uint64_t ret;
-    char *endptr;
+    uint64_t total = 0;
 
-    if ((str == NULL) || (*str == 0))
-        return 0;
+    while ((str != NULL) && (*str != '\0')) {
+        /* Example string: 6w6d18:33:07 */
+        errno = 0;
+        char *endptr = NULL;
+        uint64_t ret = (uint64_t) strtoull (str, &endptr, /* base = */ 10);
+        if ((endptr == str) || (errno != 0))
+            break;
 
-    /* Example string: 6w6d18:33:07 */
-    errno = 0;
-    endptr = NULL;
-    ret = (uint64_t) strtoull (str, &endptr, /* base = */ 10);
-    if ((endptr == str) || (errno != 0))
-        return 0;
+        switch (*endptr) {
+        case 'y': ret *= 365 * 86400; break;
+        case 'w': ret *=   7 * 86400; break;
+        case 'd': ret *=       86400; break;
+        case 'h': ret *=        3600; break;
+        case 'm': ret *=          60; break;
+        case 's': ret *=           1; break;
+        case ':': ret *= have_hour ? 60 : 3600; have_hour = true; break;
+        default:
+            /* end of the string or unknown separator */
+            return total + ret;
+        }
 
-    switch (*endptr) {
-    case 'y': ret *= 365 * 86400; break;
-    case 'w': ret *=   7 * 86400; break;
-    case 'd': ret *=       86400; break;
-    case 'h': ret *=        3600; break;
-    case 'm': ret *=          60; break;
-    case 's': ret *=           1; break;
-    case ':': ret *= have_hour ? 60 : 3600; have_hour = true; break;
-    default:
-        /* end of the string or unknown separator */
-        return ret;
+        total += ret;
+        str = endptr + 1;
     }
 
-    return ret + _ros_sstrtodate (endptr + 1, have_hour);
+    return total;
 }

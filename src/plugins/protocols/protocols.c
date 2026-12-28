@@ -36,26 +36,28 @@ static cf_flags_t protocols_flags_list[] = {
 
 int netstat_init(void);
 int netstat_shutdown(void);
-int netstat_read(uint64_t flags, plugin_filter_t *filter);
+int netstat_read(uint64_t flags, plugin_filter_t *filter, cdtime_t submit);
 
 int snmp_init(void);
 int snmp_shutdown(void);
-int snmp_read(uint64_t flags, plugin_filter_t *filter);
+int snmp_read(uint64_t flags, plugin_filter_t *filter, cdtime_t submit);
 
 int snmp6_init(void);
 int snmp6_shutdown(void);
-int snmp6_read(uint64_t flags, plugin_filter_t *filter);
+int snmp6_read(uint64_t flags, plugin_filter_t *filter, cdtime_t submit);
 
 int sctp_init(void);
 int sctp_shutdown(void);
-int sctp_read(uint64_t flags, plugin_filter_t *filter);
+int sctp_read(uint64_t flags, plugin_filter_t *filter, cdtime_t submit);
 
 static int protocols_read(void)
 {
-    netstat_read(protocols_flags, filter);
-    snmp_read(protocols_flags, filter);
-    snmp6_read(protocols_flags, filter);
-    sctp_read(protocols_flags, filter);
+    cdtime_t submit = cdtime();
+
+    netstat_read(protocols_flags, filter, submit);
+    snmp_read(protocols_flags, filter, submit);
+    snmp6_read(protocols_flags, filter, submit);
+    sctp_read(protocols_flags, filter, submit);
 
     return 0;
 }
@@ -100,12 +102,20 @@ static int protocols_init(void)
     if (sctp_init() != 0)
         status = -1;
 
+    if (status != 0) {
+        netstat_shutdown();
+        snmp_shutdown();
+        snmp6_shutdown();
+        sctp_shutdown();
+    }
+
     return status;
 }
 
 static int protocols_shutdown(void)
 {
     plugin_filter_free(filter);
+    filter = NULL;
 
     netstat_shutdown();
     snmp_shutdown();

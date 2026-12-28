@@ -13,7 +13,7 @@
         \fBhost\fP \fIhost\fP
         \fBport\fP \fIport\fP
         \fBlog-level\fP [\fIdebug|info|notice|warning|err\fP]
-        \fBnotify-level\fP [\fIokay|warning|failure\fP]
+        \fBnotify-level\fP [\fIok|warning|failure\fP]
         \fBfacility\fP [\fIkern|user|mail|daemon|auth|syslog|lpr|news|uucp|cron|authpriv|ftp|ntp|security|console|local[0-7]\fP]
         \fBtype\fP [\fIlocal|rfc3164|rfc5424\fP]
         \fBttl\fP \fIttl\fP
@@ -42,13 +42,13 @@ syslog-daemon.
 .Pp
 Please note that \fIdebug\fP is only available if ncollectd has been
 compiled with debugging support.
-.It \fBnotify-level\fP [\fIokay|warning|failure\fP]
+.It \fBnotify-level\fP [\fIok|warning|failure\fP]
 Controls which notifications should be sent to syslog.
 The default behaviour is not to send any.
 Less severe notifications always imply logging more severe notifications:
-Setting this to \fIokay\fP means all notifications will be sent to syslog,
-setting this to \fIwarning\fP will send \fIwarning\fP and \fIfailure\FP
-notifications but will dismiss \fIokay\fP notifications.
+Setting this to \fIok\fP means all notifications will be sent to syslog,
+setting this to \fIwarning\fP will send \fIwarning\fP and \fIfailure\fP
+notifications but will dismiss \fIok\fP notifications.
 Setting this option to \fIfailure\fP will only send failures to syslog.
 .It \fBfacility\fP [\fIkern|user|mail|daemon|auth|syslog|lpr|news|uucp|cron|authpriv|ftp|ntp|security|console|local[0-7]\fP]
 .It \fBtype\fP [\fIlocal|rfc3164|rfc5424\fP]

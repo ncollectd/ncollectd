@@ -193,7 +193,7 @@ static int xfs_init(void)
 {
     path_sys_xfs = plugin_syspath("fs/xfs");
     if (path_sys_xfs == NULL) {
-        PLUGIN_ERROR("Cannot get proc path.");
+        PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
 
@@ -204,7 +204,9 @@ static int xfs_shutdown(void)
 {
     exclist_reset(&xfs_excl_device);
     free(path_sys_xfs);
+    path_sys_xfs = NULL;
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

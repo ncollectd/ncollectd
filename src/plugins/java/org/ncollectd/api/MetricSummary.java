@@ -55,7 +55,7 @@ public class MetricSummary extends Metric
         return _sum;
     }
 
-    public double getCount()
+    public long getCount()
     {
         return _count;
     }

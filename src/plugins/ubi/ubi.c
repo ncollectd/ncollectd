@@ -137,8 +137,10 @@ static int ubi_init(void)
 static int ubi_shutdown(void)
 {
     free(path_sys_class_ubi);
+    path_sys_class_ubi = NULL;
     exclist_reset(&excl_device);
     plugin_filter_free(filter);
+    filter = NULL;
 
     return 0;
 }

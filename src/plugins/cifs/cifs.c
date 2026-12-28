@@ -68,7 +68,7 @@ static metric_family_t fams[FAM_CIFS_MAX] = {
     [FAM_CIFS_CONNECTED] = {
         .name = "system_cifs_connected",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The connection status for each CIFS filesystem mounted",
+        .help = "The connection status for each CIFS filesystem mounted.",
     },
     [FAM_CIFS_SMB_SENT] = {
         .name = "system_cifs_smb_sent",
@@ -103,7 +103,7 @@ static metric_family_t fams[FAM_CIFS_MAX] = {
     [FAM_CIFS_SMB1_FLUSHES] = {
         .name = "system_cifs_smb1_flushes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of cache flushes for each CIFS filesystem mounted..",
+        .help = "Total number of cache flushes for each CIFS filesystem mounted.",
     },
     [FAM_CIFS_SMB1_LOCKS] = {
         .name = "system_cifs_smb1_locks",
@@ -366,23 +366,24 @@ static int cifs_read(void)
         if (line[0] == '\n')
             continue;
 
-        if (isdigit(line[0])) {
+        if (isdigit((unsigned char)line[0])) {
             char *ptr = line;
-            while(isdigit(*ptr)) ptr++;
+            while (isdigit((unsigned char)*ptr))
+                ptr++;
             if (*ptr != ')')
                 continue;
             *ptr = '\0';
-            sstrncpy(conn, line, sizeof(conn));
             ptr++;
 
             if (*(ptr++) != ' ')
                 continue;
             size_t len = strlen(ptr);
+            if ((len > 0) && (ptr[len - 1] == '\n')) {
+                len--;
+                ptr[len] = '\0';
+            }
             if (len == 0)
                 continue;
-            len--;
-            if (ptr[len] == '\n')
-                ptr[len] = '\0';
 
             double connected = 1;
             if (len >= strlen("\tDISCONNECTED ")) {
@@ -393,6 +394,7 @@ static int cifs_read(void)
                 }
             }
 
+            sstrncpy(conn, line, sizeof(conn));
             sstrncpy(share, ptr, sizeof(share));
             metric_family_append(&fams[FAM_CIFS_CONNECTED],
                                  VALUE_GAUGE(connected), NULL,
@@ -410,7 +412,7 @@ static int cifs_read(void)
         if (fields_num < 2)
             continue;
 
-        switch(line[0]) {
+        switch (fields[0][0]) {
         case 'R':
             if (strcmp(fields[0], "Reads:") == 0) {
                 if (fields_num == 4) {
@@ -774,7 +776,9 @@ static int cifs_init(void)
 static int cifs_shutdown(void)
 {
     free(path_proc_cifs);
+    path_proc_cifs = NULL;
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

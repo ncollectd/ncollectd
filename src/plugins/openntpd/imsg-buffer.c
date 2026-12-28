@@ -19,6 +19,10 @@
 #define IOV_MAX 64
 #endif
 
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
 void *recallocarray(void *, size_t, size_t, size_t);
 void freezero(void *ptr, size_t sz);
 
@@ -183,7 +187,7 @@ int msgbuf_write(struct msgbuf *msgbuf)
     }
 
 again:
-    if ((n = sendmsg(msgbuf->fd, &msg, 0)) == -1) {
+    if ((n = sendmsg(msgbuf->fd, &msg, MSG_NOSIGNAL)) == -1) {
         if (errno == EINTR)
             goto again;
         if (errno == ENOBUFS)

@@ -7,15 +7,15 @@
 #include "plugin.h"
 #include "libutils/common.h"
 
-#include <sys/sysctl.h>
+#ifndef KERNEL_FREEBSD
+#error "No applicable input method."
+#endif
+
 #include <sys/types.h>
+#include <sys/sysctl.h>
 #include <netinet/in.h>
 #include <netinet/ip_var.h>
 #include <netinet6/ip6_var.h>
-
-#ifndef KERNEL_FREEBSD
-    #error "No applicable input method."
-#endif
 
 enum {
     FAM_IP_PACKETS,
@@ -69,7 +69,7 @@ enum {
     FAM_IP6_BADVERS_PACKETS,
     FAM_IP6_RAWOUT_PACKETS,
     FAM_IP6_BADSCOPE_PACKETS,
-    FAM_FAMIP6_NOTMEMBER_PACKETS,
+    FAM_IP6_NOTMEMBER_PACKETS,
     FAM_IP6_NOGIF_PACKETS,
     FAM_IP6_TOOMANYHDR_PACKETS,
     FAM_IP_MAX
@@ -331,7 +331,7 @@ static metric_family_t fams[FAM_IP_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_FAMIP6_NOTMEMBER_PACKETS] = {
+    [FAM_IP6_NOTMEMBER_PACKETS] = {
         .name = "system_ip6_notmember_packets",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
@@ -479,7 +479,7 @@ static int ipstats_read(void)
                              VALUE_COUNTER(ip6stat.ip6s_rawout), NULL, NULL);
         metric_family_append(&fams[FAM_IP6_BADSCOPE_PACKETS],
                              VALUE_COUNTER(ip6stat.ip6s_badscope), NULL, NULL);
-        metric_family_append(&fams[FAM_FAMIP6_NOTMEMBER_PACKETS],
+        metric_family_append(&fams[FAM_IP6_NOTMEMBER_PACKETS],
                              VALUE_COUNTER(ip6stat.ip6s_notmember), NULL, NULL);
         metric_family_append(&fams[FAM_IP6_NOGIF_PACKETS],
                              VALUE_COUNTER(ip6stat.ip6s_nogif), NULL, NULL);

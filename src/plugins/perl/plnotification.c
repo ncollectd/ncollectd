@@ -41,13 +41,18 @@ XS_INTERNAL(cpl_xs_notification_dispatch)
 
     HV *hv = cpl_object_hv(aTHX_ ST(0), CPL_CLASS_NOTIFICATION);
 
+    ENTER;
+    SAVETMPS;
+
     SV *name = cpl_object_get(aTHX_ hv, "name");
     if (name == NULL)
         croak("name is required");
 
     notification_t n = {0};
-    /* The name is not copied: plugin_dispatch_notification does it. */
-    n.name = discard_const(cpl_sv_to_string(aTHX_ name, "name"));
+    /* Copy into a mortal SV so Perl magic or overloading invoked while
+     * reading remaining fields cannot invalidate n.name. */
+    SV *name_sv = sv_2mortal(newSVpv(cpl_sv_to_string(aTHX_ name, "name"), 0));
+    n.name = SvPVX(name_sv);
 
     n.severity = NOTIF_FAILURE;
     SV *severity = cpl_object_get(aTHX_ hv, "severity");
@@ -61,14 +66,13 @@ XS_INTERNAL(cpl_xs_notification_dispatch)
     SV *time = cpl_object_get(aTHX_ hv, "time");
     if (time != NULL) {
         double value = cpl_sv_to_double(aTHX_ time, "time");
-        if (value < 0)
-            croak("time must be a positive number");
+        if (!(isfinite(value) && (value >= 0.0)))
+            croak("time must be a finite non-negative number");
         n.time = DOUBLE_TO_CDTIME_T(value);
     }
     if (n.time == 0)
         n.time = cdtime();
 
-    ENTER;
     /* Free the labels if any conversion croaks. */
     SAVEDESTRUCTOR_X(cpl_notification_reset, &n);
 
@@ -77,6 +81,7 @@ XS_INTERNAL(cpl_xs_notification_dispatch)
 
     int status = plugin_dispatch_notification(&n);
 
+    FREETMPS;
     LEAVE;
 
     if (status != 0)

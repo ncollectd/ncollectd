@@ -390,6 +390,12 @@ static int openntpd_read(user_data_t *user_data)
         return 0;
     }
 
+    if (ctx->timeout > 0) {
+        struct timeval tvout = CDTIME_T_TO_TIMEVAL(ctx->timeout);
+        if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tvout, sizeof(tvout)) != 0)
+            PLUGIN_WARNING("setsockopt(SO_SNDTIMEO) failed: %s", STRERRNO);
+    }
+
     struct imsgbuf ibuf_ctl;
     imsg_init(&ibuf_ctl, fd);
 
@@ -402,8 +408,11 @@ static int openntpd_read(user_data_t *user_data)
     }
 
     while (ibuf_ctl.w.queued) {
-        if ((msgbuf_write(&ibuf_ctl.w) <= 0) && (errno != EAGAIN)) {
-            PLUGIN_ERROR("msgbuf_write error");
+        if (msgbuf_write(&ibuf_ctl.w) <= 0) {
+            if (errno == EAGAIN)
+                PLUGIN_ERROR("Timeout sending the request.");
+            else
+                PLUGIN_ERROR("msgbuf_write error: %s", STRERRNO);
             imsg_clear(&ibuf_ctl);
             close(fd);
             metric_family_append(&ctx->fams[FAM_OPENNTPD_UP], VALUE_GAUGE(0), &ctx->labels, NULL);
@@ -413,28 +422,35 @@ static int openntpd_read(user_data_t *user_data)
     }
 
     bool status_received = false;
+    bool all_end_received = false;
+    bool had_error = false;
     bool done = false;
     while (!done) {
-        int n = imsg_read(&ibuf_ctl);
+        ssize_t n = imsg_read(&ibuf_ctl);
         if (n == -1) {
             /* The socket has a receive timeout: EAGAIN means that it expired. */
             if (errno == EAGAIN)
                 PLUGIN_ERROR("Timeout waiting for the response.");
             else
                 PLUGIN_ERROR("imsg_read error: %s", STRERRNO);
+            had_error = true;
             break;
         }
         if (n == 0) {
             PLUGIN_ERROR("Pipe closed");
+            had_error = true;
             break;
         }
 
         while (!done) {
-            struct imsg imsg = {0};
+            struct imsg imsg = {.fd = -1};
             n = imsg_get(&ibuf_ctl, &imsg);
             if (n == -1) {
                 PLUGIN_ERROR("ibuf_ctl: imsg_get error");
+                if (imsg.fd != -1)
+                    close(imsg.fd);
                 imsg_free(&imsg);
+                had_error = true;
                 done = true;
                 break;
             }
@@ -459,6 +475,7 @@ static int openntpd_read(user_data_t *user_data)
                 /* do nothing */
                 break;
             case IMSG_CTL_SHOW_ALL_END:
+                all_end_received = true;
                 done = true;
                 break;
             default:
@@ -466,19 +483,29 @@ static int openntpd_read(user_data_t *user_data)
                 break;
             }
 
+            if (imsg.fd != -1)
+                close(imsg.fd);
             imsg_free(&imsg);
 
             /* Abort the read: waiting for more data would block until the
              * timeout and the pending messages would never be processed. */
-            if (status != 0)
+            if (status != 0) {
+                had_error = true;
                 done = true;
+            }
         }
     }
 
     imsg_clear(&ibuf_ctl);
     close(fd);
 
-    metric_family_append(&ctx->fams[FAM_OPENNTPD_UP], VALUE_GAUGE(status_received ? 1 : 0),
+    bool up = status_received && all_end_received && !had_error;
+    if (!up) {
+        for (size_t i = 0; i < FAM_OPENNTPD_MAX; i++)
+            metric_family_metric_reset(&ctx->fams[i]);
+    }
+
+    metric_family_append(&ctx->fams[FAM_OPENNTPD_UP], VALUE_GAUGE(up ? 1 : 0),
                          &ctx->labels, NULL);
 
     plugin_dispatch_metric_family_array_filtered(ctx->fams, FAM_OPENNTPD_MAX, ctx->filter, 0);
@@ -558,7 +585,12 @@ static int openntpd_config_instance(config_item_t *ci)
     if (ctx->timeout == 0)
         ctx->timeout = interval.interval == 0 ? plugin_get_interval()/2 : interval.interval/2;
 
-    label_set_add(&ctx->labels, true, "instance", ctx->name);
+    status = label_set_add(&ctx->labels, true, "instance", ctx->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
+        openntpd_free(ctx);
+        return -1;
+    }
 
     return plugin_register_complex_read("openntpd", ctx->name, openntpd_read, &interval,
                                         &(user_data_t){.data = ctx, .free_func = openntpd_free});

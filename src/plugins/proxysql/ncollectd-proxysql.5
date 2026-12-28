@@ -21,7 +21,7 @@
         \fBssl-cert\fP "\fI/path/to/cert.pem\fP"
         \fBssl-ca\fP "\fI/path/to/ca.pem\fP"
         \fBssl-ca-path\fP "\fI/path/to/cas/\fP"
-        \fBssl-cipher\fP \fIcyphers\fP
+        \fBssl-cipher\fP \fIciphers\fP
         \fBconnect-timeout\fP \fIseconds\fP
         \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBlabel\fP \fIkey\fP \fIvalue\fP
@@ -33,7 +33,7 @@
 .Ed
 .Sh DESCRIPTION
 The \fBproxysql\fP plugin requires \fBmysqlclient\fP to be installed.
-It connects to one or more proxysql server when started and keeps the
+It connects to one or more proxysql servers when started and keeps the
 connection up as long as possible.
 When the connection is interrupted for whatever reason it will try
 to re-connect.
@@ -44,7 +44,7 @@ The configuration of the \fBproxysql\fP plugin consists of one or more
 Each block requires one string argument as the instance name.
 .Bl -tag -width Ds
 .It \fBhost\fP \fIhostname\fP
-Hostname of the proxsql server.
+Hostname of the proxysql server.
 Defaults to \fBlocalhost\fP.
 .It \fBuser\fP \fIusername\fP
 Username to use when connecting to the proxysql.
@@ -63,7 +63,7 @@ variable \fIenv-name\fP.
 TCP-port to connect to.
 If \fBhost\fP is set to \fBlocalhost\fP (the default), this setting
 has no effect.
-See the documentation for the \f(CWproxysql_real_connect\fP function
+See the documentation for the \f(CWmysql_real_connect\fP function
 for details.
 .It \fBsocket\fP \fIsocket-path\fP
 Specifies the path to the UNIX domain socket of the proxysql server.
@@ -83,7 +83,7 @@ With MariaDB Connector/C the server host name is verified as well.
 .It \fBssl-ca-path\fP "\fI/path/to/cas/\fP"
 If provided, the CA directory (check OpenSSL docs).
 See \fBssl-ca\fP for the verification of the server certificate.
-.It \fBssl-cipher\fP \fIcyphers\fP
+.It \fBssl-cipher\fP \fIciphers\fP
 If provided, the SSL cipher to use.
 .It \fBconnect-timeout\fP \fIseconds\fP
 Sets the connect timeout for the client.
@@ -96,7 +96,7 @@ What is not set is inherited, see the description of \fBinterval\fP in
 .Xr ncollectd.conf 5 .
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBinstance\fP block.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in

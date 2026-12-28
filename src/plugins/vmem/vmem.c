@@ -32,8 +32,8 @@ enum {
     FAM_VM_SHADOW_CALL_STACK_BYTES,
     FAM_VM_DIRTY_THRESHOLD,
     FAM_VM_DIRTY_BACKGROUND_THRESHOLD,
-    FAM_VM_PAGE_IN,
-    FAM_VM_PAGE_OUT,
+    FAM_VM_PAGE_IN_BYTES,
+    FAM_VM_PAGE_OUT_BYTES,
     FAM_VM_SWAP_IN,
     FAM_VM_SWAP_OUT,
     FAM_VM_PAGE_FAULTS,
@@ -173,7 +173,7 @@ static metric_family_t fams[FAM_VM_MAX] = {
     [FAM_VM_VMSCAN_IMMEDIATE_RECLAIM] = {
         .name = "system_vm_vmscan_immediate_reclaim",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total pages prioritise for reclaim when writeback ends.",
+        .help = "Total pages prioritised for reclaim when writeback ends.",
     },
     [FAM_VM_WORKINGSET_NODES] = {
         .name = "system_vm_workingset_nodes",
@@ -247,15 +247,15 @@ static metric_family_t fams[FAM_VM_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
-    [FAM_VM_PAGE_IN] = {
-        .name = "system_vm_page_in",
+    [FAM_VM_PAGE_IN_BYTES] = {
+        .name = "system_vm_page_in_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total number of bytes the system paged in from disk.",
     },
-    [FAM_VM_PAGE_OUT] = {
-        .name = "system_vm_page_out",
+    [FAM_VM_PAGE_OUT_BYTES] = {
+        .name = "system_vm_page_out_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total number of bytes the system paged out to disk.",
     },
     [FAM_VM_SWAP_IN] = {
         .name = "system_vm_swap_in",
@@ -365,7 +365,7 @@ static metric_family_t fams[FAM_VM_MAX] = {
     [FAM_VM_PAGE_REFILL] = {
         .name = "system_vm_page_refill",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Amount of scanned pages (in an active LRU list),",
+        .help = "Amount of scanned pages (in an active LRU list).",
     },
     [FAM_VM_PAGE_FREE] = {
         .name = "system_vm_page_free",
@@ -425,7 +425,7 @@ static metric_family_t fams[FAM_VM_MAX] = {
     [FAM_VM_KSWAPD_STEAL] = {
         .name = "system_vm_kswapd_steal",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total pages pages reclaimed by kswapd.",
+        .help = "Total pages reclaimed by kswapd.",
     },
     [FAM_VM_KSWAPD_INODE_STEAL] = {
         .name = "system_vm_kswapd_inode_steal",
@@ -736,7 +736,7 @@ static metric_family_t fams[FAM_VM_MAX] = {
     [FAM_VM_BALLOON_INFLATE] = {
         .name = "system_vm_balloon_inflate",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of of virt guest balloon page inflations.",
+        .help = "Number of virt guest balloon page inflations.",
     },
     [FAM_VM_BALLOON_DEFLATE] = {
         .name = "system_vm_balloon_deflate",
@@ -838,7 +838,7 @@ static int vmem_read(void)
 {
     FILE *fh = fopen(path_proc_vmstat, "r");
     if (fh == NULL) {
-        PLUGIN_ERROR("Cannot open '%s' failed: %s", path_proc_vmstat, STRERRNO);
+        PLUGIN_ERROR("Cannot open '%s': %s", path_proc_vmstat, STRERRNO);
         return -1;
     }
 
@@ -864,6 +864,9 @@ static int vmem_read(void)
         value_t mvalue = {0};
 
         if (fams[vm->fam].type == METRIC_TYPE_COUNTER) {
+            if ((vm->fam == FAM_VM_PAGE_IN_BYTES) ||
+                (vm->fam == FAM_VM_PAGE_OUT_BYTES))
+                value *= 1024;
             mvalue = VALUE_COUNTER(value);
         } else if (fams[vm->fam].type == METRIC_TYPE_GAUGE) {
             if ((vm->fam == FAM_VM_KERNEL_STACK_BYTES) ||
@@ -923,7 +926,9 @@ static int vmem_init(void)
 static int vmem_shutdown(void)
 {
     free(path_proc_vmstat);
+    path_proc_vmstat = NULL;
     plugin_filter_free(filter);
+    filter = NULL;
 
     return 0;
 }

@@ -22,28 +22,28 @@ typedef struct diskstats {
     /* This overflows in roughly 1361 years */
     unsigned int poll_count;
 
-    int64_t read_sectors;
-    int64_t write_sectors;
+    uint64_t read_sectors;
+    uint64_t write_sectors;
 
-    int64_t read_bytes;
-    int64_t write_bytes;
+    uint64_t read_bytes;
+    uint64_t write_bytes;
 
-    int64_t read_ops;
-    int64_t write_ops;
-    int64_t read_time;
-    int64_t write_time;
+    uint64_t read_ops;
+    uint64_t write_ops;
+    uint64_t read_time;
+    uint64_t write_time;
 
     double avg_read_time;
     double avg_write_time;
 
-    int64_t discard_ops;
-    int64_t discard_sectors;
-    int64_t discard_bytes;
-    int64_t discard_time;
+    uint64_t discard_ops;
+    uint64_t discard_sectors;
+    uint64_t discard_bytes;
+    uint64_t discard_time;
     double avg_discard_time;
 
-    int64_t flush_ops;
-    int64_t flush_time;
+    uint64_t flush_ops;
+    uint64_t flush_time;
     double avg_flush_time;
 
     bool has_merged;
@@ -63,7 +63,7 @@ extern exclist_t excl_disk;
 extern char *disk_conf_udev_name_attr;
 extern metric_family_t disk_fams[];
 
-static double disk_calc_time_incr(int64_t delta_time, int64_t delta_ops, double scale)
+static double disk_calc_time_incr(uint64_t delta_time, uint64_t delta_ops, double scale)
 {
     double interval = CDTIME_T_TO_DOUBLE(plugin_get_interval());
     double avg_time = ((double)delta_time) / ((double)delta_ops);
@@ -109,26 +109,6 @@ int disk_read(void)
 {
     static unsigned int poll_count = 0;
 
-    int64_t read_sectors = 0;
-    int64_t write_sectors = 0;
-
-    int64_t read_ops = 0;
-    int64_t read_merged = 0;
-    int64_t read_time = 0;
-    int64_t write_ops = 0;
-    int64_t write_merged = 0;
-    int64_t write_time = 0;
-    double in_progress = NAN;
-    int64_t io_time = 0;
-    int64_t weighted_time = 0;
-    int is_disk = 0;
-    int64_t discard_ops = 0;
-    int64_t discard_merged = 0;
-    int64_t discard_sectors = 0;
-    int64_t discard_time = 0;
-    int64_t flush_ops = 0;
-    int64_t flush_time = 0;
-
     diskstats_t *ds, *pre_ds;
 
     FILE *fh = fopen(path_proc_diskstats, "r");
@@ -148,6 +128,63 @@ int disk_read(void)
             continue;
 
         char *disk_name = fields[2];
+
+        uint64_t read_sectors = 0;
+        uint64_t write_sectors = 0;
+        uint64_t read_ops = 0;
+        uint64_t read_merged = 0;
+        uint64_t read_time = 0;
+        uint64_t write_ops = 0;
+        uint64_t write_merged = 0;
+        uint64_t write_time = 0;
+        uint64_t in_progress = 0;
+        uint64_t io_time = 0;
+        uint64_t weighted_time = 0;
+        uint64_t discard_ops = 0;
+        uint64_t discard_merged = 0;
+        uint64_t discard_sectors = 0;
+        uint64_t discard_time = 0;
+        uint64_t flush_ops = 0;
+        uint64_t flush_time = 0;
+        bool is_disk = false;
+
+        if (numfields == 7) {
+            /* Kernel 2.6, Partition */
+            if ((strtouint(fields[3], &read_ops) != 0) ||
+                (strtouint(fields[4], &read_sectors) != 0) ||
+                (strtouint(fields[5], &write_ops) != 0) ||
+                (strtouint(fields[6], &write_sectors) != 0))
+                continue;
+        } else {
+            assert(numfields >= 14);
+            if ((strtouint(fields[3], &read_ops) != 0) ||
+                (strtouint(fields[4], &read_merged) != 0) ||
+                (strtouint(fields[5], &read_sectors) != 0) ||
+                (strtouint(fields[6], &read_time) != 0) ||
+                (strtouint(fields[7], &write_ops) != 0) ||
+                (strtouint(fields[8], &write_merged) != 0) ||
+                (strtouint(fields[9], &write_sectors) != 0) ||
+                (strtouint(fields[10], &write_time) != 0) ||
+                (strtouint(fields[11], &in_progress) != 0) ||
+                (strtouint(fields[12], &io_time) != 0) ||
+                (strtouint(fields[13], &weighted_time) != 0))
+                continue;
+            is_disk = true;
+        }
+
+        if (numfields >= 18) {
+            if ((strtouint(fields[14], &discard_ops) != 0) ||
+                (strtouint(fields[15], &discard_merged) != 0) ||
+                (strtouint(fields[16], &discard_sectors) != 0) ||
+                (strtouint(fields[17], &discard_time) != 0))
+                continue;
+        }
+
+        if (numfields >= 20) {
+            if ((strtouint(fields[18], &flush_ops) != 0) ||
+                (strtouint(fields[19], &flush_time) != 0))
+                continue;
+        }
 
         for (ds = disklist, pre_ds = disklist; ds != NULL; pre_ds = ds, ds = ds->next) {
             if (strcmp(disk_name, ds->name) == 0)
@@ -169,70 +206,31 @@ int disk_read(void)
                 pre_ds->next = ds;
         }
 
-        is_disk = 0;
-        if (numfields == 7) {
-            /* Kernel 2.6, Partition */
-            read_ops = atoll(fields[3]);
-            read_sectors = atoll(fields[4]);
-            write_ops = atoll(fields[5]);
-            write_sectors = atoll(fields[6]);
-        } else {
-            assert(numfields >= 14);
-            read_ops = atoll(fields[3]);
-            write_ops = atoll(fields[7]);
-
-            read_sectors = atoll(fields[5]);
-            write_sectors = atoll(fields[9]);
-
-            is_disk = 1;
-            read_merged = atoll(fields[4]);
-            read_time = atoll(fields[6]);
-            write_merged = atoll(fields[8]);
-            write_time = atoll(fields[10]);
-
-            in_progress = atof(fields[11]);
-
-            io_time = atof(fields[12]);
-            weighted_time = atof(fields[13]);
-        }
-
-        if (numfields >= 18) {
-            discard_ops = atoll(fields[14]);
-            discard_merged = atoll(fields[15]);
-            discard_sectors = atoll(fields[16]);
-            discard_time = atoll(fields[17]);
-        }
-
-        if (numfields >= 20) {
-            flush_ops = atoll(fields[18]);
-            flush_time = atoll(fields[19]);
-        }
-
-        int64_t diff_read_sectors = disk_counter_diff(ds->read_sectors, read_sectors);
+        uint64_t diff_read_sectors = disk_counter_diff(ds->read_sectors, read_sectors);
         ds->read_bytes += 512 * diff_read_sectors;
         ds->read_sectors = read_sectors;
 
-        int64_t diff_write_sectors = disk_counter_diff(ds->write_sectors, write_sectors);
+        uint64_t diff_write_sectors = disk_counter_diff(ds->write_sectors, write_sectors);
         ds->write_bytes += 512 * diff_write_sectors;
         ds->write_sectors = write_sectors;
 
+        uint64_t diff_read_ops = disk_counter_diff(ds->read_ops, read_ops);
+        ds->read_ops = read_ops;
+
+        uint64_t diff_write_ops = disk_counter_diff(ds->write_ops, write_ops);
+        ds->write_ops = write_ops;
+
         /* Calculate the average time an io-op needs to complete */
         if (is_disk) {
-            int64_t diff_read_ops = disk_counter_diff(ds->read_ops, read_ops);
-            ds->read_ops = read_ops;
-
-            int64_t diff_write_ops = disk_counter_diff(ds->write_ops, write_ops);
-            ds->write_ops = write_ops;
-
-            int64_t diff_read_time = disk_counter_diff(ds->read_time, read_time);
+            uint64_t diff_read_time = disk_counter_diff(ds->read_time, read_time);
             ds->read_time = read_time;
 
-            if (diff_read_ops != 0)
+            if ((ds->poll_count > 0) && (diff_read_ops != 0))
                 ds->avg_read_time += disk_calc_time_incr(diff_read_time, diff_read_ops, 1e-3);
 
-            int64_t diff_write_time = disk_counter_diff(ds->write_time, write_time);
+            uint64_t diff_write_time = disk_counter_diff(ds->write_time, write_time);
             ds->write_time = write_time;
-            if (diff_write_ops != 0)
+            if ((ds->poll_count > 0) && (diff_write_ops != 0))
                 ds->avg_write_time += disk_calc_time_incr(diff_write_time, diff_write_ops, 1e-3);
 
             if (read_merged || write_merged)
@@ -244,18 +242,18 @@ int disk_read(void)
             if (io_time)
                 ds->has_io_time = true;
 
-            if (numfields >= 18) {            
-                int64_t diff_discard_ops = disk_counter_diff(ds->discard_ops, discard_ops);
+            if (numfields >= 18) {
+                uint64_t diff_discard_ops = disk_counter_diff(ds->discard_ops, discard_ops);
                 ds->discard_ops = discard_ops;
 
-                int64_t diff_discard_sectors = disk_counter_diff(ds->discard_sectors, discard_sectors);
+                uint64_t diff_discard_sectors = disk_counter_diff(ds->discard_sectors, discard_sectors);
                 ds->discard_bytes += 512 * diff_discard_sectors;
                 ds->discard_sectors = discard_sectors;
 
-                int64_t diff_discard_time = disk_counter_diff(ds->discard_time, discard_time);
+                uint64_t diff_discard_time = disk_counter_diff(ds->discard_time, discard_time);
                 ds->discard_time = discard_time;
 
-                if (diff_discard_ops != 0)
+                if ((ds->poll_count > 0) && (diff_discard_ops != 0))
                     ds->avg_discard_time += disk_calc_time_incr(diff_discard_time,
                                                                 diff_discard_ops, 1e-3);
                 if (discard_ops != 0)
@@ -263,13 +261,13 @@ int disk_read(void)
             }
 
             if (numfields >= 20) {
-                int64_t diff_flush_ops = disk_counter_diff(ds->flush_ops, flush_ops);
+                uint64_t diff_flush_ops = disk_counter_diff(ds->flush_ops, flush_ops);
                 ds->flush_ops = flush_ops;
 
-                int64_t diff_flush_time = disk_counter_diff(ds->flush_time, flush_time);
+                uint64_t diff_flush_time = disk_counter_diff(ds->flush_time, flush_time);
                 ds->flush_time = flush_time;
 
-                if (diff_flush_ops != 0)
+                if ((ds->poll_count > 0) && (diff_flush_ops != 0))
                     ds->avg_flush_time += disk_calc_time_incr(diff_flush_time,
                                                               diff_flush_ops, 1e-3);
 
@@ -358,7 +356,7 @@ int disk_read(void)
             }
             if (ds->has_in_progress)
                 metric_family_append(&disk_fams[FAM_DISK_PENDING_OPERATIONS],
-                                     VALUE_GAUGE(in_progress), NULL, &device_label, NULL);
+                                     VALUE_GAUGE((double)in_progress), NULL, &device_label, NULL);
             if (ds->has_io_time) {
                 metric_family_append(&disk_fams[FAM_DISK_IO_TIME],
                                      VALUE_COUNTER_FLOAT64((double)io_time/1000.0), NULL,
@@ -449,6 +447,8 @@ int disk_init(void)
         handle_udev = udev_new();
         if (handle_udev == NULL) {
             PLUGIN_ERROR("udev_new() failed!");
+            free(path_proc_diskstats);
+            path_proc_diskstats = NULL;
             return -1;
         }
     }

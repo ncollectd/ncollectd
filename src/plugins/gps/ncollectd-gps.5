@@ -23,22 +23,15 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBgps\fP plugin connects to gpsd on the host machine.
+The \fBgps\fP plugin connects to gpsd on the host machine to collect
+satellites, dilution of precision, fix mode, position, altitude, speed, climb,
+and error uncertainty metrics.
 This is useful if you run an NTP server using a GPS for source and you
 want to monitor it.
 Mind your GPS must send \f(CW$--GSA\fP for having the data reported!
 .Pp
-The following elements are collected:
+The available configuration options in the \fBinstance\fP block are:
 .Bl -tag -width Ds
-.It \fBsatellites\fP
-Number of satellites used for fix (type instance "used") and in view (type
-instance "visible"). 0 means no GPS satellites are visible.
-.It \fBdilution_of_precision\fP
-Vertical and horizontal dilution (type instance "horizontal" or "vertical").
-It should be between 0 and 3.
-Look at the documentation of your GPS to know more.
-.Pp
-The available configuration options in the block \fBinstance\fP are:
 .It \fBhost\fP \fIhostname\fP
 The host on which gpsd daemon runs.
 Defaults to \fBlocalhost\fP.
@@ -47,11 +40,9 @@ Port to connect to gpsd on the host machine.
 Defaults to \fB2947\fP.
 .It \fBtimeout\fP \fIseconds\fP
 Timeout in seconds (default 0.015 sec).
-The GPS data stream is fetch by the plugin form the daemon.
-It waits for data to be available, if none arrives it times out
-and loop for another reading.
-Mind to put a low value gpsd expects value in the micro-seconds area
-(recommended is 500 us) since the waiting function is blocking.
+The GPS data stream is fetched by the plugin from the daemon.
+It waits for data to be available; if none arrives it times out
+and loops for another reading.
 Value must be between 500 us and 5 sec., if outside that range the
 default value is applied.
 This only applies from gpsd release-2.95.
@@ -59,7 +50,7 @@ This only applies from gpsd release-2.95.
 Pause to apply between attempts of connection to gpsd in seconds
 (default 5 sec, minimum 1 sec).
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected from
 this instance.

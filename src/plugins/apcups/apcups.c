@@ -210,15 +210,26 @@ static int apcups_recv_status(apc_ctx_t *ctx, apc_detail_t *apcups_detail, cdtim
         recvline[n] = 0;
         PLUGIN_DEBUG("net_recv = '%s'", recvline);
 
-        char *toksaveptr = NULL;
-        char *tokptr = strtok_r(recvline, " :\t", &toksaveptr);
-        while (tokptr != NULL) {
-            char *key = tokptr;
-            if ((tokptr = strtok_r(NULL, " :\t", &toksaveptr)) == NULL)
+        char *linesaveptr = NULL;
+        for (char *line = strtok_r(recvline, "\r\n", &linesaveptr);
+             line != NULL;
+             line = strtok_r(NULL, "\r\n", &linesaveptr)) {
+            char *sep = strchr(line, ':');
+            if (sep == NULL)
+                continue;
+
+            *sep = '\0';
+            char *key = strntrim(line, (size_t)(sep - line));
+            if (*key == '\0')
+                continue;
+
+            char *toksaveptr = NULL;
+            char *tokptr = strtok_r(sep + 1, " \t", &toksaveptr);
+            if (tokptr == NULL)
                 continue;
 
             double value = 0;
-            if (strtodouble(tokptr, &value) != 0)
+            if ((strtodouble(tokptr, &value) != 0) || !isfinite(value))
                 continue;
 
             PLUGIN_DEBUG("Found property: name = %s; value = %f", key, value);
@@ -241,8 +252,6 @@ static int apcups_recv_status(apc_ctx_t *ctx, apc_detail_t *apcups_detail, cdtim
                 /* Convert minutes to seconds */
                 apcups_detail->timeleft = value * 60.0;
             }
-
-            tokptr = strtok_r(NULL, ":", &toksaveptr);
         }
     }
 
@@ -309,13 +318,6 @@ static int apcups_query_server(apc_ctx_t *ctx, apc_detail_t *apcups_detail)
         }
         ctx->iterations = 0;
         ctx->retries = 0;
-     }
-
-    if ((ctx->iterations == 10) && (ctx->retries > 2)) {
-        PLUGIN_NOTICE("There have been %i retries in the first %i iterations. "
-                      "Will close the socket in future iterations.",
-                      ctx->retries, ctx->iterations);
-        ctx->persistent_conn = false;
     }
 
     if (!ctx->persistent_conn)

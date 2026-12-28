@@ -11,13 +11,16 @@
 \fBplugin\fP sensors {
     \fBsensor-config-file\fP \fI/path/to/config\fP
     \fBuse-labels\fP \fItrue|false\fP
+    \fBfilter\fP {
+        ...
+    }
 }
 .Ed
 .Sh DESCRIPTION
 The \fBsensors\fP plugin uses \fIlm_sensors\fP in Linux systems
 to retrieve sensor-values.
 This means that all the needed modules have to be loaded and lm_sensors
-has to be configured (most likely by editing \f(CW/etc/sensors.conf\fP.
+has to be configured (most likely by editing \f(CW/etc/sensors.conf\fP).
 Read
 .Xr sensors.conf 5
 for details.
@@ -32,6 +35,10 @@ When set to \fBtrue\fP, sensor readings are reported using their descriptive
 label (e.g. "VCore").
 When set to \fBfalse\fP (the default) the sensor name is used ("in0").
 Only for Linux systems.
+.It \fBfilter\fP
+Configure a filter to modify or drop the metrics.
+See \fBFILTER CONFIGURATION\fP in
+.Xr ncollectd.conf 5 .
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

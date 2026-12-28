@@ -55,7 +55,7 @@ static int write_file(write_file_t *wf, void *data, size_t len)
         } else {
             wf->fh = fopen(wf->file, "a");
             if (wf->fh == NULL) {
-                PLUGIN_ERROR("Open '%s' failed: %s\n", wf->file, STRERRNO);
+                PLUGIN_ERROR("Open '%s' failed: %s", wf->file, STRERRNO);
                 return -1;
             }
             wf->do_close = true;
@@ -66,20 +66,24 @@ static int write_file(write_file_t *wf, void *data, size_t len)
         size_t ret = fwrite(data, 1, len, wf->fh);
         if (ret == 0) {
             PLUGIN_WARNING("fwrite failed: %s", STRERRNO);
+            return -1;
         } else if (len != ret) {
-            PLUGIN_WARNING("Only write %zu bytes of %zu.", ret, len);
+            PLUGIN_WARNING("Only wrote %zu bytes of %zu.", ret, len);
+            return -1;
         }
     }
 
-    if (fflush(wf->fh) != 0)
+    if (fflush(wf->fh) != 0) {
         PLUGIN_WARNING("fflush failed: %s", STRERRNO);
+        return -1;
+    }
 
     return 0;
 }
 
 static int write_file_notif(notification_t const *n, user_data_t *user_data)
 {
-    if (user_data == NULL)
+    if ((n == NULL) || (user_data == NULL))
         return -EINVAL;
 
     write_file_t *wf = user_data->data;
@@ -90,18 +94,16 @@ static int write_file_notif(notification_t const *n, user_data_t *user_data)
 
     int status = format_notification(wf->format_notification, &wf->buf, n);
     if (status != 0) {
-        PLUGIN_ERROR("Format metric failed: %d", status);
+        PLUGIN_ERROR("Format notification failed: %d", status);
         return -1;
     }
 
-    write_file(wf, wf->buf.ptr, strbuf_len(&wf->buf));
-
-    return 0;
+    return write_file(wf, wf->buf.ptr, strbuf_len(&wf->buf));
 }
 
 static int write_file_metric(metric_family_t const *fam, user_data_t *user_data)
 {
-    if (user_data == NULL)
+    if ((fam == NULL) || (user_data == NULL))
         return -EINVAL;
 
     write_file_t *wf = user_data->data;
@@ -123,9 +125,7 @@ static int write_file_metric(metric_family_t const *fam, user_data_t *user_data)
         return -1;
     }
 
-    write_file(wf, wf->buf.ptr, strbuf_len(&wf->buf));
-
-    return 0;
+    return write_file(wf, wf->buf.ptr, strbuf_len(&wf->buf));
 }
 
 static int write_file_config_instance(config_item_t *ci)

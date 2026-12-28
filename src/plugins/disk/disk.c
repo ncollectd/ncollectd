@@ -34,7 +34,7 @@ metric_family_t disk_fams[FAM_DISK_MAX] = {
     [FAM_DISK_READ_WEIGHTED_TIME] = {
         .name = "system_disk_read_weighted_time_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The average time, in seconds, for read requests "
+        .help = "The weighted time, in seconds, for read requests "
                 "issued to the device to be served.",
     },
     [FAM_DISK_READ_TIMEOUT] = {
@@ -70,7 +70,7 @@ metric_family_t disk_fams[FAM_DISK_MAX] = {
     [FAM_DISK_WRITE_WEIGHTED_TIME] = {
         .name = "system_disk_write_weighted_time_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The average time, seconds, for write requests "
+        .help = "The weighted time, in seconds, for write requests "
                 "issued to the device to be served.",
     },
     [FAM_DISK_WRITE_TIMEOUT] = {
@@ -91,7 +91,7 @@ metric_family_t disk_fams[FAM_DISK_MAX] = {
     [FAM_DISK_IO_WEIGHTED_TIME] = {
         .name = "system_disk_io_weighted_time_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The average time, in seconds, spent doing I/Os."
+        .help = "The weighted time, in seconds, spent doing I/Os."
     },
     [FAM_DISK_PENDING_OPERATIONS] = {
         .name = "system_disk_pending_operations",
@@ -121,7 +121,7 @@ metric_family_t disk_fams[FAM_DISK_MAX] = {
     [FAM_DISK_DISCARD_WEIGHTED_TIME] = {
         .name = "system_disk_discard_weighted_time_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The average time, in seconds, for discard requests "
+        .help = "The weighted time, in seconds, for discard requests "
                 "issued to the device to be served."
     },
     [FAM_DISK_FLUSH_OPS] = {
@@ -137,7 +137,7 @@ metric_family_t disk_fams[FAM_DISK_MAX] = {
     [FAM_DISK_FLUSH_WEIGHTED_TIME] = {
         .name = "system_disk_flush_weighted_time_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The  average  time, in seconds, for flush requests "
+        .help = "The weighted time, in seconds, for flush requests "
                 "issued to the device to be served."
     },
 };

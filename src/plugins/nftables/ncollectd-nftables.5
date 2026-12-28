@@ -12,7 +12,7 @@
     \fBcounter\fP  \fIip|ip6|arp|bridge|netdev|inet\fP [\fItable\fP] [\fIcounter\fP]
 }
 .Ed
-.SH DESCRIPTION
+.Sh DESCRIPTION
 The \fBnftables\fP plugin collects information about the packet and byte count
 of named counters inside your ruleset.
 .Pp
@@ -20,7 +20,7 @@ The plugin has the following options:
 .Bl -tag -width Ds
 .It \fBcounter\fP  \fIip|ip6|arp|bridge|netdev|inet\fP [\fItable\fP] [\fIcounter\fP]
 If only the \fIfamily\fP is specified all named counters on the family tables are collected.
-If \fIfamily\fP and \fItable\fP are specified, only the counters for this table are collectd.
+If \fIfamily\fP and \fItable\fP are specified, only the counters for this table are collected.
 You can optionally specify the \fIcounter\fP name to collect a specific counter.
 .El
 .Sh "SEE ALSO"

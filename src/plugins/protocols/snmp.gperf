@@ -71,8 +71,8 @@ IcmpOutAddrMaskReps,        COLLECT_ICMP,    FAM_ICMP_OUT_ADDRESS_MASK_REPLY
 IcmpOutRateLimitGlobal,     COLLECT_ICMP,    FAM_ICMP_OUT_RATE_LIMIT_GLOBAL
 IcmpOutRateLimitHost,       COLLECT_ICMP,    FAM_ICMP_OUT_RATE_LIMIT_HOST
 TcpRtoAlgorithm,            COLLECT_TCP,     FAM_TCP_RTO_ALGORITHM
-TcpRtoMin,                  COLLECT_TCP,     FAM_TCP_RTO_MINIMUM
-TcpRtoMax,                  COLLECT_TCP,     FAM_TCP_RTO_MAXIMUM
+TcpRtoMin,                  COLLECT_TCP,     FAM_TCP_RTO_MINIMUM_SECONDS
+TcpRtoMax,                  COLLECT_TCP,     FAM_TCP_RTO_MAXIMUM_SECONDS
 TcpMaxConn,                 COLLECT_TCP,     FAM_TCP_MAXIMUM_CONNECTIONS
 TcpActiveOpens,             COLLECT_TCP,     FAM_TCP_ACTIVE_OPENS
 TcpPassiveOpens,            COLLECT_TCP,     FAM_TCP_PASSIVE_OPENS

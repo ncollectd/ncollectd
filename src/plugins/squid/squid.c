@@ -77,214 +77,267 @@ static metric_family_t fams_squid[FAM_SQUID_MAX] = {
     [FAM_SQUID_CLIENT_HTTP_REQUESTS] = {
         .name = "squid_client_http_requests",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP requests received from clients.",
     },
     [FAM_SQUID_CLIENT_HTTP_HITS] = {
         .name = "squid_client_http_hits",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP cache hits served to clients.",
     },
     [FAM_SQUID_CLIENT_HTTP_ERRORS] = {
         .name = "squid_client_http_errors",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP errors returned to clients.",
     },
     [FAM_SQUID_CLIENT_HTTP_IN_BYTES] = {
         .name = "squid_client_http_in_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP bytes received from clients.",
     },
     [FAM_SQUID_CLIENT_HTTP_OUT_BYTES] = {
         .name = "squid_client_http_out_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP bytes sent to clients.",
     },
     [FAM_SQUID_CLIENT_HTTP_HIT_OUT_BYTES] = {
         .name = "squid_client_http_hit_out_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP cache hit bytes sent to clients.",
     },
     [FAM_SQUID_SERVER_ALL_REQUESTS] = {
         .name = "squid_server_all_requests",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Total number of requests sent to origin servers and peers.",
     },
     [FAM_SQUID_SERVER_ALL_ERRORS] = {
         .name = "squid_server_all_errors",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Total number of errors from origin servers and peers.",
     },
     [FAM_SQUID_SERVER_ALL_IN_BYTES] = {
         .name = "squid_server_all_in_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Total number of bytes received from origin servers and peers.",
     },
     [FAM_SQUID_SERVER_ALL_OUT_BYTES] = {
         .name = "squid_server_all_out_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Total number of bytes sent to origin servers and peers.",
     },
     [FAM_SQUID_SERVER_HTTP_REQUESTS] = {
         .name = "squid_server_http_requests",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP requests sent to origin servers and peers.",
     },
     [FAM_SQUID_SERVER_HTTP_ERRORS] = {
         .name = "squid_server_http_errors",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP errors from origin servers and peers.",
     },
     [FAM_SQUID_SERVER_HTTP_IN_BYTES] = {
         .name = "squid_server_http_in_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP bytes received from origin servers and peers.",
     },
     [FAM_SQUID_SERVER_HTTP_OUT_BYTES] = {
         .name = "squid_server_http_out_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of HTTP bytes sent to origin servers and peers.",
     },
     [FAM_SQUID_SERVER_FTP_REQUESTS] = {
         .name = "squid_server_ftp_requests",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of FTP requests sent to origin servers.",
     },
     [FAM_SQUID_SERVER_FTP_ERRORS] = {
         .name = "squid_server_ftp_errors",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of FTP errors from origin servers.",
     },
     [FAM_SQUID_SERVER_FTP_IN_BYTES] = {
         .name = "squid_server_ftp_in_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of FTP bytes received from origin servers.",
     },
     [FAM_SQUID_SERVER_FTP_OUT_BYTES] = {
         .name = "squid_server_ftp_out_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of FTP bytes sent to origin servers.",
     },
     [FAM_SQUID_SERVER_OTHER_REQUESTS] = {
         .name = "squid_server_other_requests",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of non-HTTP/FTP requests sent to origin servers.",
     },
     [FAM_SQUID_SERVER_OTHER_ERRORS] = {
         .name = "squid_server_other_errors",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of non-HTTP/FTP errors from origin servers.",
     },
     [FAM_SQUID_SERVER_OTHER_IN_BYTES] = {
         .name = "squid_server_other_in_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of non-HTTP/FTP bytes received from origin servers.",
     },
     [FAM_SQUID_SERVER_OTHER_OUT_BYTES] = {
         .name = "squid_server_other_out_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of non-HTTP/FTP bytes sent to origin servers.",
     },
     [FAM_SQUID_ICP_SENT_PKTS] = {
         .name = "squid_icp_sent_pkts",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP packets sent.",
     },
     [FAM_SQUID_ICP_RECV_PKTS] = {
         .name = "squid_icp_recv_pkts",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP packets received.",
     },
     [FAM_SQUID_ICP_SENT_QUERIES] = {
         .name = "squid_icp_sent_queries",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP queries sent.",
     },
     [FAM_SQUID_ICP_SENT_REPLIES] = {
         .name = "squid_icp_sent_replies",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP replies sent.",
     },
     [FAM_SQUID_ICP_RECV_QUERIES] = {
         .name = "squid_icp_recv_queries",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP queries received.",
     },
     [FAM_SQUID_ICP_RECV_REPLIES] = {
         .name = "squid_icp_recv_replies",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP replies received.",
     },
     [FAM_SQUID_ICP_QUERY_TIMEOUTS] = {
         .name = "squid_icp_query_timeouts",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP query timeouts.",
     },
     [FAM_SQUID_ICP_REPLIES_QUEUED] = {
         .name = "squid_icp_replies_queued",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP replies queued.",
     },
     [FAM_SQUID_ICP_SENT_BYTES] = {
         .name = "squid_icp_sent_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP bytes sent.",
     },
     [FAM_SQUID_ICP_RECV_BYTES] = {
         .name = "squid_icp_recv_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP bytes received.",
     },
     [FAM_SQUID_ICP_Q_SENT_BYTES] = {
         .name = "squid_icp_q_sent_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP query bytes sent.",
     },
     [FAM_SQUID_ICP_R_SENT_BYTES] = {
         .name = "squid_icp_r_sent_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP reply bytes sent.",
     },
     [FAM_SQUID_ICP_Q_RECV_BYTES] = {
         .name = "squid_icp_q_recv_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP query bytes received.",
     },
     [FAM_SQUID_ICP_R_RECV_BYTES] = {
         .name = "squid_icp_r_recv_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of ICP reply bytes received.",
     },
     [FAM_SQUID_ICP_TIMES_USED] = {
         .name = "squid_icp_times_used",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of times ICP was used.",
     },
     [FAM_SQUID_CD_TIMES_USED] = {
         .name = "squid_cd_times_used",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of times Cache Digests were used.",
     },
     [FAM_SQUID_CD_SENT_MSGS] = {
         .name = "squid_cd_sent_msgs",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of Cache Digest messages sent.",
     },
     [FAM_SQUID_CD_RECV_MSGS] = {
         .name = "squid_cd_recv_msgs",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of Cache Digest messages received.",
     },
     [FAM_SQUID_CD_MEMORY] = {
         .name = "squid_cd_memory_bytes",
         .type = METRIC_TYPE_GAUGE,
+        .help = "Memory used by peer Cache Digests in bytes.",
     },
     [FAM_SQUID_CD_LOCAL_MEMORY] = {
         .name = "squid_cd_local_memory_bytes",
         .type = METRIC_TYPE_GAUGE,
+        .help = "Memory used by local Cache Digest in bytes.",
     },
     [FAM_SQUID_CD_SENT_BYTES] = {
         .name = "squid_cd_sent_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of Cache Digest bytes sent.",
     },
     [FAM_SQUID_CD_RECV_BYTES] = {
         .name = "squid_cd_recv_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of Cache Digest bytes received.",
     },
     [FAM_SQUID_UNLINK_REQUESTS] = {
         .name = "squid_unlink_requests",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of cache file unlink requests.",
     },
     [FAM_SQUID_PAGE_FAULTS] = {
         .name = "squid_page_faults",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of page faults.",
     },
     [FAM_SQUID_SELECT_LOOPS] = {
         .name = "squid_select_loops",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of select/poll event loops executed.",
     },
     [FAM_SQUID_CPU_SECONDS] = {
         .name = "squid_cpu_time_seconds",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Total CPU time consumed by Squid in seconds.",
     },
     [FAM_SQUID_WALL_SECONDS] = {
         .name = "squid_wall_time_seconds",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Total wall-clock time elapsed since Squid started in seconds.",
     },
     [FAM_SQUID_SWAP_OUTS] = {
         .name = "squid_swap_outs",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of objects swapped out to disk.",
     },
     [FAM_SQUID_SWAP_INS] = {
         .name = "squid_swap_ins",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of objects swapped in from disk.",
     },
     [FAM_SQUID_SWAP_FILES_CLEANED] = {
         .name = "squid_swap_files_cleaned",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of swap files cleaned.",
     },
     [FAM_SQUID_ABORTED_REQUESTS] = {
         .name = "squid_aborted_requests",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of aborted requests.",
     },
 };
 
@@ -358,6 +411,10 @@ static void squid_free(void *arg)
     curl_slist_free_all(sq->headers);
 
     strbuf_destroy(&sq->buffer);
+
+    for (size_t i = 0; i < FAM_SQUID_MAX; i++) {
+        metric_family_metric_reset(&sq->fams[i]);
+    }
 
     free(sq);
 }
@@ -530,6 +587,16 @@ static int squid_curl_init(squid_t *sq)
     rcode = curl_easy_setopt(sq->curl, CURLOPT_TIMEOUT_MS, (long)CDTIME_T_TO_MS(sq->timeout));
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_TIMEOUT_MS failed: %s",
+                     curl_easy_strerror(rcode));
+        return -1;
+    }
+#else
+    long timeout_sec = (long)CDTIME_T_TO_TIME_T(sq->timeout);
+    if ((timeout_sec == 0) && (sq->timeout != 0))
+        timeout_sec = 1;
+    rcode = curl_easy_setopt(sq->curl, CURLOPT_TIMEOUT, timeout_sec);
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_setopt CURLOPT_TIMEOUT failed: %s",
                      curl_easy_strerror(rcode));
         return -1;
     }
@@ -782,7 +849,12 @@ static int squid_config_instance(config_item_t *ci)
     if (sq->timeout == 0)
         sq->timeout = (interval.interval != 0) ? interval.interval : plugin_get_interval();
 
-    label_set_add(&sq->labels, true, "instance", sq->instance);
+    status = label_set_add(&sq->labels, true, "instance", sq->instance);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
+        squid_free(sq);
+        return status;
+    }
 
     return plugin_register_complex_read("squid", sq->instance, squid_read, &interval,
                                         &(user_data_t){ .data = sq, .free_func = squid_free });

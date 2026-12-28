@@ -23,7 +23,7 @@
         \fBclient-key\fP \fI/path/to/client-key\fP
         \fBclient-key-pass\fP \fIkey-pass\fP
         \fBssl-ciphers\fP "\fIlist of ciphers\fP"
-        \fBlabels\fP \fIkey\fP \fIvalue\fP
+        \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBtimeout\fP \fIseconds\fP
         \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBfilter\fP {
@@ -91,9 +91,9 @@ The list of ciphers must specify valid ciphers.
 See
 .Lk http://www.openssl.org/docs/apps/ciphers.html
 for details.
-.It \fBlabels\fP \fIkey\fP \fIvalue\fP
+.It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBinstance\fP block.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBtimeout\fP \fIseconds\fP
 The \fBtimeout\fP option sets the overall timeout for request to the podman
 instance, in seconds.

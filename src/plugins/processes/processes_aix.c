@@ -134,12 +134,12 @@ int ps_read(void)
             }
 
             /* tv_usec is nanosec ??? */
-            pse.cpu_user_counter = procentry[i].pi_ru.ru_utime.tv_sec * 1000000 +
-                                   procentry[i].pi_ru.ru_utime.tv_usec / 1000;
+            pse.cpu_user_counter = (int64_t)procentry[i].pi_ru.ru_utime.tv_sec * 1000000LL +
+                                   (int64_t)(procentry[i].pi_ru.ru_utime.tv_usec / 1000);
 
             /* tv_usec is nanosec ??? */
-            pse.cpu_system_counter = procentry[i].pi_ru.ru_stime.tv_sec * 1000000 +
-                                     procentry[i].pi_ru.ru_stime.tv_usec / 1000;
+            pse.cpu_system_counter = (int64_t)procentry[i].pi_ru.ru_stime.tv_sec * 1000000LL +
+                                     (int64_t)(procentry[i].pi_ru.ru_stime.tv_usec / 1000);
 
             pse.vmem_minflt_counter = procentry[i].pi_minflt;
             pse.vmem_majflt_counter = procentry[i].pi_majflt;

@@ -26,8 +26,8 @@
 .Sh DESCRIPTION
 The \fBexec\fP plugin forks off an executable to receive metrics from it.
 .Pp
-The \fBinstance\fP defines an program to exec.
-These programs are forked and values that it writes to \f(CWSTDOUT\fP are
+The \fBinstance\fP block defines a program to execute.
+The program is forked and the values that it writes to \f(CWSTDOUT\fP are
 read back.
 The executable is forked in a fashion similar to \f(CWinit\fP: It is forked
 once and not again until it exits.
@@ -36,7 +36,7 @@ It is perfectly legal for the executable to run for a long time and
 continuously write values to \f(CWSTDOUT\fP.
 .Pp
 The environment variable \f(CWNCOLLECTD_INTERVAL\fP is set by the plugin before
-calling \fIexec\fP, with the \fBinterval\fP configured for this \fBexec\fP or
+calling \fIexec\fP, with the \fBinterval\fP configured for this \fBinstance\fP or
 the global \fBinterval\fP value if not set.
 .Pp
 If the executable only writes one value and then exits it will be
@@ -55,7 +55,8 @@ When ncollectd exits it sends a \f(CWSIGTERM\fP to all still running
 child-processes upon which they have to quit.
 .Bl -tag -width Ds
 .It \fBcmd\fP \fIprogram\fP [\fIargs\fP] ...
-The program to execute it may be followed by optional arguments that are passed
+The program to execute.
+It may be followed by optional arguments that are passed
 to the program.
 It is recommended to enclose the arguments in quotes, so they are passed as they
 are written: the numbers without quotes are passed in decimal, for example
@@ -73,7 +74,7 @@ user/group here.
 If the daemon is run with superuser privileges, you must supply a
 non-root user here.
 .It \fBenv\fP \fIkey\fP \fIvalue\fP
-Set the eviroment variable \f(CWkey=value\fP for the executed program.
+Set the environment variable \f(CWkey=value\fP for the executed program.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected from this
 instance.
@@ -81,8 +82,8 @@ By default the global \fBinterval\fP setting will be used.
 What is not set is inherited, see the description of \fBinterval\fP in
 .Xr ncollectd.conf 5 .
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBinstance\fP block.
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBmetric-prefix\fP \fIprefix\fP
 Prepend the \fIprefix\fP to the metrics read from the exec program.
 .It \fBfilter\fP
@@ -91,8 +92,8 @@ See \fBFILTER CONFIGURATION\fP in
 .Xr ncollectd.conf 5 .
 .El
 .Pp
-The user, the binary is executed as, may not have root privileges, i.e.
-must have an UID that is non-zero.
+The user the binary is executed as may not have root privileges, i.e.
+must have a UID that is non-zero.
 This is for your own good.
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

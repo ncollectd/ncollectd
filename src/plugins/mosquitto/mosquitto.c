@@ -14,6 +14,7 @@
 #include "libutils/common.h"
 #include "libutils/complain.h"
 
+#include <stdatomic.h>
 #include <mosquitto.h>
 
 #define MQTT_DEFAULT_HOST "localhost"
@@ -34,8 +35,8 @@ enum {
     FAM_MOSQUITTO_CLIENTS_DISCONNECTED,
     FAM_MOSQUITTO_CLIENTS_MAXIMUM,
     FAM_MOSQUITTO_CLIENTS,
-    FAM_MOSQUITTO_HEAP_SIZE,
-    FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE,
+    FAM_MOSQUITTO_HEAP_SIZE_BYTES,
+    FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE_BYTES,
     FAM_MOSQUITTO_MESSAGES_INFLIGHT,
     FAM_MOSQUITTO_MESSAGES_RECEIVED,
     FAM_MOSQUITTO_MESSAGES_SENT,
@@ -93,13 +94,13 @@ static metric_family_t fams[FAM_MOSQUITTO_MAX] = {
         .help = "The total number of active and inactive clients currently connected "
                 "and registered on the broker.",
     },
-    [FAM_MOSQUITTO_HEAP_SIZE] = {
-        .name = "mosquitto_heap_size",
+    [FAM_MOSQUITTO_HEAP_SIZE_BYTES] = {
+        .name = "mosquitto_heap_size_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Current size of the heap memory in use by mosquitto.",
     },
-    [FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE] = {
-        .name = "mosquitto_heap_maximum_size",
+    [FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE_BYTES] = {
+        .name = "mosquitto_heap_maximum_size_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "The largest amount of heap memory used by mosquitto.",
     },
@@ -158,15 +159,10 @@ static metric_family_t fams[FAM_MOSQUITTO_MAX] = {
 
 typedef struct {
     int fam;
-    char *topic;
-    union {
-        volatile uint64_t uint64;
-        volatile double float64;
-    };
-    volatile bool updated;
-} ncmosquitto_subs_t;
+    const char *topic;
+} ncmosquitto_sub_t;
 
-static ncmosquitto_subs_t ncmosquitto_subs[] = {
+static const ncmosquitto_sub_t ncmosquitto_subs[] = {
     { FAM_MOSQUITTO_RECEIVED_BYTES,             "$SYS/broker/bytes/received"            },
     { FAM_MOSQUITTO_SENT_BYTES,                 "$SYS/broker/bytes/sent"                },
     { FAM_MOSQUITTO_CLIENTS_CONNECTED,          "$SYS/broker/clients/connected"         },
@@ -174,11 +170,11 @@ static ncmosquitto_subs_t ncmosquitto_subs[] = {
     { FAM_MOSQUITTO_CLIENTS_DISCONNECTED,       "$SYS/broker/clients/disconnected"      },
     { FAM_MOSQUITTO_CLIENTS_MAXIMUM,            "$SYS/broker/clients/maximum"           },
     { FAM_MOSQUITTO_CLIENTS,                    "$SYS/broker/clients/total"             },
-    { FAM_MOSQUITTO_HEAP_SIZE,                  "$SYS/broker/heap/current size"         },
-    { FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE,          "$SYS/broker/heap/maximum size"         },
+    { FAM_MOSQUITTO_HEAP_SIZE_BYTES,            "$SYS/broker/heap/current size"         },
+    { FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE_BYTES,    "$SYS/broker/heap/maximum size"         },
     /* The mosquitto broker publishes the heap topics without the " size" suffix. */
-    { FAM_MOSQUITTO_HEAP_SIZE,                  "$SYS/broker/heap/current"              },
-    { FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE,          "$SYS/broker/heap/maximum"              },
+    { FAM_MOSQUITTO_HEAP_SIZE_BYTES,            "$SYS/broker/heap/current"              },
+    { FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE_BYTES,    "$SYS/broker/heap/maximum"              },
     { FAM_MOSQUITTO_MESSAGES_INFLIGHT,          "$SYS/broker/messages/inflight"         },
     { FAM_MOSQUITTO_MESSAGES_RECEIVED,          "$SYS/broker/messages/received"         },
     { FAM_MOSQUITTO_MESSAGES_SENT,              "$SYS/broker/messages/sent"             },
@@ -190,13 +186,21 @@ static ncmosquitto_subs_t ncmosquitto_subs[] = {
     { FAM_MOSQUITTO_STORE_MESSAGES_BYTES,       "$SYS/broker/store/messages/bytes"      },
     { FAM_MOSQUITTO_SUBSCRIPTIONS,              "$SYS/broker/subscriptions/count"       },
 };
-static size_t ncmosquitto_subs_size = STATIC_ARRAY_SIZE(ncmosquitto_subs);
+static const size_t ncmosquitto_subs_size = STATIC_ARRAY_SIZE(ncmosquitto_subs);
+
+typedef struct {
+    union {
+        uint64_t uint64;
+        double float64;
+    };
+    bool updated;
+} ncmosquitto_value_t;
 
 typedef struct {
     char *name;
 
     struct mosquitto *mosq;
-    volatile bool connected;
+    atomic_bool connected;
 
     char *host;
     int port;
@@ -214,13 +218,13 @@ typedef struct {
     plugin_filter_t *filter;
 
     metric_family_t fams[FAM_MOSQUITTO_MAX];
-    ncmosquitto_subs_t *subs;
-    size_t subs_size;
+    ncmosquitto_value_t values[FAM_MOSQUITTO_MAX];
 
     /* For subscribing */
     pthread_t thread;
+    bool thread_started;
     pthread_mutex_t lock;
-    volatile bool loop;
+    atomic_bool loop;
     bool clean_session;
 
     c_complain_t complaint_cantpublish;
@@ -275,21 +279,23 @@ static void ncmosquitto_free(void *arg)
     if (conf == NULL)
         return;
 
-    if (conf->loop == 1) {
-        conf->loop = 0;
-        if (pthread_kill(conf->thread, 0) == 0) {
-            int status = pthread_join(conf->thread, /* retval = */ NULL);
-            if (status != 0)
-                PLUGIN_ERROR("pthread_join failed: %s", STRERROR(status));
-        }
+    if (conf->thread_started) {
+        atomic_store(&conf->loop, false);
+        int status = pthread_join(conf->thread, /* retval = */ NULL);
+        if (status != 0)
+            PLUGIN_ERROR("pthread_join failed: %s", STRERROR(status));
+        conf->thread_started = false;
     }
 
     pthread_mutex_destroy(&conf->lock);
 
-    if (conf->connected)
-        (void)mosquitto_disconnect(conf->mosq);
-    conf->connected = false;
-    (void)mosquitto_destroy(conf->mosq);
+    if (conf->mosq != NULL) {
+        if (atomic_load(&conf->connected))
+            (void)mosquitto_disconnect(conf->mosq);
+        atomic_store(&conf->connected, false);
+        (void)mosquitto_destroy(conf->mosq);
+        conf->mosq = NULL;
+    }
 
     free(conf->name);
     free(conf->host);
@@ -302,7 +308,6 @@ static void ncmosquitto_free(void *arg)
     free(conf->certificatekeyfile);
     free(conf->tlsprotocol);
     free(conf->ciphersuite);
-    free(conf->subs);
     label_set_reset(&conf->labels);
     plugin_filter_free(conf->filter);
 
@@ -325,37 +330,51 @@ static void ncmosquitto_on_message(
 
     pthread_mutex_lock(&conf->lock);
 
-    for (size_t i = 0; i < ncmosquitto_subs_size ; i++) {
-        if (strcmp(msg->topic, conf->subs[i].topic) == 0) {
-            char playload[256];
-            size_t playload_size =  sizeof(playload)-1;
-            if (msg->payloadlen < (int)(sizeof(playload)-1))
-                playload_size = msg->payloadlen;
-            memcpy(playload, msg->payload, playload_size);
-            playload[playload_size] = '\0';
+    for (size_t i = 0; i < ncmosquitto_subs_size; i++) {
+        if (strcmp(msg->topic, ncmosquitto_subs[i].topic) == 0) {
+            char payload[256];
+            size_t payload_size = sizeof(payload) - 1;
+            if (msg->payloadlen < (int)(sizeof(payload) - 1))
+                payload_size = msg->payloadlen;
+            memcpy(payload, msg->payload, payload_size);
+            payload[payload_size] = '\0';
 
-            /* Only accept unsigned decimal integers without trailing garbage. */
+            /* Only accept unsigned decimal integers without trailing garbage,
+             * except for heap topics which may carry a " bytes" suffix. */
             char *endptr = NULL;
             errno = 0;
             uint64_t value = 0;
-            if (isdigit((unsigned char)playload[0]))
-                value = (uint64_t)strtoull(playload, &endptr, 10);
-            if ((endptr == NULL) || (errno != 0) || (*endptr != '\0')) {
+            if (isdigit((unsigned char)payload[0]))
+                value = (uint64_t)strtoull(payload, &endptr, 10);
+
+            int fam = ncmosquitto_subs[i].fam;
+            bool valid = (endptr != NULL) && (errno == 0);
+            if (valid && (*endptr != '\0')) {
+                if (((fam == FAM_MOSQUITTO_HEAP_SIZE_BYTES) ||
+                     (fam == FAM_MOSQUITTO_HEAP_MAXIMUM_SIZE_BYTES)) &&
+                    (strcmp(endptr, " bytes") == 0)) {
+                    valid = true;
+                } else {
+                    valid = false;
+                }
+            }
+
+            if (!valid) {
                 c_complain(LOG_ERR, &conf->complaint_payload,
                            "Failed to convert \"%s\" from topic \"%s\" to integer",
-                           playload, msg->topic);
+                           payload, msg->topic);
                 break;
             }
             c_release(LOG_INFO, &conf->complaint_payload,
                       "Successfully converted payload from topic \"%s\"", msg->topic);
 
-            int type = conf->fams[conf->subs[i].fam].type;
+            int type = conf->fams[fam].type;
             if (type == METRIC_TYPE_COUNTER) {
-                conf->subs[i].uint64 = value;
-                conf->subs[i].updated = true;
+                conf->values[fam].uint64 = value;
+                conf->values[fam].updated = true;
             } else if (type == METRIC_TYPE_GAUGE) {
-                conf->subs[i].float64 = value;
-                conf->subs[i].updated = true;
+                conf->values[fam].float64 = (double)value;
+                conf->values[fam].updated = true;
             }
             break;
         }
@@ -366,9 +385,12 @@ static void ncmosquitto_on_message(
 
 static int ncmosquitto_subscribe(ncmosquitto_instance_t *conf)
 {
-    for (size_t i = 0; i < conf->subs_size ; i++) {
-        char *topic = conf->subs[i].topic;
-        conf->subs[i].updated = false;
+    pthread_mutex_lock(&conf->lock);
+    memset(conf->values, 0, sizeof(conf->values));
+    pthread_mutex_unlock(&conf->lock);
+
+    for (size_t i = 0; i < ncmosquitto_subs_size; i++) {
+        const char *topic = ncmosquitto_subs[i].topic;
         int status = mosquitto_subscribe(conf->mosq, /* message_id = */ NULL, topic, conf->qos);
         if (status != MOSQ_ERR_SUCCESS) {
             PLUGIN_ERROR("Subscribing to \"%s\" failed: %s", topic, mosquitto_strerror(status));
@@ -384,12 +406,12 @@ static int ncmosquitto_reconnect(ncmosquitto_instance_t *conf)
 {
     int status;
 
-    if (conf->connected)
+    if (atomic_load(&conf->connected))
         return 0;
 
     status = mosquitto_reconnect(conf->mosq);
     if (status != MOSQ_ERR_SUCCESS) {
-        PLUGIN_ERROR("mqtt_connect_broker: mosquitto_connect failed: %s",
+        PLUGIN_ERROR("mosquitto_reconnect failed: %s",
                      (status == MOSQ_ERR_ERRNO) ? STRERRNO : mosquitto_strerror(status));
         return -1;
     }
@@ -398,10 +420,10 @@ static int ncmosquitto_reconnect(ncmosquitto_instance_t *conf)
     if (status != 0)
         return status;
 
-    conf->connected = true;
+    atomic_store(&conf->connected, true);
 
     c_release(LOG_INFO, &conf->complaint_cantpublish,
-                        "mqtt plugin: successfully reconnected to broker \"%s:%d\"",
+                        "mosquitto plugin: successfully reconnected to broker \"%s:%d\"",
                         conf->host, conf->port);
 
     return 0;
@@ -505,7 +527,7 @@ static int ncmosquitto_connect(ncmosquitto_instance_t *conf)
         return status;
     }
 
-    conf->connected = true;
+    atomic_store(&conf->connected, true);
     return 0;
 }
 
@@ -520,7 +542,7 @@ static void ncmosquitto_backoff(ncmosquitto_instance_t *conf, unsigned int *back
     else if (*backoff < NCMOSQUITTO_MAX_BACKOFF)
         *backoff = MIN(*backoff * 2, NCMOSQUITTO_MAX_BACKOFF);
 
-    for (unsigned int i = 0; (i < *backoff) && conf->loop; i++)
+    for (unsigned int i = 0; (i < *backoff) && atomic_load(&conf->loop); i++)
         sleep(1);
 }
 
@@ -530,7 +552,7 @@ static void *ncmosquitto_subscribers_thread(void *arg)
     unsigned int backoff = 0;
     int status;
 
-    while (conf->loop) {
+    while (atomic_load(&conf->loop)) {
         status = ncmosquitto_connect(conf);
         if (status != 0) {
             ncmosquitto_backoff(conf, &backoff);
@@ -549,7 +571,7 @@ static void *ncmosquitto_subscribers_thread(void *arg)
         if (status == MOSQ_ERR_CONN_LOST) {
             c_complain(LOG_ERR, &conf->complaint_cantpublish,
                        "Connection to broker \"%s:%d\" lost.", conf->host, conf->port);
-            conf->connected = false;
+            atomic_store(&conf->connected, false);
             ncmosquitto_backoff(conf, &backoff);
             continue;
         } else if (status != MOSQ_ERR_SUCCESS) {
@@ -557,7 +579,7 @@ static void *ncmosquitto_subscribers_thread(void *arg)
                        "mosquitto_loop failed: %s", mosquitto_strerror(status));
             mosquitto_destroy(conf->mosq);
             conf->mosq = NULL;
-            conf->connected = false;
+            atomic_store(&conf->connected, false);
             ncmosquitto_backoff(conf, &backoff);
             continue;
         }
@@ -575,20 +597,21 @@ static int ncmosquitto_read(user_data_t *user_data)
 
     /* The subscriber thread is started in the first read, after
      * mosquitto_lib_init() has been called in the init callback. */
-    if (!conf->loop) {
-        conf->loop = true;
+    if (!conf->thread_started) {
+        atomic_store(&conf->loop, true);
         int status = plugin_thread_create(&conf->thread,
                                           /* func  = */ ncmosquitto_subscribers_thread,
                                           /* args  = */ conf,
                                           /* name  = */ "mosquitto");
         if (status != 0) {
-            conf->loop = false;
+            atomic_store(&conf->loop, false);
             PLUGIN_ERROR("pthread_create failed: %s", STRERROR(status));
             return -1;
         }
+        conf->thread_started = true;
     }
 
-    if (!conf->connected) {
+    if (!atomic_load(&conf->connected)) {
         metric_family_append(&conf->fams[FAM_MOSQUITTO_UP], VALUE_GAUGE(0), &conf->labels, NULL);
         plugin_dispatch_metric_family_filtered(&conf->fams[FAM_MOSQUITTO_UP], conf->filter, 0);
         return 0;
@@ -598,15 +621,15 @@ static int ncmosquitto_read(user_data_t *user_data)
 
     pthread_mutex_lock(&conf->lock);
 
-    for (size_t i = 0; i < ncmosquitto_subs_size ; i++) {
-        if (conf->subs[i].updated) {
-            int type = conf->fams[conf->subs[i].fam].type;
+    for (size_t i = 0; i < FAM_MOSQUITTO_MAX; i++) {
+        if (conf->values[i].updated) {
+            int type = conf->fams[i].type;
             if (type == METRIC_TYPE_COUNTER) {
-                metric_family_append(&conf->fams[conf->subs[i].fam],
-                                     VALUE_COUNTER(conf->subs[i].uint64), &conf->labels, NULL);
+                metric_family_append(&conf->fams[i],
+                                     VALUE_COUNTER(conf->values[i].uint64), &conf->labels, NULL);
             } else if (type == METRIC_TYPE_GAUGE) {
-                metric_family_append(&conf->fams[conf->subs[i].fam],
-                                     VALUE_GAUGE(conf->subs[i].float64), &conf->labels, NULL);
+                metric_family_append(&conf->fams[i],
+                                     VALUE_GAUGE(conf->values[i].float64), &conf->labels, NULL);
             }
         }
     }
@@ -626,6 +649,10 @@ static int ncmosquitto_config_instance(config_item_t *ci)
         return -1;
     }
 
+    pthread_mutex_init(&conf->lock, /* attr = */ NULL);
+    atomic_init(&conf->connected, false);
+    atomic_init(&conf->loop, false);
+
     conf->name = NULL;
     int status = cf_util_get_string(ci, &conf->name);
     if (status != 0) {
@@ -636,21 +663,15 @@ static int ncmosquitto_config_instance(config_item_t *ci)
     memcpy(conf->fams, fams, sizeof(conf->fams[0])*FAM_MOSQUITTO_MAX);
 
     conf->host = strdup(MQTT_DEFAULT_HOST);
+    if (conf->host == NULL) {
+        PLUGIN_ERROR("strdup failed.");
+        ncmosquitto_free(conf);
+        return -1;
+    }
     conf->port = MQTT_DEFAULT_PORT;
     conf->client_id = NULL;
     conf->clean_session = true;
     conf->qos = 2;
-
-    pthread_mutex_init(&conf->lock, /* attr = */ NULL);
-
-    conf->subs = malloc(sizeof(*conf->subs)*ncmosquitto_subs_size);
-    if (conf->subs == NULL) {
-        PLUGIN_ERROR("malloc failed.");
-        ncmosquitto_free(conf);
-        return -1;
-    }
-    conf->subs_size = ncmosquitto_subs_size;
-    memcpy(conf->subs, ncmosquitto_subs, sizeof(*conf->subs)*ncmosquitto_subs_size);
 
     C_COMPLAIN_INIT(&conf->complaint_cantpublish);
     C_COMPLAIN_INIT(&conf->complaint_payload);
@@ -747,9 +768,21 @@ static int ncmosquitto_config(config_item_t *ci)
     return 0;
 }
 
+static bool mosquitto_initialized;
+
 static int ncmosquitto_init(void)
 {
     mosquitto_lib_init();
+    mosquitto_initialized = true;
+    return 0;
+}
+
+static int ncmosquitto_shutdown(void)
+{
+    if (mosquitto_initialized) {
+        mosquitto_lib_cleanup();
+        mosquitto_initialized = false;
+    }
     return 0;
 }
 
@@ -757,4 +790,5 @@ void module_register(void)
 {
     plugin_register_config("mosquitto", ncmosquitto_config);
     plugin_register_init("mosquitto", ncmosquitto_init);
+    plugin_register_shutdown("mosquitto", ncmosquitto_shutdown);
 }

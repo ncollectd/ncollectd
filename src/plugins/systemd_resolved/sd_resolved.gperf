@@ -25,9 +25,9 @@ transactions.totalTimeoutsServedStale,        FAM_SYSTEMD_RESOLVED_TIMEOUTS_SERV
 transactions.totalFailedResponses,            FAM_SYSTEMD_RESOLVED_FAILURE_RESPONSES,              NULL, NULL
 transactions.totalFailedResponsesServedStale, FAM_SYSTEMD_RESOLVED_FAILURE_RESPONSES_SERVED_STALE, NULL, NULL
 cache.size,                                   FAM_SYSTEMD_RESOLVED_CACHE_SIZE,                     NULL, NULL
-cache.hits,                                   FAM_SYSTEMD_RESOLVED_CACHE_HIT,                      NULL, NULL
-cache.misses,                                 FAM_SYSTEMD_RESOLVED_CACHE_MISS,                     NULL, NULL
-dnssec.secure,                                FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICT,                 "verdict", "secure"
-dnssec.insecure,                              FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICT,                 "verdict", "insecure"
-dnssec.bogus,                                 FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICT,                 "verdict", "bogus"
-dnssec.indeterminate,                         FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICT,                 "verdict", "indeterminate"
+cache.hits,                                   FAM_SYSTEMD_RESOLVED_CACHE_HITS,                     NULL, NULL
+cache.misses,                                 FAM_SYSTEMD_RESOLVED_CACHE_MISSES,                   NULL, NULL
+dnssec.secure,                                FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICTS,                "verdict", "secure"
+dnssec.insecure,                              FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICTS,                "verdict", "insecure"
+dnssec.bogus,                                 FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICTS,                "verdict", "bogus"
+dnssec.indeterminate,                         FAM_SYSTEMD_RESOLVED_DNSSEC_VERDICTS,                "verdict", "indeterminate"

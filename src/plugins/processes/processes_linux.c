@@ -213,7 +213,7 @@ static int ps_count_fd(int pid)
 
     DIR *dh = opendir(dirname);
     if (dh == NULL) {
-        DEBUG("Failed to open directory `%s'", dirname);
+        PLUGIN_DEBUG("Failed to open directory `%s'", dirname);
         return -1;
     }
 
@@ -385,6 +385,25 @@ static int ps_read_process(long pid, process_entry_t *ps, char *state)
 
     ps->starttime = strtoull(fields[19], NULL, 10);
 
+    /* no data by default. May be filled by ps_fill_details () */
+    ps->io_rchar = -1;
+    ps->io_wchar = -1;
+    ps->io_syscr = -1;
+    ps->io_syscw = -1;
+    ps->io_diskr = -1;
+    ps->io_diskw = -1;
+    ps->io_cancelled_diskw = -1;
+
+    ps->vmem_data = 0;
+    ps->vmem_code = 0;
+    ps->stack_size = 0;
+    ps->cswitch_vol = -1;
+    ps->cswitch_invol = -1;
+
+    ps->sched_running = -1;
+    ps->sched_waiting = -1;
+    ps->sched_timeslices = -1;
+
     if (*state == 'Z') {
         ps->num_lwp = 0;
         ps->num_proc = 0;
@@ -450,24 +469,6 @@ static int ps_read_process(long pid, process_entry_t *ps, char *state)
     ps->vmem_size = (unsigned long)vmem_size;
     ps->vmem_rss = (unsigned long)vmem_rss;
 
-    /* no data by default. May be filled by ps_fill_details () */
-    ps->io_rchar = -1;
-    ps->io_wchar = -1;
-    ps->io_syscr = -1;
-    ps->io_syscw = -1;
-    ps->io_diskr = -1;
-    ps->io_diskw = -1;
-    ps->io_cancelled_diskw = -1;
-
-    ps->vmem_data = 0;
-    ps->vmem_code = 0;
-    ps->stack_size = 0;
-    ps->cswitch_vol = -1;
-    ps->cswitch_invol = -1;
-
-    ps->sched_running = -1;
-    ps->sched_waiting = -1;
-    ps->sched_timeslices = -1;
     /* success */
     return 0;
 }
@@ -486,7 +487,7 @@ static char *ps_get_cmdline(long pid, char *name, char *buf, size_t buf_len)
         /* ENOENT means the process exited while we were handling it.
          * Don't complain about this, it only fills the logs. */
         if (errno != ENOENT)
-            WARNING("processes plugin: Failed to open `%s': %s.", file, STRERRNO);
+            PLUGIN_WARNING("Failed to open `%s': %s.", file, STRERRNO);
         return NULL;
     }
 
@@ -534,18 +535,16 @@ static char *ps_get_cmdline(long pid, char *name, char *buf, size_t buf_len)
         --n;
     buf[n] = '\0';
 
-    --n;
     /* remove trailing whitespace */
-    while ((n > 0) && (isspace((unsigned char)buf[n]) || ('\0' == buf[n]))) {
-        buf[n] = '\0';
+    while ((n > 0) && (isspace((unsigned char)buf[n - 1]) || ('\0' == buf[n - 1]))) {
         --n;
+        buf[n] = '\0';
     }
 
     /* arguments are separated by '\0' in /proc/<pid>/cmdline */
-    while (n > 0) {
-        if ('\0' == buf[n])
-            buf[n] = ' ';
-        --n;
+    for (size_t i = 0; i < n; i++) {
+        if ('\0' == buf[i])
+            buf[i] = ' ';
     }
     return buf;
 }
@@ -637,7 +636,7 @@ int ps_read(void)
 
         int status = ps_read_process(pid, &pse, &state);
         if (status != 0) {
-            DEBUG("ps_read_process failed: %i", status);
+            PLUGIN_DEBUG("ps_read_process failed: %i", status);
             continue;
         }
 
@@ -731,10 +730,21 @@ int ps_init(void)
     path_proc_stat = plugin_procpath("stat");
     if (path_proc_stat == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        free(path_proc);
+        path_proc = NULL;
         return -1;
     }
 
     pagesize_g = sysconf(_SC_PAGESIZE);
+    if (pagesize_g <= 0) {
+        PLUGIN_ERROR("sysconf(_SC_PAGESIZE) failed.");
+        free(path_proc);
+        path_proc = NULL;
+        free(path_proc_stat);
+        path_proc_stat = NULL;
+        return -1;
+    }
+
     clk_tck_g = sysconf(_SC_CLK_TCK);
     if (clk_tck_g <= 0)
         clk_tck_g = 100;
@@ -754,9 +764,14 @@ int ps_init(void)
 int ps_shutdown(void)
 {
     free(path_proc);
+    path_proc = NULL;
     free(path_proc_stat);
+    path_proc_stat = NULL;
     ps_list_free();
+#if HAVE_TASKSTATS
     ts_destroy(taskstats_handle);
+    taskstats_handle = NULL;
+#endif
 
     return 0;
 }

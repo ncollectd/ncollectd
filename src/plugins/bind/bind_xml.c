@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdio.h>
 #include <stdbool.h>
 
 #include "plugin.h"
@@ -27,32 +26,47 @@ static void bind_xml_characters(void *ctx, const xmlChar *ch, int len)
 {
     bind_xml_ctx_t *sctx = (bind_xml_ctx_t *)ctx;
 
-    if (!sctx->data)
+    if (!sctx->data || (len <= 0))
         return;
 
-    char number[256];
-    sstrnncpy(number, sizeof(number), (const char *)ch, len);
+    size_t avail = sizeof(sctx->text) - 1 - sctx->text_len;
+    size_t copy_len = ((size_t)len < avail) ? (size_t)len : avail;
+    if (copy_len > 0) {
+        memcpy(sctx->text + sctx->text_len, ch, copy_len);
+        sctx->text_len += copy_len;
+        sctx->text[sctx->text_len] = '\0';
+    }
+}
+
+static void bind_xml_process_text(bind_xml_ctx_t *sctx)
+{
+    const char *number = sctx->text;
+    uint64_t cnt = 0;
+    double val = 0.0;
 
     switch (sctx->depth) {
     case 4:
         switch (sctx->stack[2]) {
         case BIND_XML_STATISTICS_SERVER_OPCODE:
-            metric_family_append(&sctx->fams[FAM_BIND_INCOMING_REQUESTS],
-                                 VALUE_COUNTER(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("opcode", sctx->value1),
-                                 NULL);
+            if (strtouint(number, &cnt) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_INCOMING_REQUESTS],
+                                     VALUE_COUNTER(cnt), sctx->labels,
+                                     &LABEL_PAIR_CONST("opcode", sctx->value1),
+                                     NULL);
             break;
         case BIND_XML_STATISTICS_SERVER_RCODE:
-            metric_family_append(&sctx->fams[FAM_BIND_RESPONSE_RCODES],
-                                 VALUE_COUNTER(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("rcode", sctx->value1),
-                                 NULL);
+            if (strtouint(number, &cnt) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_RESPONSE_RCODES],
+                                     VALUE_COUNTER(cnt), sctx->labels,
+                                     &LABEL_PAIR_CONST("rcode", sctx->value1),
+                                     NULL);
             break;
         case BIND_XML_STATISTICS_SERVER_QTYPE:
-            metric_family_append(&sctx->fams[FAM_BIND_INCOMING_QUERIES],
-                                 VALUE_COUNTER(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("qtype", sctx->value1),
-                                 NULL);
+            if (strtouint(number, &cnt) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_INCOMING_QUERIES],
+                                     VALUE_COUNTER(cnt), sctx->labels,
+                                     &LABEL_PAIR_CONST("qtype", sctx->value1),
+                                     NULL);
             break;
         case BIND_XML_STATISTICS_SERVER_NSSTAT:
             bind_append_metric(sctx->fams, sctx->labels, "nsstats:", sctx->value1,
@@ -81,11 +95,12 @@ static void bind_xml_characters(void *ctx, const xmlChar *ch, int len)
                                            "view", sctx->value1, number);
             break;
         case BIND_XML_STATISTICS_VIEW_RESQTYPE:
-            metric_family_append(&sctx->fams[FAM_BIND_RESOLVER_QUERIES],
-                                 VALUE_COUNTER(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("view", sctx->value1),
-                                 &LABEL_PAIR_CONST("type", sctx->value2),
-                                 NULL);
+            if (strtouint(number, &cnt) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_RESOLVER_QUERIES],
+                                     VALUE_COUNTER(cnt), sctx->labels,
+                                     &LABEL_PAIR_CONST("view", sctx->value1),
+                                     &LABEL_PAIR_CONST("type", sctx->value2),
+                                     NULL);
             break;
         case BIND_XML_STATISTICS_VIEW_CACHESTATS:
             bind_append_metric(sctx->fams, sctx->labels, "cachestats:", sctx->value2,
@@ -100,14 +115,15 @@ static void bind_xml_characters(void *ctx, const xmlChar *ch, int len)
     case 6:
         switch (sctx->stack[5]) {
         case BIND_XML_STATISTICS_VIEW_CACHE_RRSET_NAME:
-            sstrnncpy(sctx->value2, sizeof(sctx->value2),  (const char *)ch, len);
+            sstrncpy(sctx->value2, number, sizeof(sctx->value2));
             break;
         case BIND_XML_STATISTICS_VIEW_CACHE_RRSET_COUNTER:
-            metric_family_append(&sctx->fams[FAM_BIND_RESOLVER_CACHE_RRSETS],
-                                 VALUE_GAUGE(atol(number)), sctx->labels,
-                                 &LABEL_PAIR_CONST("view", sctx->value1),
-                                 &LABEL_PAIR_CONST("type", sctx->value2),
-                                 NULL);
+            if (strtodouble(number, &val) == 0)
+                metric_family_append(&sctx->fams[FAM_BIND_RESOLVER_CACHE_RRSETS],
+                                     VALUE_GAUGE(val), sctx->labels,
+                                     &LABEL_PAIR_CONST("view", sctx->value1),
+                                     &LABEL_PAIR_CONST("type", sctx->value2),
+                                     NULL);
             break;
         case BIND_XML_STATISTICS_TRAFFIC_IPV4_UDP_REQUEST_SIZE_COUNTER:
             bind_traffic_histogram_append(&sctx->traffic[BIND_TRAFFIC_INCOMING_REQUESTS_UDP4_SIZE],
@@ -146,7 +162,6 @@ static void bind_xml_characters(void *ctx, const xmlChar *ch, int len)
         }
         break;
     }
-
 }
 
 static const char *bind_xml_get_attr(char *attr, int nb_attributes, const xmlChar **attributes,
@@ -184,6 +199,9 @@ static void bind_xml_start_element_ns(void *ctx, const xmlChar *localname,
     }
 
     sctx->depth++;
+    sctx->data = false;
+    sctx->text_len = 0;
+    sctx->text[0] = '\0';
 
     switch(sctx->depth) {
     case 1:
@@ -269,6 +287,7 @@ static void bind_xml_start_element_ns(void *ctx, const xmlChar *localname,
             } else {
                 sctx->stack[2] = BIND_XML_NONE;
             }
+            break;
         default:
             break;
         }
@@ -372,9 +391,11 @@ static void bind_xml_start_element_ns(void *ctx, const xmlChar *localname,
                 int type_len = 0;
                 const char *type = bind_xml_get_attr("type", nb_attributes, attributes, &type_len);
                 if (type != NULL) {
-                    if (strncmp("request-size", type, type_len) == 0) {
+                    if (((size_t)type_len == strlen("request-size")) &&
+                        (strncmp("request-size", type, type_len) == 0)) {
                         sctx->stack[4] = BIND_XML_STATISTICS_TRAFFIC_IPV4_UDP_REQUEST_SIZE;
-                    } else if (strncmp("response-size", type, type_len) == 0) {
+                    } else if (((size_t)type_len == strlen("response-size")) &&
+                               (strncmp("response-size", type, type_len) == 0)) {
                         sctx->stack[4] = BIND_XML_STATISTICS_TRAFFIC_IPV4_UDP_RESPONSE_SIZE;
                     } else {
                         sctx->stack[4] = BIND_XML_NONE;
@@ -391,9 +412,11 @@ static void bind_xml_start_element_ns(void *ctx, const xmlChar *localname,
                 int type_len = 0;
                 const char *type = bind_xml_get_attr("type", nb_attributes, attributes, &type_len);
                 if (type != NULL) {
-                    if (strncmp("request-size", type, type_len) == 0) {
+                    if (((size_t)type_len == strlen("request-size")) &&
+                        (strncmp("request-size", type, type_len) == 0)) {
                         sctx->stack[4] = BIND_XML_STATISTICS_TRAFFIC_IPV4_TCP_REQUEST_SIZE;
-                    } else if (strncmp("response-size", type, type_len) == 0) {
+                    } else if (((size_t)type_len == strlen("response-size")) &&
+                               (strncmp("response-size", type, type_len) == 0)) {
                         sctx->stack[4] = BIND_XML_STATISTICS_TRAFFIC_IPV4_TCP_RESPONSE_SIZE;
                     } else {
                         sctx->stack[4] = BIND_XML_NONE;
@@ -410,9 +433,11 @@ static void bind_xml_start_element_ns(void *ctx, const xmlChar *localname,
                 int type_len = 0;
                 const char *type = bind_xml_get_attr("type", nb_attributes, attributes, &type_len);
                 if (type != NULL) {
-                    if (strncmp("request-size", type, type_len) == 0) {
+                    if (((size_t)type_len == strlen("request-size")) &&
+                        (strncmp("request-size", type, type_len) == 0)) {
                         sctx->stack[4] = BIND_XML_STATISTICS_TRAFFIC_IPV6_UDP_REQUEST_SIZE;
-                    } else if (strncmp("response-size", type, type_len) == 0) {
+                    } else if (((size_t)type_len == strlen("response-size")) &&
+                               (strncmp("response-size", type, type_len) == 0)) {
                         sctx->stack[4] = BIND_XML_STATISTICS_TRAFFIC_IPV6_UDP_RESPONSE_SIZE;
                     } else {
                         sctx->stack[4] = BIND_XML_NONE;
@@ -429,9 +454,11 @@ static void bind_xml_start_element_ns(void *ctx, const xmlChar *localname,
                 int type_len = 0;
                 const char *type = bind_xml_get_attr("type", nb_attributes, attributes, &type_len);
                 if (type != NULL) {
-                    if (strncmp("request-size", type, type_len) == 0) {
+                    if (((size_t)type_len == strlen("request-size")) &&
+                        (strncmp("request-size", type, type_len) == 0)) {
                         sctx->stack[4] = BIND_XML_STATISTICS_TRAFFIC_IPV6_TCP_REQUEST_SIZE;
-                    } else if (strncmp("response-size", type, type_len) == 0) {
+                    } else if (((size_t)type_len == strlen("response-size")) &&
+                               (strncmp("response-size", type, type_len) == 0)) {
                         sctx->stack[4] = BIND_XML_STATISTICS_TRAFFIC_IPV6_TCP_RESPONSE_SIZE;
                     } else {
                         sctx->stack[4] = BIND_XML_NONE;
@@ -579,11 +606,16 @@ static void bind_xml_end_element_ns(void *ctx,
 {
     bind_xml_ctx_t *sctx = (bind_xml_ctx_t *)ctx;
 
+    if (sctx->data)
+        bind_xml_process_text(sctx);
+
     if ((sctx->depth > 0) && (sctx->depth <= STACK_MAX_DEPTH)) {
         sctx->stack[sctx->depth-1] = BIND_XML_NONE;
         sctx->depth--;
     }
     sctx->data = false;
+    sctx->text_len = 0;
+    sctx->text[0] = '\0';
 }
 
 static xmlSAXHandler bind_xml_handler = {
@@ -635,19 +667,34 @@ int bind_xml_parse(bind_xml_ctx_t *ctx)
 int bind_xml_parse_chunk(bind_xml_ctx_t *ctx, const char *data, int size)
 {
     xmlParserCtxtPtr ctxt = ctx->ctxt;
+    if (ctxt == NULL)
+        return -1;
     return xmlParseChunk(ctxt, data, size, 0);
 }
 
 int bind_xml_parse_end(bind_xml_ctx_t *ctx)
 {
     xmlParserCtxtPtr ctxt = ctx->ctxt;
+    if (ctxt == NULL)
+        return -1;
 
     int status = xmlParseChunk(ctxt, NULL, 0, 1);
     if (status != 0)
-        PLUGIN_ERROR("xmlSAXUserParseFile returned error %d\n", status);
+        PLUGIN_ERROR("xmlParseChunk returned error %d", status);
+
+    if (!ctxt->wellFormed)
+        status = -1;
 
     xmlFreeParserCtxt(ctxt);
     ctx->ctxt = NULL;
 
-    return 0;
+    return (status == 0) ? 0 : -1;
+}
+
+void bind_xml_parse_free(bind_xml_ctx_t *ctx)
+{
+    if (ctx->ctxt != NULL) {
+        xmlFreeParserCtxt(ctx->ctxt);
+        ctx->ctxt = NULL;
+    }
 }

@@ -103,7 +103,7 @@ int ps_read(void)
 
                     status = strjoin(cmdline, sizeof(cmdline), argv, argc, " ");
                     if (status < 0)
-                        WARNING("processes plugin: Command line did not fit into buffer.");
+                        PLUGIN_WARNING("Command line did not fit into buffer.");
                     else
                         have_cmdline = 1;
                 }
@@ -142,9 +142,9 @@ int ps_read(void)
              */
             if (procs[i].p_flag & P_INMEM) {
                 pse.cpu_user_counter =
-                        procs[i].p_uutime_usec + (1000000lu * procs[i].p_uutime_sec);
+                        (int64_t)procs[i].p_uutime_usec + (1000000LL * (int64_t)procs[i].p_uutime_sec);
                 pse.cpu_system_counter =
-                        procs[i].p_ustime_usec + (1000000lu * procs[i].p_ustime_sec);
+                        (int64_t)procs[i].p_ustime_usec + (1000000LL * (int64_t)procs[i].p_ustime_sec);
             }
 
             /* no I/O data */
@@ -167,50 +167,50 @@ int ps_read(void)
             pse.cswitch_invol = -1;
 
             ps_list_add(procs[i].p_comm, have_cmdline ? cmdline : NULL, procs[i].p_pid, &pse);
-        }
 
-        /* system processes' LWPs end up in "running" state */
-        if ((procs[i].p_flag & P_SYSTEM) != 0)
-            continue;
+            /* system processes' LWPs end up in "running" state */
+            if ((procs[i].p_flag & P_SYSTEM) != 0)
+                continue;
 
-        switch (procs[i].p_realstat) {
-        case SSTOP:
-        case SACTIVE:
-        case SIDL:
-            p = &(procs[i]);
-            /* get info about LWPs */
-            kl = kvm_getlwps(kd, p->p_pid, (u_long)p->p_paddr,
-                                             sizeof(struct kinfo_lwp), &nlwps);
+            switch (procs[i].p_realstat) {
+            case SSTOP:
+            case SACTIVE:
+            case SIDL:
+                p = &(procs[i]);
+                /* get info about LWPs */
+                kl = kvm_getlwps(kd, p->p_pid, (u_long)p->p_paddr,
+                                                 sizeof(struct kinfo_lwp), &nlwps);
 
-            for (l = 0; kl && l < nlwps; l++) {
-                switch (kl[l].l_stat) {
-                case LSONPROC:
-                case LSRUN:
-                    running++;
-                    break;
-                case LSSLEEP:
-                    if (kl[l].l_flag & L_SINTR) {
-                        if (kl[l].l_slptime > maxslp)
-                            idle++;
-                        else
-                            sleeping++;
-                    } else
-                        blocked++;
-                    break;
-                case LSSTOP:
-                    stopped++;
-                    break;
-                case LSIDL:
-                    idle++;
-                    break;
+                for (l = 0; kl && l < nlwps; l++) {
+                    switch (kl[l].l_stat) {
+                    case LSONPROC:
+                    case LSRUN:
+                        running++;
+                        break;
+                    case LSSLEEP:
+                        if (kl[l].l_flag & L_SINTR) {
+                            if (kl[l].l_slptime > maxslp)
+                                idle++;
+                            else
+                                sleeping++;
+                        } else
+                            blocked++;
+                        break;
+                    case LSSTOP:
+                        stopped++;
+                        break;
+                    case LSIDL:
+                        idle++;
+                        break;
+                    }
                 }
+                break;
+            case SZOMB:
+            case SDYING:
+            case SDEAD:
+                zombies++;
+                break;
             }
-            break;
-        case SZOMB:
-        case SDYING:
-        case SDEAD:
-            zombies++;
-            break;
         }
     }
 

@@ -20,34 +20,34 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBlog_gelf\fP plugin receives log messages from the daemon and send
-them in the Graylog Extended Log Format (GELF) via UDP.
+The \fBlog_gelf\fP plugin receives log messages and notifications from the
+daemon and sends them in the Graylog Extended Log Format (GELF) via UDP.
 .Pp
-The plugin has de following options:
+The plugin has the following options:
 .Bl -tag -width Ds
 .It \fBlog-level\fP \fIdebug|info|notice|warning|err\fP
 Sets the log-level.
 If, for example, set to \fBnotice\fP, then all events with severity
-\fBnotice\fP, \fBwarning\fP, or \fBerr\fP will be written
-to the logfile.
+\fBnotice\fP, \fBwarning\fP, or \fBerr\fP will be sent
+to the GELF server.
 .Pp
 Please note that \fBdebug\fP is only available if ncollectd has been compiled
 with debugging support.
 .It \fBhost\fP \fIhost\fP
-Set the destination address to send the metrics.
-Default to localhost.
+Set the destination address to send the log messages.
+Defaults to localhost.
 .It \fBport\fP \fIport\fP
 Set the destination port.
 The default port is 12201.
 .It \fBpacket-size\fP \fIsize\fP
-Set maximum packet size in bytes.
-Default to 1420 bytes.
+Set maximum packet size in bytes (between 64 and 65507).
+Defaults to 1420 bytes.
 .It \fBttl\fP \fIttl\fP
 Set the IP packet TTL.
-Default to 255.
+Defaults to 255.
 .It \fBcompress\fP \fItrue|false\fP
-If the the playload is compressed.
-Default to true.
+Whether the payload is compressed.
+Defaults to true.
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

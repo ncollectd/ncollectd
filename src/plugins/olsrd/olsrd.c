@@ -484,12 +484,12 @@ static int olsrd_config_instance(config_item_t *ci)
     }
 
     if ((status == 0) && (oi->host == NULL)) {
-        oi->host = strdup("localhost");
+        oi->host = strdup(OLSRD_DEFAULT_NODE);
         if (oi->host == NULL)
             status = 1;
     }
     if ((status == 0) && (oi->port == NULL)) {
-        oi->port = strdup("2006");
+        oi->port = strdup(OLSRD_DEFAULT_SERVICE);
         if (oi->port == NULL)
             status = 1;
     }
@@ -499,7 +499,12 @@ static int olsrd_config_instance(config_item_t *ci)
         return -1;
     }
 
-    label_set_add(&oi->labels, true, "instance", oi->instance);
+    status = label_set_add(&oi->labels, true, "instance", oi->instance);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
+        olsrd_free(oi);
+        return -1;
+    }
 
     return plugin_register_complex_read("olsrd", oi->instance, olsrd_read, &interval,
                                         &(user_data_t){ .data = oi, .free_func = olsrd_free });
@@ -515,8 +520,7 @@ static int olsrd_config(config_item_t *ci)
         if (strcasecmp("instance", option->key) == 0) {
             status = olsrd_config_instance(option);
         } else {
-            PLUGIN_ERROR("Option '%s' not allowed in olsrd configuration. "
-                         "It will be ignored.", option->key);
+            PLUGIN_ERROR("Option '%s' not allowed in olsrd configuration.", option->key);
             status = -1;
         }
 

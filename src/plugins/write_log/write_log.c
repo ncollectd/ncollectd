@@ -13,6 +13,9 @@ static format_stream_metric_t wl_format_metric = FORMAT_STREAM_METRIC_OPENMETRIC
 
 static int wl_write(metric_family_t const *fam, __attribute__((unused)) user_data_t *user_data)
 {
+    if (fam == NULL)
+        return -EINVAL;
+
     if (fam->metric.num == 0)
         return 0;
 
@@ -25,9 +28,12 @@ static int wl_write(metric_family_t const *fam, __attribute__((unused)) user_dat
 
     if (status != 0) {
         PLUGIN_ERROR("format metric failed: %d", status);
-    } else {
-        plugin_log(LOG_INFO, NULL, 0, NULL, "%s", buf.ptr);
+        strbuf_destroy(&buf);
+        return -1;
     }
+
+    if ((buf.ptr != NULL) && (strbuf_len(&buf) > 0))
+        plugin_log(LOG_INFO, NULL, 0, NULL, "%s", buf.ptr);
 
     strbuf_destroy(&buf);
 
@@ -42,9 +48,20 @@ static int wl_config(config_item_t *ci)
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("format-metric", child->key) == 0) {
-            status = config_format_stream_metric(child, &wl_format_metric);
+            format_stream_metric_t format = wl_format_metric;
+            status = config_format_stream_metric(child, &format);
+            if (status == 0) {
+                if ((format == FORMAT_STREAM_METRIC_REMOTE_WRITE_METADATA) ||
+                    (format == FORMAT_STREAM_METRIC_REMOTE_WRITE_NOMETADATA) ||
+                    (format == FORMAT_STREAM_METRIC_OPENMETRICS_PROTOB)) {
+                    PLUGIN_ERROR("Binary metric format is not supported by write_log.");
+                    status = -1;
+                } else {
+                    wl_format_metric = format;
+                }
+            }
         } else {
-            PLUGIN_ERROR("Invalid configuration option: `%s'.", child->key);
+            PLUGIN_ERROR("Invalid configuration option: '%s'.", child->key);
             status = -1;
         }
 

@@ -83,12 +83,12 @@ static metric_family_t fams_nginx_vts[FAM_NGINX_VTS_MAX] = {
     [FAM_NGINX_VTS_SERVER_IN_BYTES] = {
         .name = "nginx_vts_server_in_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of request bytes in seconds.",
+        .help = "Total number of request bytes.",
     },
     [FAM_NGINX_VTS_SERVER_OUT_BYTES] = {
         .name = "nginx_vts_server_out_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of response bytes in seconds.",
+        .help = "Total number of response bytes.",
     },
     [FAM_NGINX_VTS_SERVER_REQUESTS] = {
         .name = "nginx_vts_server_requests",
@@ -108,7 +108,7 @@ static metric_family_t fams_nginx_vts[FAM_NGINX_VTS_MAX] = {
     [FAM_NGINX_VTS_SERVER_CACHE] = {
         .name = "nginx_vts_server_cache",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of  requests cache counter",
+        .help = "Total number of requests cache counter.",
     },
     [FAM_NGINX_VTS_FILTER_REQUESTS] = {
         .name = "nginx_vts_filter_requests",
@@ -285,7 +285,7 @@ static bool nginx_vts_json_number(void *ctx, const char *number_val, size_t numb
     case 1:
         if (sctx->stack[0] == NGINX_VTS_JSON_LOAD)
             metric_family_append(&sctx->fams[FAM_NGINX_VTS_START_TIME_SECONDS],
-                                 VALUE_GAUGE((double)atoll(number) / 1000.0), sctx->labels, NULL);
+                                 VALUE_GAUGE((double)value / 1000.0), sctx->labels, NULL);
         break;
     case 2:
         switch (sctx->stack[0]) {
@@ -343,12 +343,12 @@ static bool nginx_vts_json_number(void *ctx, const char *number_val, size_t numb
             break;
         case NGINX_VTS_JSON_SERVER_ZONE_REQUEST_MSEC:
             metric_family_append(&sctx->fams[FAM_NGINX_VTS_SERVER_REQUEST_SECONDS],
-                                 VALUE_COUNTER_FLOAT64((double)atoll(number) / 1000.0),
+                                 VALUE_COUNTER_FLOAT64((double)value / 1000.0),
                                  sctx->labels, &LABEL_PAIR_CONST("host", sctx->value1), NULL);
             break;
         case NGINX_VTS_JSON_UPSTREAM_ZONE_REQUEST_MSEC:
             metric_family_append(&sctx->fams[FAM_NGINX_VTS_UPSTREAM_REQUEST_SECONDS],
-                                 VALUE_COUNTER_FLOAT64((double)atoll(number) / 1000.0),
+                                 VALUE_COUNTER_FLOAT64((double)value / 1000.0),
                                  sctx->labels,
                                  &LABEL_PAIR_CONST("upstream", sctx->value1),
                                  &LABEL_PAIR_CONST("backend", sctx->value2),
@@ -356,7 +356,7 @@ static bool nginx_vts_json_number(void *ctx, const char *number_val, size_t numb
             break;
         case NGINX_VTS_JSON_UPSTREAM_ZONE_RESPONSE_MSEC:
             metric_family_append(&sctx->fams[FAM_NGINX_VTS_UPSTREAM_RESPONSE_SECONDS],
-                                 VALUE_COUNTER_FLOAT64((double)atoll(number) / 1000.0),
+                                 VALUE_COUNTER_FLOAT64((double)value / 1000.0),
                                  sctx->labels,
                                  &LABEL_PAIR_CONST("upstream", sctx->value1),
                                  &LABEL_PAIR_CONST("backend", sctx->value2),
@@ -416,7 +416,7 @@ static bool nginx_vts_json_number(void *ctx, const char *number_val, size_t numb
             switch(sctx->stack[3]) {
             case NGINX_VTS_JSON_FILTER_ZONE_REQUEST_MSEC:
                 metric_family_append(&sctx->fams[FAM_NGINX_VTS_FILTER_REQUEST_SECONDS],
-                                     VALUE_COUNTER_FLOAT64((double)atoll(number) / 1000.0),
+                                     VALUE_COUNTER_FLOAT64((double)value / 1000.0),
                                      sctx->labels,
                                      &LABEL_PAIR_CONST("filter", sctx->value1),
                                      &LABEL_PAIR_CONST("filter_name", sctx->value2),
@@ -517,12 +517,12 @@ static bool nginx_vts_json_number(void *ctx, const char *number_val, size_t numb
 static bool nginx_vts_json_start_map(void *ctx)
 {
     nginx_vts_json_ctx_t *sctx = ctx;
-    if ((sctx->depth + 1) >= JSON_MAX_DEPTH) {
+    if (sctx->depth >= JSON_MAX_DEPTH) {
         PLUGIN_ERROR("JSON nesting is too deep.");
         return false;
     }
     sctx->depth++;
-    sctx->stack[sctx->depth] = NGINX_VTS_JSON_NONE;
+    sctx->stack[sctx->depth - 1] = NGINX_VTS_JSON_NONE;
 
     return true;
 }
@@ -727,7 +727,6 @@ static bool nginx_vts_json_map_key(void * ctx, const char * key, size_t string_l
             }
             sctx->stack[2] = NGINX_VTS_JSON_NONE;
             break;
-            break;
         default:
             break;
         }
@@ -857,6 +856,13 @@ static int nginx_vts_curl_init(nginx_vts_instance_t *ngx)
     rcode = curl_easy_setopt(ngx->curl, CURLOPT_NOSIGNAL, 1L);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_NOSIGNAL failed: %s",
+                     curl_easy_strerror(rcode));
+        return -1;
+    }
+
+    rcode = curl_easy_setopt(ngx->curl, CURLOPT_FAILONERROR, 1L);
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_setopt CURLOPT_FAILONERROR failed: %s",
                      curl_easy_strerror(rcode));
         return -1;
     }
@@ -1013,7 +1019,7 @@ static int nginx_vts_read(user_data_t *user_data)
 {
     nginx_vts_instance_t *ngx = user_data->data;
     if (ngx == NULL) {
-        PLUGIN_ERROR("nginx_vtx instance is NULL.");
+        PLUGIN_ERROR("nginx_vts instance is NULL.");
         return -1;
     }
 
@@ -1034,22 +1040,28 @@ static int nginx_vts_read(user_data_t *user_data)
         PLUGIN_ERROR("curl_easy_perform failed: %s", ngx->curl_error);
         json_parser_free(&ngx->handle);
         nginx_vts_curl_cleanup(ngx);
+        for (size_t i = 0; i < FAM_NGINX_VTS_MAX; i++)
+            metric_family_metric_reset(&ngx->fams[i]);
         metric_family_append(&ngx->fams[FAM_NGINX_VTS_UP], VALUE_GAUGE(0), &ngx->labels, NULL);
-        plugin_dispatch_metric_family_array_filtered(ngx->fams, FAM_NGINX_VTS_MAX, ngx->filter, 0);
+        plugin_dispatch_metric_family_filtered(&ngx->fams[FAM_NGINX_VTS_UP], ngx->filter, 0);
         return 0;
     }
 
     json_status_t status = json_parser_complete(&ngx->handle);
     if (status != JSON_STATUS_OK) {
         unsigned char *errmsg = json_parser_get_error(&ngx->handle, 0, NULL, 0);
-        PLUGIN_ERROR("json_parse_complete failed: %s", (const char *)errmsg);
+        PLUGIN_ERROR("json_parser_complete failed: %s", (const char *)errmsg);
         json_parser_free_error(errmsg);
+        json_parser_free(&ngx->handle);
+        for (size_t i = 0; i < FAM_NGINX_VTS_MAX; i++)
+            metric_family_metric_reset(&ngx->fams[i]);
+        metric_family_append(&ngx->fams[FAM_NGINX_VTS_UP], VALUE_GAUGE(0), &ngx->labels, NULL);
+        plugin_dispatch_metric_family_filtered(&ngx->fams[FAM_NGINX_VTS_UP], ngx->filter, 0);
+        return 0;
     }
     json_parser_free(&ngx->handle);
 
-    /* An empty or truncated response is not a valid status document. */
-    metric_family_append(&ngx->fams[FAM_NGINX_VTS_UP],
-                         VALUE_GAUGE(status == JSON_STATUS_OK ? 1 : 0), &ngx->labels, NULL);
+    metric_family_append(&ngx->fams[FAM_NGINX_VTS_UP], VALUE_GAUGE(1), &ngx->labels, NULL);
 
     plugin_dispatch_metric_family_array_filtered(ngx->fams, FAM_NGINX_VTS_MAX, ngx->filter, 0);
     return 0;
@@ -1074,6 +1086,8 @@ static void nginx_vts_instance_free(void *arg)
     free(ngx->cacert);
     label_set_reset(&ngx->labels);
     plugin_filter_free(ngx->filter);
+    for (size_t i = 0; i < FAM_NGINX_VTS_MAX; i++)
+        metric_family_metric_reset(&ngx->fams[i]);
 
     free(ngx);
 }
@@ -1117,7 +1131,7 @@ static int nginx_vts_config_instance(config_item_t *ci)
             status = cf_util_get_boolean(child, &ngx->verify_host);
         } else if (strcasecmp("ca-cert", child->key) == 0) {
             status = cf_util_get_string(child, &ngx->cacert);
-        } else if (strcasecmp("labels", child->key) == 0) {
+        } else if (strcasecmp("label", child->key) == 0) {
             status = cf_util_get_label(child, &ngx->labels);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &ngx->timeout);

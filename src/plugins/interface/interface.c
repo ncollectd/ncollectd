@@ -181,23 +181,23 @@ metric_family_t fams[FAM_INTERFACE_MAX] = {
         .help = "Link state setting of the SR-IOV virtual function "
                 "(0: auto, 1: enabled, 2: disabled).",
     },
-    [FAM_INTERFACE_VF_LINK_TXRATE] = {
-        .name = "system_interface_vf_link_txrate",
+    [FAM_INTERFACE_VF_LINK_TXRATE_BITS_PER_SECOND] = {
+        .name = "system_interface_vf_link_txrate_bits_per_second",
         .type = METRIC_TYPE_GAUGE,
         .help = "Maximum transmit rate of the SR-IOV virtual function "
-                "in Mbps (0 if not limited).",
+                "in bits per second (0 if not limited).",
     },
-    [FAM_INTERFACE_VF_LINK_MIN_TXRATE] = {
-        .name = "system_interface_vf_link_min_txrate",
+    [FAM_INTERFACE_VF_LINK_MIN_TXRATE_BITS_PER_SECOND] = {
+        .name = "system_interface_vf_link_min_txrate_bits_per_second",
         .type = METRIC_TYPE_GAUGE,
         .help = "Minimum transmit rate guaranteed to the SR-IOV "
-                "virtual function in Mbps (0 if not set).",
+                "virtual function in bits per second (0 if not set).",
     },
-    [FAM_INTERFACE_VF_LINK_MAX_TXRATE] = {
-        .name = "system_interface_vf_link_max_txrate",
+    [FAM_INTERFACE_VF_LINK_MAX_TXRATE_BITS_PER_SECOND] = {
+        .name = "system_interface_vf_link_max_txrate_bits_per_second",
         .type = METRIC_TYPE_GAUGE,
         .help = "Maximum transmit rate of the SR-IOV virtual function "
-                "in Mbps (0 if not limited).",
+                "in bits per second (0 if not limited).",
     },
     [FAM_INTERFACE_VF_LINK_RSS_QUERY_EN] = {
         .name = "system_interface_vf_link_rss_query_en",

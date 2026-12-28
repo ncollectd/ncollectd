@@ -101,6 +101,8 @@ static void nginx_free(void *arg) {
     strbuf_destroy(&st->nginx_buffer);
     label_set_reset(&st->labels);
     plugin_filter_free(st->filter);
+    for (size_t i = 0; i < FAM_NGINX_MAX; i++)
+        metric_family_metric_reset(&st->fams[i]);
 
     if (st->curl) {
         curl_easy_cleanup(st->curl);
@@ -236,6 +238,24 @@ static int nginx_curl_init(nginx_t *st)
         return -1;
     }
 
+    /* Only allow redirects to HTTP and HTTPS. */
+#if LIBCURL_VERSION_NUM >= 0x075500
+    rcode = curl_easy_setopt(st->curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_setopt CURLOPT_REDIR_PROTOCOLS_STR failed: %s",
+                     curl_easy_strerror(rcode));
+        return -1;
+    }
+#else
+    rcode = curl_easy_setopt(st->curl, CURLOPT_REDIR_PROTOCOLS,
+                             (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_setopt CURLOPT_REDIR_PROTOCOLS failed: %s",
+                     curl_easy_strerror(rcode));
+        return -1;
+    }
+#endif
+
     rcode = curl_easy_setopt(st->curl, CURLOPT_SSL_VERIFYPEER, (long)st->verify_peer);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_SSL_VERIFYPEER failed: %s",
@@ -370,8 +390,10 @@ static int nginx_read(user_data_t *user_data)
 
         if (fields_num == 3) {
             if ((strcmp(fields[0], "Active") == 0) && (strcmp(fields[1], "connections:") == 0)) {
-                metric_family_append(&st->fams[FAM_NGINX_CONNECTIONS_ACTIVE],
-                                     VALUE_GAUGE((double)atoll(fields[2])), &st->labels, NULL);
+                double value;
+                if (strtodouble(fields[2], &value) == 0)
+                    metric_family_append(&st->fams[FAM_NGINX_CONNECTIONS_ACTIVE],
+                                         VALUE_GAUGE(value), &st->labels, NULL);
             } else {
                 uint64_t value;
                 if (strtouint(fields[0], &value) == 0)
@@ -387,12 +409,16 @@ static int nginx_read(user_data_t *user_data)
         } else if (fields_num == 6) {
             if ((strcmp(fields[0], "Reading:") == 0) && (strcmp(fields[2], "Writing:") == 0) &&
                 (strcmp(fields[4], "Waiting:") == 0)) {
-                metric_family_append(&st->fams[FAM_NGINX_CONNECTIONS_READING],
-                                     VALUE_GAUGE((double)atoll(fields[1])), &st->labels, NULL);
-                metric_family_append(&st->fams[FAM_NGINX_CONNECTIONS_WRITING],
-                                     VALUE_GAUGE((double)atoll(fields[3])), &st->labels, NULL);
-                metric_family_append(&st->fams[FAM_NGINX_CONNECTIONS_WAITING],
-                                     VALUE_GAUGE((double)atoll(fields[5])), &st->labels, NULL);
+                double value;
+                if (strtodouble(fields[1], &value) == 0)
+                    metric_family_append(&st->fams[FAM_NGINX_CONNECTIONS_READING],
+                                         VALUE_GAUGE(value), &st->labels, NULL);
+                if (strtodouble(fields[3], &value) == 0)
+                    metric_family_append(&st->fams[FAM_NGINX_CONNECTIONS_WRITING],
+                                         VALUE_GAUGE(value), &st->labels, NULL);
+                if (strtodouble(fields[5], &value) == 0)
+                    metric_family_append(&st->fams[FAM_NGINX_CONNECTIONS_WAITING],
+                                         VALUE_GAUGE(value), &st->labels, NULL);
             }
         }
     }
@@ -473,7 +499,11 @@ static int nginx_config_instance(config_item_t *ci)
         return -1;
     }
 
-    label_set_add(&st->labels, true, "instance", st->name);
+    status = label_set_add(&st->labels, true, "instance", st->name);
+    if (status != 0) {
+        nginx_free(st);
+        return -1;
+    }
 
     return plugin_register_complex_read("nginx", st->name, nginx_read, &interval,
                                         &(user_data_t){.data = st, .free_func=nginx_free});

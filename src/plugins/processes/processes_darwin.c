@@ -95,7 +95,7 @@ static int mach_get_task_name(task_t t, int *pid, char *name, size_t name_max_le
     strncpy(name, kp.kp_proc.p_comm, name_max_len - 1);
     name[name_max_len - 1] = '\0';
 
-    DEBUG("pid = %i; name = %s;", *pid, name);
+    PLUGIN_DEBUG("pid = %i; name = %s;", *pid, name);
 
     /* We don't do the special handling for `p_comm == "LaunchCFMApp"' as
      * `top' does it, because it is a lot of work and only used when
@@ -161,7 +161,7 @@ int ps_read(void)
 
         for (mach_msg_type_number_t task = 0; task < task_list_len; task++) {
             ps = NULL;
-            if (mach_get_task_name(task_list[task], &task_pid, task_name, PROCSTAT_NAME_LEN) == 0) {
+            if (mach_get_task_name(task_list[task], &task_pid, task_name, sizeof(task_name)) == 0) {
                 /* search for at least one match */
 // FIXME
 #if 0
@@ -189,7 +189,9 @@ int ps_read(void)
                                    (task_info_t)&task_basic_info, &task_basic_info_len);
                 if (status != KERN_SUCCESS) {
                     PLUGIN_ERROR("task_info failed: %s", mach_error_string(status));
-                    continue; /* with next thread_list */
+                    if (task_list[task] != port_task_self)
+                        mach_port_deallocate(port_task_self, task_list[task]);
+                    continue; /* with next task */
                 }
 
                 task_events_info_len = TASK_EVENTS_INFO_COUNT;
@@ -197,7 +199,9 @@ int ps_read(void)
                                    (task_info_t)&task_events_info, &task_events_info_len);
                 if (status != KERN_SUCCESS) {
                     PLUGIN_ERROR("task_info failed: %s", mach_error_string(status));
-                    continue; /* with next thread_list */
+                    if (task_list[task] != port_task_self)
+                        mach_port_deallocate(port_task_self, task_list[task]);
+                    continue; /* with next task */
                 }
 
                 task_absolutetime_info_len = TASK_ABSOLUTETIME_INFO_COUNT;
@@ -206,7 +210,9 @@ int ps_read(void)
                                                      &task_absolutetime_info_len);
                 if (status != KERN_SUCCESS) {
                     PLUGIN_ERROR("task_info failed: %s", mach_error_string(status));
-                    continue; /* with next thread_list */
+                    if (task_list[task] != port_task_self)
+                        mach_port_deallocate(port_task_self, task_list[task]);
+                    continue; /* with next task */
                 }
 
                 pse.num_proc++;
@@ -266,8 +272,7 @@ int ps_read(void)
                                                          (thread_info_t)&thread_data, &thread_data_len);
                 if (status != KERN_SUCCESS) {
                     PLUGIN_ERROR("thread_info failed: %s", mach_error_string(status));
-                    if (task_list[task] != port_task_self)
-                        mach_port_deallocate(port_task_self, thread_list[thread]);
+                    mach_port_deallocate(port_task_self, thread_list[thread]);
                     continue; /* with next thread_list */
                 }
 
@@ -298,11 +303,9 @@ int ps_read(void)
                     break;
                 } /* switch (thread_data.run_state) */
 
-                if (task_list[task] != port_task_self) {
-                    status = mach_port_deallocate(port_task_self, thread_list[thread]);
-                    if (status != KERN_SUCCESS)
-                        PLUGIN_ERROR("mach_port_deallocate failed: %s", mach_error_string(status));
-                }
+                status = mach_port_deallocate(port_task_self, thread_list[thread]);
+                if (status != KERN_SUCCESS)
+                    PLUGIN_ERROR("mach_port_deallocate failed: %s", mach_error_string(status));
             } /* for (thread_list) */
 
             if ((status = vm_deallocate(port_task_self, (vm_address_t)thread_list,
@@ -356,8 +359,10 @@ int ps_init(void)
     port_task_self = mach_task_self();
 
     if (pset_list != NULL) {
+        for (mach_msg_type_number_t i = 0; i < pset_list_len; i++)
+            mach_port_deallocate(port_task_self, pset_list[i]);
         vm_deallocate(port_task_self, (vm_address_t)pset_list,
-                                      pset_list_len * sizeof(processor_set_t));
+                                      pset_list_len * sizeof(processor_set_name_t));
         pset_list = NULL;
         pset_list_len = 0;
     }
@@ -365,10 +370,33 @@ int ps_init(void)
     kern_return_t status = host_processor_sets(port_host_self, &pset_list, &pset_list_len);
     if (status != KERN_SUCCESS) {
         PLUGIN_ERROR("host_processor_sets failed: %s\n", mach_error_string(status));
+        mach_port_deallocate(port_task_self, port_host_self);
+        port_host_self = MACH_PORT_NULL;
         pset_list = NULL;
         pset_list_len = 0;
         return -1;
     }
+
+    return 0;
+}
+
+int ps_shutdown(void)
+{
+    if (pset_list != NULL) {
+        for (mach_msg_type_number_t i = 0; i < pset_list_len; i++)
+            mach_port_deallocate(port_task_self, pset_list[i]);
+        vm_deallocate(port_task_self, (vm_address_t)pset_list,
+                      pset_list_len * sizeof(processor_set_name_t));
+        pset_list = NULL;
+        pset_list_len = 0;
+    }
+
+    if (port_host_self != MACH_PORT_NULL) {
+        mach_port_deallocate(port_task_self, port_host_self);
+        port_host_self = MACH_PORT_NULL;
+    }
+
+    ps_list_free();
 
     return 0;
 }

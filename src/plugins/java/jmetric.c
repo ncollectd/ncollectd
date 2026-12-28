@@ -6,6 +6,7 @@
 
 #include "plugin.h"
 #include "libutils/common.h"
+#include <math.h>
 #include <jni.h>
 
 #pragma GCC diagnostic ignored "-Wpedantic"
@@ -406,7 +407,7 @@ static int jtoc_metric_summary(JNIEnv *jvm_env, metric_t *m, jobject o_metric)
     if ((*jvm_env)->ExceptionCheck(jvm_env))
         return -1;
 
-    jdouble count = (*jvm_env)->CallDoubleMethod(jvm_env, o_metric, gref.metric_summary.get_count);
+    jlong count = (*jvm_env)->CallLongMethod(jvm_env, o_metric, gref.metric_summary.get_count);
     if ((*jvm_env)->ExceptionCheck(jvm_env))
         return -1;
 
@@ -426,7 +427,7 @@ static int jtoc_metric_summary(JNIEnv *jvm_env, metric_t *m, jobject o_metric)
 
     m->value.summary->num = size;
     m->value.summary->sum = sum;
-    m->value.summary->count = count;
+    m->value.summary->count = (uint64_t)count;
 
     for (jsize i = 0; i < size; i++) {
         jobject o_quantile = (*jvm_env)->GetObjectArrayElement(jvm_env, o_quantiles, i);
@@ -605,11 +606,19 @@ int jtoc_metric(JNIEnv *jvm_env, metric_type_t type, metric_t *m, jobject o_metr
     jdouble time = (*jvm_env)->CallDoubleMethod(jvm_env, o_metric, gref.metric.get_time);
     if ((*jvm_env)->ExceptionCheck(jvm_env))
         return -1;
+    if (!isfinite(time) || (time < 0.0)) {
+        PLUGIN_ERROR("Invalid metric time: %g", (double)time);
+        return -1;
+    }
     m->time = DOUBLE_TO_CDTIME_T(time);
 
     jdouble interval = (*jvm_env)->CallDoubleMethod(jvm_env, o_metric, gref.metric.get_interval);
     if ((*jvm_env)->ExceptionCheck(jvm_env))
         return -1;
+    if (!isfinite(interval) || (interval < 0.0)) {
+        PLUGIN_ERROR("Invalid metric interval: %g", (double)interval);
+        return -1;
+    }
     m->interval = DOUBLE_TO_CDTIME_T(interval);
 
     return 0;

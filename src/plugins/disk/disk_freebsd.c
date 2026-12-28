@@ -18,6 +18,7 @@ extern char *disk_conf_udev_name_attr;
 extern metric_family_t disk_fams[];
 
 static struct gmesh geom_tree;
+static bool geom_stats_opened;
 
 int disk_read(void)
 {
@@ -52,8 +53,10 @@ int disk_read(void)
             /* New device? refresh GEOM tree */
             if (geom_id == NULL) {
                 geom_deletetree(&geom_tree);
+                memset(&geom_tree, 0, sizeof(geom_tree));
                 if (geom_gettree(&geom_tree) != 0) {
                     PLUGIN_ERROR("geom_gettree() failed");
+                    memset(&geom_tree, 0, sizeof(geom_tree));
                     geom_stats_snapshot_free(snap);
                     return -1;
                 }
@@ -175,21 +178,29 @@ int disk_init(void)
     int rv = geom_gettree(&geom_tree);
     if (rv != 0) {
         PLUGIN_ERROR("geom_gettree() failed, returned %d", rv);
+        memset(&geom_tree, 0, sizeof(geom_tree));
         return -1;
     }
 
     rv = geom_stats_open();
     if (rv != 0) {
         PLUGIN_ERROR("geom_stats_open() failed, returned %d", rv);
+        geom_deletetree(&geom_tree);
+        memset(&geom_tree, 0, sizeof(geom_tree));
         return -1;
     }
+    geom_stats_opened = true;
     return 0;
 }
 
 int disk_shutdown(void)
 {
-    geom_stats_close();
+    if (geom_stats_opened) {
+        geom_stats_close();
+        geom_stats_opened = false;
+    }
     geom_deletetree(&geom_tree);
+    memset(&geom_tree, 0, sizeof(geom_tree));
 
     exclist_reset(&excl_disk);
 

@@ -23,7 +23,7 @@
 #error "No applicable input method."
 #endif
 
-#ifdef HAVE_KSTAT_H
+#ifdef HAVE_LIBKSTAT
 static kstat_ctl_t *kc;
 static kstat_t *ksp;
 #endif
@@ -35,9 +35,9 @@ static metric_family_t fam = {
     .help = "System uptime",
 };
 
-static time_t uptime_get_sys(void)
+static double uptime_get_sys(void)
 {
-    time_t result = 0;
+    double result = 0.0;
 
 #ifdef KERNEL_LINUX
     struct sysinfo info;
@@ -45,23 +45,28 @@ static time_t uptime_get_sys(void)
     int status = sysinfo(&info);
     if (unlikely(status != 0)) {
         PLUGIN_ERROR("Error calling sysinfo: %s", STRERRNO);
-        return -1;
+        return -1.0;
     }
 
-    result = (time_t)info.uptime;
+    result = (double)info.uptime;
 
 #elif defined(HAVE_LIBKSTAT)
+    if (ksp == NULL) {
+        PLUGIN_ERROR("kstat pointer is NULL.");
+        return -1.0;
+    }
+
     long long boot_time = get_kstat_value(ksp, "boot_time");
     if (unlikely(boot_time < 0)) {
         PLUGIN_ERROR("kstat_data_lookup (boot_time) failed.");
-        return -1;
+        return -1.0;
     }
     if (unlikely(boot_time == 0)) {
         PLUGIN_ERROR("kstat_data_lookup returned success, but `boottime' is zero!");
-        return -1;
+        return -1.0;
     }
 
-    result = time(NULL) - (time_t)boot_time;
+    result = CDTIME_T_TO_DOUBLE(cdtime()) - (double)boot_time;
 
 #elif defined(HAVE_SYS_SYSCTL_H)
     int mib[] = {CTL_KERN, KERN_BOOTTIME};
@@ -72,15 +77,16 @@ static time_t uptime_get_sys(void)
                          /* new_value = */ NULL, /* new_length = */ 0);
     if (unlikely(status != 0)) {
         PLUGIN_ERROR("No value read from sysctl interface: %s", STRERRNO);
-        return -1;
+        return -1.0;
     }
 
     if (unlikely(boottv.tv_sec == 0)) {
         PLUGIN_ERROR("sysctl(3) returned success, but `boottime' is zero!");
-        return -1;
+        return -1.0;
     }
 
-    result = time(NULL) - boottv.tv_sec;
+    double boottime = (double)boottv.tv_sec + ((double)boottv.tv_usec / 1000000.0);
+    result = CDTIME_T_TO_DOUBLE(cdtime()) - boottime;
 
 #elif defined(HAVE_PERFSTAT)
     perfstat_cpu_total_t cputotal;
@@ -88,14 +94,14 @@ static time_t uptime_get_sys(void)
     int status = perfstat_cpu_total(NULL, &cputotal, sizeof(perfstat_cpu_total_t), 1);
     if (unlikely(status < 0)) {
         PLUGIN_ERROR("perfstat_cpu_total: %s", STRERRNO);
-        return -1;
+        return -1.0;
     }
 
-    int hertz = sysconf(_SC_CLK_TCK);
+    long hertz = sysconf(_SC_CLK_TCK);
     if (hertz <= 0)
         hertz = HZ;
 
-    result = cputotal.lbolt / hertz;
+    result = (double)cputotal.lbolt / (double)hertz;
 #endif
 
     return result;
@@ -104,8 +110,8 @@ static time_t uptime_get_sys(void)
 static int uptime_read(void)
 {
     /* calculate the amount of time elapsed since boot, AKA uptime */
-    time_t elapsed = uptime_get_sys();
-    if (elapsed < 0)
+    double elapsed = uptime_get_sys();
+    if (elapsed < 0.0)
         return -1;
 
     metric_family_append(&fam, VALUE_GAUGE(elapsed), NULL, NULL);
@@ -128,6 +134,8 @@ static int uptime_init(void)
 
     if (get_kstat(kc, &ksp, "unix", 0, "system_misc") != 0) {
         ksp = NULL;
+        kstat_close(kc);
+        kc = NULL;
         return -1;
     }
 #endif
@@ -137,8 +145,11 @@ static int uptime_init(void)
 static int uptime_shutdown(void)
 {
 #if defined(HAVE_LIBKSTAT)
-    if (kc != NULL)
+    if (kc != NULL) {
         kstat_close(kc);
+        kc = NULL;
+    }
+    ksp = NULL;
 #endif
     return 0;
 }

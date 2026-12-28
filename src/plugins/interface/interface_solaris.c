@@ -46,7 +46,7 @@ static void interface_scan_kstat(void)
     kstat_t *ksp_chain;
 
     for (numif = 0, ksp_chain = kc->kc_chain; ksp_chain != NULL; ksp_chain = ksp_chain->ks_next) {
-        if (strncmp(ksp_chain->ks_class, "net", 3))
+        if (strcmp(ksp_chain->ks_class, "net") != 0)
             continue;
         if (ksp_chain->ks_type != KSTAT_TYPE_NAMED)
             continue;
@@ -102,10 +102,13 @@ int interface_read(void)
         if (!exclist_match(&excl_interface, iname))
             continue;
 
-        if (!report_inactive &&
-            (interface_kstat_value(ksp[i], "ipackets64", "ipackets") <= 0) &&
-            (interface_kstat_value(ksp[i], "opackets64", "opackets") <= 0))
-            continue;
+        if (!report_inactive) {
+            long long rx_pkts = interface_kstat_value(ksp[i], "ipackets64", "ipackets");
+            long long tx_pkts = interface_kstat_value(ksp[i], "opackets64", "opackets");
+            if (((rx_pkts == 0) || (rx_pkts == -1)) &&
+                ((tx_pkts == 0) || (tx_pkts == -1)))
+                continue;
+        }
 
         struct {
             int fam;
@@ -126,7 +129,7 @@ int interface_read(void)
             if (value == -1)
                 continue;
 
-            metric_family_append(&fams[metrics[j].fam], VALUE_COUNTER(value), NULL,
+            metric_family_append(&fams[metrics[j].fam], VALUE_COUNTER((uint64_t)value), NULL,
                                  &LABEL_PAIR_CONST("interface", iname), NULL);
         }
     }

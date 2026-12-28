@@ -264,7 +264,7 @@ static int format_metric(write_redis_t *node, char *metric, char *metric_suffix,
     argv[argc++] = buf_metric->ptr;
 
     for (size_t i = 0; i < pairs_num; i++) {
-        if ((argc + 2) >= REDIS_MAX_ARGS)
+        if ((argc + 2) > REDIS_MAX_ARGS)
             break;
         argv[argc++] = pairs[i]->name;
         argv[argc++] = pairs[i]->value;
@@ -275,10 +275,10 @@ static int format_metric(write_redis_t *node, char *metric, char *metric_suffix,
 
 static int write_redis_write(metric_family_t const *fam, user_data_t *ud)
 {
-    write_redis_t *node = ud->data;
-
-    if (fam == NULL)
+    if ((fam == NULL) || (ud == NULL) || (ud->data == NULL))
         return EINVAL;
+
+    write_redis_t *node = ud->data;
 
     if (fam->metric.num == 0)
         return 0;
@@ -321,6 +321,8 @@ static int write_redis_write(metric_family_t const *fam, user_data_t *ud)
             break;
         case METRIC_TYPE_SUMMARY: {
             summary_t *s = m->value.summary;
+            if (s == NULL)
+                break;
 
             for (size_t k = s->num; k > 0; k--) {
                 size_t j = k - 1;
@@ -340,6 +342,8 @@ static int write_redis_write(metric_family_t const *fam, user_data_t *ud)
         case METRIC_TYPE_HISTOGRAM:
         case METRIC_TYPE_GAUGE_HISTOGRAM: {
             histogram_t *h = m->value.histogram;
+            if (h == NULL)
+                break;
 
             for (size_t k = h->num; k > 0; k--) {
                 size_t j = k - 1;

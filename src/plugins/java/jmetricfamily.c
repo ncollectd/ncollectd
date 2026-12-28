@@ -26,7 +26,7 @@ jobject ctoj_metric_family(JNIEnv *jvm_env, const metric_family_t *fam)
         return NULL;
     }
 
-    jint type = fam->type;;
+    jint type = fam->type;
 
     jobject o_fam = (*jvm_env)->NewObject(jvm_env, gref.metric_family.class,
                                                    gref.metric_family.constructor, o_name, type);
@@ -39,7 +39,7 @@ jobject ctoj_metric_family(JNIEnv *jvm_env, const metric_family_t *fam)
     if (fam->help != NULL) {
         int status = ctoj_string(jvm_env, fam->help, o_fam, gref.metric_family.set_help);
         if (status != 0) {
-            PLUGIN_ERROR("ctoj_string (setName) failed.");
+            PLUGIN_ERROR("ctoj_string (setHelp) failed.");
             (*jvm_env)->DeleteLocalRef(jvm_env, o_fam);
             return NULL;
         }
@@ -92,8 +92,8 @@ int jtoc_metric_family(JNIEnv *jvm_env, metric_family_t *fam, jobject o_fam)
 
     char *name = NULL;
     int status = jtoc_string(jvm_env, &name, o_fam, gref.metric_family.get_name);
-    if (status != 0) {
-        PLUGIN_ERROR("jtoc_value_list: jtoc_string (getName) failed.");
+    if ((status != 0) || (name == NULL)) {
+        PLUGIN_ERROR("jtoc_metric_family: jtoc_string (getName) failed or name is null.");
         return -1;
     }
     fam->name = name;

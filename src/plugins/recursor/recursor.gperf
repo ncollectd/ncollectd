@@ -102,7 +102,7 @@ ipv6-outqueries,                     FAM_RECURSOR_IPV6_OUTQUERIES, 0, NULL, NULL
 ipv6-questions,                      FAM_RECURSOR_IPV6_QUESTIONS, 0, NULL, NULL
 max-cache-entries,                   FAM_RECURSOR_MAX_CACHE_ENTRIES, 0, NULL, NULL
 max-packetcache-entries,             FAM_RECURSOR_MAX_PACKETCACHE_ENTRIES, 0, NULL, NULL
-max-mthread-stack,                   FAM_RECURSOR_MAX_MTHREAD_STACK, 0, NULL, NULL
+max-mthread-stack,                   FAM_RECURSOR_MAX_MTHREAD_STACK_BYTES, 0, NULL, NULL
 negcache-entries,                    FAM_RECURSOR_NEGCACHE_ENTRIES, 0, NULL, NULL
 no-packet-error,                     FAM_RECURSOR_NO_PACKET_ERROR, 0, NULL, NULL
 nod-lookups-dropped-oversize,        FAM_RECURSOR_NOD_LOOKUPS_DROPPED_OVERSIZE, 0, NULL, NULL
@@ -127,7 +127,7 @@ policy-result-nxdomain,              FAM_RECURSOR_POLICY_RESULT, 0, "result", "n
 policy-result-nodata,                FAM_RECURSOR_POLICY_RESULT, 0, "result", "nodata"
 policy-result-truncate,              FAM_RECURSOR_POLICY_RESULT, 0, "result", "truncate"
 policy-result-custom,                FAM_RECURSOR_POLICY_RESULT, 0, "result", "custom"
-qa-latency,                          FAM_RECURSOR_QA_LATENCY, 0, NULL, NULL
+qa-latency,                          FAM_RECURSOR_QA_LATENCY_SECONDS, 0.000001, NULL, NULL
 query-pipe-full-drops,               FAM_RECURSOR_QUERY_PIPE_FULL_DROPS, 0, NULL, NULL
 questions,                           FAM_RECURSOR_QUESTIONS, 0, NULL, NULL
 rebalanced-queries,                  FAM_RECURSOR_REBALANCED_QUERIES, 0, NULL, NULL
@@ -152,10 +152,10 @@ unauthorized-udp,                    FAM_RECURSOR_UNAUTHORIZED_UDP, 0, NULL, NUL
 source-disallowed-notify,            FAM_RECURSOR_SOURCE_DISALLOWED_NOTIFY, 0, NULL, NULL
 unexpected-packets,                  FAM_RECURSOR_UNEXPECTED_PACKETS, 0, NULL, NULL
 unreachables,                        FAM_RECURSOR_UNREACHABLES, 0, NULL, NULL
-uptime,                              FAM_RECURSOR_UPTIME, 0, NULL, NULL
+uptime,                              FAM_RECURSOR_UPTIME_SECONDS, 0, NULL, NULL
 user-msec,                           FAM_RECURSOR_CPU_USER_SECONDS, 0.001, NULL, NULL
 variable-responses,                  FAM_RECURSOR_VARIABLE_RESPONSES, 0, NULL, NULL
-x-our-latency,                       FAM_RECURSOR_X_OUR_LATENCY, 0, NULL, NULL
+x-our-latency,                       FAM_RECURSOR_X_OUR_LATENCY_SECONDS, 0.000001, NULL, NULL
 x-ourtime0-1,                        FAM_RECURSOR_X_OUR_TIME, 0, "time", "0-1"
 x-ourtime1-2,                        FAM_RECURSOR_X_OUR_TIME, 0, "time", "1-2"
 x-ourtime2-4,                        FAM_RECURSOR_X_OUR_TIME, 0, "time", "2-4"
@@ -164,7 +164,7 @@ x-ourtime8-16,                       FAM_RECURSOR_X_OUR_TIME, 0, "time", "8-16"
 x-ourtime16-32,                      FAM_RECURSOR_X_OUR_TIME, 0, "time", "16-32"
 x-ourtime-slow,                      FAM_RECURSOR_X_OUR_TIME, 0, "time", "slow"
 fd-usage,                            FAM_RECURSOR_FD_USAGE, 0, NULL, NULL
-real-memory-usage,                   FAM_RECURSOR_REAL_MEMORY_USAGE, 0, NULL, NULL
+real-memory-usage,                   FAM_RECURSOR_REAL_MEMORY_USAGE_BYTES, 0, NULL, NULL
 udp-in-errors,                       FAM_RECURSOR_UDP_IN_ERRORS, 0, NULL, NULL
 udp-noport-errors,                   FAM_RECURSOR_UDP_NOPORT_ERRORS, 0, NULL, NULL
 udp-recvbuf-errors,                  FAM_RECURSOR_UDP_RECVBUF_ERRORS, 0, NULL, NULL
@@ -175,8 +175,8 @@ udp6-noport-errors,                  FAM_RECURSOR_UDP6_NOPORT_ERRORS, 0, NULL, N
 udp6-recvbuf-errors,                 FAM_RECURSOR_UDP6_RECVBUF_ERRORS, 0, NULL, NULL
 udp6-sndbuf-errors,                  FAM_RECURSOR_UDP6_SNDBUF_ERRORS, 0, NULL, NULL
 udp6-in-csum-errors,                 FAM_RECURSOR_UDP6_IN_CSUM_ERRORS, 0, NULL, NULL
-cpu-iowait,                          FAM_RECURSOR_CPU_IOWAIT, 0, NULL, NULL
-cpu-steal,                           FAM_RECURSOR_CPU_STEAL, 0, NULL, NULL
+cpu-iowait,                          FAM_RECURSOR_CPU_IOWAIT_SECONDS, 0, NULL, NULL
+cpu-steal,                           FAM_RECURSOR_CPU_STEAL_SECONDS, 0, NULL, NULL
 proxy-protocol-invalid,              FAM_RECURSOR_PROXY_PROTOCOL_INVALID, 0, NULL, NULL
 record-cache-acquired,               FAM_RECURSOR_RECORD_CACHE_ACQUIRED, 0, NULL, NULL
 record-cache-contended,              FAM_RECURSOR_RECORD_CACHE_CONTENDED, 0, NULL, NULL
@@ -201,5 +201,5 @@ maintenance-calls,                   FAM_RECURSOR_MAINTENANCE_CALLS, 0, NULL, NU
 nod-events,                          FAM_RECURSOR_NOD_EVENTS, 0, NULL, NULL
 udr-events,                          FAM_RECURSOR_UDR_EVENTS, 0, NULL, NULL
 max-chain-length,                    FAM_RECURSOR_MAX_CHAIN_LENGTH, 0, NULL, NULL
-max-chain-weight,                    FAM_RECURSOR_MAX_CHAIN_WEIGTH, 0, NULL, NULL
+max-chain-weight,                    FAM_RECURSOR_MAX_CHAIN_WEIGHT, 0, NULL, NULL
 tcp-overflow,                        FAM_RECURSOR_TCP_OVERFLOW, 0, NULL, NULL

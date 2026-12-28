@@ -17,16 +17,16 @@ The \fBnfs\fP plugin collects information about the client usage of the Network
 File System (NFS). It counts the number of procedure calls for each procedure,
 grouped by version and collects the statistics per mount point.
 .Pp
-The \fBnfs\fP plugin the the following option:
+The \fBnfs\fP plugin has the following option:
 .Bl -tag -width Ds
 .It \fBcollect\fP \fInfs-v2|nfs-v3|nfs-v4|mount-stats\fP
-The option \fInfs-v2\fP collect NFSv2 procedure call statistics, \fInfs-v3\fP
-collect NFSv3 procedure call statistics and \fInfs-v4\fP collect NFSv4
+The option \fInfs-v2\fP collects NFSv2 procedure call statistics, \fInfs-v3\fP
+collects NFSv3 procedure call statistics and \fInfs-v4\fP collects NFSv4
 procedure call statistics.
-The option \fImount-stats\fP collect statistics of NFS mounted filesystems.
+The option \fImount-stats\fP collects statistics of NFS mounted filesystems.
 With \fIall\fP you can enable all options, and with \fI!all\fP you can
 disable all.
-Putting up \fB!\fP in front of an option you disable that option,
+Putting \fB!\fP in front of an option disables that option,
 for example: \fI!nfs-v2\fP.
 You can put multiple options in one line for example:
 .Bd -literal

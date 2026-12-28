@@ -16,6 +16,10 @@
 /* Maximum size of the response, "SHOW *" returns a few KiB. */
 #define PDNS_MAX_RESPONSE_SIZE (1024 * 1024)
 
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
 enum {
     FAM_PDNS_UDP_QUERIES,
     FAM_PDNS_UDP_DO_QUERIES,
@@ -291,7 +295,7 @@ static metric_family_t fams_server[FAM_PDNS_MAX] = {
     [FAM_PDNS_SPECIAL_MEMORY_USAGE_BYTES] = {
         .name = "pdns_special_memory_usage_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Actual unique use of memory in bytes (approx).",
+        .help = "Memory usage in bytes reported by platform-specific memory accounting (e.g. smaps).",
     },
     [FAM_PDNS_FD_USAGE] = {
         .name = "pdns_fd_usage",
@@ -405,29 +409,29 @@ static metric_family_t fams_server[FAM_PDNS_MAX] = {
         .help = "Number of times a zone we are not auth for was queried."
     },
     [FAM_PDNS_LATENCY] = {
-        .name = "pdns_latency",
+        .name = "pdns_latency_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Average number of microseconds needed to answer a question.",
+        .help = "Average number of seconds needed to answer a question.",
     },
     [FAM_PDNS_RECEIVE_LATENCY] = {
-        .name = "pdns_receive_latency",
+        .name = "pdns_receive_latency_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Average number of microseconds needed to receive a query.",
+        .help = "Average number of seconds needed to receive a query.",
     },
     [FAM_PDNS_CACHE_LATENCY] = {
-        .name = "pdns_cache_latency",
+        .name = "pdns_cache_latency_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Average number of microseconds needed for a packet cache lookup.",
+        .help = "Average number of seconds needed for a packet cache lookup.",
     },
     [FAM_PDNS_BACKEND_LATENCY] = {
-        .name = "pdns_backend_latency",
+        .name = "pdns_backend_latency_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Average number of microseconds needed for a backend lookup.",
+        .help = "Average number of seconds needed for a backend lookup.",
     },
     [FAM_PDNS_SEND_LATENCY] = {
-        .name = "pdns_send_latency",
+        .name = "pdns_send_latency_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Average number of microseconds needed to send the answer.",
+        .help = "Average number of seconds needed to send the answer.",
     },
     [FAM_PDNS_TIMEDOUT_PACKETS] = {
         .name = "pdns_timedout_packets",
@@ -523,7 +527,6 @@ typedef struct {
     label_set_t labels;
     plugin_filter_t *filter;
     cdtime_t timeout;
-    char *command;
     char *sockpath;
     struct sockaddr_un sockaddr;
     metric_family_t fams[FAM_PDNS_MAX];
@@ -581,32 +584,43 @@ static int pdns_read(user_data_t *user_data)
 
     const char *command = "SHOW * \n";
     /* strlen + 1, because we need to send the terminating NULL byte, too. */
-    status = send(sd, command, strlen(command) + 1, /* flags = */ 0);
-    if (status < 0) {
-        PLUGIN_ERROR("Socket '%s' send failed: %s", server->sockaddr.sun_path, STRERRNO);
-        close(sd);
-        return -1;
+    size_t cmd_len = strlen(command) + 1;
+    size_t sent = 0;
+    while (sent < cmd_len) {
+        ssize_t n = send(sd, command + sent, cmd_len - sent, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            PLUGIN_ERROR("Socket '%s' send failed: %s", server->sockaddr.sun_path, STRERRNO);
+            close(sd);
+            return -1;
+        }
+        sent += (size_t)n;
     }
 
     char *buffer = NULL;
     size_t buffer_size = 0;
     while (true) {
         char temp[4096];
-        status = recv(sd, temp, sizeof(temp), /* flags = */ 0);
-        if (status < 0) {
+        ssize_t n = recv(sd, temp, sizeof(temp), /* flags = */ 0);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
             PLUGIN_ERROR("Socket '%s' recv failed: %s", server->sockaddr.sun_path, STRERRNO);
+            status = -1;
             break;
-        } else if (status == 0) {
+        } else if (n == 0) {
+            status = 0;
             break;
         }
 
-        if ((buffer_size + status) > PDNS_MAX_RESPONSE_SIZE) {
+        if ((buffer_size + (size_t)n) > PDNS_MAX_RESPONSE_SIZE) {
             PLUGIN_ERROR("Socket '%s' response too big.", server->sockaddr.sun_path);
             status = -1;
             break;
         }
 
-        char *buffer_new = realloc(buffer, buffer_size + status + 1);
+        char *buffer_new = realloc(buffer, buffer_size + (size_t)n + 1);
         if (buffer_new == NULL) {
             PLUGIN_ERROR("realloc failed: %s", STRERRNO);
             status = ENOMEM;
@@ -614,8 +628,8 @@ static int pdns_read(user_data_t *user_data)
         }
         buffer = buffer_new;
 
-        memcpy(buffer + buffer_size, temp, status);
-        buffer_size += status;
+        memcpy(buffer + buffer_size, temp, (size_t)n);
+        buffer_size += (size_t)n;
         buffer[buffer_size] = 0;
 
         /* The timeout of the socket is per call, check the overall timeout. */
@@ -688,6 +702,12 @@ static int pdns_read(user_data_t *user_data)
                 PLUGIN_DEBUG("Invalid value '%s' for key '%s'.", value, key);
                 continue;
             }
+            if ((m->fam == FAM_PDNS_LATENCY) ||
+                (m->fam == FAM_PDNS_RECEIVE_LATENCY) ||
+                (m->fam == FAM_PDNS_CACHE_LATENCY) ||
+                (m->fam == FAM_PDNS_BACKEND_LATENCY) ||
+                (m->fam == FAM_PDNS_SEND_LATENCY))
+                gauge /= 1000000.0;
             mvalue = VALUE_GAUGE(gauge);
         } else {
             continue;
@@ -777,7 +797,12 @@ static int pdns_config_instance(config_item_t *ci)
     server->sockaddr.sun_family = AF_UNIX;
     sstrncpy(server->sockaddr.sun_path, server->sockpath, sizeof(server->sockaddr.sun_path));
 
-    label_set_add(&server->labels, true, "instance", server->name);
+    status = label_set_add(&server->labels, true, "instance", server->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
+        pdns_free(server);
+        return -1;
+    }
 
     return plugin_register_complex_read("pdns", server->name, pdns_read, &interval,
                                         &(user_data_t){ .data = server,

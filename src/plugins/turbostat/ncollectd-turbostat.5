@@ -72,7 +72,7 @@ This temperature is used when collecting the temperature of cores or packages.
 This option should only be used if the automated detection fails.
 Default value extracted from \f(CWMSR_IA32_TEMPERATURE_TARGET\fP.
 .It \fBrestore-affinity-policy\fP \fIall-cpus|restore\fP
-Reading data from CPU has side-effect: collectd process's CPU affinity mask
+Reading data from CPU has side-effect: ncollectd process's CPU affinity mask
 changes.
 After reading data is completed, affinity mask needs to be restored.
 This option allows to set restore policy.
@@ -80,7 +80,7 @@ This option allows to set restore policy.
 .It \fBall-cpus\fP
 Restore the affinity by setting affinity to any/all CPUs.
 The default.
-.It \fBRestore\fP
+.It \fBrestore\fP
 Save affinity using
 .Fn sched_getaffinity
 before reading data and restore it after.

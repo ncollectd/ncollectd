@@ -14,7 +14,7 @@ enum {
     FAM_CERTMONGER_REQUEST_STATUS,
     FAM_CERTMONGER_REQUEST_CA_ERROR,
     FAM_CERTMONGER_REQUEST_KEY_GENERATED_DATE_SECONDS,
-    FAM_CERTMONGER_REQUEST_KEY_ISSUED_COUNT,
+    FAM_CERTMONGER_REQUEST_KEY_ISSUED,
     FAM_CERTMONGER_REQUEST_LAST_CHECKED_DATE_SECONDS,
     FAM_CERTMONGER_REQUEST_NOT_VALID_AFTER_DATE_SECONDS,
     FAM_CERTMONGER_REQUEST_NOT_VALID_BEFORE_DATE_SECONDS,
@@ -43,8 +43,8 @@ static metric_family_t fams[FAM_CERTMONGER_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Timestamp the private key was generated.",
     },
-    [FAM_CERTMONGER_REQUEST_KEY_ISSUED_COUNT] = {
-        .name = "certmonger_request_key_issued_count",
+    [FAM_CERTMONGER_REQUEST_KEY_ISSUED] = {
+        .name = "certmonger_request_key_issued",
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of times a certificate was issued for the private key."
     },
@@ -342,7 +342,7 @@ static int certmonger_get_requests(sd_bus *bus)
         int64_t key_issued_count = 0;
         status = request_property_integer(bus, object_path, "key-issued-count", &key_issued_count);
         if (status == 0)
-            metric_family_append(&fams[FAM_CERTMONGER_REQUEST_KEY_ISSUED_COUNT],
+            metric_family_append(&fams[FAM_CERTMONGER_REQUEST_KEY_ISSUED],
                                  VALUE_GAUGE(key_issued_count), &labels, NULL);
 
         int64_t last_checked = 0;
@@ -430,6 +430,7 @@ static int certmonger_shutdown(void)
 {
     exclist_reset(&excl_request);
     plugin_filter_free(filter);
+    filter = NULL;
 
     return 0;
 }

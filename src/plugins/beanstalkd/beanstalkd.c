@@ -69,12 +69,12 @@ static metric_family_t fams[FAM_BEANSTALKD_MAX] = {
     [FAM_BEANSTALKD_CURRENT_JOBS_BURIED] = {
         .name = "beanstalkd_current_jobs_buried",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The current number of is the number of buried jobs.",
+        .help = "The current number of buried jobs.",
     },
     [FAM_BEANSTALKD_COMMAND] = {
         .name = "beanstalkd_command",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of commandas of this type.",
+        .help = "Total number of commands of this type.",
     },
     [FAM_BEANSTALKD_JOB_TIMEOUTS] = {
         .name = "beanstalkd_job_timeouts",
@@ -229,6 +229,12 @@ static int beanstalkd_read_data(int sd, strbuf_t *buf, cdtime_t *timeout, const 
 
         char buffer[4096];
         status = (int)recv(sd, buffer, sizeof(buffer), 0);
+
+        cdtime_t now = cdtime();
+        cdtime_t diff = (now > start) ? (now - start) : 0;
+        start = now;
+        *timeout = (*timeout > diff) ? (*timeout - diff) : 0;
+
         if (status < 0) {
             if (errno == EAGAIN)
                 continue;
@@ -237,9 +243,6 @@ static int beanstalkd_read_data(int sd, strbuf_t *buf, cdtime_t *timeout, const 
             PLUGIN_ERROR("Error reading from socket: %s", STRERRNO);
             return -1;
         }
-
-        cdtime_t diff = cdtime() - start;
-        *timeout = (*timeout > diff) ? *timeout - diff : 0;
         
         /* Connection closed by the peer: tell it to the caller. */
         if (status == 0)
@@ -268,48 +271,35 @@ static int beanstalkd_read_data(int sd, strbuf_t *buf, cdtime_t *timeout, const 
 
 static int beanstalkd_query_stats(beanstalkd_ctx_t *ctx, strbuf_t *buf)
 {
-    int sd = socket_connect_tcp(ctx->host, ctx->port, 0, 0);
+    cdtime_t now = cdtime();
+    cdtime_t deadline = (ctx->timeout > 0) ? (now + ctx->timeout) : 0;
+
+    int sd = socket_poll_connect_tcp(AF_UNSPEC, ctx->host, ctx->port, 0, 0, deadline);
     if (sd < 0) {
         PLUGIN_ERROR("Instance \"%s\" could not connect to daemon.", ctx->name);
         return -1;
     }
 
-    int status = (int)swrite(sd, "stats\r\n", strlen("stats\r\n"));
-    if (status != 0) {
+    ssize_t wsize = socket_poll_write(sd, "stats\r\n", strlen("stats\r\n"), deadline);
+    if (wsize != (ssize_t)strlen("stats\r\n")) {
         PLUGIN_ERROR("write(2) failed: %s", STRERRNO);
         close(sd);
         return -1;
     }
 
-    int flags = fcntl(sd, F_GETFL);
-    if (flags < 0) {
-        PLUGIN_ERROR("fcntl(F_GETFL) failed: %s.", STRERRNO);
-        close(sd);
-        return -1;
-    }
-
-    status = fcntl(sd, F_SETFL, flags | O_NONBLOCK);
-    if (status != 0) {
-        PLUGIN_ERROR("fcntl(O_NONBLOCK) failed: %s.", STRERRNO);
-        close(sd);
-        return -1;
-    }
-
-    cdtime_t timeout = ctx->timeout;
+    now = cdtime();
+    cdtime_t timeout = (deadline > now) ? (deadline - now) : 0;
+    int status = 0;
 
     long hdr_size = 0;
     long hdr_len = 0;
 
-    while(true) {
+    while (true) {
         status = beanstalkd_read_data(sd, buf, &timeout, "\r\n");
         if (status < 0) {
             close(sd);
             return -1;
         }
-
-        hdr_len = beanstalkd_hdr_size(buf->ptr, &hdr_size);
-        if ((hdr_len >= 0) && (hdr_size > 0))
-            break;
 
         if (status > 0) {
             PLUGIN_ERROR("Connection closed by beanstalkd before a valid response.");
@@ -317,8 +307,15 @@ static int beanstalkd_query_stats(beanstalkd_ctx_t *ctx, strbuf_t *buf)
             return -1;
         }
 
-        if (hdr_len < 0)
-            continue;
+        if (strstr(buf->ptr, "\r\n") != NULL) {
+            hdr_len = beanstalkd_hdr_size(buf->ptr, &hdr_size);
+            if ((hdr_len < 0) || (hdr_size <= 0)) {
+                PLUGIN_ERROR("Invalid response header from beanstalkd.");
+                close(sd);
+                return -1;
+            }
+            break;
+        }
 
         if (timeout == 0) {
             PLUGIN_ERROR("Timeout reading data from beanstalkd.");
@@ -365,6 +362,7 @@ static int beanstalkd_read(user_data_t *user_data)
         return -1;
     
     char buffer[8192];
+    buffer[0] = '\0';
     strbuf_t buf = STRBUF_CREATE_STATIC(buffer);
     cdtime_t submit = cdtime();
    
@@ -535,14 +533,19 @@ static int beanstalkd_config_instance (config_item_t *ci)
         if (interval.interval == 0)
             interval.interval = plugin_get_interval();
         if (ctx->timeout > interval.interval) {
-            PLUGIN_ERROR("Timeout: %.3f it's bigger than plugin interval: %.3f.",
+            PLUGIN_ERROR("Timeout: %.3f is bigger than plugin interval: %.3f.",
                          CDTIME_T_TO_DOUBLE(ctx->timeout), CDTIME_T_TO_DOUBLE(interval.interval));
             beanstalkd_free(ctx);
             return -1;
         }
     }
 
-    label_set_add(&ctx->labels, true, "instance", ctx->name);
+    status = label_set_add(&ctx->labels, true, "instance", ctx->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add the 'instance' label.");
+        beanstalkd_free(ctx);
+        return -1;
+    }
 
     return plugin_register_complex_read("beanstalkd", ctx->name, beanstalkd_read, &interval,
                                         &(user_data_t){.data = ctx, .free_func = beanstalkd_free});

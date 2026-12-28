@@ -215,10 +215,12 @@ int sctp_init(void)
 int sctp_shutdown(void)
 {
     free(path_proc_sctp);
+    path_proc_sctp = NULL;
+    proc_sctp_found = false;
     return 0;
 }
 
-int sctp_read(uint64_t flags, plugin_filter_t *filter)
+int sctp_read(uint64_t flags, plugin_filter_t *filter, cdtime_t submit)
 {
     if (!(flags & COLLECT_SCTP))
         return 0;
@@ -266,7 +268,7 @@ int sctp_read(uint64_t flags, plugin_filter_t *filter)
 
     fclose(fh);
 
-    plugin_dispatch_metric_family_array_filtered(fams, FAM_SCTP_MAX, filter, 0);
+    plugin_dispatch_metric_family_array_filtered(fams, FAM_SCTP_MAX, filter, submit);
 
     return 0;
 }

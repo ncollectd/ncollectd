@@ -30,7 +30,7 @@ enum {
     FAM_MEMCACHED_CMD_META,
     FAM_MEMCACHED_GET_HITS,
     FAM_MEMCACHED_GET_MISSES,
-    FAM_MEMCACHED_GET_EXPIRE,
+    FAM_MEMCACHED_GET_EXPIRED,
     FAM_MEMCACHED_GET_FLUSHED,
     FAM_MEMCACHED_GET_EXTSTORE,
     FAM_MEMCACHED_GET_ABORTED_EXTSTORE,
@@ -82,7 +82,7 @@ enum {
     FAM_MEMCACHED_SSL_NEW_SESSIONS,
     FAM_MEMCACHED_SSL_HANDSHAKE_ERRORS,
     FAM_MEMCACHED_TIME_SINCE_SERVER_CERT_REFRESH_SECONDS,
-    FAM_MEMCACHED_UNEXECTED_NAPI_IDS,
+    FAM_MEMCACHED_UNEXPECTED_NAPI_IDS,
     FAM_MEMCACHED_ROUND_ROBIN_FALLBACK,
     FAM_MEMCACHED_EXPIRED_UNFETCHED,
     FAM_MEMCACHED_EVICTED_UNFETCHED,
@@ -295,8 +295,8 @@ static metric_family_t fams[FAM_MEMCACHED_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of items that have been requested and not found.",
     },
-    [FAM_MEMCACHED_GET_EXPIRE] = {
-        .name = "memcached_get_expire",
+    [FAM_MEMCACHED_GET_EXPIRED] = {
+        .name = "memcached_get_expired",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of items that have been requested but had already expired.",
     },
@@ -551,10 +551,10 @@ static metric_family_t fams[FAM_MEMCACHED_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Time of the last server certificate refresh.",
     },
-    [FAM_MEMCACHED_UNEXECTED_NAPI_IDS] = {
+    [FAM_MEMCACHED_UNEXPECTED_NAPI_IDS] = {
         .name = "memcached_unexpected_napi_ids",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of times an unexpected napi id is is received. See doc/napi_ids.txt.",
+        .help = "Number of times an unexpected napi id is received. See doc/napi_ids.txt.",
     },
     [FAM_MEMCACHED_ROUND_ROBIN_FALLBACK] = {
         .name = "memcached_round_robin_fallback",

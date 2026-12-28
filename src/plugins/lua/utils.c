@@ -249,7 +249,7 @@ bool luac_touint64(lua_State *L, int idx, uint64_t *ret)
 
     lua_Number n = lua_tonumber(L, idx);
     /* Also rejects NaN: the integral part must fit in an uint64_t. */
-    if (!((n > -1.0) && (n < EXP2_64)))
+    if (!((n >= 0.0) && (n < EXP2_64)))
         return false;
 
     *ret = (uint64_t)n;

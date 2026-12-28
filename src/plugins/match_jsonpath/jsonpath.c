@@ -378,14 +378,14 @@ void jsonpath_print_item(strbuf_t *buf, jsonpath_item_t *v, bool in_key, bool bs
         break;
     case JSONPATH_LENGTH:
         strbuf_putstr(buf, "length(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');
         break;
     case JSONPATH_COUNT:
         strbuf_putstr(buf, "count(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');
@@ -414,56 +414,56 @@ void jsonpath_print_item(strbuf_t *buf, jsonpath_item_t *v, bool in_key, bool bs
         break;
     case JSONPATH_VALUE:
         strbuf_putstr(buf, "value(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');
         break;
     case JSONPATH_AVG:
         strbuf_putstr(buf, "avg(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');
         break;
     case JSONPATH_MAX:
         strbuf_putstr(buf, "max(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');
         break;
     case JSONPATH_MIN:
         strbuf_putstr(buf, "min(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');
         break;
     case JSONPATH_ABS:
         strbuf_putstr(buf, "abs(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');
         break;
     case JSONPATH_CEIL:
         strbuf_putstr(buf, "ceil(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');
         break;
     case JSONPATH_FLOOR:
         strbuf_putstr(buf, "floor(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');
         break;
     case JSONPATH_DOUBLE:
         strbuf_putstr(buf, "double(");
-        elem = v->value.regex.expr;
+        elem = jsonpath_get_arg(v);
         jsonpath_print_item(buf, elem, false, bsp,
                             jsonpath_operation_priority_lte(elem->type, v->type));
         strbuf_putchar(buf, ')');

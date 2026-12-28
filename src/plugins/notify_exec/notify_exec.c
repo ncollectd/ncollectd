@@ -22,8 +22,10 @@
 #include "libmetric/metric_match.h"
 #include "libformat/format.h"
 
+#include <limits.h>
 #include <poll.h>
 #include <fcntl.h>
+#include <sys/wait.h>
 
 #ifdef HAVE_SYS_CAPABILITY_H
 #include <sys/capability.h>
@@ -108,6 +110,24 @@ static void notify_exec_free_envp(char **envp)
     free(envp);
 }
 
+static int notify_exec_putenv_key(strbuf_t *buf, const char *prefix, const char *name)
+{
+    int status = strbuf_putstr(buf, prefix);
+    if (name == NULL)
+        return status;
+
+    for (const unsigned char *p = (const unsigned char *)name; *p != '\0'; p++) {
+        unsigned char c = *p;
+        if ((c >= 'a') && (c <= 'z'))
+            c = (unsigned char)(c - 'a' + 'A');
+        else if (!(((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) || (c == '_')))
+            c = '_';
+        status |= strbuf_putchar(buf, (char)c);
+    }
+
+    return status;
+}
+
 static char **notify_exec_notification2env(notification_t *n, char **default_envp)
 {
     strbuf_t buf = STRBUF_CREATE;
@@ -121,9 +141,9 @@ static char **notify_exec_notification2env(notification_t *n, char **default_env
 
     size_t env_size = default_env_size + 3 + n->label.num + n->annotation.num;
 
-    char **envp = malloc(sizeof(char *)*(env_size+1));
+    char **envp = calloc(env_size + 1, sizeof(char *));
     if (envp == NULL) {
-        PLUGIN_ERROR("malloc failed.");
+        PLUGIN_ERROR("calloc failed.");
         strbuf_destroy(&buf);
         return NULL;
     }
@@ -190,8 +210,7 @@ static char **notify_exec_notification2env(notification_t *n, char **default_env
     strbuf_reset(&buf);
 
     for (size_t j = 0; j < n->label.num; j++) {
-        status |= strbuf_putstr(&buf, "NOTIFICATION_LABEL_");
-        status |= strbuf_putstrtoupper(&buf, n->label.ptr[j].name);
+        status |= notify_exec_putenv_key(&buf, "NOTIFICATION_LABEL_", n->label.ptr[j].name);
         status |= strbuf_putchar(&buf, '=');
         status |= strbuf_putstr(&buf, n->label.ptr[j].value);
         envp[i] = status == 0 ? strdup(buf.ptr) : NULL;
@@ -206,8 +225,7 @@ static char **notify_exec_notification2env(notification_t *n, char **default_env
     }
 
     for (size_t j = 0; j < n->annotation.num; j++) {
-        status |= strbuf_putstr(&buf, "NOTIFICATION_ANNOTATION_");
-        status |= strbuf_putstrtoupper(&buf, n->annotation.ptr[j].name);
+        status |= notify_exec_putenv_key(&buf, "NOTIFICATION_ANNOTATION_", n->annotation.ptr[j].name);
         status |= strbuf_putchar(&buf, '=');
         status |= strbuf_putstr(&buf, n->annotation.ptr[j].value);
         envp[i] = status == 0 ? strdup(buf.ptr) : NULL;
@@ -234,6 +252,14 @@ static char **notify_exec_notification2env(notification_t *n, char **default_env
     return envp;
 }
 
+static int notify_exec_poll_timeout(cdtime_t remaining)
+{
+    uint64_t ms = CDTIME_T_TO_MS(remaining);
+    if (ms >= (uint64_t)INT_MAX)
+        return INT_MAX;
+    return (int)ms + 1;
+}
+
 /* Write the whole buffer to fd before the deadline (0 means no deadline). */
 static int notify_exec_write(int fd, const char *data, size_t len, cdtime_t deadline)
 {
@@ -252,7 +278,7 @@ static int notify_exec_write(int fd, const char *data, size_t len, cdtime_t dead
         }
 
         struct pollfd pfd = {.fd = fd, .events = POLLOUT};
-        int status = poll(&pfd, 1, (int)CDTIME_T_TO_MS(deadline - now));
+        int status = poll(&pfd, 1, notify_exec_poll_timeout(deadline - now));
         if (status < 0) {
             if (errno == EINTR)
                 continue;
@@ -275,36 +301,67 @@ static int notify_exec_write(int fd, const char *data, size_t len, cdtime_t dead
     return 0;
 }
 
+/* Wait for child exit without reaping (keeping the PID pinned), then reap and
+ * clear pl->pid atomically under pl_lock so shutdown cannot kill a reused PID. */
+static pid_t notify_exec_reap(program_list_t *pl, pid_t pid, int *status)
+{
+    siginfo_t si = {0};
+    while (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOWAIT) < 0) {
+        if (errno == EINTR)
+            continue;
+        break;
+    }
+
+    pthread_mutex_lock(&pl_lock);
+    pid_t ret;
+    do {
+        ret = waitpid(pid, status, 0);
+    } while ((ret < 0) && (errno == EINTR));
+    pl->pid = 0;
+    pthread_mutex_unlock(&pl_lock);
+
+    return ret;
+}
+
 /* Wait for the child until the deadline (0 means no deadline), then send
- * SIGTERM and, if it does not exit in one second, SIGKILL. */
-static int notify_exec_waitpid(pid_t pid, int *status, cdtime_t deadline)
+ * SIGTERM and, if it does not exit in one second, SIGKILL.
+ * Atomically clears pl->pid under pl_lock when the child is reaped. */
+static pid_t notify_exec_waitpid(program_list_t *pl, pid_t pid, int *status, cdtime_t deadline)
 {
     if (deadline == 0)
-        return waitpid(pid, status, 0);
+        return notify_exec_reap(pl, pid, status);
 
     int sig = SIGTERM;
     while (true) {
+        pthread_mutex_lock(&pl_lock);
         pid_t ret = waitpid(pid, status, WNOHANG);
-        if (ret != 0)
+        if ((ret == pid) || ((ret < 0) && (errno != EINTR))) {
+            pl->pid = 0;
+            pthread_mutex_unlock(&pl_lock);
             return ret;
+        }
 
-        if (cdtime() >= deadline) {
+        bool send_kill = (ret == 0) && (cdtime() >= deadline);
+        int send_sig = sig;
+        if (send_kill) {
             if (sig == SIGKILL) {
                 PLUGIN_WARNING("Child %i timed out, sending SIGKILL.", (int)pid);
                 kill(pid, SIGKILL);
-                return waitpid(pid, status, 0);
+            } else {
+                PLUGIN_WARNING("Child %i timed out, sending SIGTERM.", (int)pid);
+                kill(pid, SIGTERM);
+                sig = SIGKILL;
+                deadline = cdtime() + TIME_T_TO_CDTIME_T(1);
             }
-            PLUGIN_WARNING("Child %i timed out, sending SIGTERM.", (int)pid);
-            kill(pid, SIGTERM);
-            sig = SIGKILL;
-            deadline = cdtime() + TIME_T_TO_CDTIME_T(1);
         }
+        pthread_mutex_unlock(&pl_lock);
+
+        if (send_kill && (send_sig == SIGKILL))
+            return notify_exec_reap(pl, pid, status);
 
         struct timespec ts = {.tv_sec = 0, .tv_nsec = 100000000};
         nanosleep(&ts, NULL);
     }
-
-    return -1;
 }
 
 typedef struct {
@@ -372,7 +429,7 @@ static void notify_exec_read_output(const char *cmd, int fd_out, int fd_err, cdt
             cdtime_t now = cdtime();
             if (now >= deadline)
                 break;
-            timeout = (int)CDTIME_T_TO_MS(deadline - now) + 1;
+            timeout = notify_exec_poll_timeout(deadline - now);
         }
 
         int status = poll(pfd, 2, timeout);
@@ -401,29 +458,34 @@ static void *notify_exec_notification_one(void *arg)
 
     strbuf_t buf = STRBUF_CREATE;
     char **envp = NULL;
+    int fmt_status = 0;
     switch (pl->format) {
     case PROGRAM_FORMAT_NOTIFICATION_TEXT:
-        format_notification(FORMAT_NOTIFICATION_TEXT, &buf, n);
+        fmt_status = format_notification(FORMAT_NOTIFICATION_TEXT, &buf, n);
         break;
     case PROGRAM_FORMAT_NOTIFICATION_JSON:
-        format_notification(FORMAT_NOTIFICATION_JSON, &buf, n);
+        fmt_status = format_notification(FORMAT_NOTIFICATION_JSON, &buf, n);
         break;
     case PROGRAM_FORMAT_NOTIFICATION_PROTOB:
-        format_notification(FORMAT_NOTIFICATION_PROTOB, &buf, n);
+        fmt_status = format_notification(FORMAT_NOTIFICATION_PROTOB, &buf, n);
         break;
     case PROGRAM_FORMAT_NOTIFICATION_ENV:
         envp = notify_exec_notification2env(n, pl->envp);
-        if (envp == NULL) {
-            /* Do not run the program without the notification. */
-            PLUGIN_ERROR("Failed to build the environment for notification '%s'.", n->name);
-            notify_exec_set_pid(pl, 0);
-            notification_free(n);
-            free(arg);
-            strbuf_destroy(&buf);
-            notify_exec_thread_done();
-            pthread_exit((void *)1);
-        }
+        if (envp == NULL)
+            fmt_status = -1;
         break;
+    }
+
+    if (fmt_status != 0) {
+        /* Do not run the program without a valid formatted notification. */
+        PLUGIN_ERROR("Failed to format notification '%s'.", n->name);
+        notify_exec_set_pid(pl, 0);
+        notification_free(n);
+        free(arg);
+        strbuf_destroy(&buf);
+        notify_exec_free_envp(envp);
+        notify_exec_thread_done();
+        pthread_exit((void *)1);
     }
 
     pl->exec.envp = envp == NULL ? pl->envp : envp;
@@ -457,8 +519,7 @@ static void *notify_exec_notification_one(void *arg)
                 close(fd);
                 close(fd_out);
                 close(fd_err);
-                notify_exec_waitpid(pid, NULL, cdtime() + TIME_T_TO_CDTIME_T(1));
-                notify_exec_set_pid(pl, 0);
+                notify_exec_waitpid(pl, pid, NULL, cdtime() + TIME_T_TO_CDTIME_T(1));
                 notification_free(n);
                 free(arg);
                 strbuf_destroy(&buf);
@@ -478,7 +539,7 @@ static void *notify_exec_notification_one(void *arg)
     close(fd_err);
 
     int status = 0;
-    if (notify_exec_waitpid(pid, &status, deadline) == pid) {
+    if (notify_exec_waitpid(pl, pid, &status, deadline) == pid) {
         if (WIFEXITED(status) && (WEXITSTATUS(status) != 0)) {
             PLUGIN_WARNING("Child %i exited with status %i.", pid, WEXITSTATUS(status));
         } else if (WIFSIGNALED(status)) {
@@ -487,8 +548,6 @@ static void *notify_exec_notification_one(void *arg)
             PLUGIN_DEBUG("Child %i exited with status %i.", pid, status);
         }
     }
-
-    notify_exec_set_pid(pl, 0);
 
     notification_free(n);
     free(arg);
@@ -648,7 +707,13 @@ static int notify_exec_config_match(config_item_t *ci, program_format_notificati
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("cmd", child->key) == 0) {
-            status = cf_util_exec_cmd(child, &pm->exec);
+            if (pm->exec.exec != NULL) {
+                PLUGIN_ERROR("Duplicate 'cmd' option in 'if-match' block in %s:%d.",
+                             cf_get_file(child), cf_get_lineno(child));
+                status = -1;
+            } else {
+                status = cf_util_exec_cmd(child, &pm->exec);
+            }
         } else if (strcasecmp("user", child->key) == 0) {
             status = cf_util_get_string(child, &pm->exec.user);
         } else if (strcasecmp("group", child->key) == 0) {
@@ -728,6 +793,7 @@ static int notify_exec_config(config_item_t *ci)
 
 static void notify_exec_kill_childs(int sig)
 {
+    pthread_mutex_lock(&pl_lock);
     for (program_list_t *pm = pl_head; pm != NULL; pm = pm->next) {
         pid_t pid = pm->pid;
         if (pid > 0) {
@@ -735,6 +801,7 @@ static void notify_exec_kill_childs(int sig)
             PLUGIN_INFO("Sent signal %d to %i", sig, (int)pid);
         }
     }
+    pthread_mutex_unlock(&pl_lock);
 }
 
 static int notify_exec_shutdown(void)

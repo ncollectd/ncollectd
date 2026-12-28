@@ -133,7 +133,7 @@ struct ros_registration_table_s
     /* whether the connected client is using wds or not */
     bool wds;
 
-    /* Receive and transmit rate in MBit/s */
+    /* Receive and transmit rate in bit/s */
     double rx_rate;
     double tx_rate;
 
@@ -195,7 +195,7 @@ struct ros_system_resource_s
 
     uint64_t write_sect_since_reboot;
     uint64_t write_sect_total;
-    uint64_t bad_blocks;
+    double bad_blocks;
 };
 
 /* Callback function */

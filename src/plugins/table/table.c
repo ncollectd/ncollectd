@@ -5,6 +5,8 @@
 #include "plugin.h"
 #include "libutils/common.h"
 
+#define TBL_MAX_COLUMNS 4096
+
 typedef struct {
     char *key;
     int value_from;
@@ -218,7 +220,7 @@ static int tbl_read_table(user_data_t *user_data)
             buf[--len] = '\0';
 
         if (tbl_parse_line(tbl, buf, fields, fields_num) != 0) {
-            PLUGIN_WARNING("Table %s: Failed to parse line: %s", tbl->file, buf);
+            PLUGIN_WARNING("Table %s: Failed to parse line %d.", tbl->file, line);
             continue;
         }
     }
@@ -248,8 +250,10 @@ static int tbl_config_append_label(tbl_label_t **var, int *len, config_item_t *c
     }
 
     double value_from = ci->values[1].value.number;
-    if ((value_from < 0) || (value_from > INT_MAX) || (value_from != (int)value_from)) {
-        PLUGIN_ERROR("'%s' expects a non-negative integer as column number.", ci->key);
+    if (isnan(value_from) || (value_from < 0) || (value_from >= TBL_MAX_COLUMNS) ||
+        (value_from != (double)(int)value_from)) {
+        PLUGIN_ERROR("'%s' expects an integer column number in range [0, %d].",
+                     ci->key, TBL_MAX_COLUMNS - 1);
         return -1;
     }
 
@@ -307,8 +311,10 @@ static int tbl_config_result(tbl_t *tbl, config_item_t *ci)
             status = cf_util_get_string(c, &res->metric);
         } else if (strcasecmp(c->key, "metric-from") == 0) {
             status = cf_util_get_int(c, &res->metric_from);
-            if ((status == 0) && (res->metric_from < 0)) {
-                PLUGIN_ERROR("'metric-from' expects a non-negative column number.");
+            if ((status == 0) &&
+                ((res->metric_from < 0) || (res->metric_from >= TBL_MAX_COLUMNS))) {
+                PLUGIN_ERROR("'metric-from' expects a column number in range [0, %d].",
+                             TBL_MAX_COLUMNS - 1);
                 status = -1;
             }
         } else if (strcasecmp(c->key, "metric-prefix") == 0) {
@@ -319,6 +325,12 @@ static int tbl_config_result(tbl_t *tbl, config_item_t *ci)
             status = tbl_config_append_label(&res->labels_from, &res->labels_from_num, c);
         } else if (strcasecmp(c->key, "value-from") == 0) {
             status = cf_util_get_int(c, &res->value_from);
+            if ((status == 0) &&
+                ((res->value_from < 0) || (res->value_from >= TBL_MAX_COLUMNS))) {
+                PLUGIN_ERROR("'value-from' expects a column number in range [0, %d].",
+                             TBL_MAX_COLUMNS - 1);
+                status = -1;
+            }
         } else if (strcasecmp(c->key, "shift") == 0) {
             status = cf_util_get_double(c, &res->shift);
         } else if (strcasecmp(c->key, "scale") == 0) {

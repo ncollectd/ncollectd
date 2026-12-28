@@ -37,7 +37,7 @@ static int cs_read(void)
 {
     uint64_t context_switches = 0;
 
-#ifdef HAVE_SYSCTLBYNAME
+#if defined(HAVE_SYSCTLBYNAME) && defined(HAVE_SYS_SYSCTL_H)
     /* v_swtch is a 64 bit counter since FreeBSD 12, and a 32 bit one before. */
     uint64_t value = 0;
     size_t value_len = sizeof(value);
@@ -74,10 +74,7 @@ static int cs_read(void)
         if (numfields != 2)
             continue;
 
-        errno = 0;
-        char *endptr = NULL;
-        context_switches = (uint64_t)strtoll(fields[1], &endptr, /* base = */ 10);
-        if ((endptr == fields[1]) || (errno != 0)) {
+        if (strtouint(fields[1], &context_switches) != 0) {
             PLUGIN_ERROR("Cannot parse ctxt value: %s", fields[1]);
             status = -1;
             break;
@@ -129,6 +126,7 @@ static int cs_init(void)
 static int cs_shutdown(void)
 {
     free(path_proc_stat);
+    path_proc_stat = NULL;
     return 0;
 }
 #endif

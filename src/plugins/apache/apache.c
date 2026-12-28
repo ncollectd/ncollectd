@@ -85,6 +85,7 @@ typedef struct {
     char *url;
     char *user;
     char *pass;
+    char *credentials;
     bool verify_peer;
     bool verify_host;
     char *cacert;
@@ -110,6 +111,7 @@ static void apache_free(void *arg)
     free(ctx->url);
     free(ctx->user);
     free(ctx->pass);
+    free(ctx->credentials);
     free(ctx->cacert);
     free(ctx->ssl_ciphers);
     free(ctx->server);
@@ -282,23 +284,27 @@ static int apache_curl_init(apache_ctx_t *ctx)
         }
 
 #else
-        char credentials[1024];
-        int status = snprintf(credentials, sizeof(credentials), "%s:%s", ctx->user,
-                                           (ctx->pass == NULL) ? "" : ctx->pass);
-        if ((status < 0) || ((size_t)status >= sizeof(credentials))) {
-            PLUGIN_ERROR("Returning an error because the credentials have been truncated.");
-            curl_easy_cleanup(ctx->curl);
-            ctx->curl = NULL;
-            return -1;
+        if (ctx->credentials == NULL) {
+            size_t credentials_size = strlen(ctx->user) + 2;
+            if (ctx->pass != NULL)
+                credentials_size += strlen(ctx->pass);
+
+            ctx->credentials = malloc(credentials_size);
+            if (ctx->credentials == NULL) {
+                PLUGIN_ERROR("malloc failed.");
+                return -1;
+            }
+
+            snprintf(ctx->credentials, credentials_size, "%s:%s", ctx->user,
+                     (ctx->pass == NULL) ? "" : ctx->pass);
         }
 
-        rcode = curl_easy_setopt(ctx->curl, CURLOPT_USERPWD, credentials);
+        rcode = curl_easy_setopt(ctx->curl, CURLOPT_USERPWD, ctx->credentials);
         if (rcode != CURLE_OK) {
             PLUGIN_ERROR("curl_easy_setopt CURLOPT_USERPWD failed: %s",
                          curl_easy_strerror(rcode));
             return -1;
         }
-
 #endif
     }
 
@@ -585,6 +591,8 @@ static int apache_read(user_data_t *user_data)
      * S.a. https://bz.apache.org/bugzilla/show_bug.cgi?id=63300
      */
     int apache_connections_submitted = 0, apache_idle_workers_submitted = 0;
+    bool has_server_uptime = false, has_uptime = false;
+    uint64_t uptime_value = 0;
 
     metric_family_append(&ctx->fams[FAM_APACHE_UP], VALUE_GAUGE(1), &ctx->labels, NULL);
 
@@ -655,12 +663,23 @@ static int apache_read(user_data_t *user_data)
                     metric_family_append(&ctx->fams[FAM_APACHE_PROCESSES],
                                          VALUE_GAUGE(value), &ctx->labels, NULL);
             } else if (strcmp(fields[0], "ServerUptimeSeconds:") == 0) {
-                if (strtouint(fields[1], &value) == 0)
-                    metric_family_append(&ctx->fams[FAM_APACHE_UPTIME],
-                                         VALUE_GAUGE(value), &ctx->labels, NULL);
+                if (strtouint(fields[1], &value) == 0) {
+                    uptime_value = value;
+                    has_server_uptime = true;
+                }
+            } else if (strcmp(fields[0], "Uptime:") == 0) {
+                if (!has_server_uptime && (strtouint(fields[1], &value) == 0)) {
+                    uptime_value = value;
+                    has_uptime = true;
+                }
             }
 
         }
+    }
+
+    if (has_server_uptime || has_uptime) {
+        metric_family_append(&ctx->fams[FAM_APACHE_UPTIME],
+                             VALUE_GAUGE(uptime_value), &ctx->labels, NULL);
     }
 
     plugin_dispatch_metric_family_array_filtered(ctx->fams, FAM_APACHE_MAX, ctx->filter, submit);
@@ -752,7 +771,12 @@ static int apache_config_instance (config_item_t *ci)
     }
 
 
-    label_set_add(&ctx->labels, true, "instance", ctx->name);
+    status = label_set_add(&ctx->labels, true, "instance", ctx->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add the 'instance' label.");
+        apache_free(ctx);
+        return -1;
+    }
 
     return plugin_register_complex_read("apache", ctx->name, apache_read, &interval,
                                         &(user_data_t){.data = ctx, .free_func = apache_free});
@@ -788,8 +812,15 @@ static int apache_init(void)
     return 0;
 }
 
+static int apache_shutdown(void)
+{
+    curl_global_cleanup();
+    return 0;
+}
+
 void module_register(void)
 {
     plugin_register_config("apache", apache_config);
     plugin_register_init("apache", apache_init);
+    plugin_register_shutdown("apache", apache_shutdown);
 }

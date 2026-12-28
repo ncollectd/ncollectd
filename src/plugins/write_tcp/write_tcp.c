@@ -48,7 +48,7 @@ typedef struct {
     char *instance;
 
     struct addrinfo *ai;
-    cdtime_t ai_last_update;
+    cdtime_t ai_next_resolve;
     int sock_fd;
 
     char *node;
@@ -75,7 +75,7 @@ static cdtime_t new_random_ttl(write_tcp_callback_t *cb)
     if (cb->resolve_jitter == 0)
         return 0;
 
-    return (cdtime_t)cdrand_range(0, (long)cb->resolve_jitter);
+    return DOUBLE_TO_CDTIME_T(cdrand_d() * CDTIME_T_TO_DOUBLE(cb->resolve_jitter));
 }
 
 static void set_sock_opts(int sockfd)
@@ -97,8 +97,11 @@ static void set_sock_opts(int sockfd)
         /* The keepalive idle time is about ten times the global interval and
          * the keepalive probes interval is about the global interval, both
          * rounded up to seconds. */
+#if defined(TCP_KEEPIDLE) || defined(TCP_KEEPINTVL)
+        uint64_t interval_ms = CDTIME_T_TO_MS(plugin_get_interval());
+#endif
 #ifdef TCP_KEEPIDLE
-        int tcp_keepidle = (int)((CDTIME_T_TO_MS(plugin_get_interval()) - 1) / 100 + 1);
+        int tcp_keepidle = (interval_ms > 0) ? (int)((interval_ms - 1) / 100 + 1) : 1;
         status = setsockopt(sockfd, IPPROTO_TCP, TCP_KEEPIDLE, &tcp_keepidle,
                             sizeof(tcp_keepidle));
         if (status != 0)
@@ -106,13 +109,13 @@ static void set_sock_opts(int sockfd)
 #endif
 
 #ifdef TCP_KEEPINTVL
-        int tcp_keepintvl = (int)((CDTIME_T_TO_MS(plugin_get_interval()) - 1) / 1000 + 1);
+        int tcp_keepintvl = (interval_ms > 0) ? (int)((interval_ms - 1) / 1000 + 1) : 1;
         status = setsockopt(sockfd, IPPROTO_TCP, TCP_KEEPINTVL, &tcp_keepintvl,
                             sizeof(tcp_keepintvl));
         if (status != 0)
             PLUGIN_WARNING("failed to set socket tcp keepalive interval");
 #endif
-  }
+    }
 }
 
 static int write_tcp_poll(int fd, short events, cdtime_t timeout)
@@ -209,15 +212,15 @@ static int write_tcp_callback_init(write_tcp_callback_t *cb)
         return -1;
     if (cb->ai) {
         /* When we are here, we still have the IP in cache.
-         * If we have remaining attempts without calling the DNS, we update the
-         * last_update date so we keep the info until next time.
-         * If there is no more attempts, we need to flush the cache.
+         * If we have remaining attempts without calling the DNS, we extend the
+         * resolve deadline so we keep the info until next time.
+         * If there are no more attempts, we need to flush the cache.
          */
 
-        if ((cb->ai_last_update + cb->resolve_interval + cb->next_random_ttl) < now) {
-            cb->next_random_ttl = new_random_ttl(cb);
+        if (now >= cb->ai_next_resolve) {
             if (cb->connect_dns_failed_attempts_remaining > 0) {
-                cb->ai_last_update = now;
+                cb->ai_next_resolve = now + cb->resolve_interval + cb->next_random_ttl;
+                cb->next_random_ttl = new_random_ttl(cb);
                 cb->connect_dns_failed_attempts_remaining--;
             } else {
                 freeaddrinfo(cb->ai);
@@ -227,11 +230,11 @@ static int write_tcp_callback_init(write_tcp_callback_t *cb)
     }
 
     if (cb->ai == NULL) {
-        if ((cb->ai_last_update + cb->resolve_interval + cb->next_random_ttl) >= now) {
+        if (now < cb->ai_next_resolve) {
             PLUGIN_DEBUG("too many getaddrinfo(%s, %s) failures", node, service);
             return -1;
         }
-        cb->ai_last_update = now;
+        cb->ai_next_resolve = now + cb->resolve_interval + cb->next_random_ttl;
         cb->next_random_ttl = new_random_ttl(cb);
 
         struct addrinfo ai_hints = {
@@ -337,7 +340,7 @@ static void write_tcp_callback_free(void *data)
 
 static int write_tcp_write(metric_family_t const *fam, user_data_t *user_data)
 {
-    if ((fam == NULL) || (user_data == NULL))
+    if ((fam == NULL) || (user_data == NULL) || (user_data->data == NULL))
         return EINVAL;
 
     write_tcp_callback_t *cb = user_data->data;
@@ -397,7 +400,6 @@ static int write_tcp_config_instance(config_item_t *ci)
     }
 
     cb->connect_failed_log_enabled = 1;
-    cb->next_random_ttl = new_random_ttl(cb);
     cb->format = FORMAT_STREAM_METRIC_OPENMETRICS_TEXT;
 
     for (int i = 0; i < ci->children_num; i++) {
@@ -430,6 +432,8 @@ static int write_tcp_config_instance(config_item_t *ci)
         return -1;
     }
 
+    cb->next_random_ttl = new_random_ttl(cb);
+
     if (cb->timeout == 0)
         cb->timeout = plugin_get_interval();
 
@@ -440,9 +444,8 @@ static int write_tcp_config_instance(config_item_t *ci)
         return -1;
     }
 
-    plugin_register_write("write_tcp", cb->instance, write_tcp_write, NULL, 0, 0,
-                          &(user_data_t){.data = cb, .free_func = write_tcp_callback_free});
-    return 0;
+    return plugin_register_write("write_tcp", cb->instance, write_tcp_write, NULL, 0, 0,
+                                 &(user_data_t){.data = cb, .free_func = write_tcp_callback_free});
 }
 
 static int write_tcp_config(config_item_t *ci)

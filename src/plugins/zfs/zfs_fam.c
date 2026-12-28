@@ -255,9 +255,9 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .help = NULL,
     },
     [FAM_ZFS_ARC_P] = {
-        .name = "system_zfs_arc_p",
+        .name = "system_zfs_arc_p_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The size of the MFU cache in bytes.",
+        .help = "The target size of the MRU cache in bytes.",
     },
     [FAM_ZFS_ARC_PD] = {
         .name = "system_zfs_arc_pd",
@@ -270,19 +270,19 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .help = NULL,
     },
     [FAM_ZFS_ARC_C] = {
-        .name = "system_zfs_arc_c",
+        .name = "system_zfs_arc_c_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "This is the size the system thinks the ARC should have.",
     },
     [FAM_ZFS_ARC_C_MIN] = {
-        .name = "system_zfs_arc_c_min",
-        .type = METRIC_TYPE_GAUGE,
-        .help = "The maximum target ARC size.",
-    },
-    [FAM_ZFS_ARC_C_MAX] = {
-        .name = "system_zfs_arc_c_max",
+        .name = "system_zfs_arc_c_min_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "The minimum target ARC size.",
+    },
+    [FAM_ZFS_ARC_C_MAX] = {
+        .name = "system_zfs_arc_c_max_bytes",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "The maximum target ARC size.",
     },
     [FAM_ZFS_ARC_SIZE_BYTES] = {
         .name = "system_zfs_arc_size_bytes",
@@ -484,7 +484,7 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of bytes that *would have been* consumed by ARC buffers that "
                 "are eligible for eviction, of type ARC_BUFC_METADATA, "
-                "and linked off the arc_mru_ghost state.",
+                "and linked off the arc_mfu_ghost state.",
     },
     [FAM_ZFS_ARC_UNCACHED_SIZE_BYTES] = {
         .name = "system_zfs_arc_uncached_size_bytes",
@@ -658,7 +658,7 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .help = "Moving average of the aligned size of the L2ARC log blocks, in bytes.",
     },
     [FAM_ZFS_ARC_L2_LOG_BLK_ASIZE] = {
-        .name = "system_zfs_arc_l2_log_blk_asize",
+        .name = "system_zfs_arc_l2_log_blk_asize_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Aligned size of L2ARC log blocks on L2ARC devices.",
     },
@@ -707,12 +707,12 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .help = "Number of times the L2ARC rebuild was aborted due to low system memory.",
     },
     [FAM_ZFS_ARC_L2_REBUILD_SIZE] = {
-        .name = "system_zfs_arc_l2_rebuild_size",
+        .name = "system_zfs_arc_l2_rebuild_size_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = "Logical size of L2ARC restored data, in bytes.",
     },
     [FAM_ZFS_ARC_L2_REBUILD_ASIZE] = {
-        .name = "system_zfs_arc_l2_rebuild_asize",
+        .name = "system_zfs_arc_l2_rebuild_asize_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = "Aligned size of L2ARC restored data, in bytes.",
     },
@@ -755,7 +755,7 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .help = NULL,
     },
     [FAM_ZFS_ARC_DUPLICATE_BUFFERS_SIZE] = {
-        .name = "system_zfs_arc_duplicate_buffers_size",
+        .name = "system_zfs_arc_duplicate_buffers_size_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
@@ -803,7 +803,7 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .help = NULL,
     },
     [FAM_ZFS_ARC_TEMPRESERVE] = {
-        .name = "system_zfs_arc_tempreserve",
+        .name = "system_zfs_arc_tempreserve_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
@@ -814,35 +814,35 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
     },
     [FAM_ZFS_ARC_PRUNE] = {
         .name = "system_zfs_arc_prune",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
     [FAM_ZFS_ARC_META_USED] = {
-        .name = "system_zfs_arc_meta_used",
+        .name = "system_zfs_arc_meta_used_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
 
 
     [FAM_ZFS_ARC_META_LIMIT] = {
-        .name = "system_zfs_arc_meta_limit",
+        .name = "system_zfs_arc_meta_limit_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_ZFS_ARC_META_MAX] = {
-        .name = "system_zfs_arc_meta_max",
+        .name = "system_zfs_arc_meta_max_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_ZFS_ARC_META_MIN] = {
-        .name = "system_zfs_arc_meta_min",
+        .name = "system_zfs_arc_meta_min_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
 
 
     [FAM_ZFS_ARC_DNODE_LIMIT] = {
-        .name = "system_zfs_arc_dnode_limit",
+        .name = "system_zfs_arc_dnode_limit_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
@@ -882,17 +882,17 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .help = NULL,
     },
     [FAM_ZFS_ARC_RAW_SIZE] = {
-        .name = "system_zfs_arc_raw_size",
+        .name = "system_zfs_arc_raw_size_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_ZFS_ARC_NEED_FREE] = {
-        .name = "system_zfs_arc_need_free",
+        .name = "system_zfs_arc_need_free_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_ZFS_ARC_SYS_FREE] = {
-        .name = "system_zfs_arc_sys_free",
+        .name = "system_zfs_arc_sys_free_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
@@ -902,7 +902,7 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .help = NULL,
     },
     [FAM_ZFS_ARC_ABD_CHUNK_WASTE_SIZE] = {
-        .name = "system_zfs_arc_abd_chunk_waste_size",
+        .name = "system_zfs_arc_abd_chunk_waste_size_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
@@ -914,12 +914,12 @@ metric_family_t fams_zfs[FAM_ZFS_MAX] = {
         .help = NULL,
     },
     [FAM_ZFS_DBUF_CACHE_SIZE] = {
-        .name = "system_zfs_dbuf_cache_size",
+        .name = "system_zfs_dbuf_cache_size_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_ZFS_DBUF_CACHE_SIZE_MAX] = {
-        .name = "system_zfs_dbuf_cache_size_max",
+        .name = "system_zfs_dbuf_cache_size_max_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
@@ -1371,12 +1371,12 @@ erpt_duplicates;    /* num duplicate erpts */
 
     [FAM_ZFS_XUIO_ONLOAN_READ_BUF] = {
         .name = "system_zfs_xuio_onloan_read_buf",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_ZFS_XUIO_ONLOAN_WRITE_BUF] = {
         .name = "system_zfs_xuio_onloan_write_buf",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_ZFS_XUIO_READ_BUF_COPIED] = {
@@ -1530,12 +1530,12 @@ erpt_duplicates;    /* num duplicate erpts */
     },
 
     [FAM_ZFS_ZIL_ITX_METASLAB_NORMAL_WRITE] = {
-        .name = "system_zfs_zil_itx_metaslab_normal_write",
+        .name = "system_zfs_zil_itx_metaslab_normal_write_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
     [FAM_ZFS_ZIL_ITX_METASLAB_NORMAL_ALLOC] = {
-        .name = "system_zfs_zil_itx_metaslab_normal_alloc",
+        .name = "system_zfs_zil_itx_metaslab_normal_alloc_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
@@ -1557,12 +1557,12 @@ erpt_duplicates;    /* num duplicate erpts */
     },
 
     [FAM_ZFS_ZIL_ITX_METASLAB_SLOG_WRITE] = {
-        .name = "system_zfs_zil_itx_metaslab_slog_write",
+        .name = "system_zfs_zil_itx_metaslab_slog_write_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
     [FAM_ZFS_ZIL_ITX_METASLAB_SLOG_ALLOC] = {
-        .name = "system_zfs_zil_itx_metaslab_slog_alloc",
+        .name = "system_zfs_zil_itx_metaslab_slog_alloc_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },

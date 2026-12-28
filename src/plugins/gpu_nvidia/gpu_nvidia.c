@@ -38,14 +38,14 @@ static metric_family_t fams[FAM_GPU_NVIDIA_MAX] = {
     [FAM_GPU_NVIDIA_GPU_UTILIZATION_RATIO] = {
         .name = "gpu_nvidia_gpu_utilization_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Percent of time over the past sample period "
+        .help = "Ratio of time over the past sample period "
                 "during which one or more kernels was executing on the GPU."
     },
     [FAM_GPU_NVIDIA_FAN_SPEED_RATIO] = {
         .name = "gpu_nvidia_fan_speed_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The fan speed is expressed as a percentage "
-                "of the product's maximum noise tolerance fan speed."
+        .help = "Ratio of the fan speed to the product's maximum noise "
+                "tolerance fan speed."
     },
     [FAM_GPU_NVIDIA_TEMPERATURE_CELSIUS] = {
         .name = "gpu_nvidia_temperature_celsius",
@@ -72,7 +72,8 @@ static metric_family_t fams[FAM_GPU_NVIDIA_MAX] = {
 // This is a bitflag, necessitating the (extremely conservative) assumption
 // that there are no more than 64 GPUs on this system.
 static uint64_t conf_match_mask = 0;
-static bool conf_mask_is_exclude = 0;
+static bool conf_mask_is_exclude = false;
+static bool nvml_initialized = false;
 
 static int nvml_read(void)
 {
@@ -224,6 +225,13 @@ static int nvml_config(config_item_t *ci)
 
 static int nvml_shutdown(void)
 {
+    conf_match_mask = 0;
+    conf_mask_is_exclude = false;
+
+    if (!nvml_initialized)
+        return 0;
+
+    nvml_initialized = false;
     nvmlReturn_t nv_status = nvmlShutdown();
     if (nv_status != NVML_SUCCESS) {
         PLUGIN_ERROR("nvmlShutdown failed with %u", nv_status);
@@ -234,11 +242,15 @@ static int nvml_shutdown(void)
 
 static int nvml_init(void)
 {
+    if (nvml_initialized)
+        return 0;
+
     nvmlReturn_t nv_status = nvmlInit();
     if (nv_status != NVML_SUCCESS) {
         PLUGIN_ERROR("nvmlInit failed with %u", nv_status);
         return -1;
     }
+    nvml_initialized = true;
     return 0;
 }
 

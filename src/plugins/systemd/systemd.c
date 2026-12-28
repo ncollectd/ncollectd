@@ -864,7 +864,7 @@ static int read_io_stat(int dir_fd, const char *unit_name)
         char *fields[16];
 
         int numfields = strsplit(buf, fields, STATIC_ARRAY_SIZE(fields));
-        if (numfields < 7)
+        if (numfields < 2)
             continue;
 
         char *major = fields[0];
@@ -873,7 +873,7 @@ static int read_io_stat(int dir_fd, const char *unit_name)
             continue;
         *(minor++) = 0;
 
-        for (int i=1; i < 7; i++) {
+        for (int i = 1; i < numfields; i++) {
             char *key = fields[i];
             char *value = strchr(fields[i], '=');
             if (value == NULL)
@@ -966,11 +966,11 @@ static int read_cpu_stat_v2(int dir_fd, const char *unit_name)
                                  &LABEL_PAIR_CONST("unit", unit_name), NULL);
         else if (!strcmp(key, "nr_periods"))
             metric_family_append(&fam[FAM_SYSTEMD_UNIT_CPU_PERIODS],
-                                 VALUE_COUNTER_FLOAT64((double)counter), NULL,
+                                 VALUE_COUNTER(counter), NULL,
                                  &LABEL_PAIR_CONST("unit", unit_name), NULL);
         else if (!strcmp(key, "nr_throttled"))
             metric_family_append(&fam[FAM_SYSTEMD_UNIT_CPU_THROTTLED],
-                                 VALUE_COUNTER_FLOAT64((double)counter), NULL,
+                                 VALUE_COUNTER(counter), NULL,
                                  &LABEL_PAIR_CONST("unit", unit_name), NULL);
         else if (!strcmp(key, "throttled_usec"))
             metric_family_append(&fam[FAM_SYSTEMD_UNIT_CPU_THROTTLED_SECONDS],
@@ -1514,8 +1514,8 @@ static int unit_timer(sd_bus *bus, char *name, char *unit_path)
     int status = get_property_uint64(bus, "org.freedesktop.systemd1", unit_path,
                                           "org.freedesktop.systemd1.Timer",
                                           "LastTriggerUSec", &last);
-    if (status == 0) {
-        double last_trigger = last/1e6;
+    if ((status == 0) && (last != 0) && (last != UINT64_MAX)) {
+        double last_trigger = (double)last / 1e6;
         metric_family_append(&fam[FAM_SYSTEMD_TIMER_LAST_TRIGGER_SECONDS],
                              VALUE_GAUGE(last_trigger), NULL,
                              &LABEL_PAIR_CONST("unit", name), NULL);
@@ -1665,9 +1665,9 @@ static int submit_unit(int cgroup_fd, sd_bus *bus, char *unit, char *unit_path,
         int status = get_property_uint64(bus, "org.freedesktop.systemd1", unit_path,
                                               "org.freedesktop.systemd1.Unit",
                                               "ActiveEnterTimestamp", &timestamp);
-        if (status == 0)
+        if ((status == 0) && (timestamp != 0) && (timestamp != UINT64_MAX))
             metric_family_append(&fam[FAM_SYSTEMD_UNIT_START_TIME_SECONDS],
-                                 VALUE_GAUGE((double)timestamp/1e6), NULL,
+                                 VALUE_GAUGE((double)timestamp / 1e6), NULL,
                                  &LABEL_PAIR_CONST("unit", unit), NULL);
     }
 

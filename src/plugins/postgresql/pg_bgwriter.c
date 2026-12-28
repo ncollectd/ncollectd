@@ -101,18 +101,24 @@ int pg_stat_bgwriter(PGconn *conn, int version, metric_family_t *fams, label_set
             double scale = pg_fields[n].scale;
             if (!PQgetisnull(res, i, field)) {
                 metric_family_t *fam = &fams[pg_fields[n].fam];
+                char *raw = PQgetvalue(res, i, field);
                 value_t value = {0};
                 if (fam->type == METRIC_TYPE_GAUGE) {
-                    if (scale != 0.0) {
-                        value = VALUE_GAUGE(atof(PQgetvalue(res, i, field)) * scale);
-                    } else {
-                        value = VALUE_GAUGE(atof(PQgetvalue(res, i, field)));
-                    }
+                    double d = 0;
+                    if (strtodouble(raw, &d) != 0)
+                        continue;
+                    value = VALUE_GAUGE((scale != 0.0) ? (d * scale) : d);
                 } else if (fam->type == METRIC_TYPE_COUNTER) {
                     if (scale != 0.0) {
-                        value = VALUE_COUNTER_FLOAT64(atof(PQgetvalue(res, i, field)) * scale);
+                        double d = 0;
+                        if ((strtodouble(raw, &d) != 0) || !isfinite(d) || (d < 0.0))
+                            continue;
+                        value = VALUE_COUNTER_FLOAT64(d * scale);
                     } else {
-                        value = VALUE_COUNTER(atoll(PQgetvalue(res, i, field)));
+                        uint64_t u = 0;
+                        if (strtouint(raw, &u) != 0)
+                            continue;
+                        value = VALUE_COUNTER(u);
                     }
                 } else {
                     continue;
@@ -177,18 +183,24 @@ int pg_stat_checkpointer(PGconn *conn, int version, metric_family_t *fams, label
             double scale = pg_fields[n].scale;
             if (!PQgetisnull(res, i, field)) {
                 metric_family_t *fam = &fams[pg_fields[n].fam];
+                char *raw = PQgetvalue(res, i, field);
                 value_t value = {0};
                 if (fam->type == METRIC_TYPE_GAUGE) {
-                    if (scale != 0.0) {
-                        value = VALUE_GAUGE(atof(PQgetvalue(res, i, field)) * scale);
-                    } else {
-                        value = VALUE_GAUGE(atof(PQgetvalue(res, i, field)));
-                    }
+                    double d = 0;
+                    if (strtodouble(raw, &d) != 0)
+                        continue;
+                    value = VALUE_GAUGE((scale != 0.0) ? (d * scale) : d);
                 } else if (fam->type == METRIC_TYPE_COUNTER) {
                     if (scale != 0.0) {
-                        value = VALUE_COUNTER_FLOAT64(atof(PQgetvalue(res, i, field)) * scale);
+                        double d = 0;
+                        if ((strtodouble(raw, &d) != 0) || !isfinite(d) || (d < 0.0))
+                            continue;
+                        value = VALUE_COUNTER_FLOAT64(d * scale);
                     } else {
-                        value = VALUE_COUNTER(atoll(PQgetvalue(res, i, field)));
+                        uint64_t u = 0;
+                        if (strtouint(raw, &u) != 0)
+                            continue;
+                        value = VALUE_COUNTER(u);
                     }
                 } else {
                     continue;

@@ -40,7 +40,7 @@ cmd_touch,                      FAM_MEMCACHED_CMD_TOUCH
 cmd_meta,                       FAM_MEMCACHED_CMD_META
 get_hits,                       FAM_MEMCACHED_GET_HITS
 get_misses,                     FAM_MEMCACHED_GET_MISSES
-get_expired,                    FAM_MEMCACHED_GET_EXPIRE
+get_expired,                    FAM_MEMCACHED_GET_EXPIRED
 get_flushed,                    FAM_MEMCACHED_GET_FLUSHED
 get_extstore,                   FAM_MEMCACHED_GET_EXTSTORE
 get_aborted_extstore,           FAM_MEMCACHED_GET_ABORTED_EXTSTORE
@@ -92,7 +92,7 @@ log_watcher_sent,               FAM_MEMCACHED_LOG_WATCHER_SENT
 ssl_new_sessions,               FAM_MEMCACHED_SSL_NEW_SESSIONS
 ssl_handshake_errors,           FAM_MEMCACHED_SSL_HANDSHAKE_ERRORS
 time_since_server_cert_refresh, FAM_MEMCACHED_TIME_SINCE_SERVER_CERT_REFRESH_SECONDS
-unexpected_napi_ids,            FAM_MEMCACHED_UNEXECTED_NAPI_IDS
+unexpected_napi_ids,            FAM_MEMCACHED_UNEXPECTED_NAPI_IDS
 round_robin_fallback,           FAM_MEMCACHED_ROUND_ROBIN_FALLBACK
 expired_unfetched,              FAM_MEMCACHED_EXPIRED_UNFETCHED
 evicted_unfetched,              FAM_MEMCACHED_EVICTED_UNFETCHED
