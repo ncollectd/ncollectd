@@ -12,7 +12,6 @@
 
 enum {
     FAM_KAFKA_UP,
-    FAM_KAFKA_CLUSTER,
     FAM_KAFKA_BROKER,
     FAM_KAFKA_TOPIC,
     FAM_KAFKA_TOPIC_PARTITION_LOW_WATER_MARK,
@@ -31,11 +30,6 @@ static metric_family_t fams[FAM_KAFKA_MAX] = {
         .name = "kafka_up",
         .type = METRIC_TYPE_GAUGE,
         .help = "Could the kafka server be reached.",
-    },
-    [FAM_KAFKA_CLUSTER] = {
-        .name = "kafka_cluster",
-        .type = METRIC_TYPE_INFO,
-        .help = "Kafka cluster information.",
     },
     [FAM_KAFKA_BROKER] = {
         .name = "kafka_broker",
@@ -152,6 +146,8 @@ typedef struct {
 #if RD_KAFKA_VERSION > 0x020000ff
 
 #define KAFKA_DESCRIBE_GROUPS_BATCH 32
+#define KAFKA_ADMIN_TIMEOUT_MS 10000
+#define KAFKA_POLL_TIMEOUT_MS 15000
 
 static int kafka_topic_offset_cmp(const void *a, const void *b)
 {
@@ -298,7 +294,7 @@ static void kafka_group_lag_reset(c_avl_tree_t *tree, metric_family_t *fam, labe
             break;
 
         if (key != NULL) {
-            metric_family_append(fam, VALUE_GAUGE(key->lag), labels,
+            metric_family_append(fam, VALUE_GAUGE_INT64(key->lag), labels,
                                  &LABEL_PAIR_CONST("cluster_id", cluster_id),
                                  &LABEL_PAIR_CONST("group_id", key->group),
                                  &LABEL_PAIR_CONST("topic", key->topic),
@@ -322,8 +318,13 @@ static int kafka_describe_consumer_groups(kafka_ctx_t *ctx, rd_kafka_queue_t *qu
 
     rd_kafka_AdminOptions_t *options =
         rd_kafka_AdminOptions_new(ctx->rk, RD_KAFKA_ADMIN_OP_DESCRIBECONSUMERGROUPS);
+    if (options == NULL) {
+        PLUGIN_ERROR("rd_kafka_AdminOptions_new failed.");
+        return -1;
+    }
 
-    resp_err = rd_kafka_AdminOptions_set_request_timeout(options, 10*1000/*10s*/,errbuf, sizeof(errbuf));
+    resp_err = rd_kafka_AdminOptions_set_request_timeout(options, KAFKA_ADMIN_TIMEOUT_MS,
+                                                         errbuf, sizeof(errbuf));
     if (resp_err != 0) {
         PLUGIN_ERROR("Failed to set timeout: %s.", errbuf);
         status = -1;
@@ -332,15 +333,16 @@ static int kafka_describe_consumer_groups(kafka_ctx_t *ctx, rd_kafka_queue_t *qu
 
     rd_kafka_DescribeConsumerGroups(ctx->rk, groups, groups_cnt, options, queue);
 
-    event = rd_kafka_queue_poll(queue, -1);
+    event = rd_kafka_queue_poll(queue, KAFKA_POLL_TIMEOUT_MS);
     if (event == NULL) {
+        PLUGIN_ERROR("DescribeConsumerGroups timed out.");
         status = -1;
         goto exit;
     }
 
     resp_err = rd_kafka_event_error(event);
     if (resp_err != 0) {
-        PLUGIN_ERROR("DescribeConsumerGroups failed[%" PRId32 "]: %s\n",
+        PLUGIN_ERROR("DescribeConsumerGroups failed[%" PRId32 "]: %s",
                      resp_err, rd_kafka_event_error_string(event));
         status = -1;
         goto exit;
@@ -356,21 +358,25 @@ static int kafka_describe_consumer_groups(kafka_ctx_t *ctx, rd_kafka_queue_t *qu
     size_t result_groups_cnt = 0;
     const rd_kafka_ConsumerGroupDescription_t **result_groups =
         rd_kafka_DescribeConsumerGroups_result_groups(result, &result_groups_cnt);
-    if (result_groups_cnt == 0) {
+    if ((result_groups == NULL) || (result_groups_cnt == 0)) {
         status = 0;
         goto exit;
     }
 
     for (size_t i = 0; i < result_groups_cnt; i++) {
         const rd_kafka_ConsumerGroupDescription_t *group = result_groups[i];
+        if (group == NULL)
+            continue;
 
         const char *group_id = rd_kafka_ConsumerGroupDescription_group_id(group);
         const rd_kafka_error_t *error = rd_kafka_ConsumerGroupDescription_error(group);
         if (error != NULL) {
             PLUGIN_WARNING("Failed to describe consumer group '%s': %s",
-                           group_id, rd_kafka_error_string(error));
+                           group_id == NULL ? "unknown" : group_id, rd_kafka_error_string(error));
             continue;
         }
+        if (group_id == NULL)
+            continue;
 //      const char *partition_assignor = rd_kafka_ConsumerGroupDescription_partition_assignor(group);
 
         rd_kafka_consumer_group_state_t state = rd_kafka_ConsumerGroupDescription_state(group);
@@ -444,14 +450,14 @@ static int kafka_describe_consumer_groups(kafka_ctx_t *ctx, rd_kafka_queue_t *qu
             const rd_kafka_topic_partition_list_t *partitions = NULL;
 
             member = rd_kafka_ConsumerGroupDescription_member(group, j);
-#if 0
-            printf("  Member \"%s\" with client-id %s, group instance id: %s, host %s\n",
-                rd_kafka_MemberDescription_consumer_id(member),
-                rd_kafka_MemberDescription_client_id(member),
-                rd_kafka_MemberDescription_group_instance_id(member),
-                rd_kafka_MemberDescription_host(member));
-#endif
+            if (member == NULL)
+                continue;
+
             assignment = rd_kafka_MemberDescription_assignment(member);
+            if (assignment == NULL) {
+                members_empty++;
+                continue;
+            }
             partitions = rd_kafka_MemberAssignment_partitions(assignment);
 
             if (!partitions) {
@@ -487,8 +493,13 @@ static int kafka_consumer_group_offsets(kafka_ctx_t *ctx, rd_kafka_queue_t *queu
 
     rd_kafka_AdminOptions_t *options =
         rd_kafka_AdminOptions_new(ctx->rk, RD_KAFKA_ADMIN_OP_LISTCONSUMERGROUPOFFSETS);
+    if (options == NULL) {
+        PLUGIN_ERROR("rd_kafka_AdminOptions_new failed.");
+        return -1;
+    }
 
-    resp_err = rd_kafka_AdminOptions_set_request_timeout(options, 10*1000/*10s*/,errbuf, sizeof(errbuf));
+    resp_err = rd_kafka_AdminOptions_set_request_timeout(options, KAFKA_ADMIN_TIMEOUT_MS,
+                                                         errbuf, sizeof(errbuf));
     if (resp_err != 0) {
         PLUGIN_ERROR("Failed to set timeout: %s.", errbuf);
         status = -1;
@@ -504,8 +515,9 @@ static int kafka_consumer_group_offsets(kafka_ctx_t *ctx, rd_kafka_queue_t *queu
     rd_kafka_ListConsumerGroupOffsets(ctx->rk, &list, 1, options, queue);
     rd_kafka_ListConsumerGroupOffsets_destroy(list);
 
-    event = rd_kafka_queue_poll(queue, -1);
+    event = rd_kafka_queue_poll(queue, KAFKA_POLL_TIMEOUT_MS);
     if (event == NULL) {
+        PLUGIN_WARNING("Timed out listing offsets of consumer group '%s'.", group_id);
         status = -1;
         goto exit;
     }
@@ -528,7 +540,9 @@ static int kafka_consumer_group_offsets(kafka_ctx_t *ctx, rd_kafka_queue_t *queu
     const rd_kafka_group_result_t **result_groups =
         rd_kafka_ListConsumerGroupOffsets_result_groups(result, &result_groups_cnt);
 
-    for (size_t i = 0; i < result_groups_cnt; i++) {
+    for (size_t i = 0; (result_groups != NULL) && (i < result_groups_cnt); i++) {
+        if (result_groups[i] == NULL)
+            continue;
         const rd_kafka_error_t *error = rd_kafka_group_result_error(result_groups[i]);
         if (error != NULL) {
             PLUGIN_WARNING("Failed to list offsets of consumer group '%s': %s",
@@ -544,14 +558,15 @@ static int kafka_consumer_group_offsets(kafka_ctx_t *ctx, rd_kafka_queue_t *queu
         for (int j = 0; j < partitions->cnt; j++) {
             const rd_kafka_topic_partition_t *partition = &partitions->elems[j];
             /* Partitions without a committed offset report RD_KAFKA_OFFSET_INVALID. */
-            if ((partition->err != RD_KAFKA_RESP_ERR_NO_ERROR) || (partition->offset < 0))
+            if ((partition->err != RD_KAFKA_RESP_ERR_NO_ERROR) || (partition->offset < 0) ||
+                (partition->topic == NULL))
                 continue;
 
             char partition_id[ITOA_MAX];
             itoa(partition->partition, partition_id);
 
             metric_family_append(&ctx->fams[FAM_KAFKA_CONSUMER_GROUP_TOPIC_PARTITION_OFFSET],
-                                 VALUE_GAUGE(partition->offset), &ctx->labels,
+                                 VALUE_GAUGE_INT64(partition->offset), &ctx->labels,
                                  &LABEL_PAIR_CONST("cluster_id", cluster_id),
                                  &LABEL_PAIR_CONST("group_id", group_id),
                                  &LABEL_PAIR_CONST("topic", partition->topic),
@@ -568,7 +583,7 @@ static int kafka_consumer_group_offsets(kafka_ctx_t *ctx, rd_kafka_queue_t *queu
             kafka_group_lag_add(ctx->group_lag, partition->topic, group_id, lag);
 
             metric_family_append(&ctx->fams[FAM_KAFKA_CONSUMER_GROUP_TOPIC_PARTITION_LAG],
-                                 VALUE_GAUGE(lag), &ctx->labels,
+                                 VALUE_GAUGE_INT64(lag), &ctx->labels,
                                  &LABEL_PAIR_CONST("cluster_id", cluster_id),
                                  &LABEL_PAIR_CONST("group_id", group_id),
                                  &LABEL_PAIR_CONST("topic", partition->topic),
@@ -597,17 +612,27 @@ static int kafka_group_id_cmp(const void *a, const void *b)
 static int kafka_consumer_groups(kafka_ctx_t *ctx, const char *cluster_id)
 {
     rd_kafka_event_t *event = NULL;
+    rd_kafka_AdminOptions_t *options = NULL;
     rd_kafka_resp_err_t resp_err;
     const char **groups = NULL;
     char errbuf[1024];
     int status = 0;
 
     rd_kafka_queue_t *queue = rd_kafka_queue_new(ctx->rk);
+    if (queue == NULL) {
+        PLUGIN_ERROR("rd_kafka_queue_new failed.");
+        return -1;
+    }
 
-    rd_kafka_AdminOptions_t *options =
-        rd_kafka_AdminOptions_new(ctx->rk, RD_KAFKA_ADMIN_OP_LISTCONSUMERGROUPS);
+    options = rd_kafka_AdminOptions_new(ctx->rk, RD_KAFKA_ADMIN_OP_LISTCONSUMERGROUPS);
+    if (options == NULL) {
+        PLUGIN_ERROR("rd_kafka_AdminOptions_new failed.");
+        status = -1;
+        goto exit;
+    }
 
-    resp_err = rd_kafka_AdminOptions_set_request_timeout(options, 10*1000/*10s*/,errbuf, sizeof(errbuf));
+    resp_err = rd_kafka_AdminOptions_set_request_timeout(options, KAFKA_ADMIN_TIMEOUT_MS,
+                                                         errbuf, sizeof(errbuf));
     if (resp_err != 0) {
         PLUGIN_ERROR("Failed to set timeout: %s.", errbuf);
         status = -1;
@@ -616,8 +641,9 @@ static int kafka_consumer_groups(kafka_ctx_t *ctx, const char *cluster_id)
 
     rd_kafka_ListConsumerGroups(ctx->rk, options, queue);
 
-    event = rd_kafka_queue_poll(queue, -1);
+    event = rd_kafka_queue_poll(queue, KAFKA_POLL_TIMEOUT_MS);
     if (event == NULL) {
+        PLUGIN_ERROR("ListConsumerGroups timed out.");
         status = -1;
         goto exit;
     }
@@ -640,7 +666,7 @@ static int kafka_consumer_groups(kafka_ctx_t *ctx, const char *cluster_id)
     size_t listings_cnt = 0;
     const rd_kafka_ConsumerGroupListing_t **listings =
         rd_kafka_ListConsumerGroups_result_valid(result, &listings_cnt);
-    if (listings_cnt == 0)
+    if ((listings == NULL) || (listings_cnt == 0))
         goto exit;
 
     groups = calloc(listings_cnt, sizeof(*groups));
@@ -650,13 +676,21 @@ static int kafka_consumer_groups(kafka_ctx_t *ctx, const char *cluster_id)
         goto exit;
     }
 
-    for (size_t i = 0; i < listings_cnt; i++)
-        groups[i] = rd_kafka_ConsumerGroupListing_group_id(listings[i]);
+    size_t valid_cnt = 0;
+    for (size_t i = 0; i < listings_cnt; i++) {
+        if (listings[i] == NULL)
+            continue;
+        const char *gid = rd_kafka_ConsumerGroupListing_group_id(listings[i]);
+        if (gid != NULL)
+            groups[valid_cnt++] = gid;
+    }
+    if (valid_cnt == 0)
+        goto exit;
 
     /* DescribeConsumerGroups rejects the whole request if a group is repeated. */
-    qsort(groups, listings_cnt, sizeof(*groups), kafka_group_id_cmp);
+    qsort(groups, valid_cnt, sizeof(*groups), kafka_group_id_cmp);
     size_t groups_cnt = 0;
-    for (size_t i = 0; i < listings_cnt; i++) {
+    for (size_t i = 0; i < valid_cnt; i++) {
         if ((groups_cnt == 0) || (strcmp(groups[groups_cnt - 1], groups[i]) != 0))
             groups[groups_cnt++] = groups[i];
     }
@@ -697,44 +731,30 @@ static int kafka_read(user_data_t *user_data)
         ctx->rk = rd_kafka_new(RD_KAFKA_PRODUCER, ctx->conf, errbuf, sizeof(errbuf));
         if (ctx->rk == NULL) {
             PLUGIN_WARNING("Failed to create new producer: %s.", errbuf);
+            metric_family_append(&ctx->fams[FAM_KAFKA_UP], VALUE_GAUGE(0), &ctx->labels, NULL);
+            plugin_dispatch_metric_family_filtered(&ctx->fams[FAM_KAFKA_UP], ctx->filter, 0);
             return 0;
         }
     }
 
     char *cluster_id = rd_kafka_clusterid (ctx->rk, 10 * 1000);
     if (cluster_id == NULL) {
-        metric_family_append(&ctx->fams[FAM_KAFKA_UP], VALUE_GAUGE(0), &ctx->labels,
-                             &LABEL_PAIR_CONST("cluster_id", cluster_id),
-                             NULL);
+        metric_family_append(&ctx->fams[FAM_KAFKA_UP], VALUE_GAUGE(0), &ctx->labels, NULL);
         plugin_dispatch_metric_family_filtered(&ctx->fams[FAM_KAFKA_UP], ctx->filter, 0);
         return 0;
     }
 
-#if 0
-char *rd_kafka_clusterid (rd_kafka_t *rk, int timeout_ms);
-rd_kafka_mem_free (rd_kafka_t *rk, void *ptr);
-
-int32_t rd_kafka_controllerid (rd_kafka_t *rk, int timeout_ms);
-
-FAM_KAFKA_CLUSTER
-"cluster_version", "broker_count", "controller_id", "cluster_id"
-#endif
-
     const struct rd_kafka_metadata *metadata;
     rd_kafka_resp_err_t err = rd_kafka_metadata(ctx->rk, 1, NULL, &metadata, 5000);
     if (err != RD_KAFKA_RESP_ERR_NO_ERROR) {
-        PLUGIN_ERROR("Failed to acquire metadata: %s\n", rd_kafka_err2str(err));
-        metric_family_append(&ctx->fams[FAM_KAFKA_UP], VALUE_GAUGE(0), &ctx->labels,
-                             &LABEL_PAIR_CONST("cluster_id", cluster_id),
-                             NULL);
+        PLUGIN_ERROR("Failed to acquire metadata: %s", rd_kafka_err2str(err));
+        metric_family_append(&ctx->fams[FAM_KAFKA_UP], VALUE_GAUGE(0), &ctx->labels, NULL);
         plugin_dispatch_metric_family_filtered(&ctx->fams[FAM_KAFKA_UP], ctx->filter, 0);
         rd_kafka_mem_free(ctx->rk, cluster_id);
         return 0;
     }
 
-    metric_family_append(&ctx->fams[FAM_KAFKA_UP], VALUE_GAUGE(1), &ctx->labels,
-                         &LABEL_PAIR_CONST("cluster_id", cluster_id),
-                         NULL);
+    metric_family_append(&ctx->fams[FAM_KAFKA_UP], VALUE_GAUGE(1), &ctx->labels, NULL);
 
     int32_t controller_id = rd_kafka_controllerid(ctx->rk, 5000);
 
@@ -786,7 +806,7 @@ FAM_KAFKA_CLUSTER
             err = rd_kafka_query_watermark_offsets (ctx->rk, topic->topic, partition->id,
                                                     &low, &high, 5000);
             if (err != RD_KAFKA_RESP_ERR_NO_ERROR) {
-                PLUGIN_WARNING("Failed to get watermark offsets: %s\n", rd_kafka_err2str(err));
+                PLUGIN_WARNING("Failed to get watermark offsets: %s", rd_kafka_err2str(err));
                 continue;
             }
 
@@ -794,13 +814,13 @@ FAM_KAFKA_CLUSTER
             itoa(partition->id, partition_id);
 
             metric_family_append(&ctx->fams[FAM_KAFKA_TOPIC_PARTITION_LOW_WATER_MARK],
-                                 VALUE_GAUGE(low), &ctx->labels,
+                                 VALUE_GAUGE_INT64(low), &ctx->labels,
                                  &LABEL_PAIR_CONST("cluster_id", cluster_id  ),
                                  &LABEL_PAIR_CONST("topic", topic->topic),
                                  &LABEL_PAIR_CONST("partition_id", partition_id),
                                  NULL);
             metric_family_append(&ctx->fams[FAM_KAFKA_TOPIC_PARTITION_HIGH_WATER_MARK],
-                                 VALUE_GAUGE(high), &ctx->labels,
+                                 VALUE_GAUGE_INT64(high), &ctx->labels,
                                  &LABEL_PAIR_CONST("cluster_id", cluster_id  ),
                                  &LABEL_PAIR_CONST("topic", topic->topic),
                                  &LABEL_PAIR_CONST("partition_id", partition_id),
@@ -828,10 +848,25 @@ FAM_KAFKA_CLUSTER
 }
 
 #ifdef HAVE_LIBRDKAFKA_LOG_CB
+#ifndef PLUGIN_LOG
+#define PLUGIN_LOG(level, ...) plugin_log((level), __FILE__, __LINE__, __func__, __VA_ARGS__)
+#endif
+
 static void kafka_log(__attribute__((unused)) const rd_kafka_t *rk, int level,
                       __attribute__((unused)) const char *fac, const char *buf)
 {
-    plugin_log(level, NULL, 0, NULL, "%s", buf);
+    if (buf == NULL)
+        return;
+
+    char msg[1024];
+    sstrncpy(msg, buf, sizeof(msg));
+    size_t len = strlen(msg);
+    while ((len > 0) && ((msg[len - 1] == '\n') || (msg[len - 1] == '\r'))) {
+        msg[len - 1] = '\0';
+        len--;
+    }
+
+    PLUGIN_LOG(level, "%s", msg);
 }
 #endif
 

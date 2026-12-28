@@ -15,14 +15,16 @@
         \fBtopic\fP \fItopic\fP
         \fBclient-id\fP \fIclient-id\fP
         \fBuser\fP \fIuser\fP
-        \fBpassword\fP \fIuser\fP
+        \fBuser-env\fP \fIenv-name\fP
+        \fBpassword\fP \fIpassword\fP
+        \fBpassword-env\fP \fIenv-name\fP
         \fBqos\fP \fI0|1|2\fP
         \fBretain\fP \fItrue|false\fP
         \fBca-cert\fP \fIfile\fP
         \fBcertificate-file\fP \fIfile\fP
         \fBcertificate-key-file\fP \fIfile\fP
         \fBtls-protocol\fP \fIprotocol\fP
-        \fBcipher-suite\fP \fIciper-suite\fP
+        \fBcipher-suite\fP \fIcipher-suite\fP
         \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
         \fBformat-notification\fP \fItext|json|protob\fP
         \fBwrite\fP \fImetrics|notifications\fP
@@ -30,7 +32,7 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBwrite_mqtt\fP plugin can send metrics or notifications to a MQTT Broker.
+The \fBwrite_mqtt\fP plugin can send metrics or notifications to an MQTT Broker.
 .Pp
 Within each \fBinstance\fP block, the following options are available:
 .Bl -tag -width Ds
@@ -50,7 +52,7 @@ Username used when authenticating to the MQTT broker.
 Get the username used when authenticating to the MQTT broker from
 the environment variable
 \fIenv-name\fP.
-.It \fBpassword\fP \fIuser\fP
+.It \fBpassword\fP \fIpassword\fP
 Password used when authenticating to the MQTT broker.
 .It \fBpassword-env\fP \fIenv-name\fP
 Get the password used when authenticating to the MQTT broker from
@@ -90,7 +92,7 @@ If configured, this specifies the string protocol version (e.g. \f(CWtlsv1\fP,
 If not set a default version is used which depends on the version of OpenSSL
 the Mosquitto library was linked against.
 Only valid if \fBca-cert\fP is set.
-.It \fBcipher-suite\fP \fIciper-suite\fP
+.It \fBcipher-suite\fP \fIcipher-suite\fP
 A string describing the ciphers available for use.
 See
 .Xr ciphers 1
@@ -98,7 +100,7 @@ and the
 \f(CWopenssl ciphers\fP utility for more information.
 If unset, the default ciphers will be used.
 Only valid if \fBca-cert\fP is set.
-.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|remote\fP
+.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
 Selects the format in which metrics are written.
 .Bl -tag -width Ds
 .It \fBinfluxdb\fP [\fIsec|msec|usec|nsec\fP]
@@ -108,7 +110,7 @@ Format the metrics with the graphite plaintext format.
 .It \fBjson\fP
 Format the metrics as json message.
 .It \fBkairosdb\fP [\fItelnet [sec|msec]|json\fP]
-Format the metrics with the karirosdb text format or json format.
+Format the metrics with the kairosdb text format or json format.
 .It \fBopentsdb\fP [telnet|json]
 Format the metrics with the opentsdb text format or json format.
 .It \fBopenmetrics\fP [text|protob]

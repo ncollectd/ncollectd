@@ -7,7 +7,10 @@
 #include "plugin.h"
 #include "libutils/common.h"
 #include "libutils/llist.h"
+#include "libmetric/metric_chars.h"
 
+#include <limits.h>
+#include <math.h>
 #include <libxml/parser.h>
 #include <libxml/tree.h>
 #include <libxml/xpath.h>
@@ -63,10 +66,22 @@ static cdtime_t match_xpath_parse_time(char const *tbuf)
 
     errno = 0;
     t = strtod(tbuf, &endptr);
-    if ((errno != 0) || (endptr == NULL) || (endptr[0] != 0))
+    if ((errno != 0) || (endptr == NULL) || (endptr == tbuf) || (endptr[0] != 0))
+        return cdtime();
+
+    if (!isfinite(t) || (t < 0) || (t >= CDTIME_T_TO_DOUBLE(UINT64_MAX)))
         return cdtime();
 
     return DOUBLE_TO_CDTIME_T(t);
+}
+
+static void match_xpath_sanitize_metric_name(char *name, size_t pos)
+{
+    for (size_t i = pos; name[i] != '\0'; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if ((valid_metric_chars[c] == 0) || ((i == 0) && (valid_metric_chars[c] != 1)))
+            name[i] = '_';
+    }
 }
 
 static void match_xpath_destroy(void *user_data)
@@ -121,12 +136,21 @@ static xmlXPathObjectPtr match_xpath_evaluate_xpath(xmlXPathContextPtr xpath_ctx
 
 static int match_xpath_if_not_text_node(xmlNodePtr node)
 {
+    if (node == NULL)
+        return -1;
+
+    if (node->type == XML_NAMESPACE_DECL) {
+        PLUGIN_WARNING("Namespace node cannot be used as a text node. Skipping...");
+        return -1;
+    }
+
     if ((node->type == XML_TEXT_NODE) ||
         (node->type == XML_ATTRIBUTE_NODE) ||
         (node->type == XML_ELEMENT_NODE))
         return 0;
 
-    PLUGIN_WARNING("Node \"%s\" doesn't seem to be a text node. Skipping...", node->name);
+    PLUGIN_WARNING("Node \"%s\" doesn't seem to be a text node. Skipping...",
+                   node->name != NULL ? (const char *)node->name : "");
     return -1;
 }
 
@@ -137,8 +161,23 @@ static char *match_xpath_get_text_node(xmlXPathContextPtr xpath_ctx, char *expr,
     if (values_node_obj == NULL)
         return NULL; /* Error already logged. */
 
+    if ((values_node_obj->type == XPATH_STRING) ||
+        (values_node_obj->type == XPATH_NUMBER) ||
+        (values_node_obj->type == XPATH_BOOLEAN)) {
+        char *node_value = (char *)xmlXPathCastToString(values_node_obj);
+        xmlXPathFreeObject(values_node_obj);
+        return node_value;
+    }
+
+    if (values_node_obj->type != XPATH_NODESET) {
+        PLUGIN_WARNING("relative xpath expression \"%s\" from '%s' returned unsupported type %d. "
+                       "Skipping the node.", expr, option, (int)values_node_obj->type);
+        xmlXPathFreeObject(values_node_obj);
+        return NULL;
+    }
+
     xmlNodeSetPtr values_node = values_node_obj->nodesetval;
-    size_t tmp_size = (values_node) ? values_node->nodeNr : 0;
+    int tmp_size = (values_node) ? values_node->nodeNr : 0;
 
     if (tmp_size == 0) {
         PLUGIN_DEBUG("relative xpath expression \"%s\" from '%s' doesn't match "
@@ -154,7 +193,7 @@ static char *match_xpath_get_text_node(xmlXPathContextPtr xpath_ctx, char *expr,
         return NULL;
     }
 
-    /* ignoring the element if other than textnode/attribute*/
+    /* ignoring the element if other than textnode/attribute */
     if (match_xpath_if_not_text_node(values_node->nodeTab[0])) {
         PLUGIN_WARNING("relative xpath expression \"%s\" from '%s' is expected to return "
                        "only text/attribute node which is not the case. "
@@ -184,23 +223,34 @@ static int match_xpath_match_node(match_xpath_t *xpath, match_xpath_metric_t *xp
     }
 
     strbuf_t buf = STRBUF_CREATE;
+    int buf_status = 0;
     bool has_name = false;
 
     if (xpath->metric_prefix != NULL)
-        strbuf_print(&buf, xpath->metric_prefix);
+        buf_status |= strbuf_print(&buf, xpath->metric_prefix);
     if (xpath_metric->metric_prefix != NULL)
-        strbuf_print(&buf, xpath_metric->metric_prefix);
+        buf_status |= strbuf_print(&buf, xpath_metric->metric_prefix);
 
     if (xpath_metric->metric_from != NULL) {
         char *value = match_xpath_get_text_node(xpath_ctx, xpath_metric->metric_from, "MetricFrom");
         if (value != NULL) {
             has_name = value[0] != '\0';
-            strbuf_print(&buf, value);
+            size_t pos = strbuf_len(&buf);
+            buf_status |= strbuf_print(&buf, value);
+            if ((buf_status == 0) && (buf.ptr != NULL))
+                match_xpath_sanitize_metric_name(buf.ptr, pos);
             xmlFree(value);
         }
     } else if (xpath_metric->metric != NULL) {
         has_name = xpath_metric->metric[0] != '\0';
-        strbuf_print(&buf, xpath_metric->metric);
+        buf_status |= strbuf_print(&buf, xpath_metric->metric);
+    }
+
+    if ((buf_status != 0) || !has_name || (strbuf_len(&buf) == 0)) {
+        PLUGIN_WARNING("Unable to get the metric name for xpath expression \"%s\". "
+                       "Skipping the node.", xpath_metric->path);
+        strbuf_destroy(&buf);
+        return -1;
     }
 
     label_set_t mlabel = {0};
@@ -226,14 +276,6 @@ static int match_xpath_match_node(match_xpath_t *xpath, match_xpath_metric_t *xp
         }
     }
 
-    if (!has_name || (buf.ptr == NULL)) {
-        PLUGIN_WARNING("Unable to get the metric name for xpath expression \"%s\". "
-                       "Skipping the node.", xpath_metric->path);
-        label_set_reset(&mlabel);
-        strbuf_destroy(&buf);
-        return -1;
-    }
-
     char *value = match_xpath_get_text_node(xpath_ctx, xpath_metric->value_from, "ValueFrom");
     if (value != NULL) {
         plugin_match_metric_family_set_add(set, buf.ptr, xpath_metric->help, NULL,
@@ -253,6 +295,13 @@ static int match_xpath_match_metric(match_xpath_t *xpath, match_xpath_metric_t *
     if (base_node_obj == NULL)
         return -1; /* error is logged already */
 
+    if (base_node_obj->type != XPATH_NODESET) {
+        PLUGIN_WARNING("xpath expression \"%s\" did not return a nodeset. "
+                       "Skipping the xpath block...", xpath_metric->path);
+        xmlXPathFreeObject(base_node_obj);
+        return -1;
+    }
+
     xmlNodeSetPtr base_nodes = base_node_obj->nodesetval;
     int total_nodes = (base_nodes) ? base_nodes->nodeNr : 0;
 
@@ -265,7 +314,13 @@ static int match_xpath_match_metric(match_xpath_t *xpath, match_xpath_metric_t *
 
     xmlNodePtr ctx_node = xpath_ctx->node;
     for (int i = 0; i < total_nodes; i++) {
-        xpath_ctx->node = base_nodes->nodeTab[i];
+        xmlNodePtr node = base_nodes->nodeTab[i];
+        if ((node == NULL) || (node->type == XML_NAMESPACE_DECL)) {
+            PLUGIN_WARNING("Skipping namespace or null node in xpath expression \"%s\".",
+                           xpath_metric->path);
+            continue;
+        }
+        xpath_ctx->node = node;
         match_xpath_match_node(xpath, xpath_metric, set, xpath_ctx);
     }
     xpath_ctx->node = ctx_node;
@@ -277,13 +332,19 @@ static int match_xpath_match_metric(match_xpath_t *xpath, match_xpath_metric_t *
 static int match_xpath_match(match_metric_family_set_t *set, char *buffer, void *user_data)
 {
     match_xpath_t *xpath = user_data;
-    if (xpath == NULL)
+    if ((xpath == NULL) || (set == NULL) || (buffer == NULL))
         return -1;
+
+    size_t buffer_len = strlen(buffer);
+    if (buffer_len > INT_MAX) {
+        PLUGIN_ERROR("XML document size %zu exceeds maximum supported size.", buffer_len);
+        return -1;
+    }
 
     /* Load the XML */
     /* Explicit parser options: no network access, no entity substitution and
      * no DTD loading, without depending on the libxml2 global defaults. */
-    xmlDocPtr doc = xmlReadMemory(buffer, (int)strlen(buffer), NULL, NULL,
+    xmlDocPtr doc = xmlReadMemory(buffer, (int)buffer_len, NULL, NULL,
                                   XML_PARSE_NONET | XML_PARSE_NOERROR |
                                   XML_PARSE_NOWARNING | XML_PARSE_NOBLANKS);
     if (doc == NULL) {
@@ -331,6 +392,11 @@ static int match_xpath_config_append_label(metric_label_from_t **var,
     if ((CONFIG_TYPE_STRING != ci->values[0].type) ||
         (CONFIG_TYPE_STRING != ci->values[1].type)) {
         PLUGIN_ERROR("\"%s\" expects two strings arguments.", ci->key);
+        return -1;
+    }
+
+    if (!label_check_name(ci->values[0].value.string, strlen(ci->values[0].value.string))) {
+        PLUGIN_ERROR("Invalid label name '%s' in '%s'.", ci->values[0].value.string, ci->key);
         return -1;
     }
 
@@ -444,6 +510,16 @@ static int match_xpath_config_metric(const config_item_t *ci, match_xpath_t *xpa
 
     if ((xpath_metric->metric == NULL) && (xpath_metric->metric_from == NULL)) {
         PLUGIN_ERROR("'metric' or 'metric-from' missing in 'metric' block.");
+        return -1;
+    }
+
+    if ((xpath_metric->metric != NULL) && (xpath_metric->metric_from != NULL)) {
+        PLUGIN_ERROR("Only one of 'metric' or 'metric-from' can be set in 'metric' block.");
+        return -1;
+    }
+
+    if ((xpath_metric->metric != NULL) && (xpath_metric->metric[0] == '\0')) {
+        PLUGIN_ERROR("Option 'metric' cannot be empty in 'metric' block.");
         return -1;
     }
 

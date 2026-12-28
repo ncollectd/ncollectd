@@ -162,58 +162,63 @@ static int lmetric_family_tostring(lua_State *L)
 
     strbuf_t buf = STRBUF_CREATE;
 
-    strbuf_putstr(&buf, "metric_family{ ");
-    strbuf_putstr(&buf, "name = \"");
-    strbuf_putstr(&buf, fam->name == NULL ? "" : fam->name);
-    strbuf_putstr(&buf, "\", type = ");
+    int status = strbuf_putstr(&buf, "metric_family{ ");
+    status |= strbuf_putstr(&buf, "name = \"");
+    status |= strbuf_putstr(&buf, fam->name == NULL ? "" : fam->name);
+    status |= strbuf_putstr(&buf, "\", type = ");
     switch (fam->type) {
     case METRIC_TYPE_UNKNOWN:
-        strbuf_putstr(&buf, "METRIC_UNKNOWN");
+        status |= strbuf_putstr(&buf, "METRIC_UNKNOWN");
         break;
     case METRIC_TYPE_GAUGE:
-        strbuf_putstr(&buf, "METRIC_GAUGE");
+        status |= strbuf_putstr(&buf, "METRIC_GAUGE");
         break;
     case METRIC_TYPE_COUNTER:
-        strbuf_putstr(&buf, "METRIC_COUNTER");
+        status |= strbuf_putstr(&buf, "METRIC_COUNTER");
         break;
     case METRIC_TYPE_STATE_SET:
-        strbuf_putstr(&buf, "METRIC_STATE_SET");
+        status |= strbuf_putstr(&buf, "METRIC_STATE_SET");
         break;
     case METRIC_TYPE_INFO:
-        strbuf_putstr(&buf, "METRIC_INFO");
+        status |= strbuf_putstr(&buf, "METRIC_INFO");
         break;
     case METRIC_TYPE_SUMMARY:
-        strbuf_putstr(&buf, "METRIC_SUMMARY");
+        status |= strbuf_putstr(&buf, "METRIC_SUMMARY");
         break;
     case METRIC_TYPE_HISTOGRAM:
-        strbuf_putstr(&buf, "METRIC_HISTOGRAM");
+        status |= strbuf_putstr(&buf, "METRIC_HISTOGRAM");
         break;
     case METRIC_TYPE_GAUGE_HISTOGRAM:
-        strbuf_putstr(&buf, "METRIC_GAUGE_HISTOGRAM");
+        status |= strbuf_putstr(&buf, "METRIC_GAUGE_HISTOGRAM");
         break;
     }
 
     if (fam->help != NULL) {
-        strbuf_putstr(&buf, ", help = \"");
-        strbuf_putstr(&buf, fam->help);
-        strbuf_putstr(&buf, "\"");
+        status |= strbuf_putstr(&buf, ", help = \"");
+        status |= strbuf_putstr(&buf, fam->help);
+        status |= strbuf_putstr(&buf, "\"");
     }
 
     if (fam->unit != NULL) {
-        strbuf_putstr(&buf, ", unit = \"");
-        strbuf_putstr(&buf, fam->unit);
-        strbuf_putstr(&buf, "\"");
+        status |= strbuf_putstr(&buf, ", unit = \"");
+        status |= strbuf_putstr(&buf, fam->unit);
+        status |= strbuf_putstr(&buf, "\"");
     }
 
-    strbuf_putstr(&buf, ", metrics = [");
+    status |= strbuf_putstr(&buf, ", metrics = [");
     for (size_t i = 0; i < fam->metric.num; i++) {
         metric_t *m = &fam->metric.ptr[i];
         if (i != 0)
-            strbuf_putstr(&buf, ", ");
-        lmetric_tostring_buffer(&buf, fam->type, m);
+            status |= strbuf_putstr(&buf, ", ");
+        status |= lmetric_tostring_buffer(&buf, fam->type, m);
     }
 
-    strbuf_putstr(&buf, "] }");
+    status |= strbuf_putstr(&buf, "] }");
+
+    if ((status != 0) || (buf.ptr == NULL)) {
+        strbuf_destroy(&buf);
+        return luaL_error(L, "Out of memory.");
+    }
 
     lua_pushstring(L, buf.ptr);
 
@@ -231,10 +236,8 @@ static int lmetric_family_dispatch(lua_State *L)
     cdtime_t ts = 0;
 
     int argc = lua_gettop(L);
-    if ((argc > 1) && !lua_isnil(L, 2)) {
-        if (lua_isnumber(L, 2))
-            ts = luac_checkcdtime(L, 2);
-    }
+    if ((argc > 1) && !lua_isnil(L, 2))
+        ts = luac_checkcdtime(L, 2);
 
     plugin_dispatch_metric_family(fam, ts);
 

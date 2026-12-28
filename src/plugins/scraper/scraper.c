@@ -326,7 +326,7 @@ static int scaper_read_url(scraper_instance_t *target)
 {
     if (scraper_curl_init(target) != 0) {
         scaper_curl_cleanup(target);
-        return 0;
+        return -1;
     }
 
     target->read_size = 0;
@@ -339,7 +339,7 @@ static int scaper_read_url(scraper_instance_t *target)
         metric_parser_reset(target->mp);
         target->parse_errors = 0;
         scaper_curl_cleanup(target);
-        return 0;
+        return -1;
     }
 
     if (status != CURLE_OK) {
@@ -348,16 +348,18 @@ static int scaper_read_url(scraper_instance_t *target)
         metric_parser_reset(target->mp);
         target->parse_errors = 0;
         scaper_curl_cleanup(target);
-        return 0;
+        return -1;
     }
 
-    label_set_t lstats = {0};
-    label_set_clone(&lstats, target->label);
-    label_set_add(&lstats, false, "instance", target->instance);
-    curl_stats_dispatch(target->curl, target->curl_stats_flags, target->filter,
-                        target->metric_prefix != NULL ? target->metric_prefix : "scraper_",
-                        &lstats);
-    label_set_reset(&lstats);
+    if (target->curl_stats_flags != 0) {
+        label_set_t lstats = {0};
+        label_set_clone(&lstats, target->label);
+        label_set_add(&lstats, false, "instance", target->instance);
+        curl_stats_dispatch(target->curl, target->curl_stats_flags, target->filter,
+                            target->metric_prefix != NULL ? target->metric_prefix : "scraper_",
+                            &lstats);
+        label_set_reset(&lstats);
+    }
 
     //  if (target->stats != NULL)
     //      curl_stats_dispatch(target->stats, target->curl, cjq_host(db),
@@ -372,7 +374,7 @@ static int scaper_read_url(scraper_instance_t *target)
         metric_parser_reset(target->mp);
         target->parse_errors = 0;
         scaper_curl_cleanup(target);
-        return 0;
+        return -1;
     }
 
     scraper_parse_report(target);
@@ -404,6 +406,7 @@ static int scaper_read_file(scraper_instance_t *target)
             PLUGIN_ERROR("read (%s): %s", target->file_path, STRERRNO);
             close(fd);
             metric_parser_reset(target->mp);
+            target->parse_errors = 0;
             return -1;
         }
         if (len == 0)
@@ -462,6 +465,7 @@ static int scaper_read_socket(scraper_instance_t *target)
             PLUGIN_ERROR("read (%s): %s", target->socket_path, STRERRNO);
             close(fd);
             metric_parser_reset(target->mp);
+            target->parse_errors = 0;
             return -1;
         }
         if (len == 0)

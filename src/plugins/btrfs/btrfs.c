@@ -185,26 +185,31 @@ static int btrfs_submit_read_stats(char *mount_path, uint8_t *fsids, size_t *fsi
 
         metric_family_append(&fams[FAM_BTRFS_WRITE_ERRORS],
                              VALUE_COUNTER(dev_stats.values[BTRFS_DEV_STAT_WRITE_ERRS]), NULL,
+                             &LABEL_PAIR_CONST("uuid", uuid),
                              &LABEL_PAIR_CONST("path", mount_path),
                              &LABEL_PAIR_CONST("devid", devid_str),
                              &LABEL_PAIR_CONST("device", device), NULL);
         metric_family_append(&fams[FAM_BTRFS_READ_ERRORS],
                              VALUE_COUNTER(dev_stats.values[BTRFS_DEV_STAT_READ_ERRS]), NULL,
+                             &LABEL_PAIR_CONST("uuid", uuid),
                              &LABEL_PAIR_CONST("path", mount_path),
                              &LABEL_PAIR_CONST("devid", devid_str),
                              &LABEL_PAIR_CONST("device", device), NULL);
         metric_family_append(&fams[FAM_BTRFS_FLUSH_ERRORS],
                              VALUE_COUNTER(dev_stats.values[BTRFS_DEV_STAT_FLUSH_ERRS]), NULL,
+                             &LABEL_PAIR_CONST("uuid", uuid),
                              &LABEL_PAIR_CONST("path", mount_path),
                              &LABEL_PAIR_CONST("devid", devid_str),
                              &LABEL_PAIR_CONST("device", device), NULL);
         metric_family_append(&fams[FAM_BTRFS_CORRUPTION_ERRORS],
                              VALUE_COUNTER(dev_stats.values[BTRFS_DEV_STAT_CORRUPTION_ERRS]), NULL,
+                             &LABEL_PAIR_CONST("uuid", uuid),
                              &LABEL_PAIR_CONST("path", mount_path),
                              &LABEL_PAIR_CONST("devid", devid_str),
                              &LABEL_PAIR_CONST("device", device), NULL);
         metric_family_append(&fams[FAM_BTRFS_GENERATION_ERRORS],
                              VALUE_COUNTER(dev_stats.values[BTRFS_DEV_STAT_GENERATION_ERRS]), NULL,
+                             &LABEL_PAIR_CONST("uuid", uuid),
                              &LABEL_PAIR_CONST("path", mount_path),
                              &LABEL_PAIR_CONST("devid", devid_str),
                              &LABEL_PAIR_CONST("device", device), NULL);
@@ -232,7 +237,10 @@ static int btrfs_read(void)
             return -1;
         }
 
-        btrfs_mountlist_read();
+        ret = btrfs_mountlist_read();
+        if (ret < 0) {
+            return -1;
+        }
     }
 
     int num = llist_size(llist_btrfs_paths);
@@ -263,7 +271,6 @@ static int btrfs_read(void)
 
 static int btrfs_shutdown(void)
 {
-
     if (llist_btrfs_paths != NULL) {
         llentry_t *e = llist_head(llist_btrfs_paths);
         while (e != NULL) {
@@ -271,9 +278,12 @@ static int btrfs_shutdown(void)
             e = e->next;
         }
         llist_destroy(llist_btrfs_paths);
+        llist_btrfs_paths = NULL;
     }
 
     free(path_proc_mounts);
+    path_proc_mounts = NULL;
+    btrfs_is_init = false;
 
     return 0;
 }

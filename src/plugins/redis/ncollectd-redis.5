@@ -33,11 +33,11 @@
 .Sh DESCRIPTION
 The \fBredis\fP plugin connects to one or more Redis servers, gathers
 information about each server's state and executes user-defined queries.
-For each server there is a I<Instance> block which configures the connection
+For each server there is an \fBinstance\fP block which configures the connection
 parameters and set of user-defined queries for this node.
 .Pp
 The \fBinstance\fP block identifies a new Redis node, that is a new Redis
-instance running in an specified host and port.
+instance running on a specified host and port.
 .Bl -tag -width Ds
 .It \fBhost\fP \fIhostname\fP
 The \fBhost\fP option is the hostname or IP-address where the Redis instance
@@ -45,16 +45,16 @@ is running on.
 .It \fBport\fP  \fIport\fP
 The \fBport\fP option is the TCP port on which the Redis instance accepts
 connections.
-Either a service name of a port number may be given.
+Either a service name or a port number may be given.
 Please note that numerical port numbers must be given as a string, too.
 .It \fBsocket\fP \fIpath\fP
 Connect to Redis using the UNIX domain socket at \fIpath\fP.
 If this setting is given, the \fBhost\fP and \fBport\fP settings are ignored.
 .It \fBtimeout\fP \fIseconds\fP
-The \fBtimeout\fP option set the socket timeout for node response.
+The \fBtimeout\fP option sets the socket timeout for node response.
 Since the Redis read function is blocking, you should keep this value
 as low as possible.
-It is expected what \fBtimeout\fP values should be lower than \fBinterval\fP
+It is expected that \fBtimeout\fP values should be lower than \fBinterval\fP
 defined globally.
 Defaults to 2 seconds.
 .It \fBpassword\fP \fIpassword\fP
@@ -78,7 +78,7 @@ Set the metric name. This option is mandatory.
 .It \fBtype\fP \fIgauge\fP|\fIcounter\fP
 The \fBtype\fP that's used for the metric.
 Must be \fIgauge\fP or \fIcounter\fP.
-If not set is \fPgauge\fP.
+If not set is \fIgauge\fP.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 .It \fBdatabase\fP \fIindex\fP

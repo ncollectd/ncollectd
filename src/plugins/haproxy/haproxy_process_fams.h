@@ -43,14 +43,14 @@ enum {
     FAM_HAPROXY_PROCESS_MAX_BACKEND_SSL_KEY_RATE,
     FAM_HAPROXY_PROCESS_SSL_CACHE_LOOKUPS,
     FAM_HAPROXY_PROCESS_SSL_CACHE_MISSES,
-    FAM_HAPROXY_PROCESS_HTTP_COMP_BYTES_IN,
-    FAM_HAPROXY_PROCESS_HTTP_COMP_BYTES_OUT,
+    FAM_HAPROXY_PROCESS_HTTP_COMP_BYTES_IN_RATE,
+    FAM_HAPROXY_PROCESS_HTTP_COMP_BYTES_OUT_RATE,
     FAM_HAPROXY_PROCESS_LIMIT_HTTP_COMP,
-    FAM_HAPROXY_PROCESS_CURRENT_ZLIB_MEMORY,
-    FAM_HAPROXY_PROCESS_MAX_ZLIB_MEMORY,
+    FAM_HAPROXY_PROCESS_CURRENT_ZLIB_MEMORY_BYTES,
+    FAM_HAPROXY_PROCESS_MAX_ZLIB_MEMORY_BYTES,
     FAM_HAPROXY_PROCESS_CURRENT_TASKS,
     FAM_HAPROXY_PROCESS_CURRENT_RUN_QUEUE,
-    FAM_HAPROXY_PROCESS_IDLE_TIME_PERCENT,
+    FAM_HAPROXY_PROCESS_IDLE_TIME_RATIO,
     FAM_HAPROXY_PROCESS_STOPPING,
     FAM_HAPROXY_PROCESS_JOBS,
     FAM_HAPROXY_PROCESS_UNSTOPPABLE_JOBS,
@@ -278,15 +278,15 @@ static metric_family_t fams_haproxy_process[FAM_HAPROXY_PROCESS_MAX] = {
         .help = "Total number of SSL session ID lookups that didn't find a session "
                 "in the SSL session cache on this worker since started.",
     },
-    [FAM_HAPROXY_PROCESS_HTTP_COMP_BYTES_IN] = {
-        .name = "haproxy_process_http_comp_bytes_in",
-        .type = METRIC_TYPE_COUNTER,
+    [FAM_HAPROXY_PROCESS_HTTP_COMP_BYTES_IN_RATE] = {
+        .name = "haproxy_process_http_comp_bytes_in_rate",
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of bytes submitted to the HTTP compressor in this "
                 "worker process over the last second.",
     },
-    [FAM_HAPROXY_PROCESS_HTTP_COMP_BYTES_OUT] = {
-        .name = "haproxy_process_http_comp_bytes_out",
-        .type = METRIC_TYPE_COUNTER,
+    [FAM_HAPROXY_PROCESS_HTTP_COMP_BYTES_OUT_RATE] = {
+        .name = "haproxy_process_http_comp_bytes_out_rate",
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of bytes emitted by the HTTP compressor in this worker "
                 "process over the last second.",
     },
@@ -295,14 +295,14 @@ static metric_family_t fams_haproxy_process[FAM_HAPROXY_PROCESS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Limit of CompressBpsOut beyond which HTTP compression is automatically disabled.",
     },
-    [FAM_HAPROXY_PROCESS_CURRENT_ZLIB_MEMORY] = {
-        .name = "haproxy_process_current_zlib_memory",
+    [FAM_HAPROXY_PROCESS_CURRENT_ZLIB_MEMORY_BYTES] = {
+        .name = "haproxy_process_current_zlib_memory_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Amount of memory currently used by HTTP compression on the current "
                 "worker process (in bytes).",
     },
-    [FAM_HAPROXY_PROCESS_MAX_ZLIB_MEMORY] = {
-        .name = "haproxy_process_max_zlib_memory",
+    [FAM_HAPROXY_PROCESS_MAX_ZLIB_MEMORY_BYTES] = {
+        .name = "haproxy_process_max_zlib_memory_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Limit on the amount of memory used by HTTP compression above which "
                 "it is automatically disabled (in bytes).",
@@ -317,10 +317,10 @@ static metric_family_t fams_haproxy_process[FAM_HAPROXY_PROCESS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Total number of active tasks+tasklets in the current worker process.",
     },
-    [FAM_HAPROXY_PROCESS_IDLE_TIME_PERCENT] = {
-        .name = "haproxy_process_idle_time_percent",
+    [FAM_HAPROXY_PROCESS_IDLE_TIME_RATIO] = {
+        .name = "haproxy_process_idle_time_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Percentage of last second spent waiting in the current worker thread.",
+        .help = "Ratio of last second spent waiting in the current worker thread.",
     },
     [FAM_HAPROXY_PROCESS_STOPPING] = {
         .name = "haproxy_process_stopping",
@@ -394,7 +394,7 @@ static metric_family_t fams_haproxy_process[FAM_HAPROXY_PROCESS_MAX] = {
                 "on this worker process since started.",
     },
     [FAM_HAPROXY_PROCESS_BUILD_INFO] = {
-        .name = "haproxy_process_build_info",
+        .name = "haproxy_process_build",
         .type = METRIC_TYPE_INFO,
         .help = "Build info.",
     },

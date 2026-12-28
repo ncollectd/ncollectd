@@ -15,7 +15,7 @@
         \fBmetric\fP \fImetric\fP
         \fBhelp\fP \fIhelp\fP
         \fBtype\fP \fIgauge\fP|\fIcounter\fP
-        \fBlabel\fP \fIkey\fP \fIindex\fP
+        \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBlabel-from\fP \fIkey\fP \fIpv-name\fP
         \fBvalue-from\fP \fIpv-name\fP [\fIindex\fP]
     }
@@ -36,7 +36,7 @@ The variables are constantly monitored and their values are latched once per
 plugin interval.
 .Bl -tag -width Ds
 .It \fBmetric-prefix\fP \fIprefix\fP
-Prepends \fIprefix\fP to the metrics name.
+Prepends \fIprefix\fP to the metric name.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to all metrics.
 .It \fBmetric\fP
@@ -48,16 +48,16 @@ Set the metric name.
 Set the \fBhelp\fP text for the metric.
 .It \fBtype\fP \fIgauge\fP|\fIcounter\fP
 The \fBtype\fP that's used for each metric returned.
-Must be \fIgauge\fP or \fIcounter\fP,
-.It \fBlabel\fP \fIkey\fP \fIindex\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBmetric\fP block.
+Must be \fIgauge\fP or \fIcounter\fP.
+.It \fBlabel\fP \fIkey\fP \fIvalue\fP
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
+Can appear multiple times in the \fBmetric\fP block.
 .It \fBlabel-from\fP \fIkey\fP \fIpv-name\fP
 String-typed PV can be monitored as a label.
 For instance, this can potentially be useful for tracking an experiment ID.
 .It \fBvalue-from\fP \fIpv-name\fP [\fIindex\fP]
-Especifies the PV to collect the value of the metric.
-If the index not set is 0.
+Specifies the PV to collect the value of the metric.
+If the index is not set, it defaults to 0.
 .El
 .El
 .Sh "SEE ALSO"

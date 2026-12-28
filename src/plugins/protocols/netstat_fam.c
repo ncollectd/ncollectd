@@ -324,10 +324,10 @@ static metric_family_t fams[FAM_NETSTAT_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Count number of times that the sysctl tcp_mem limits was hit.",
     },
-    [FAM_TCP_MEMORY_PRESSURES_MSECONDS] = {
-        .name = "system_tcp_memory_pressures_mseconds",
+    [FAM_TCP_MEMORY_PRESSURES_SECONDS] = {
+        .name = "system_tcp_memory_pressures_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Cumulative duration of memory pressure events, given in ms units.",
+        .help = "Cumulative duration of memory pressure events in seconds.",
     },
     [FAM_TCP_SACK_DISCARD] = {
         .name = "system_tcp_sack_discard",
@@ -799,8 +799,8 @@ Initial time period in second to disable Fastopen on active TCP sockets when a T
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_IP_IN_NO_ECTP_PKTS] = {
-        .name = "system_ip_in_no_ectp_pkts",
+    [FAM_IP_IN_NOECT_PKTS] = {
+        .name = "system_ip_in_noect_pkts",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
@@ -1235,10 +1235,12 @@ int netstat_init(void)
 int netstat_shutdown(void)
 {
     free(path_proc_netstat);
+    path_proc_netstat = NULL;
+    proc_netstat_found = false;
     return 0;
 }
 
-int netstat_read(uint64_t flags, plugin_filter_t *filter)
+int netstat_read(uint64_t flags, plugin_filter_t *filter, cdtime_t submit)
 {
     if (!proc_netstat_found)
         return 0;
@@ -1354,14 +1356,18 @@ int netstat_read(uint64_t flags, plugin_filter_t *filter)
                 uint64_t value = 0;
                 if (strtouint(value_fields[i], &value) != 0)
                     continue;
-                metric_family_append(&fams[m->fam], VALUE_COUNTER(value), NULL, NULL);
+                if (m->fam == FAM_TCP_MEMORY_PRESSURES_SECONDS)
+                    metric_family_append(&fams[m->fam],
+                                         VALUE_COUNTER_FLOAT64((double)value * 1e-3), NULL, NULL);
+                else
+                    metric_family_append(&fams[m->fam], VALUE_COUNTER(value), NULL, NULL);
             }
         }
     }
 
     fclose(fh);
 
-    plugin_dispatch_metric_family_array_filtered(fams, FAM_NETSTAT_MAX, filter, 0);
+    plugin_dispatch_metric_family_array_filtered(fams, FAM_NETSTAT_MAX, filter, submit);
 
     return status;
 }

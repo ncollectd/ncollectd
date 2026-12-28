@@ -56,11 +56,18 @@ int pg_buffercache(PGconn *conn, int version, metric_family_t *fams, label_set_t
             int field = pg_fields[n].field;
             if (!PQgetisnull(res, 0, field)) {
                 metric_family_t *fam = &fams[pg_fields[n].fam];
+                char *raw = PQgetvalue(res, 0, field);
                 value_t value = {0};
                 if (fam->type == METRIC_TYPE_GAUGE) {
-                    value = VALUE_GAUGE(atof(PQgetvalue(res, 0, field)));
+                    double d = 0;
+                    if (strtodouble(raw, &d) != 0)
+                        continue;
+                    value = VALUE_GAUGE(d);
                 } else if (fam->type == METRIC_TYPE_COUNTER) {
-                    value = VALUE_COUNTER( atol(PQgetvalue(res, 0, field)));
+                    uint64_t u = 0;
+                    if (strtouint(raw, &u) != 0)
+                        continue;
+                    value = VALUE_COUNTER(u);
                 } else {
                     continue;
                 }

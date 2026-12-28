@@ -36,10 +36,16 @@ typedef struct {
 } jlk_response_t;
 
 typedef struct {
+    char *key;
+    char *value;
+} jlk_property_t;
+
+typedef struct {
     char *name;
-    label_set_t labels;
+    jlk_property_t *props;
+    size_t props_num;
     bool pattern;
-} object_name_t;
+} jlk_object_name_t;
 
 typedef struct {
     char *attribute;
@@ -57,7 +63,7 @@ typedef struct {
 
 typedef struct {
     char *mbean;
-    object_name_t on;
+    jlk_object_name_t on;
     char *path;
     char *metric_prefix;
     label_set_t labels;
@@ -95,20 +101,141 @@ typedef struct {
 static size_t g_mbean_set_num;
 static jlk_mbean_set_t *g_mbean_set;
 
-static void jlk_object_name_reset(object_name_t *on)
+static void jlk_object_name_reset(jlk_object_name_t *on)
 {
+    if (on == NULL)
+        return;
+
     free(on->name);
     on->name = NULL;
-    label_set_reset(&on->labels);
+    for (size_t i = 0; i < on->props_num; i++) {
+        free(on->props[i].key);
+        free(on->props[i].value);
+    }
+    free(on->props);
+    on->props = NULL;
+    on->props_num = 0;
     on->pattern = false;
+}
+
+static int jlk_object_name_add_prop(jlk_object_name_t *on,
+                                    const char *key, size_t key_len,
+                                    const char *value, size_t value_len)
+{
+    size_t lower = 0;
+    size_t upper = on->props_num;
+    while (lower < upper) {
+        size_t idx = (lower + upper) / 2;
+        int cmp = sstrncmp(key, key_len, on->props[idx].key, strlen(on->props[idx].key));
+        if (cmp < 0) {
+            upper = idx;
+        } else if (cmp > 0) {
+            lower = idx + 1;
+        } else {
+            /* Duplicate property key in ObjectName is invalid in JMX. */
+            return -1;
+        }
+    }
+
+    char *pkey = sstrndup(key, key_len);
+    char *pval = sstrndup(value, value_len);
+    if ((pkey == NULL) || (pval == NULL)) {
+        free(pkey);
+        free(pval);
+        return -1;
+    }
+
+    jlk_property_t *tmp = realloc(on->props, sizeof(*on->props) * (on->props_num + 1));
+    if (tmp == NULL) {
+        free(pkey);
+        free(pval);
+        return -1;
+    }
+    on->props = tmp;
+
+    if (lower < on->props_num) {
+        memmove(on->props + lower + 1, on->props + lower,
+                sizeof(*on->props) * (on->props_num - lower));
+    }
+
+    on->props[lower].key = pkey;
+    on->props[lower].value = pval;
+    on->props_num++;
+
+    return 0;
+}
+
+static const char *jlk_object_name_get_prop(const jlk_object_name_t *on, const char *key)
+{
+    if ((on == NULL) || (key == NULL))
+        return NULL;
+
+    size_t lower = 0;
+    size_t upper = on->props_num;
+    while (lower < upper) {
+        size_t idx = (lower + upper) / 2;
+        int cmp = strcmp(key, on->props[idx].key);
+        if (cmp < 0)
+            upper = idx;
+        else if (cmp > 0)
+            lower = idx + 1;
+        else
+            return on->props[idx].value;
+    }
+
+    return NULL;
+}
+
+static void jlk_label_add_jmx_value(label_set_t *labels, const char *label_name,
+                                    const char *raw_value)
+{
+    if ((labels == NULL) || (label_name == NULL) || (raw_value == NULL))
+        return;
+
+    size_t len = strlen(raw_value);
+    if ((len >= 2) && (raw_value[0] == '"') && (raw_value[len - 1] == '"')) {
+        char *unquoted = malloc(len - 1);
+        if (unquoted == NULL)
+            return;
+
+        char *dst = unquoted;
+        const char *end = raw_value + len - 1;
+        for (const char *p = raw_value + 1; p < end; p++) {
+            if ((*p == '\\') && ((p + 1) < end)) {
+                p++;
+                switch (*p) {
+                case 'n':
+                    *dst++ = '\n';
+                    break;
+                case 'r':
+                    *dst++ = '\r';
+                    break;
+                case 't':
+                    *dst++ = '\t';
+                    break;
+                default:
+                    *dst++ = *p;
+                    break;
+                }
+            } else {
+                *dst++ = *p;
+            }
+        }
+        *dst = '\0';
+
+        label_set_add(labels, true, label_name, unquoted);
+        free(unquoted);
+    } else {
+        label_set_add(labels, true, label_name, raw_value);
+    }
 }
 
 /* Return a pointer to the end of a property value: the next ',' or the end
    of the string. Quoted values can contain ',' and escaped quotes. */
-static char *jlk_object_name_value_end(char *value)
+static const char *jlk_object_name_value_end(const char *value)
 {
     if (*value == '"') {
-        char *ptr = value + 1;
+        const char *ptr = value + 1;
         while (*ptr != '\0') {
             if ((*ptr == '\\') && (ptr[1] != '\0')) {
                 ptr += 2;
@@ -126,62 +253,73 @@ static char *jlk_object_name_value_end(char *value)
         return ptr;
     }
 
-    char *end = strchr(value, ',');
+    const char *end = strchr(value, ',');
     if (end == NULL)
         end = value + strlen(value);
 
     return end;
 }
 
-static int jlk_object_name_parse(object_name_t *on, char *str)
+static int jlk_object_name_parse(jlk_object_name_t *on, const char *str)
 {
-    char *labels = strchr(str, ':');
+    if ((on == NULL) || (str == NULL))
+        return -1;
+
+    const char *labels = strchr(str, ':');
     if (labels == NULL)
         return -1;
 
     /* The domain name does not include the ':'. */
-    size_t name_len = labels - str;
-    on->name = strndup(str, name_len);
+    size_t name_len = (size_t)(labels - str);
+    on->name = sstrndup(str, name_len);
     if (on->name == NULL)
         return -1;
 
     labels++;
+    if (*labels == '\0')
+        return -1;
 
     while (true) {
-        if (*labels == '\0')
-            return 0;
-
         /* Property list pattern: "domain:key=value,*" */
         if ((labels[0] == '*') && ((labels[1] == ',') || (labels[1] == '\0'))) {
             on->pattern = true;
             if (labels[1] == '\0')
                 break;
             labels += 2;
+            if (*labels == '\0')
+                return -1;
             continue;
         }
 
-        char *key = labels;
-        char *value = strchr(key, '=');
-        if (value == NULL)
+        const char *key = labels;
+        const char *eq = strchr(key, '=');
+        if (eq == NULL)
             return -1;
 
-        size_t key_len = value - key;
-        value++;
-        if (*value == '\0')
+        size_t key_len = (size_t)(eq - key);
+        if (key_len == 0)
             return -1;
 
-        char *end = jlk_object_name_value_end(value);
+        for (size_t i = 0; i < key_len; i++) {
+            if ((key[i] == ',') || (key[i] == ':') || (key[i] == '*') ||
+                (key[i] == '?') || (key[i] == '\n'))
+                return -1;
+        }
+
+        const char *value = eq + 1;
+        const char *end = jlk_object_name_value_end(value);
         if (end == NULL)
             return -1;
-        size_t value_len = end - value;
+        size_t value_len = (size_t)(end - value);
+
+        if (jlk_object_name_add_prop(on, key, key_len, value, value_len) != 0)
+            return -1;
+
         if (*end == '\0')
-            end = NULL;
-
-        _label_set_add(&on->labels, true, true, key, key_len, value, value_len);
-
-        if (end == NULL)
             break;
         labels = end + 1;
+        if (*labels == '\0')
+            return -1;
     }
 
     return 0;
@@ -199,21 +337,22 @@ static bool jlk_object_name_value_match(const char *va, const char *vb)
 }
 
 /* All the properties of "pattern" must be present in "other". */
-static bool jlk_object_name_pattern_match(object_name_t *pattern, object_name_t *other)
+static bool jlk_object_name_pattern_match(const jlk_object_name_t *pattern,
+                                          const jlk_object_name_t *other)
 {
-    for (size_t i = 0; i < pattern->labels.num; i++) {
-        label_pair_t *pair = &pattern->labels.ptr[i];
-        label_pair_t *other_pair = label_set_read(other->labels, pair->name);
-        if (other_pair == NULL)
+    for (size_t i = 0; i < pattern->props_num; i++) {
+        const jlk_property_t *prop = &pattern->props[i];
+        const char *other_val = jlk_object_name_get_prop(other, prop->key);
+        if (other_val == NULL)
             return false;
-        if (!jlk_object_name_value_match(pair->value, other_pair->value))
+        if (!jlk_object_name_value_match(prop->value, other_val))
             return false;
     }
 
     return true;
 }
 
-static bool jlk_object_name_cmp(object_name_t *oa, object_name_t *ob)
+static bool jlk_object_name_cmp(const jlk_object_name_t *oa, const jlk_object_name_t *ob)
 {
     if (strcmp(oa->name, ob->name) != 0)
         return false;
@@ -224,42 +363,36 @@ static bool jlk_object_name_cmp(object_name_t *oa, object_name_t *ob)
     if (ob->pattern)
         return jlk_object_name_pattern_match(ob, oa);
 
-    if (oa->labels.num != ob->labels.num)
+    if (oa->props_num != ob->props_num)
         return false;
 
-    for (size_t i = 0; i < oa->labels.num; i++) {
-        label_pair_t *paira = &oa->labels.ptr[i];
-        label_pair_t *pairb = &ob->labels.ptr[i];
-        if (strcmp(paira->name, pairb->name) != 0)
+    for (size_t i = 0; i < oa->props_num; i++) {
+        const jlk_property_t *propa = &oa->props[i];
+        const jlk_property_t *propb = &ob->props[i];
+        if (strcmp(propa->key, propb->key) != 0)
             return false;
 
-        if ((paira->value[0] == '*') && (paira->value[1] == '\0'))
-            continue;
-
-        if ((pairb->value[0] == '*') && (pairb->value[1] == '\0'))
-            continue;
-
-        if (strcmp(paira->value, pairb->value) != 0)
+        if (!jlk_object_name_value_match(propa->value, propb->value))
             return false;
     }
 
     return true;
 }
 
-static int jlk_object_name_to_str(object_name_t *on, strbuf_t *buf)
+static int jlk_object_name_to_str(const jlk_object_name_t *on, strbuf_t *buf)
 {
     int status = strbuf_putstr(buf, on->name);
     status |= strbuf_putchar(buf, ':');
-    for (size_t i=0; i < on->labels.num; i++) {
+    for (size_t i = 0; i < on->props_num; i++) {
         if (i != 0)
             status |= strbuf_putchar(buf, ',');
-        label_pair_t *pair = &on->labels.ptr[i];
-        status |= strbuf_putstr(buf, pair->name);
+        const jlk_property_t *prop = &on->props[i];
+        status |= strbuf_putstr(buf, prop->key);
         status |= strbuf_putchar(buf, '=');
-        status |= strbuf_putstr(buf, pair->value);
+        status |= strbuf_putstr(buf, prop->value);
     }
     if (on->pattern) {
-        if (on->labels.num > 0)
+        if (on->props_num > 0)
             status |= strbuf_putchar(buf, ',');
         status |= strbuf_putchar(buf, '*');
     }
@@ -271,7 +404,7 @@ static char *jlk_mbean_key(jlk_mbean_t *mbean)
     char buff[MBEAN_MAX_KEY_SIZE];
     strbuf_t buf = STRBUF_CREATE_STATIC(buff);
 
-    object_name_t on = {0};
+    jlk_object_name_t on = {0};
 
     int status = jlk_object_name_parse(&on, mbean->mbean);
     if (status != 0) {
@@ -311,7 +444,7 @@ static jlk_mbean_attribute_t *jlk_mbean_find_attribute(jlk_mbean_t *mbean, char 
 }
 
 static void jlk_submit(jlk_t *jlk, jlk_mbean_t *mbean, jlk_mbean_attribute_t *attribute,
-                                   object_name_t *on, xson_value_t *nvalue, double timestamp)
+                       const jlk_object_name_t *on, xson_value_t *nvalue, double timestamp)
 {
     if (mbean == NULL)
         return;
@@ -351,31 +484,38 @@ static void jlk_submit(jlk_t *jlk, jlk_mbean_t *mbean, jlk_mbean_attribute_t *at
     if (mbean->labels.num > 0)
         label_set_add_set(&mlabels, true, mbean->labels);
 
-    for (size_t k =0; k < mbean->labels_from.num; k++) {
-        label_pair_t *pair =  &mbean->labels_from.ptr[k];
-        label_pair_t *pair_value = label_set_read(on->labels, pair->value);
-        if (pair_value == NULL)
+    for (size_t k = 0; k < mbean->labels_from.num; k++) {
+        label_pair_t *pair = &mbean->labels_from.ptr[k];
+        const char *prop_value = jlk_object_name_get_prop(on, pair->value);
+        if (prop_value == NULL)
             continue;
-        label_set_add(&mlabels, true, pair->name, pair_value->value);
+        jlk_label_add_jmx_value(&mlabels, pair->name, prop_value);
     }
 
     if (attribute->labels.num > 0)
         label_set_add_set(&mlabels, true, attribute->labels);
 
-    for (size_t k =0; k < attribute->labels_from.num; k++) {
-        label_pair_t *pair =  &attribute->labels_from.ptr[k];
-        label_pair_t *pair_value = label_set_read(on->labels, pair->value);
-        if (pair_value == NULL)
+    for (size_t k = 0; k < attribute->labels_from.num; k++) {
+        label_pair_t *pair = &attribute->labels_from.ptr[k];
+        const char *prop_value = jlk_object_name_get_prop(on, pair->value);
+        if (prop_value == NULL)
             continue;
-        label_set_add(&mlabels, true, pair->name, pair_value->value);
+        jlk_label_add_jmx_value(&mlabels, pair->name, prop_value);
     }
 
     strbuf_t buf = STRBUF_CREATE;
+    int status = 0;
     if (jlk->metric_prefix != NULL)
-        strbuf_putstr(&buf, jlk->metric_prefix);
+        status |= strbuf_putstr(&buf, jlk->metric_prefix);
     if (mbean->metric_prefix != NULL)
-        strbuf_putstr(&buf, mbean->metric_prefix);
-    strbuf_putstr(&buf, attribute->metric_name);
+        status |= strbuf_putstr(&buf, mbean->metric_prefix);
+    status |= strbuf_putstr(&buf, attribute->metric_name);
+    if ((status != 0) || (buf.ptr == NULL)) {
+        PLUGIN_ERROR("Failed to build metric name.");
+        strbuf_destroy(&buf);
+        label_set_reset(&mlabels);
+        return;
+    }
 
     metric_family_t fam = {0};
     fam.name = buf.ptr;
@@ -384,7 +524,7 @@ static void jlk_submit(jlk_t *jlk, jlk_mbean_t *mbean, jlk_mbean_attribute_t *at
 
     metric_family_append(&fam, value, &mlabels, NULL);
 
-    plugin_dispatch_metric_family_filtered(&fam, jlk->filter, TIME_T_TO_CDTIME_T(timestamp));
+    plugin_dispatch_metric_family_filtered(&fam, jlk->filter, DOUBLE_TO_CDTIME_T(timestamp));
 
     strbuf_destroy(&buf);
     label_set_reset(&mlabels);
@@ -408,12 +548,12 @@ static int jlk_parse_response_value(jlk_t *jlk, jlk_mbean_t *mbean, xson_value_t
             xson_value_t *key_value =  xson_keyval_value(kv);
 
             if (xson_value_is_object(key_value)) {
-                object_name_t on = {0};
+                jlk_object_name_t on = {0};
                 int status = jlk_object_name_parse(&on, key);
                 if (status != 0) {
                     /* Not an object name (e.g. a composite attribute requested
                        without a path): skip only this key. */
-                    PLUGIN_DEBUG("Failed to parse objet name: '%s'.", key);
+                    PLUGIN_DEBUG("Failed to parse object name: '%s'.", key);
                     jlk_object_name_reset(&on);
                     continue;
                 }
@@ -485,7 +625,16 @@ static int jlk_parse_response_request_to_key(xson_value_t *tree, strbuf_t *buf)
     if (mbean == NULL)
         return -1;
 
-    int status = strbuf_putstr(buf, mbean);
+    jlk_object_name_t on = {0};
+    int status = jlk_object_name_parse(&on, mbean);
+    if (status != 0) {
+        jlk_object_name_reset(&on);
+        return -1;
+    }
+
+    status = jlk_object_name_to_str(&on, buf);
+    jlk_object_name_reset(&on);
+
     status |= strbuf_putchar(buf, CHAR_GS);
     if (path != NULL)
         status |= strbuf_putstr(buf, path);
@@ -515,7 +664,7 @@ static int jlk_parse_response_request_to_key(xson_value_t *tree, strbuf_t *buf)
     return status;
 }
 
-static int jlk_parse_response(jlk_t *jlk, c_avl_tree_t *mbeans, xson_value_t *tree)
+static int jlk_parse_response(jlk_t *jlk, c_avl_tree_t *mbeans, xson_value_t *tree, bool *had_error)
 {
     if (tree == NULL)
         return -1;
@@ -541,9 +690,13 @@ static int jlk_parse_response(jlk_t *jlk, c_avl_tree_t *mbeans, xson_value_t *tr
         } else if (strcmp(key, "value") == 0) {
             value = xson_keyval_value(kv);
         } else if (strcmp(key, "status") == 0) {
-            rstatus = xson_value_get_number(xson_keyval_value(kv));
+            xson_value_t *status_value = xson_keyval_value(kv);
+            if (xson_value_is_number(status_value))
+                rstatus = xson_value_get_number(status_value);
         } else if (strcmp(key, "timestamp") == 0) {
-            timestamp = xson_value_get_number(xson_keyval_value(kv));
+            xson_value_t *ts_value = xson_keyval_value(kv);
+            if (xson_value_is_number(ts_value))
+                timestamp = xson_value_get_number(ts_value);
         } else if (strcmp(key, "error") == 0) {
             xson_value_t *error_value = xson_keyval_value(kv);
             if (xson_value_is_string(error_value))
@@ -552,6 +705,8 @@ static int jlk_parse_response(jlk_t *jlk, c_avl_tree_t *mbeans, xson_value_t *tr
     }
 
     if (rstatus != 200) {
+        if (had_error != NULL)
+            *had_error = true;
         char *mbean = NULL;
         if ((request != NULL) && xson_value_is_object(request)) {
             xson_value_t *mbean_value = xson_value_object_find(request, "mbean");
@@ -810,6 +965,8 @@ static int jlk_read(user_data_t *ud)
         return -1;
     }
 
+    bool had_error = false;
+
     for (size_t i = 0; i < jlk->mbeans_size; i++) {
         jlk_mbean_set_t *mbeans_set = &g_mbean_set[jlk->mbeans[i]];
 
@@ -840,13 +997,19 @@ static int jlk_read(user_data_t *ud)
 
         if (xson_value_is_array(tree)) {
             for (size_t j = 0; j < xson_value_array_size(tree); j++) {
-                jlk_parse_response(jlk, mbeans_set->mbeans, xson_value_array_at(tree, j));
+                jlk_parse_response(jlk, mbeans_set->mbeans, xson_value_array_at(tree, j),
+                                   &had_error);
             }
         } else {
-            jlk_parse_response(jlk, mbeans_set->mbeans, tree);
+            jlk_parse_response(jlk, mbeans_set->mbeans, tree, &had_error);
         }
 
         xson_value_free(tree);
+    }
+
+    if (!had_error) {
+        PLUGIN_RELEASE_INFO(&jlk->complaint,
+                            "instance '%s': all mbean requests succeeded.", jlk->instance);
     }
 
     return 0;

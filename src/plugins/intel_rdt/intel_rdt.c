@@ -12,6 +12,7 @@
 #include "plugins/intel_rdt/config_cores.h"
 #include "plugins/intel_rdt/proc_pids.h"
 
+#include <ctype.h>
 #include <pqos.h>
 
 /* libpqos v2.0 or newer is required for process monitoring*/
@@ -33,9 +34,9 @@
 #endif
 
 enum {
-    FAM_INTEL_RDT_LOCAL_MEMORY_BANDWIDTH,
-    FAM_INTEL_RDT_REMOTE_MEMORY_BANDWIDTH,
-    FAM_INTEL_RDT_TOTAL_MEMORY_BANDWIDTH,
+    FAM_INTEL_RDT_LOCAL_MEMORY_BYTES,
+    FAM_INTEL_RDT_REMOTE_MEMORY_BYTES,
+    FAM_INTEL_RDT_TOTAL_MEMORY_BYTES,
     FAM_INTEL_RDT_L3_CACHE_OCCUPANCY_BYTES,
     FAM_INTEL_RDT_INSTRUCTIONS_PER_CYCLE,
     FAM_INTEL_RDT_LLC_REFERENCES,
@@ -43,23 +44,23 @@ enum {
 };
 
 static metric_family_t fams[FAM_INTEL_RDT_MAX] = {
-    [FAM_INTEL_RDT_LOCAL_MEMORY_BANDWIDTH] = {
-        .name = "system_intel_rdt_local_memory_bandwidth",
+    [FAM_INTEL_RDT_LOCAL_MEMORY_BYTES] = {
+        .name = "system_intel_rdt_local_memory_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Memory bandwidth utilization by the relevant CPU core "
-                "on the local NUMA memory channel",
+        .help = "Memory bytes transferred by the monitored context "
+                "on the local NUMA memory channel.",
     },
-    [FAM_INTEL_RDT_REMOTE_MEMORY_BANDWIDTH] = {
-        .name = "system_intel_rdt_remote_memory_bandwidth",
+    [FAM_INTEL_RDT_REMOTE_MEMORY_BYTES] = {
+        .name = "system_intel_rdt_remote_memory_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Memory bandwidth utilization by the relevant CPU core "
-                "on the remote NUMA memory channel",
+        .help = "Memory bytes transferred by the monitored context "
+                "on the remote NUMA memory channel.",
     },
-    [FAM_INTEL_RDT_TOTAL_MEMORY_BANDWIDTH] = {
-        .name = "system_intel_rdt_total_memory_bandwidth",
+    [FAM_INTEL_RDT_TOTAL_MEMORY_BYTES] = {
+        .name = "system_intel_rdt_total_memory_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total memory bandwidth utilized by a CPU core "
-                "on local and remote NUMA memory channels",
+        .help = "Total memory bytes transferred by the monitored context "
+                "on local and remote NUMA memory channels.",
     },
     [FAM_INTEL_RDT_L3_CACHE_OCCUPANCY_BYTES] = {
         .name = "system_intel_rdt_l3_cache_occupancy_bytes",
@@ -185,7 +186,7 @@ static void rdt_submit(const struct pqos_mon_data *group, rdt_mbm_counters_t *mb
             uint64_t value = rdt_mbm_value(mon, values->mbm_local, values->mbm_local_delta,
                                            (mbm != NULL) ? &mbm->local : NULL);
 
-            metric_family_append(&fams[FAM_INTEL_RDT_LOCAL_MEMORY_BANDWIDTH],
+            metric_family_append(&fams[FAM_INTEL_RDT_LOCAL_MEMORY_BYTES],
                                  VALUE_COUNTER(value), NULL,
                                  &LABEL_PAIR_CONST("context", desc), NULL);
         }
@@ -199,7 +200,7 @@ static void rdt_submit(const struct pqos_mon_data *group, rdt_mbm_counters_t *mb
             uint64_t value = rdt_mbm_value(mon, values->mbm_total, values->mbm_total_delta,
                                            (mbm != NULL) ? &mbm->total : NULL);
 
-            metric_family_append(&fams[FAM_INTEL_RDT_TOTAL_MEMORY_BANDWIDTH],
+            metric_family_append(&fams[FAM_INTEL_RDT_TOTAL_MEMORY_BYTES],
                                  VALUE_COUNTER(value), NULL,
                                  &LABEL_PAIR_CONST("context", desc), NULL);
         }
@@ -213,20 +214,22 @@ static void rdt_submit(const struct pqos_mon_data *group, rdt_mbm_counters_t *mb
             uint64_t value = values->mbm_remote;
 
 #if PQOS_VERSION < 40000
-            if (events & (PQOS_MON_EVENT_TMEM_BW | PQOS_MON_EVENT_LMEM_BW))
-                value = values->mbm_total - values->mbm_local;
+            if ((events & (PQOS_MON_EVENT_TMEM_BW | PQOS_MON_EVENT_LMEM_BW)) ==
+                (PQOS_MON_EVENT_TMEM_BW | PQOS_MON_EVENT_LMEM_BW)) {
+                value = (values->mbm_total >= values->mbm_local)
+                            ? (values->mbm_total - values->mbm_local)
+                            : 0;
+            }
 #endif
 
             value = rdt_mbm_value(mon, value, values->mbm_remote_delta,
                                   (mbm != NULL) ? &mbm->remote : NULL);
 
-            metric_family_append(&fams[FAM_INTEL_RDT_REMOTE_MEMORY_BANDWIDTH],
+            metric_family_append(&fams[FAM_INTEL_RDT_REMOTE_MEMORY_BYTES],
                                  VALUE_COUNTER(value), NULL,
                                  &LABEL_PAIR_CONST("context", desc), NULL);
         }
     }
-
-    plugin_dispatch_metric_family_array(fams, FAM_INTEL_RDT_MAX, 0);
 }
 
 #ifdef NCOLLECTD_DEBUG
@@ -339,9 +342,15 @@ static void rdt_dump_pids_data(void)
     PLUGIN_DEBUG(" NAME           PIDs");
     char pids[DATA_MAX_NAME_LEN];
     for (size_t i = 0; i < g_rdt->num_ngroups; ++i) {
+        if (g_rdt->ngroups[i].proc_pids == NULL)
+            continue;
         memset(pids, 0, sizeof(pids));
         for (size_t j = 0; j < g_rdt->ngroups[i].num_names; ++j) {
+            if (g_rdt->ngroups[i].proc_pids[j] == NULL)
+                continue;
             pids_list_t *list = g_rdt->ngroups[i].proc_pids[j]->curr;
+            if (list == NULL)
+                continue;
             for (size_t k = 0; k < list->size; k++)
                 ssnprintf(pids + strlen(pids), sizeof(pids) - strlen(pids) - 1, " %d",
                                     list->pids[k]);
@@ -416,7 +425,7 @@ static int strlisttoarray(char *str_list, char ***names, size_t *names_num)
 
         str_list = NULL;
 
-        while (isspace(*token))
+        while (isspace((unsigned char)*token))
             token++;
 
         if (*token == '\0')
@@ -861,7 +870,7 @@ pqos_error_recovery:
 #endif
     }
     for (size_t i = 0; i < ngroup->num_names; ++i) {
-        if (ngroup->proc_pids[i]->curr)
+        if ((ngroup->proc_pids[i] != NULL) && (ngroup->proc_pids[i]->curr != NULL))
             ngroup->proc_pids[i]->curr->size = 0;
     }
 
@@ -928,6 +937,10 @@ static int read_pids_data(void)
 #endif
 
 groups_refresh:
+    if (g_rdt->proc_pids == NULL) {
+        PLUGIN_ERROR("Uninitialized proc pids");
+        return -1;
+    }
     ret = proc_pids_update(g_rdt->proc_path, g_rdt->proc_pids, g_rdt->num_proc_pids);
     if (ret != 0) {
         PLUGIN_ERROR("Initial update of proc pids failed");
@@ -973,6 +986,8 @@ static void rdt_init_pids_monitoring(void)
                                (g_rdt->num_proc_pids + ng->num_names) * sizeof(*g_rdt->proc_pids));
         if (proc_pids == NULL) {
             PLUGIN_ERROR("Alloc error\n");
+            proc_pids_free(ng->proc_pids, ng->num_names);
+            ng->proc_pids = NULL;
             continue;
         }
 
@@ -983,7 +998,7 @@ static void rdt_init_pids_monitoring(void)
         g_rdt->num_proc_pids += ng->num_names;
     }
 
-    if (g_rdt->num_ngroups > 0) {
+    if ((g_rdt->num_ngroups > 0) && (g_rdt->proc_pids != NULL)) {
         int update_result = proc_pids_update(g_rdt->proc_path, g_rdt->proc_pids,
                                              g_rdt->num_proc_pids);
         if (update_result != 0)
@@ -1067,22 +1082,26 @@ static int rdt_is_core_id_valid(unsigned int core_id)
 
 static int rdt_config_cgroups(config_item_t *item)
 {
-    if (config_cores_parse(item, &g_rdt->cores) < 0) {
-        rdt_free_cgroups();
-        PLUGIN_ERROR("Error parsing core groups configuration.");
-        return -EINVAL;
-    }
-    size_t n = g_rdt->cores.num_cgroups;
+    size_t n = 0;
 
-    /* validate configured core id values */
-    for (size_t group_idx = 0; group_idx < n; group_idx++) {
-        core_group_t *cgroup = g_rdt->cores.cgroups + group_idx;
-        for (size_t core_idx = 0; core_idx < cgroup->num_cores; core_idx++) {
-            if (!rdt_is_core_id_valid(cgroup->cores[core_idx])) {
-                PLUGIN_ERROR("Core group '%s' contains invalid core id '%u'",
-                            cgroup->desc, cgroup->cores[core_idx]);
-                rdt_free_cgroups();
-                return -EINVAL;
+    if (item != NULL) {
+        if (config_cores_parse(item, &g_rdt->cores) < 0) {
+            rdt_free_cgroups();
+            PLUGIN_ERROR("Error parsing core groups configuration.");
+            return -EINVAL;
+        }
+        n = g_rdt->cores.num_cgroups;
+
+        /* validate configured core id values */
+        for (size_t group_idx = 0; group_idx < n; group_idx++) {
+            core_group_t *cgroup = g_rdt->cores.cgroups + group_idx;
+            for (size_t core_idx = 0; core_idx < cgroup->num_cores; core_idx++) {
+                if (!rdt_is_core_id_valid(cgroup->cores[core_idx])) {
+                    PLUGIN_ERROR("Core group '%s' contains invalid core id '%u'",
+                                cgroup->desc, cgroup->cores[core_idx]);
+                    rdt_free_cgroups();
+                    return -EINVAL;
+                }
             }
         }
     }
@@ -1090,10 +1109,10 @@ static int rdt_config_cgroups(config_item_t *item)
     if (n == 0) {
         /* create default core groups if "Cores" config option is empty */
         int ret = rdt_default_cgroups();
-        if (ret < 0) {
+        if (ret <= 0) {
             rdt_free_cgroups();
             PLUGIN_ERROR("Error creating default core groups configuration.");
-            return ret;
+            return (ret < 0) ? ret : -EINVAL;
         }
         n = (size_t)ret;
         PLUGIN_INFO("No core groups configured. Default core groups created.");
@@ -1223,6 +1242,22 @@ rdt_preinit_error1:
     return -1;
 }
 
+static void rdt_cleanup_unstarted(void)
+{
+    if (g_rdt == NULL)
+        return;
+
+    rdt_free_cgroups();
+#ifdef LIBPQOS2
+    rdt_free_ngroups(g_rdt);
+    free(g_rdt->proc_path);
+#endif
+    if (pqos_fini() != PQOS_RETVAL_OK)
+        PLUGIN_ERROR("Error shutting down PQoS library.");
+    free(g_rdt);
+    g_rdt = NULL;
+}
+
 static int rdt_config(config_item_t *ci)
 {
     if (rdt_preinit() != 0) {
@@ -1244,11 +1279,6 @@ static int rdt_config(config_item_t *ci)
             } else if (rdt_config_cgroups(child) != 0) {
                 g_state = CONFIGURATION_ERROR;
             }
-
-            if (g_state == CONFIGURATION_ERROR) {
-                /* if we return -1 at this point ncollectd reports a failure in configuration and aborts */
-                return 0;
-            }
         } else if (strcasecmp("processes", child->key) == 0) {
 #ifdef LIBPQOS2
             if (g_interface != PQOS_INTER_OS_RESCTRL_MON) {
@@ -1261,15 +1291,11 @@ static int rdt_config(config_item_t *ci)
             } else if (rdt_config_ngroups(g_rdt, child) != 0) {
                 g_state = CONFIGURATION_ERROR;
             }
-
-            if (g_state == CONFIGURATION_ERROR) {
-                /* if we return -1 at this point ncollectd reports a failure in configuration and aborts */
-                return 0;
-            }
 #else
             PLUGIN_ERROR("Configuration parameter \"%s\" not supported, please "
                          "recompile ncollectd with libpqos version 2.0 or newer.",
                          child->key);
+            g_state = CONFIGURATION_ERROR;
 #endif
         } else if (strcasecmp("mon-ipc-enabled", child->key) == 0) {
             int status = cf_util_get_boolean(child, &g_rdt->mon_ipc_enabled);
@@ -1284,9 +1310,16 @@ static int rdt_config(config_item_t *ci)
             PLUGIN_ERROR("Configuration parameter \"%s\" not supported, please "
                          "recompile ncollectd with libpqos version 4.4 or newer.",
                          child->key);
+            g_state = CONFIGURATION_ERROR;
 #endif
         } else {
             PLUGIN_ERROR("Unknown configuration parameter \"%s\".", child->key);
+            g_state = CONFIGURATION_ERROR;
+        }
+
+        if (g_state == CONFIGURATION_ERROR) {
+            rdt_cleanup_unstarted();
+            return -1;
         }
     }
 
@@ -1362,6 +1395,8 @@ static int rdt_read(void)
     int pids_read_result = read_pids_data();
 #endif
 
+    plugin_dispatch_metric_family_array(fams, FAM_INTEL_RDT_MAX, 0);
+
     if (cores_read_result != 0)
         return cores_read_result;
 
@@ -1402,16 +1437,7 @@ static void rdt_init_cores_monitoring(void)
 static int rdt_init(void)
 {
     if (g_state == CONFIGURATION_ERROR) {
-        if (g_rdt != NULL) {
-            rdt_free_cgroups();
-#ifdef LIBPQOS2
-            rdt_free_ngroups(g_rdt);
-#endif
-            if (pqos_fini() != PQOS_RETVAL_OK)
-                PLUGIN_ERROR("Error shutting down PQoS library.");
-            free(g_rdt);
-            g_rdt = NULL;
-        }
+        rdt_cleanup_unstarted();
         return -1;
     }
 
@@ -1419,10 +1445,23 @@ static int rdt_init(void)
     if (rdt_preinint_result != 0)
         return rdt_preinint_result;
 
+    if ((g_rdt->cores.num_cgroups == 0)
+#ifdef LIBPQOS2
+        && (g_rdt->num_ngroups == 0)
+#endif
+    ) {
+        if (rdt_config_cgroups(NULL) != 0) {
+            rdt_cleanup_unstarted();
+            return -1;
+        }
+        rdt_config_events(g_rdt);
+    }
+
 #ifdef LIBPQOS2
     g_rdt->proc_path = plugin_procpath(NULL);
     if (g_rdt->proc_path == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        rdt_cleanup_unstarted();
         return -1;
     }
 #endif
@@ -1441,17 +1480,19 @@ static int rdt_shutdown(void)
         return 0;
 
     /* Stop monitoring cores */
-    for (size_t i = 0; i < g_rdt->cores.num_cgroups; i++) {
-        if (g_rdt->pcgroups[i] == NULL)
-            continue;
-        /* In pqos 4.6.0 and later this frees memory */
-        pqos_mon_stop(g_rdt->pcgroups[i]);
+    if (g_rdt->pcgroups != NULL) {
+        for (size_t i = 0; i < g_rdt->cores.num_cgroups; i++) {
+            if (g_rdt->pcgroups[i] == NULL)
+                continue;
+            /* In pqos 4.6.0 and later this frees memory */
+            pqos_mon_stop(g_rdt->pcgroups[i]);
+        }
     }
 
     /* Stop pids monitoring */
 #ifdef LIBPQOS2
     for (size_t i = 0; i < g_rdt->num_ngroups; i++) {
-        if (g_rdt->pngroups[i] == NULL)
+        if ((g_rdt->pngroups[i] == NULL) || (g_rdt->ngroups[i].monitored_pids_count == 0))
             continue;
         /* In pqos 4.6.0 and later this frees memory */
         pqos_mon_stop(g_rdt->pngroups[i]);
@@ -1470,6 +1511,7 @@ static int rdt_shutdown(void)
     free(g_rdt->proc_path);
 #endif
     free(g_rdt);
+    g_rdt = NULL;
 
     return 0;
 }

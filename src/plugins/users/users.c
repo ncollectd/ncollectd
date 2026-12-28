@@ -12,9 +12,9 @@
 
 #include "plugin.h"
 
-#ifdef HAVE_UTMPX_H
+#if defined(HAVE_GETUTXENT) && defined(HAVE_UTMPX_H)
 #include <utmpx.h>
-#elif defined(HAVE_UTMP_H)
+#elif defined(HAVE_GETUTENT) && defined(HAVE_UTMP_H)
 #include <utmp.h>
 #endif
 
@@ -27,7 +27,7 @@ static metric_family_t fam = {
 static int users_read(void)
 {
     unsigned int users = 0;
-#ifdef HAVE_GETUTXENT
+#if defined(HAVE_GETUTXENT) && defined(HAVE_UTMPX_H)
     struct utmpx *entry = NULL;
 
     /* according to the *utent(3) man page none of the functions sets errno
@@ -39,7 +39,7 @@ static int users_read(void)
     }
     endutxent();
 
-#elif defined(HAVE_GETUTENT)
+#elif defined(HAVE_GETUTENT) && defined(HAVE_UTMP_H)
     struct utmp *entry = NULL;
 
     /* according to the *utent(3) man page none of the functions sets errno

@@ -9,10 +9,18 @@
 #include "libcompress/slz.h"
 #include "libxson/render.h"
 
+#include <stdatomic.h>
+
 /* AIX doesn't have MSG_DONTWAIT */
 #ifndef MSG_DONTWAIT
 #define MSG_DONTWAIT MSG_NONBLOCK
 #endif
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
+static _Thread_local bool gelf_in_log;
 
 typedef struct {
     char *instance;
@@ -22,13 +30,14 @@ typedef struct {
     bool compress;
     int log_level;
     unsigned int pckt_size;
-    int rc;
+    atomic_int rc;
 } log_gelf_t;
 
-static int log_gelf_send_chunked (log_gelf_t *ctx, uint8_t *msg, size_t msg_size)
+static int log_gelf_send_chunked(log_gelf_t *ctx, uint8_t *msg, size_t msg_size)
 {
-    size_t chunks = msg_size / ctx->pckt_size;
-    if ((msg_size % ctx->pckt_size) != 0)
+    size_t chunk_payload = ctx->pckt_size - 12;
+    size_t chunks = msg_size / chunk_payload;
+    if ((msg_size % chunk_payload) != 0)
         chunks++;
 
     if (chunks > 128) {
@@ -42,7 +51,7 @@ static int log_gelf_send_chunked (log_gelf_t *ctx, uint8_t *msg, size_t msg_size
     uint8_t header[12];
     header[0] = 0x1e;
     header[1] = 0x0f;
-    memcpy (header+2, &messageid, 8);
+    memcpy(header + 2, &messageid, 8);
     /* Sequence number (byte 10) and sequence count (byte 11) */
     header[11] = chunks;
 
@@ -55,24 +64,27 @@ static int log_gelf_send_chunked (log_gelf_t *ctx, uint8_t *msg, size_t msg_size
     msghdr.msg_iov = iov;
     msghdr.msg_iovlen = 2;
 
+    int status = 0;
     size_t offset = 0;
     for (uint8_t n = 0; n < chunks; n++) {
         header[10] = n;
 
         iov[1].iov_base = msg + offset;
-        if ((msg_size - offset) < ctx->pckt_size) {
+        if ((msg_size - offset) < chunk_payload) {
             iov[1].iov_len = msg_size - offset;
         } else {
-            iov[1].iov_len = ctx->pckt_size;
+            iov[1].iov_len = chunk_payload;
         }
 
-        ssize_t send = sendmsg(ctx->fd, &msghdr, MSG_DONTWAIT | MSG_NOSIGNAL);
-        if (send < 0)
-            PLUGIN_WARNING("Failed to send data.");
-        offset += ctx->pckt_size;
+        ssize_t sent = sendmsg(ctx->fd, &msghdr, MSG_DONTWAIT | MSG_NOSIGNAL);
+        if (sent < 0) {
+            PLUGIN_WARNING("Failed to send data: %s", STRERRNO);
+            status = -1;
+        }
+        offset += chunk_payload;
     }
 
-    return 0;
+    return status;
 }
 
 static int log_gelf_send(log_gelf_t *ctx, char *msg, size_t msg_size)
@@ -94,34 +106,40 @@ static int log_gelf_send(log_gelf_t *ctx, char *msg, size_t msg_size)
         memset(&stream, 0, sizeof(stream));
         slz_init(&stream, 1, SLZ_FMT_GZIP);
 
-        int zsize = slz_encode(&stream, zdata, msg, msg_size, 0);
+        long zsize = slz_encode(&stream, zdata, msg, (long)msg_size, 0);
         if (zsize < 0) {
             free(zdata);
             return -1;
         }
 
-        zsize += slz_finish(&stream, zdata+zsize);
+        zsize += slz_finish(&stream, zdata + zsize);
 
         int status = 0;
         if ((size_t)zsize > ctx->pckt_size) {
-            status = log_gelf_send_chunked(ctx, zdata, zsize);
+            status = log_gelf_send_chunked(ctx, zdata, (size_t)zsize);
         } else {
-            status = send(ctx->fd, zdata, zsize, MSG_DONTWAIT | MSG_NOSIGNAL);
+            ssize_t sent = send(ctx->fd, zdata, (size_t)zsize, MSG_DONTWAIT | MSG_NOSIGNAL);
+            if (sent < 0) {
+                PLUGIN_WARNING("Failed to send data: %s", STRERRNO);
+                status = -1;
+            }
         }
 
         free(zdata);
 
-        if (status < 0) {
-
-        }
-
-        return 0;
+        return status;
     }
 
     if (msg_size > ctx->pckt_size)
         return log_gelf_send_chunked(ctx, (uint8_t *)msg, msg_size);
 
-    return send(ctx->fd, msg, msg_size, MSG_DONTWAIT | MSG_NOSIGNAL);
+    ssize_t sent = send(ctx->fd, msg, msg_size, MSG_DONTWAIT | MSG_NOSIGNAL);
+    if (sent < 0) {
+        PLUGIN_WARNING("Failed to send data: %s", STRERRNO);
+        return -1;
+    }
+
+    return 0;
 }
 
 static int log_gelf_fmt_msg(strbuf_t *buf, const log_msg_t *msg)
@@ -141,7 +159,7 @@ static int log_gelf_fmt_msg(strbuf_t *buf, const log_msg_t *msg)
     }
 
     status |= xson_render_key_string(&r, "timestamp");
-    status |= xson_render_integer(&r, CDTIME_T_TO_DOUBLE(msg->time));
+    status |= xson_render_double(&r, CDTIME_T_TO_DOUBLE(msg->time));
 
     if (msg->plugin != NULL) {
         status |= xson_render_key_string(&r, "_plugin");
@@ -189,20 +207,24 @@ static void log_gelf_log(const log_msg_t *msg, user_data_t *ud)
     if (msg->severity > ctx->log_level)
         return;
 
+    if (gelf_in_log)
+        return;
+    gelf_in_log = true;
+
     strbuf_t buf = STRBUF_CREATE;
 
     int status = log_gelf_fmt_msg(&buf, msg);
-    if (status != 0) {
+    if ((status != 0) || (buf.ptr == NULL)) {
         PLUGIN_ERROR("Failed to render message.");
         strbuf_destroy(&buf);
+        gelf_in_log = false;
         return;
     }
 
     log_gelf_send(ctx, buf.ptr, strbuf_len(&buf));
 
     strbuf_destroy(&buf);
-
-    return;
+    gelf_in_log = false;
 }
 
 static int log_gelf_fmt_notification(strbuf_t *buf, const notification_t *n)
@@ -222,7 +244,7 @@ static int log_gelf_fmt_notification(strbuf_t *buf, const notification_t *n)
     }
 
     status |= xson_render_key_string(&r, "timestamp");
-    status |= xson_render_integer(&r, CDTIME_T_TO_DOUBLE(n->time));
+    status |= xson_render_double(&r, CDTIME_T_TO_DOUBLE(n->time));
 
     status |= xson_render_key_string(&r, "level");
     status |= xson_render_integer(&r, 6);
@@ -289,25 +311,31 @@ static int log_gelf_fmt_notification(strbuf_t *buf, const notification_t *n)
 
 static int log_gelf_notification(const notification_t *n, user_data_t *ud)
 {
-    if ((ud == NULL) || (ud->data == NULL))
+    if ((ud == NULL) || (ud->data == NULL) || (n == NULL))
         return -1;
+
+    if (gelf_in_log)
+        return 0;
+    gelf_in_log = true;
 
     log_gelf_t *ctx = ud->data;
 
     strbuf_t buf = STRBUF_CREATE;
 
     int status = log_gelf_fmt_notification(&buf, n);
-    if (status != 0) {
+    if ((status != 0) || (buf.ptr == NULL)) {
         PLUGIN_ERROR("Failed to render notification.");
         strbuf_destroy(&buf);
-        return 0;
+        gelf_in_log = false;
+        return -1;
     }
 
-    log_gelf_send(ctx, buf.ptr, strbuf_len(&buf));
+    status = log_gelf_send(ctx, buf.ptr, strbuf_len(&buf));
 
     strbuf_destroy(&buf);
+    gelf_in_log = false;
 
-    return 0;
+    return status;
 }
 
 static void log_gelf_free(void *arg)
@@ -317,8 +345,7 @@ static void log_gelf_free(void *arg)
     if (ctx == NULL)
         return;
 
-    ctx->rc--;
-    if (ctx->rc > 0)
+    if (atomic_fetch_sub(&ctx->rc, 1) > 1)
         return;
 
     if (ctx->fd >= 0)
@@ -337,6 +364,7 @@ static int log_gelf_config_instance(config_item_t *ci)
         return -1;
     }
     ctx->fd = -1;
+    atomic_init(&ctx->rc, 1);
 
     int status = cf_util_get_string(ci, &ctx->instance);
     if (status != 0) {
@@ -383,8 +411,8 @@ static int log_gelf_config_instance(config_item_t *ci)
         return -1;
     }
 
-    if ((ctx->pckt_size < 1) || (ctx->pckt_size > 65507)) {
-        PLUGIN_ERROR("invalid packet-size must be between 1 and 65507.");
+    if ((ctx->pckt_size < 64) || (ctx->pckt_size > 65507)) {
+        PLUGIN_ERROR("invalid packet-size must be between 64 and 65507.");
         log_gelf_free(ctx);
         return -1;
     }
@@ -414,13 +442,28 @@ static int log_gelf_config_instance(config_item_t *ci)
         return -1;
     }
 
-
     user_data_t user_data = { .data = ctx, .free_func = log_gelf_free };
 
-    ctx->rc++;
-    plugin_register_log("log_gelf", ctx->instance, log_gelf_log, &user_data);
-    ctx->rc++;
-    plugin_register_notification("log_gelf", ctx->instance, log_gelf_notification, &user_data);
+    atomic_fetch_add(&ctx->rc, 1);
+    status = plugin_register_log("log_gelf", ctx->instance, log_gelf_log, &user_data);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to register log callback.");
+        atomic_store(&ctx->rc, 1);
+        log_gelf_free(ctx);
+        return -1;
+    }
+
+    status = plugin_register_notification("log_gelf", ctx->instance, log_gelf_notification,
+                                          &user_data);
+    if (status != 0) {
+        char *full_name = ssnprintf_alloc("log_gelf/%s", ctx->instance);
+        if (full_name != NULL) {
+            plugin_unregister_log(full_name);
+            free(full_name);
+        }
+        PLUGIN_ERROR("Failed to register notification callback.");
+        return -1;
+    }
 
     return 0;
 }

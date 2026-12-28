@@ -21,10 +21,10 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBats\fP plugin collect metris from Apache Traffic Server.
+The \fBats\fP plugin collects metrics from Apache Traffic Server.
 .Pp
 In the \fBplugin\fP block, there may be one or more \fBinstance\fP blocks,
-each defining a ATS instance.
+each defining an ATS instance.
 The following options are valid within \fBinstance\fP blocks:
 .Bl -tag -width Ds
 .It \fBurl\fP "\fIhttp://host/path\fP"
@@ -35,7 +35,7 @@ The \fBtimeout\fP option sets the overall timeout for HTTP requests to
 By default, the configured \fBinterval\fP is used to set the timeout.
 .It \fBlabel\fP "\fIkey\fP" "\fIvalue\fP"
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBinstance\fP block.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected from this
 instance.

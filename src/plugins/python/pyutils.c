@@ -208,7 +208,7 @@ int cpy_build_state_set(PyObject *dict, state_set_t *set)
         return 0;
 
     if (!PyDict_Check(dict)) {
-        PyErr_Format(PyExc_TypeError, "expected a dict of labels, not %.200s",
+        PyErr_Format(PyExc_TypeError, "expected a dict of states, not %.200s",
                      Py_TYPE(dict)->tp_name);
         return -1;
     }
@@ -315,15 +315,19 @@ static PyObject *cpy_pair_snapshot(PyObject *sequence)
 
 histogram_t *cpy_build_histogram(PyObject *list)
 {
-    if ((list == NULL) || (list == Py_None))
+    if ((list == NULL) || (list == Py_None)) {
+        PyErr_SetString(PyExc_TypeError, "buckets must be a list or a tuple");
         return NULL;
+    }
 
     PyObject *seq_list = cpy_pair_snapshot(list);
     if (seq_list == NULL)
-         return NULL;
-    
-    Py_ssize_t size = PySequence_Fast_GET_SIZE(seq_list); 
+        return NULL;
+
+    Py_ssize_t size = PySequence_Fast_GET_SIZE(seq_list);
     if (size < 0) {
+        if (!PyErr_Occurred())
+            PyErr_SetString(PyExc_RuntimeError, "invalid buckets sequence");
         Py_DECREF(seq_list);
         return NULL;
     }
@@ -333,6 +337,7 @@ histogram_t *cpy_build_histogram(PyObject *list)
      * whatever the order of the list is. */
     histogram_t *h = histogram_new();
     if (h == NULL) {
+        PyErr_NoMemory();
         Py_DECREF(seq_list);
         return NULL;
     }
@@ -342,27 +347,34 @@ histogram_t *cpy_build_histogram(PyObject *list)
     for (Py_ssize_t i = 0; i < size; i++) {
         PyObject *item = items[i]; /* Borrowed reference. */
         if (item == NULL) {
+            PyErr_SetString(PyExc_ValueError, "invalid histogram bucket entry");
             free(h);
             Py_DECREF(seq_list);
             return NULL;
         }
 
         if (!PyTuple_Check(item) && !PyList_Check(item)) {
+            PyErr_SetString(PyExc_TypeError, "histogram bucket must be a list or tuple pair");
             free(h);
             Py_DECREF(seq_list);
             return NULL;
         }
 
-        if (PySequence_Length(item) != 2) {
+        Py_ssize_t len = PySequence_Length(item);
+        if (len != 2) {
+            if (!PyErr_Occurred())
+                PyErr_SetString(PyExc_ValueError,
+                                "each histogram bucket must be a (counter, maximum) pair");
             free(h);
             Py_DECREF(seq_list);
             return NULL;
         }
 
         PyObject *counter = PySequence_Fast_GET_ITEM(item, 0);  /* Borrowed reference. */
-        PyObject *maximum =  PySequence_Fast_GET_ITEM(item, 1);  /* Borrowed reference. */
+        PyObject *maximum = PySequence_Fast_GET_ITEM(item, 1);  /* Borrowed reference. */
 
         if ((counter == NULL) || (maximum == NULL)) {
+            PyErr_SetString(PyExc_ValueError, "invalid histogram bucket entry");
             free(h);
             Py_DECREF(seq_list);
             return NULL;
@@ -377,7 +389,14 @@ histogram_t *cpy_build_histogram(PyObject *list)
             return NULL;
         }
 
+        errno = 0;
         h = histogram_bucket_append(h, bucket_maximum, bucket_counter);
+        if (errno == ENOMEM) {
+            PyErr_NoMemory();
+            free(h);
+            Py_DECREF(seq_list);
+            return NULL;
+        }
     }
 
     Py_DECREF(seq_list);
@@ -387,27 +406,32 @@ histogram_t *cpy_build_histogram(PyObject *list)
 
 summary_t *cpy_build_summary(PyObject *list)
 {
-    if ((list == NULL) || (list == Py_None))
+    if ((list == NULL) || (list == Py_None)) {
+        PyErr_SetString(PyExc_TypeError, "quantiles must be a list or a tuple");
         return NULL;
+    }
 
     PyObject *seq_list = cpy_pair_snapshot(list);
     if (seq_list == NULL)
-         return NULL;
-    
-    Py_ssize_t size = PySequence_Fast_GET_SIZE(seq_list); 
+        return NULL;
+
+    Py_ssize_t size = PySequence_Fast_GET_SIZE(seq_list);
     if (size < 0) {
+        if (!PyErr_Occurred())
+            PyErr_SetString(PyExc_RuntimeError, "invalid quantiles sequence");
         Py_DECREF(seq_list);
         return NULL;
     }
 
-    summary_t *s = calloc(1, sizeof(summary_t)+sizeof(summary_quantile_t)*size);
+    summary_t *s = calloc(1, sizeof(summary_t) + sizeof(summary_quantile_t) * size);
     if (s == NULL) {
+        PyErr_NoMemory();
         Py_DECREF(seq_list);
         return NULL;
     }
 
     s->sum = 0;
-    s->count  = 0;
+    s->count = 0;
     s->num = size;
 
     PyObject **items = PySequence_Fast_ITEMS(seq_list);
@@ -415,27 +439,34 @@ summary_t *cpy_build_summary(PyObject *list)
     for (Py_ssize_t i = 0; i < size; i++) {
         PyObject *item = items[i]; /* Borrowed reference. */
         if (item == NULL) {
+            PyErr_SetString(PyExc_ValueError, "invalid summary quantile entry");
             free(s);
             Py_DECREF(seq_list);
             return NULL;
         }
 
         if (!PyTuple_Check(item) && !PyList_Check(item)) {
+            PyErr_SetString(PyExc_TypeError, "summary quantile must be a list or tuple pair");
             free(s);
             Py_DECREF(seq_list);
             return NULL;
         }
 
-        if (PySequence_Length(item) != 2) {
+        Py_ssize_t len = PySequence_Length(item);
+        if (len != 2) {
+            if (!PyErr_Occurred())
+                PyErr_SetString(PyExc_ValueError,
+                                "each summary quantile must be a (quantile, value) pair");
             free(s);
             Py_DECREF(seq_list);
             return NULL;
         }
 
         PyObject *quantile = PySequence_Fast_GET_ITEM(item, 0);  /* Borrowed reference. */
-        PyObject *value =  PySequence_Fast_GET_ITEM(item, 1);  /* Borrowed reference. */
+        PyObject *value = PySequence_Fast_GET_ITEM(item, 1);     /* Borrowed reference. */
 
         if ((quantile == NULL) || (value == NULL)) {
+            PyErr_SetString(PyExc_ValueError, "invalid summary quantile entry");
             free(s);
             Py_DECREF(seq_list);
             return NULL;

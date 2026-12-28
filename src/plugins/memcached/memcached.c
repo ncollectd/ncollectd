@@ -71,6 +71,12 @@ static int memcached_connect_unix(memcached_t *st)
 {
     struct sockaddr_un serv_addr = {0};
 
+    if (strlen(st->socket) >= sizeof(serv_addr.sun_path)) {
+        PLUGIN_ERROR("Instance \"%s\": UNIX socket path \"%s\" is too long (max %zu).",
+                     st->name, st->socket, sizeof(serv_addr.sun_path) - 1);
+        return -1;
+    }
+
     serv_addr.sun_family = AF_UNIX;
     sstrncpy(serv_addr.sun_path, st->socket, sizeof(serv_addr.sun_path));
 
@@ -91,8 +97,14 @@ static int memcached_connect_unix(memcached_t *st)
 
     /* switch to non-blocking mode */
     int flags = fcntl(fd, F_GETFL);
+    if (flags < 0) {
+        PLUGIN_ERROR("fcntl(F_GETFL) failed: %s", STRERRNO);
+        close(fd);
+        return -1;
+    }
     status = fcntl(fd, F_SETFL, flags | O_NONBLOCK);
     if (status != 0) {
+        PLUGIN_ERROR("fcntl(F_SETFL) failed: %s", STRERRNO);
         close(fd);
         return -1;
     }
@@ -126,8 +138,15 @@ static int memcached_connect_inet(memcached_t *st)
 
         /* switch socket to non-blocking mode */
         int flags = fcntl(fd, F_GETFL);
+        if (flags < 0) {
+            PLUGIN_WARNING("fcntl(F_GETFL) failed: %s", STRERRNO);
+            close(fd);
+            fd = -1;
+            continue;
+        }
         status = fcntl(fd, F_SETFL, flags | O_NONBLOCK);
         if (status != 0) {
+            PLUGIN_WARNING("fcntl(F_SETFL) failed: %s", STRERRNO);
             close(fd);
             fd = -1;
             continue;
@@ -192,106 +211,146 @@ static int memcached_query_daemon(char *cmd, char *buffer, size_t buffer_size, m
     int status;
     size_t buffer_fill;
 
-    memcached_connect(st);
-    if (st->fd < 0) {
-        PLUGIN_ERROR("Instance \"%s\" could not connect to daemon.", st->name);
-        return -1;
-    }
+    for (int attempt = 0; attempt < 2; attempt++) {
+        bool reused = (st->fd >= 0);
 
-    struct pollfd pollfd = {
-        .fd = st->fd,
-        .events = POLLOUT,
-    };
+        memcached_connect(st);
+        if (st->fd < 0) {
+            PLUGIN_ERROR("Instance \"%s\" could not connect to daemon.", st->name);
+            return -1;
+        }
 
-    do {
-        status = poll(&pollfd, 1, MEMCACHED_IO_TIMEOUT);
-    } while (status < 0 && errno == EINTR);
+        struct pollfd pollfd = {
+            .fd = st->fd,
+            .events = POLLOUT,
+        };
 
-    if (status <= 0) {
-        PLUGIN_ERROR("poll() failed for write() call.");
-        close(st->fd);
-        st->fd = -1;
-        return -1;
-    }
-
-    status = swrite(st->fd, cmd, strlen(cmd));
-    if (status != 0) {
-        PLUGIN_ERROR("Instance \"%s\": write(2) failed: %s", st->name, STRERRNO);
-        shutdown(st->fd, SHUT_RDWR);
-        close(st->fd);
-        st->fd = -1;
-        return -1;
-    }
-
-    /* receive data from the memcached daemon */
-    memset(buffer, 0, buffer_size);
-
-    buffer_fill = 0;
-    pollfd.events = POLLIN;
-    while (1) {
         do {
             status = poll(&pollfd, 1, MEMCACHED_IO_TIMEOUT);
         } while (status < 0 && errno == EINTR);
 
         if (status <= 0) {
-            PLUGIN_ERROR("Instance \"%s\": Timeout reading from socket", st->name);
             close(st->fd);
             st->fd = -1;
+            if (reused) {
+                PLUGIN_DEBUG("Instance \"%s\": cached connection poll() failed, reconnecting.",
+                             st->name);
+                continue;
+            }
+            PLUGIN_ERROR("poll() failed for write() call.");
             return -1;
         }
 
-        do {
-            status = recv(st->fd, buffer + buffer_fill, buffer_size - buffer_fill - 1, 0);
-        } while (status < 0 && errno == EINTR);
+        status = swrite(st->fd, cmd, strlen(cmd));
+        if (status != 0) {
+            int err = errno;
+            shutdown(st->fd, SHUT_RDWR);
+            close(st->fd);
+            st->fd = -1;
+            if (reused) {
+                PLUGIN_DEBUG("Instance \"%s\": cached connection write(2) failed (%s), "
+                             "reconnecting.", st->name, STRERROR(err));
+                continue;
+            }
+            PLUGIN_ERROR("Instance \"%s\": write(2) failed: %s", st->name, STRERROR(err));
+            return -1;
+        }
 
-        char const end_token[5] = {'E', 'N', 'D', '\r', '\n'};
-        if (status < 0) {
+        /* receive data from the memcached daemon */
+        memset(buffer, 0, buffer_size);
 
+        buffer_fill = 0;
+        pollfd.events = POLLIN;
+        bool retry = false;
+        while (1) {
+            do {
+                status = poll(&pollfd, 1, MEMCACHED_IO_TIMEOUT);
+            } while (status < 0 && errno == EINTR);
+
+            if (status <= 0) {
+                close(st->fd);
+                st->fd = -1;
+                if (reused && (buffer_fill == 0)) {
+                    PLUGIN_DEBUG("Instance \"%s\": cached connection read timeout, reconnecting.",
+                                 st->name);
+                    retry = true;
+                    break;
+                }
+                PLUGIN_ERROR("Instance \"%s\": Timeout reading from socket", st->name);
+                return -1;
+            }
+
+            do {
+                status = recv(st->fd, buffer + buffer_fill, buffer_size - buffer_fill - 1, 0);
+            } while (status < 0 && errno == EINTR);
+
+            char const end_token[5] = {'E', 'N', 'D', '\r', '\n'};
+            if (status < 0) {
 #if EAGAIN != EWOULDBLOCK
-            if ((errno == EAGAIN) || (errno == EWOULDBLOCK))
-                continue;
+                if ((errno == EAGAIN) || (errno == EWOULDBLOCK))
+                    continue;
 #else
-            if (errno == EAGAIN)
-                continue;
+                if (errno == EAGAIN)
+                    continue;
 #endif
+                int err = errno;
+                shutdown(st->fd, SHUT_RDWR);
+                close(st->fd);
+                st->fd = -1;
+                if (reused && (buffer_fill == 0)) {
+                    PLUGIN_DEBUG("Instance \"%s\": cached connection read error (%s), "
+                                 "reconnecting.", st->name, STRERROR(err));
+                    retry = true;
+                    break;
+                }
+                PLUGIN_ERROR("Instance \"%s\": Error reading from socket: %s",
+                             st->name, STRERROR(err));
+                return -1;
+            } else if (status == 0) {
+                close(st->fd);
+                st->fd = -1;
+                if (reused && (buffer_fill == 0)) {
+                    PLUGIN_DEBUG("Instance \"%s\": cached connection closed by peer, reconnecting.",
+                                 st->name);
+                    retry = true;
+                    break;
+                }
+                PLUGIN_ERROR("Instance \"%s\": Connection closed by peer", st->name);
+                return -1;
+            }
 
-            PLUGIN_ERROR("Instance \"%s\": Error reading from socket: %s", st->name, STRERRNO);
-            shutdown(st->fd, SHUT_RDWR);
-            close(st->fd);
-            st->fd = -1;
-            return -1;
-        } else if (status == 0) {
-            PLUGIN_ERROR("Instance \"%s\": Connection closed by peer", st->name);
-            close(st->fd);
-            st->fd = -1;
-            return -1;
-        }
+            buffer_fill += status;
 
-        buffer_fill += status;
+            if (buffer_fill >= sizeof(end_token)) {
+                /* If buffer ends in end_token, we have all the data. */
+                if (memcmp(buffer + buffer_fill - sizeof(end_token), end_token,
+                           sizeof(end_token)) == 0)
+                    break;
+            }
 
-        if (buffer_fill >= sizeof(end_token)) {
-            /* If buffer ends in end_token, we have all the data. */
-            if (memcmp(buffer + buffer_fill - sizeof(end_token), end_token, sizeof(end_token)) == 0)
+            /* The last byte is reserved for the null terminator. */
+            if (buffer_fill >= buffer_size - 1) {
+                PLUGIN_WARNING("Instance \"%s\": Message was truncated.", st->name);
+                shutdown(st->fd, SHUT_RDWR);
+                close(st->fd);
+                st->fd = -1;
                 break;
+            }
         }
 
-        /* The last byte is reserved for the null terminator. */
-        if (buffer_fill >= buffer_size - 1) {
-            PLUGIN_WARNING("Instance \"%s\": Message was truncated.", st->name);
-            shutdown(st->fd, SHUT_RDWR);
-            close(st->fd);
-            st->fd = -1;
-            break;
+        if (retry)
+            continue;
+
+        status = 0;
+        if (buffer_fill == 0) {
+            PLUGIN_WARNING("Instance \"%s\": No data returned by memcached.", st->name);
+            status = -1;
         }
+
+        return status;
     }
 
-    status = 0;
-    if (buffer_fill == 0) {
-        PLUGIN_WARNING("Instance \"%s\": No data returned by memcached.", st->name);
-        status = -1;
-    }
-
-    return status;
+    return -1;
 }
 
 static int memcached_read_stats_slabs(memcached_t *st)
@@ -334,9 +393,15 @@ static int memcached_read_stats_slabs(memcached_t *st)
 
             value_t value = {0};
             if (fam->type == METRIC_TYPE_COUNTER) {
-                value = VALUE_COUNTER(atoll(fields[2]));
+                uint64_t val = 0;
+                if (strtouint(fields[2], &val) != 0)
+                    continue;
+                value = VALUE_COUNTER(val);
             } else if (fam->type == METRIC_TYPE_GAUGE) {
-                value = VALUE_GAUGE(atoll(fields[2]));
+                double val = 0;
+                if (strtodouble(fields[2], &val) != 0)
+                    continue;
+                value = VALUE_GAUGE(val);
             } else {
                 continue;
             }
@@ -387,9 +452,15 @@ static int memcached_read_stats_items(memcached_t *st)
 
             value_t value = {0};
             if (fam->type == METRIC_TYPE_COUNTER) {
-                value = VALUE_COUNTER(atoll(fields[2]));
+                uint64_t val = 0;
+                if (strtouint(fields[2], &val) != 0)
+                    continue;
+                value = VALUE_COUNTER(val);
             } else if (fam->type == METRIC_TYPE_GAUGE) {
-                value = VALUE_GAUGE(atoll(fields[2]));
+                double val = 0;
+                if (strtodouble(fields[2], &val) != 0)
+                    continue;
+                value = VALUE_GAUGE(val);
             } else {
                 continue;
             }
@@ -429,7 +500,8 @@ static int memcached_read_stats(memcached_t *st)
 
             switch (mm->fam) {
                 case FAM_MEMCACHED_VERSION:
-                    label_set_add(&value.info, true, "version", fields[2]);
+                    if (label_set_add(&value.info, true, "version", fields[2]) != 0)
+                        continue;
                     break;
                 case FAM_MEMCACHED_RUSAGE_USER_SECONDS:
                 case FAM_MEMCACHED_RUSAGE_SYSTEM_SECONDS:
@@ -440,9 +512,15 @@ static int memcached_read_stats(memcached_t *st)
                     break;
                 default:
                     if (fam->type == METRIC_TYPE_COUNTER) {
-                        value = VALUE_COUNTER(atoll(fields[2]));
+                        uint64_t val = 0;
+                        if (strtouint(fields[2], &val) != 0)
+                            continue;
+                        value = VALUE_COUNTER(val);
                     } else if (fam->type == METRIC_TYPE_GAUGE) {
-                         value = VALUE_GAUGE(atof(fields[2]));
+                        double val = 0;
+                        if (strtodouble(fields[2], &val) != 0)
+                            continue;
+                        value = VALUE_GAUGE(val);
                     } else {
                         continue;
                     }
@@ -530,7 +608,15 @@ static int config_add_instance(config_item_t *ci)
         return -1;
     }
 
-    if (st->socket == NULL) {
+    if (st->socket != NULL) {
+        struct sockaddr_un sun_tmp;
+        if (strlen(st->socket) >= sizeof(sun_tmp.sun_path)) {
+            PLUGIN_ERROR("Instance \"%s\": UNIX socket path \"%s\" is too long (max %zu).",
+                         st->name, st->socket, sizeof(sun_tmp.sun_path) - 1);
+            memcached_free(st);
+            return -1;
+        }
+    } else {
         if (st->host == NULL) {
             st->host = strdup(MEMCACHED_DEF_HOST);
             if (st->host == NULL) {
@@ -548,7 +634,11 @@ static int config_add_instance(config_item_t *ci)
         }
     }
 
-    label_set_add(&st->labels, true, "instance", st->name);
+    if (label_set_add(&st->labels, true, "instance", st->name) != 0) {
+        PLUGIN_ERROR("Instance \"%s\": failed to add instance label.", st->name);
+        memcached_free(st);
+        return -1;
+    }
 
     return plugin_register_complex_read("memcached", st->name, memcached_read, &interval,
                                         &(user_data_t){.data=st, .free_func=memcached_free});

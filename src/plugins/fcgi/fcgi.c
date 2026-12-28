@@ -282,8 +282,12 @@ static int fcgi_read_response(fcgi_ctx_t *ctx, int fd, cdtime_t deadline)
 
         switch (hdr.type) {
         case FCGI_STDOUT:
-            if (content_length > 0)
-                strbuf_putstrn(&ctx->response, cbuffer, content_length);
+            if (content_length > 0) {
+                if (strbuf_putstrn(&ctx->response, cbuffer, content_length) != 0) {
+                    PLUGIN_ERROR("Failed to append response buffer.");
+                    return -1;
+                }
+            }
             break;
         case FCGI_STDERR:
             if (content_length > 0)
@@ -347,9 +351,11 @@ static int fcgi_read(user_data_t *ud)
 
     strbuf_reset(&ctx->response);
 
+    cdtime_t timeout = (ctx->timeout == CDTIME_DOOMSDAY) ? (plugin_get_interval() / 2)
+                                                         : ctx->timeout;
     cdtime_t deadline = 0;
-    if (ctx->timeout > 0)
-        deadline = cdtime() + ctx->timeout;
+    if (timeout > 0)
+        deadline = cdtime() + timeout;
 
     cdtime_t start = 0;
     if (ctx->response_time)
@@ -373,7 +379,7 @@ static int fcgi_read(user_data_t *ud)
         PLUGIN_ERROR("Instance '%s': write(2) failed: %s", ctx->name, STRERRNO);
         fcgi_submit_response_code(ctx, 0);
         close(fd);
-        return 0;
+        return -1;
     }
 
     status = fcgi_read_response(ctx, fd, deadline);
@@ -381,7 +387,7 @@ static int fcgi_read(user_data_t *ud)
         fcgi_submit_response_code(ctx, 0);
         fcgi_submit_response_time(ctx, start);
         close(fd);
-        return 0;
+        return -1;
     }
 
     close(fd);
@@ -394,16 +400,22 @@ static int fcgi_read(user_data_t *ud)
     }
 
     char *body = NULL;
-    char *end = strstr(ctx->response.ptr, "\r\n\r\n");
-    if (end != NULL) {
-        *end = '\0';
-        body = end + 4;
-    } else {
-        end = strstr(ctx->response.ptr, "\n\n");
-        if (end != NULL) {
-            *end = '\0';
-            body = end + 2;
+    char *p = ctx->response.ptr;
+    while (*p != '\0') {
+        if ((p[0] == '\r') && (p[1] == '\n')) {
+            *p = '\0';
+            body = p + 2;
+            break;
         }
+        if (p[0] == '\n') {
+            *p = '\0';
+            body = p + 1;
+            break;
+        }
+        char *nl = strchr(p, '\n');
+        if (nl == NULL)
+            break;
+        p = nl + 1;
     }
 
     int code = 200;
@@ -414,7 +426,8 @@ static int fcgi_read(user_data_t *ud)
         ptr = NULL;
         if (strncasecmp("status:", line, strlen("status:")) == 0) {
             line += strlen("status:");
-            while (*line == ' ') line++;
+            while ((*line == ' ') || (*line == '\t'))
+                line++;
             code = atoi(line);
             break;
         }
@@ -540,18 +553,25 @@ static int fcgi_config_instance(config_item_t *ci)
         }
 
         if ((ctx->matches == NULL) && !ctx->response_time && !ctx->response_code) {
-            PLUGIN_WARNING("No (valid) 'match' block or 'statistics' or 'measure-response-time' "
-                           "or 'measure-response-code' within  block '%s'.", ctx->name);
+            PLUGIN_WARNING("No (valid) 'match' block, 'measure-response-time' "
+                           "or 'measure-response-code' within 'instance' block '%s'.", ctx->name);
             status = -1;
             break;
         }
 
+        bool prefix_has_sep = false;
+        if ((ctx->metric_prefix != NULL) && (ctx->metric_prefix[0] != '\0')) {
+            size_t prefix_len = strlen(ctx->metric_prefix);
+            prefix_has_sep = (ctx->metric_prefix[prefix_len - 1] == '_');
+        }
+
         if (ctx->response_time) {
-            if (ctx->metric_prefix == NULL)
+            if ((ctx->metric_prefix == NULL) || (ctx->metric_prefix[0] == '\0'))
                 ctx->metric_response_time = strdup("fcgi_response_time_seconds");
             else
-                ctx->metric_response_time = ssnprintf_alloc("%s_response_time_seconds",
-                                                             ctx->metric_prefix);
+                ctx->metric_response_time = ssnprintf_alloc("%s%sresponse_time_seconds",
+                                                            ctx->metric_prefix,
+                                                            prefix_has_sep ? "" : "_");
 
             if (ctx->metric_response_time == NULL) {
                 PLUGIN_ERROR("alloc metric response time string failed.");
@@ -561,11 +581,12 @@ static int fcgi_config_instance(config_item_t *ci)
         }
 
         if (ctx->response_code) {
-            if (ctx->metric_prefix == NULL)
+            if ((ctx->metric_prefix == NULL) || (ctx->metric_prefix[0] == '\0'))
                 ctx->metric_response_code = strdup("fcgi_response_code");
             else
-                ctx->metric_response_code = ssnprintf_alloc("%s_response_code",
-                                                             ctx->metric_prefix);
+                ctx->metric_response_code = ssnprintf_alloc("%s%sresponse_code",
+                                                            ctx->metric_prefix,
+                                                            prefix_has_sep ? "" : "_");
 
             if (ctx->metric_response_code == NULL) {
                 PLUGIN_ERROR("alloc metric response code string failed.");
@@ -588,10 +609,15 @@ static int fcgi_config_instance(config_item_t *ci)
         return status;
     }
 
-    if (ctx->timeout == CDTIME_DOOMSDAY)
-        ctx->timeout = interval.interval != 0 ? interval.interval/2 : plugin_get_interval()/2;
+    if ((ctx->timeout == CDTIME_DOOMSDAY) && (interval.interval != 0))
+        ctx->timeout = interval.interval / 2;
 
-    label_set_add(&ctx->labels, true, "instance", ctx->name);
+    status = label_set_add(&ctx->labels, true, "instance", ctx->name);
+    if (status != 0) {
+        PLUGIN_ERROR("label_set_add failed.");
+        fcgi_free(ctx);
+        return status;
+    }
 
     return plugin_register_complex_read("fcgi", ctx->name, fcgi_read, &interval,
                                         &(user_data_t){.data=ctx, .free_func=fcgi_free});

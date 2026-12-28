@@ -218,9 +218,30 @@ static int cipvs_read(void)
             char buffer[24];
             ssnprintf(buffer, sizeof(buffer), "%u", ntohs(se->port));
             label_set_add(&labels, true, "vport", buffer);
-            label_set_add(&labels, true, "protocol", (se->protocol == IPPROTO_TCP) ? "TCP" :
-                                                     (se->protocol == IPPROTO_SCTP) ? "SCTP" :
-                                                                                      "UDP");
+
+            const char *protocol = NULL;
+            switch (se->protocol) {
+                case IPPROTO_TCP:
+                    protocol = "TCP";
+                    break;
+                case IPPROTO_UDP:
+                    protocol = "UDP";
+                    break;
+                case IPPROTO_SCTP:
+                    protocol = "SCTP";
+                    break;
+                case IPPROTO_ESP:
+                    protocol = "ESP";
+                    break;
+                case IPPROTO_AH:
+                    protocol = "AH";
+                    break;
+                default:
+                    ssnprintf(buffer, sizeof(buffer), "%u", se->protocol);
+                    protocol = buffer;
+                    break;
+            }
+            label_set_add(&labels, true, "protocol", protocol);
         }
 
         struct ip_vs_stats_user sstats = se->stats;
@@ -238,10 +259,6 @@ static int cipvs_read(void)
 
         struct ip_vs_get_dests *dests = ipvs_get_dests(se);
         if (dests == NULL) {
-            metric_family_append(&fams[FAM_IPVS_SERVICE_ACTIVE_DESTINATIONS],
-                                 VALUE_GAUGE(0), &labels, NULL);
-            metric_family_append(&fams[FAM_IPVS_SERVICE_INACTIVE_DESTINATIONS],
-                                 VALUE_GAUGE(0), &labels, NULL);
             label_set_reset(&labels);
             continue;
         }

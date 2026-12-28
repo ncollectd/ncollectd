@@ -23,17 +23,17 @@ static metric_family_t fams[FAM_THERMAL_MAX] = {
     [FAM_COOLING_DEVICE_MAX_STATE] = {
         .name = "system_cooling_device_max_state",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Maximum cooling state of the cooling device.",
     },
     [FAM_COOLING_DEVICE_CUR_STATE] = {
         .name = "system_cooling_device_cur_state",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Current cooling state of the cooling device.",
     },
     [FAM_THERMAL_ZONE_CELSIUS] = {
         .name = "system_thermal_zone_celsius",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Current temperature of the thermal zone in degrees Celsius.",
     },
 };
 
@@ -53,8 +53,6 @@ enum thermal_fs_e {
 };
 
 static enum thermal_fs_e thermal_fs;
-
-enum dev_type { TEMP = 0, COOLING_DEV };
 
 static int thermal_sysfs_device_read(int dirfd,
                                      const char __attribute__((unused)) * dir,
@@ -76,6 +74,9 @@ static int thermal_sysfs_device_read(int dirfd,
             close(zone_fd);
             return 0;
         }
+    } else if (excl_type.incl.num > 0) {
+        close(zone_fd);
+        return 0;
     }
 
     double raw = 0;
@@ -121,42 +122,49 @@ static int thermal_procfs_device_read(__attribute__((unused)) int dirfd,
     if ((len < 0) || ((size_t)len >= sizeof(filename)))
         return -1;
 
-    len = (ssize_t)read_text_file_contents(filename, data, sizeof(data));
-    if ((len > 0) && ((size_t)len > sizeof(str_temp)) &&
-        (data[--len] == '\n') && (!strncmp(data, str_temp, sizeof(str_temp) - 1))) {
-        char *endptr = NULL;
-        double temp;
-        double factor, add;
+    ssize_t rlen = read_text_file_contents(filename, data, sizeof(data));
+    if ((rlen <= 0) || ((size_t)rlen < sizeof(str_temp) - 1) ||
+        (strncmp(data, str_temp, sizeof(str_temp) - 1) != 0))
+        return -1;
 
-        if (data[--len] == 'C') {
-            add = 0;
-            factor = 1.0;
-        } else if (data[len] == 'F') {
-            add = -32;
-            factor = 5.0 / 9.0;
-        } else if (data[len] == 'K') {
-            add = -273.15;
-            factor = 1.0;
-        } else
-            return -1;
+    char *p = data + sizeof(str_temp) - 1;
+    while (isspace((unsigned char)*p))
+        p++;
 
-        while (len > 0 && data[--len] == ' ');
-        data[len + 1] = 0;
+    char *endptr = NULL;
+    errno = 0;
+    double val = strtod(p, &endptr);
+    if ((endptr == p) || (errno != 0) || !isfinite(val))
+        return -1;
 
-        while (len > 0 && data[--len] != ' ');
-        ++len;
+    while (isspace((unsigned char)*endptr))
+        endptr++;
 
-        errno = 0;
-        temp = (strtod(data + len, &endptr) + add) * factor;
-
-        if (endptr != data + len && errno == 0) {
-            metric_family_append(&fams[FAM_THERMAL_ZONE_CELSIUS], VALUE_GAUGE(temp), NULL,
-                                 &LABEL_PAIR_CONST("zone", name), NULL);
-            return 0;
-        }
+    double factor = 1.0;
+    double add = 0.0;
+    if (*endptr == 'C') {
+        add = 0.0;
+        factor = 1.0;
+    } else if (*endptr == 'F') {
+        add = -32.0;
+        factor = 5.0 / 9.0;
+    } else if (*endptr == 'K') {
+        add = -273.15;
+        factor = 1.0;
+    } else {
+        return -1;
     }
 
-    return -1;
+    endptr++;
+    while (isspace((unsigned char)*endptr))
+        endptr++;
+    if (*endptr != '\0')
+        return -1;
+
+    double temp = (val + add) * factor;
+    metric_family_append(&fams[FAM_THERMAL_ZONE_CELSIUS], VALUE_GAUGE(temp), NULL,
+                         &LABEL_PAIR_CONST("zone", name), NULL);
+    return 0;
 }
 
 static int thermal_read(void)
@@ -232,10 +240,13 @@ static int thermal_init(void)
 static int thermal_shutdown(void)
 {
     free(path_sys_thermal);
+    path_sys_thermal = NULL;
     free(path_proc_thermal_zone);
+    path_proc_thermal_zone = NULL;
     exclist_reset(&excl_device);
     exclist_reset(&excl_type);
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

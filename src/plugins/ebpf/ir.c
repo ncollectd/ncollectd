@@ -271,10 +271,22 @@ void ir_dump(struct ir *ir, FILE *fp)
 
 static void ir_emit(struct ir *ir, struct vinsn *vi)
 {
-    ir->vi = realloc(ir->vi, (++ir->len)*sizeof(*vi));
-    assert(ir->vi);
+    if (ir->oom) {
+        if (vi->vitype == VI_COMMENT)
+            free(vi->comment);
+        return;
+    }
 
-    ir->vi[ir->len - 1] = *vi;
+    struct vinsn *tmp = realloc(ir->vi, (ir->len + 1) * sizeof(*vi));
+    if (tmp == NULL) {
+        ir->oom = true;
+        if (vi->vitype == VI_COMMENT)
+            free(vi->comment);
+        return;
+    }
+
+    ir->vi = tmp;
+    ir->vi[ir->len++] = *vi;
 }
 
 void ir_emit_insn(struct ir *ir, struct bpf_insn bpf, uint16_t dst, uint16_t src)
@@ -677,6 +689,9 @@ static int ir_bpf_jmp_resolve_one(struct ir *ir, struct vinsn *jmp)
 
 static int ir_bpf_jmp_resolve(struct ir *ir)
 {
+    if (!ir->len)
+        return 0;
+
     for (struct vinsn *vi = ir->vi; vi <= &ir->vi[ir->len - 1]; vi++) {
         if (vi->vitype != VI_INSN)
             continue;
@@ -694,6 +709,9 @@ static int ir_bpf_jmp_resolve(struct ir *ir)
 
 int ir_bpf_generate(struct ir *ir)
 {
+    if (ir->oom)
+        return -ENOMEM;
+
     int err = ir_bpf_registerize(ir);
     if (err)
         return err;
@@ -716,6 +734,15 @@ int ir_bpf_generate(struct ir *ir)
  * comments. */
 int ir_bpf_extract(struct ir *ir, struct bpf_insn **insnsp, int *n_insnsp)
 {
+    if (ir->oom)
+        return -ENOMEM;
+
+    if (!ir->len) {
+        *insnsp = NULL;
+        *n_insnsp = 0;
+        return 0;
+    }
+
     int n_insns = 0;
 
     /* every vinsn gives at most one instruction */

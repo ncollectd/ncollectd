@@ -240,6 +240,8 @@ static uint8_t slurm_node_state(uint32_t inx)
         else
             return MAINT;
     }
+    if (inx == NODE_STATE_REBOOT_ISSUED)
+        return REBOOT_ISSUED;
     if (reboot_flag || reboot_issued_flag) {
         if ((base == NODE_STATE_ALLOCATED) || (base == NODE_STATE_MIXED))
             ;
@@ -301,8 +303,6 @@ static uint8_t slurm_node_state(uint32_t inx)
         }
     }
 
-    if (inx == NODE_STATE_REBOOT_ISSUED)
-        return REBOOT_ISSUED;
     if (inx == NODE_STATE_REBOOT_CANCEL)
         return CANCEL_REBOOT;
     if (inx == NODE_STATE_CLOUD)

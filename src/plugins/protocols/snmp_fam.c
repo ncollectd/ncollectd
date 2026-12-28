@@ -294,17 +294,17 @@ static metric_family_t fams[FAM_SNMP_MAX] = {
         .help = "The algorithm used to determine the timeout value used for "
                 "retransmitting unacknowledged octets.",
     },
-    [FAM_TCP_RTO_MINIMUM] = { // seconds XXX
-        .name = "system_tcp_rto_minimum",
+    [FAM_TCP_RTO_MINIMUM_SECONDS] = {
+        .name = "system_tcp_rto_minimum_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = "The minimum value permitted by a TCP implementation for "
-                "the retransmission timeout, measured in milliseconds."
+                "the retransmission timeout, measured in seconds."
     },
-    [FAM_TCP_RTO_MAXIMUM] = { // seconds XXX
-        .name = "system_tcp_rto_maximum",
+    [FAM_TCP_RTO_MAXIMUM_SECONDS] = {
+        .name = "system_tcp_rto_maximum_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = "The maximum value permitted by a TCP implementation for "
-                "the retransmission timeout, measured in milliseconds."
+                "the retransmission timeout, measured in seconds."
     },
     [FAM_TCP_MAXIMUM_CONNECTIONS] = {
         .name = "system_tcp_maximum_connections",
@@ -503,10 +503,12 @@ int snmp_init(void)
 int snmp_shutdown(void)
 {
     free(path_proc_snmp);
+    path_proc_snmp = NULL;
+    proc_snmp_found = false;
     return 0;
 }
 
-int snmp_read(uint64_t flags, plugin_filter_t *filter)
+int snmp_read(uint64_t flags, plugin_filter_t *filter, cdtime_t submit)
 {
     if (!proc_snmp_found)
         return 0;
@@ -520,10 +522,10 @@ int snmp_read(uint64_t flags, plugin_filter_t *filter)
         return -1;
     }
 
-    char key_buffer[4096];
-    char value_buffer[4096];
-    char *key_fields[256];
-    char *value_fields[256];
+    char key_buffer[8192];
+    char value_buffer[8192];
+    char *key_fields[512];
+    char *value_fields[512];
 
     int status = -1;
     while (true) {
@@ -542,9 +544,19 @@ int snmp_read(uint64_t flags, plugin_filter_t *filter)
             }
         }
 
+        if ((strchr(key_buffer, '\n') == NULL) && (feof(fh) == 0)) {
+            PLUGIN_ERROR("Keys line in %s is too long.", path_proc_snmp);
+            break;
+        }
+
         char *value_ptr = fgets(value_buffer, sizeof(value_buffer), fh);
         if (value_ptr == NULL) {
             PLUGIN_ERROR("read_file (%s): Could not read values line.", path_proc_snmp);
+            break;
+        }
+
+        if ((strchr(value_buffer, '\n') == NULL) && (feof(fh) == 0)) {
+            PLUGIN_ERROR("Values line in %s is too long.", path_proc_snmp);
             break;
         }
 
@@ -578,6 +590,11 @@ int snmp_read(uint64_t flags, plugin_filter_t *filter)
                          key_fields_num, value_fields_num);
             break;
         }
+
+        if (key_fields_num >= (int)STATIC_ARRAY_SIZE(key_fields))
+            PLUGIN_WARNING("Too many fields in %s for protocol '%s', "
+                           "only the first %d are parsed.",
+                           path_proc_snmp, key_buffer, key_fields_num);
 
         char name[256];
         size_t name_key_len = strlen(key_buffer);
@@ -623,9 +640,12 @@ int snmp_read(uint64_t flags, plugin_filter_t *filter)
                 continue;
 
             if (fams[m->fam].type == METRIC_TYPE_GAUGE) {
-                double value = atof(value_fields[i]);
-                if (!isfinite(value))
+                double value = 0;
+                if ((strtodouble(value_fields[i], &value) != 0) || !isfinite(value))
                     continue;
+                if ((m->fam == FAM_TCP_RTO_MINIMUM_SECONDS) ||
+                    (m->fam == FAM_TCP_RTO_MAXIMUM_SECONDS))
+                    value *= 1e-3;
                 metric_family_append(&fams[m->fam], VALUE_GAUGE(value), NULL, NULL);
             } else if (fams[m->fam].type == METRIC_TYPE_COUNTER) {
                 uint64_t value = 0;
@@ -638,7 +658,7 @@ int snmp_read(uint64_t flags, plugin_filter_t *filter)
 
     fclose(fh);
 
-    plugin_dispatch_metric_family_array_filtered(fams, FAM_SNMP_MAX, filter, 0);
+    plugin_dispatch_metric_family_array_filtered(fams, FAM_SNMP_MAX, filter, submit);
 
     return status;
 }

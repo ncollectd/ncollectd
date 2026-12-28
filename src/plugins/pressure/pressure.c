@@ -30,49 +30,53 @@ static metric_family_t fams[FAM_PRESSURE_MAX] = {
     [FAM_PRESSURE_CPU_WAITING_SECONDS] = {
         .name = "system_pressure_cpu_waiting_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The share of time in which at least some tasks are stalled on the cpu.",
+        .help = "Total time in seconds in which at least some tasks are stalled on CPU.",
     },
     [FAM_PRESSURE_CPU_STALLED_SECONDS] = {
         .name = "system_pressure_cpu_stalled_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The share of time in which all non-idle tasks are stalled "
-                "on the cpu simultaneously.",
+        .help = "Total time in seconds in which all non-idle tasks are stalled "
+                "on CPU simultaneously.",
     },
     [FAM_PRESSURE_IO_WAITING_SECONDS] = {
         .name = "system_pressure_io_waiting_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The share of time in which at least some tasks are stalled on the io.",
+        .help = "Total time in seconds in which at least some tasks are stalled on I/O.",
     },
     [FAM_PRESSURE_IO_STALLED_SECONDS] = {
         .name = "system_pressure_io_stalled_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The share of time in which all non-idle tasks are stalled "
-                "on the io simultaneously."
+        .help = "Total time in seconds in which all non-idle tasks are stalled "
+                "on I/O simultaneously.",
     },
     [FAM_PRESSURE_MEMORY_WAITING_SECONDS] = {
         .name = "system_pressure_memory_waiting_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The share of time in which at least some tasks are stalled on the memory.",
+        .help = "Total time in seconds in which at least some tasks are stalled on memory.",
     },
     [FAM_PRESSURE_MEMORY_STALLED_SECONDS] = {
         .name = "system_pressure_memory_stalled_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The share of time in which all non-idle tasks are stalled "
-                "on the memory simultaneously.",
+        .help = "Total time in seconds in which all non-idle tasks are stalled "
+                "on memory simultaneously.",
     },
     [FAM_PRESSURE_IRQ_STALLED_SECONDS] = {
         .name = "system_pressure_irq_stalled_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The share of time in which IRQ/SOFTIRQ are stalled.",
+        .help = "Total time in seconds in which tasks are stalled due to IRQ/softirq execution.",
     },
 };
 
-static int pressure_read_file(complain_t *complain, const char *filename,
+static int pressure_read_file(complain_t *complain, const char *filename, bool optional,
                               metric_family_t *fam_waiting, metric_family_t *fam_stalled)
 {
     FILE *fh = fopen(filename, "r");
     if (unlikely(fh == NULL)) {
-        PLUGIN_ONCE_ERROR(complain, "Open \"%s\"  failed: %s", filename, STRERRNO);
+        if (optional && (errno == ENOENT)) {
+            PLUGIN_DEBUG("Optional pressure file \"%s\" not found: %s", filename, STRERRNO);
+            return 0;
+        }
+        PLUGIN_ONCE_ERROR(complain, "Open \"%s\" failed: %s", filename, STRERRNO);
         return -1;
     }
 
@@ -110,20 +114,33 @@ static int pressure_read_file(complain_t *complain, const char *filename,
 
 static int pressure_read(void)
 {
-    pressure_read_file(&complain_cpu, proc_pressure_cpu,
+    pressure_read_file(&complain_cpu, proc_pressure_cpu, false,
                        &fams[FAM_PRESSURE_CPU_WAITING_SECONDS],
                        &fams[FAM_PRESSURE_CPU_STALLED_SECONDS]);
-    pressure_read_file(&complain_io, proc_pressure_io,
+    pressure_read_file(&complain_io, proc_pressure_io, false,
                        &fams[FAM_PRESSURE_IO_WAITING_SECONDS],
                        &fams[FAM_PRESSURE_IO_STALLED_SECONDS]);
-    pressure_read_file(&complain_memory, proc_pressure_memory,
+    pressure_read_file(&complain_memory, proc_pressure_memory, false,
                        &fams[FAM_PRESSURE_MEMORY_WAITING_SECONDS],
                        &fams[FAM_PRESSURE_MEMORY_STALLED_SECONDS]);
-    pressure_read_file(&complain_irq, proc_pressure_irq, NULL,
+    pressure_read_file(&complain_irq, proc_pressure_irq, true, NULL,
                        &fams[FAM_PRESSURE_IRQ_STALLED_SECONDS]);
 
     plugin_dispatch_metric_family_array(fams, FAM_PRESSURE_MAX, 0);
 
+    return 0;
+}
+
+static int pressure_shutdown(void)
+{
+    free(proc_pressure_cpu);
+    proc_pressure_cpu = NULL;
+    free(proc_pressure_io);
+    proc_pressure_io = NULL;
+    free(proc_pressure_memory);
+    proc_pressure_memory = NULL;
+    free(proc_pressure_irq);
+    proc_pressure_irq = NULL;
     return 0;
 }
 
@@ -132,36 +149,31 @@ static int pressure_init(void)
     proc_pressure_cpu = plugin_procpath("pressure/cpu");
     if (proc_pressure_cpu == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        pressure_shutdown();
         return -1;
     }
 
     proc_pressure_io = plugin_procpath("pressure/io");
     if (proc_pressure_io == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        pressure_shutdown();
         return -1;
     }
 
     proc_pressure_memory = plugin_procpath("pressure/memory");
     if (proc_pressure_memory == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        pressure_shutdown();
         return -1;
     }
 
     proc_pressure_irq = plugin_procpath("pressure/irq");
     if (proc_pressure_irq == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        pressure_shutdown();
         return -1;
     }
 
-    return 0;
-}
-
-static int pressure_shutdown(void)
-{
-    free(proc_pressure_cpu);
-    free(proc_pressure_io);
-    free(proc_pressure_memory);
-    free(proc_pressure_irq);
     return 0;
 }
 

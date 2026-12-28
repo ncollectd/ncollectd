@@ -448,6 +448,9 @@ static kea_subnet_t *kea_config_get_subnet(kea_t *kea, char *id)
 
 static void kea_config_reset(c_avl_tree_t *tree)
 {
+    if (tree == NULL)
+        return;
+
     while (true) {
         char *id = NULL;
         kea_subnet_t *subnet = NULL;
@@ -456,6 +459,12 @@ static void kea_config_reset(c_avl_tree_t *tree)
             break;
         kea_subnet_free(subnet);
     }
+}
+
+static void kea_fams_reset(kea_t *kea)
+{
+    for (size_t i = 0; i < FAM_KEA_MAX; i++)
+        metric_family_metric_reset(&kea->fams[i]);
 }
 
 static void kea_free(void *arg)
@@ -468,9 +477,11 @@ static void kea_free(void *arg)
     free(kea->socketpath);
     label_set_reset(&kea->labels);
     plugin_filter_free(kea->filter);
+    kea_fams_reset(kea);
 
     if (kea->subnets != NULL) {
         kea_config_reset(kea->subnets);
+        kea->config_hash[0] = '\0';
         c_avl_destroy(kea->subnets);
     }
 
@@ -881,13 +892,31 @@ static int kea_read_stats(kea_t *kea)
 
     char buffer[4096];
     ssize_t len = 0;
+    size_t total = 0;
     while ((len = read(fd, buffer, sizeof(buffer))) > 0) {
-        json_status_t status = json_parser_parse(&handle, (unsigned char *)buffer, len);
+        total += (size_t)len;
+        if (total > KEA_RESPONSE_MAX_SIZE) {
+            PLUGIN_ERROR("Response larger than %d bytes.", KEA_RESPONSE_MAX_SIZE);
+            break;
+        }
+        json_status_t status = json_parser_parse(&handle, (unsigned char *)buffer, (size_t)len);
         if (status != JSON_STATUS_OK)
             break;
     }
-    if (len < 0)
+    if (len < 0) {
         PLUGIN_ERROR("read failed: %s", STRERRNO);
+        json_parser_free(&handle);
+        close(fd);
+        kea_fams_reset(kea);
+        return -1;
+    }
+
+    if (total > KEA_RESPONSE_MAX_SIZE) {
+        json_parser_free(&handle);
+        close(fd);
+        kea_fams_reset(kea);
+        return -1;
+    }
 
     json_status_t status = json_parser_complete(&handle);
     if (status != JSON_STATUS_OK) {
@@ -896,14 +925,17 @@ static int kea_read_stats(kea_t *kea)
         json_parser_free_error(errmsg);
         json_parser_free (&handle);
         close(fd);
+        kea_fams_reset(kea);
         return -1;
     }
     json_parser_free(&handle);
 
     close(fd);
 
-    if (kea_result_check(&ctx.result, "statistic-get-all") != 0)
+    if (kea_result_check(&ctx.result, "statistic-get-all") != 0) {
+        kea_fams_reset(kea);
         return -1;
+    }
 
     return 0;
 }
@@ -950,11 +982,15 @@ typedef struct {
     char pd_prefix[256];
     int pd_prefix_len;
     kea_t *kea;
+    kea_result_t result;
 } kea_json_config_ctx_t;
 
 static bool kea_json_config_number(void *ctx, const char *str, size_t str_len)
 {
     kea_json_config_ctx_t *sctx = ctx;
+
+    kea_result_number(&sctx->result, sctx->depth, str, str_len);
+
     size_t depth = sctx->depth - sctx->offset;
     kea_json_config_key_t *stack = sctx->stack + sctx->offset;
 
@@ -979,6 +1015,9 @@ static bool kea_json_config_number(void *ctx, const char *str, size_t str_len)
 static bool kea_json_config_string(void *ctx, const char *str, size_t str_len)
 {
     kea_json_config_ctx_t *sctx = ctx;
+
+    kea_result_string(&sctx->result, sctx->depth, str, str_len);
+
     size_t depth = sctx->depth - sctx->offset;
     kea_json_config_key_t *stack = sctx->stack + sctx->offset;
 
@@ -1022,6 +1061,9 @@ static bool kea_json_config_string(void *ctx, const char *str, size_t str_len)
 static bool kea_json_config_map_key(void * ctx, const char *ukey, size_t key_len)
 {
     kea_json_config_ctx_t *sctx = ctx;
+
+    kea_result_map_key(&sctx->result, sctx->depth, ukey, key_len);
+
     size_t depth = sctx->depth - sctx->offset;
     kea_json_config_key_t *stack = sctx->stack + sctx->offset;
 
@@ -1296,8 +1338,10 @@ static xson_callbacks_t kea_json_config_callbacks = {
 static int kea_read_config(kea_t *kea)
 {
     int fd = kea_cmd (kea, "{\"command\": \"config-get\"}");
-    if (fd < 0)
+    if (fd < 0) {
+        kea->config_hash[0] = '\0';
         return -1;
+    }
 
     kea_json_config_ctx_t ctx = {0};
     ctx.kea = kea;
@@ -1307,13 +1351,35 @@ static int kea_read_config(kea_t *kea)
 
     char buffer[4096];
     ssize_t len = 0;
+    size_t total = 0;
     while ((len = read(fd, buffer, sizeof(buffer))) > 0) {
-        json_status_t status = json_parser_parse(&handle, (unsigned char *)buffer, len);
+        total += (size_t)len;
+        if (total > KEA_RESPONSE_MAX_SIZE) {
+            PLUGIN_ERROR("Response larger than %d bytes.", KEA_RESPONSE_MAX_SIZE);
+            break;
+        }
+        json_status_t status = json_parser_parse(&handle, (unsigned char *)buffer, (size_t)len);
         if (status != JSON_STATUS_OK)
             break;
     }
-    if (len < 0)
+    if (len < 0) {
         PLUGIN_ERROR("read failed: %s", STRERRNO);
+        kea_subnet_free(ctx.subnet);
+        json_parser_free(&handle);
+        close(fd);
+        kea_config_reset(kea->subnets);
+        kea->config_hash[0] = '\0';
+        return -1;
+    }
+
+    if (total > KEA_RESPONSE_MAX_SIZE) {
+        kea_subnet_free(ctx.subnet);
+        json_parser_free(&handle);
+        close(fd);
+        kea_config_reset(kea->subnets);
+        kea->config_hash[0] = '\0';
+        return -1;
+    }
 
     json_status_t status = json_parser_complete(&handle);
     if (status != JSON_STATUS_OK) {
@@ -1323,11 +1389,19 @@ static int kea_read_config(kea_t *kea)
         json_parser_free_error(errmsg);
         json_parser_free (&handle);
         close(fd);
+        kea_config_reset(kea->subnets);
+        kea->config_hash[0] = '\0';
         return -1;
     }
     json_parser_free(&handle);
 
     close(fd);
+
+    if (kea_result_check(&ctx.result, "config-get") != 0) {
+        kea_config_reset(kea->subnets);
+        kea->config_hash[0] = '\0';
+        return -1;
+    }
 
     kea->kind = ctx.kind;
 
@@ -1363,6 +1437,8 @@ static bool kea_json_config_hash_string(void *ctx, const char *str, size_t str_l
     kea_json_config_hash_ctx_t *sctx = ctx;
     if (sctx == NULL)
         return false;
+
+    kea_result_string(&sctx->result, sctx->depth, str, str_len);
 
     if ((sctx->depth == 2) && (sctx->stack[1] == KEA_CONFIG_HASH_JSON_ARGS_HASH))
         sstrnncpy(sctx->hash, CONFIG_HASH_SIZE, str, str_len);
@@ -1452,14 +1528,20 @@ static int kea_read_config_hash(kea_t *kea, char hash[CONFIG_HASH_SIZE])
     ssize_t len = 0;
     size_t total = 0;
     while ((len = read(fd, buffer, sizeof(buffer))) > 0) {
-        total += len;
+        total += (size_t)len;
         if (total > KEA_RESPONSE_MAX_SIZE) {
             PLUGIN_ERROR("Response larger than %d bytes.", KEA_RESPONSE_MAX_SIZE);
             break;
         }
-        json_status_t status = json_parser_parse(&handle, (unsigned char *)buffer, len);
+        json_status_t status = json_parser_parse(&handle, (unsigned char *)buffer, (size_t)len);
         if (status != JSON_STATUS_OK)
             break;
+    }
+    if (len < 0) {
+        PLUGIN_ERROR("read failed: %s", STRERRNO);
+        json_parser_free(&handle);
+        close(fd);
+        return -1;
     }
 
     if (total > KEA_RESPONSE_MAX_SIZE) {
@@ -1500,19 +1582,24 @@ static int kea_read (user_data_t *ud)
     if (kea->config_hash[0] != '\0') {
         char hash[CONFIG_HASH_SIZE];
         hash[0] = '\0';
-        kea_read_config_hash(kea, hash);
-        if (strcmp(hash, kea->config_hash) == 0)
+        if ((kea_read_config_hash(kea, hash) == 0) && (strcmp(hash, kea->config_hash) == 0))
             read_config = false;
     }
 
     if (read_config) {
         kea_config_reset(kea->subnets);
-        kea_read_config(kea);
+        kea->config_hash[0] = '\0';
+        if (kea_read_config(kea) != 0) {
+            kea_config_reset(kea->subnets);
+            kea->config_hash[0] = '\0';
+        }
     }
 
     cdtime_t when = cdtime();
 
     int status = kea_read_stats(kea);
+    if (status != 0)
+        kea_fams_reset(kea);
 
     metric_family_append(&kea->fams[FAM_KEA_UP], VALUE_GAUGE(status == 0 ? 1 : 0),
                          &kea->labels, NULL);

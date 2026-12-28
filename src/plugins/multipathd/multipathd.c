@@ -8,6 +8,7 @@
 #include "libutils/dtoa.h"
 #include "libxson/tree.h"
 
+#include <math.h>
 #include <poll.h>
 
 #ifndef KERNEL_LINUX
@@ -92,7 +93,13 @@ static ssize_t mpath_read(int fd, void *buf, size_t len, cdtime_t timeout)
             return -1;
         }
 
-        int ret = poll(&pfd, 1, CDTIME_T_TO_MS(timeout - elapsed));
+        int64_t timeout_ms = CDTIME_T_TO_MS(timeout - elapsed);
+        if (timeout_ms <= 0)
+            timeout_ms = 1;
+        else if (timeout_ms > INT_MAX)
+            timeout_ms = INT_MAX;
+
+        int ret = poll(&pfd, 1, (int)timeout_ms);
         if (!ret) {
             PLUGIN_ERROR("Timeout waiting for response.");
             return -1;
@@ -127,7 +134,7 @@ static ssize_t mpath_read(int fd, void *buf, size_t len, cdtime_t timeout)
     return total;
 }
 
-static size_t mpath_write(int fd, const void *buf, size_t len, cdtime_t timeout)
+static ssize_t mpath_write(int fd, const void *buf, size_t len, cdtime_t timeout)
 {
     size_t total = 0;
 
@@ -145,7 +152,13 @@ static size_t mpath_write(int fd, const void *buf, size_t len, cdtime_t timeout)
             return -1;
         }
 
-        int ret = poll(&pfd, 1, CDTIME_T_TO_MS(timeout - elapsed));
+        int64_t timeout_ms = CDTIME_T_TO_MS(timeout - elapsed);
+        if (timeout_ms <= 0)
+            timeout_ms = 1;
+        else if (timeout_ms > INT_MAX)
+            timeout_ms = INT_MAX;
+
+        int ret = poll(&pfd, 1, (int)timeout_ms);
         if (!ret) {
             PLUGIN_ERROR("Timeout waiting for request.");
             return -1;
@@ -162,7 +175,7 @@ static size_t mpath_write(int fd, const void *buf, size_t len, cdtime_t timeout)
                 if ((errno == EINTR) || (errno == EAGAIN))
                     continue;
                 PLUGIN_ERROR("Error send request: %s", STRERRNO);
-                return total;
+                return -1;
             }
             if (n == 0)
                 return total;
@@ -224,10 +237,10 @@ static int mpath_send_cmd(int fd, const char *cmd, cdtime_t timeout)
 {
     size_t len = strlen(cmd) + 1;
 
-    if (mpath_write(fd, &len, sizeof(len), timeout) != sizeof(len))
+    if (mpath_write(fd, &len, sizeof(len), timeout) != (ssize_t)sizeof(len))
         return -1;
 
-    if (mpath_write(fd, cmd, len, timeout) != len)
+    if (mpath_write(fd, cmd, len, timeout) != (ssize_t)len)
         return -1;
 
     return 0;
@@ -512,8 +525,9 @@ static void multipathd_parse_map(xson_value_t *map)
                              NULL);
     }
 
-    if (!isnan(path_faults)) {
-        metric_family_append(&fams[FAM_MULTIPATHD_MAP_PATH_FAULTS], VALUE_COUNTER(path_faults), NULL,
+    if (isfinite(path_faults) && (path_faults >= 0.0) && (path_faults < 0x1p64)) {
+        metric_family_append(&fams[FAM_MULTIPATHD_MAP_PATH_FAULTS],
+                             VALUE_COUNTER((uint64_t)path_faults), NULL,
                              &LABEL_PAIR_CONST("map_name", name),
                              &LABEL_PAIR_CONST("map_uuid", uuid),
                              NULL);
@@ -547,7 +561,7 @@ static int multipathd_read(void)
     if (fd < 0) {
         metric_family_append(&fams[FAM_MULTIPATHD_UP], VALUE_GAUGE(0), NULL, NULL);
         plugin_dispatch_metric_family(&fams[FAM_MULTIPATHD_UP], 0);
-        return -1;
+        return 0;
     }
 
     socket_setfl(fd, O_NONBLOCK);
@@ -556,7 +570,7 @@ static int multipathd_read(void)
         close(fd);
         metric_family_append(&fams[FAM_MULTIPATHD_UP], VALUE_GAUGE(0), NULL, NULL);
         plugin_dispatch_metric_family(&fams[FAM_MULTIPATHD_UP], 0);
-        return -1;
+        return 0;
     }
 
     char *reply = mpath_recv_reply(fd, g_timeout);
@@ -564,7 +578,7 @@ static int multipathd_read(void)
         close(fd);
         metric_family_append(&fams[FAM_MULTIPATHD_UP], VALUE_GAUGE(0), NULL, NULL);
         plugin_dispatch_metric_family(&fams[FAM_MULTIPATHD_UP], 0);
-        return -1;
+        return 0;
     }
 
     close(fd);
@@ -576,7 +590,7 @@ static int multipathd_read(void)
         free(reply);
         metric_family_append(&fams[FAM_MULTIPATHD_UP], VALUE_GAUGE(0), NULL, NULL);
         plugin_dispatch_metric_family(&fams[FAM_MULTIPATHD_UP], 0);
-        return -1;
+        return 0;
     }
 
     free(reply);
@@ -587,7 +601,7 @@ static int multipathd_read(void)
         xson_value_free(root);
         metric_family_append(&fams[FAM_MULTIPATHD_UP], VALUE_GAUGE(0), NULL, NULL);
         plugin_dispatch_metric_family(&fams[FAM_MULTIPATHD_UP], 0);
-        return -1;
+        return 0;
     }
 
     if (xson_value_is_object(maps)) {

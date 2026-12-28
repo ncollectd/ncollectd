@@ -44,14 +44,14 @@ static size_t databases_num;
 static int mssql_error(__attribute__((unused)) DBPROCESS *dbproc, int severity, int dberr,
                        int oserr, char *dberrstr, char *oserrstr)
 {
-    if (oserr) {
+    if ((oserr != DBNOERR) && (oserr != 0) && (oserrstr != NULL)) {
         PLUGIN_ERROR("Error: severity(%d)  message: %d:%s  OS error: %d:%s.",
                      severity, dberr, dberrstr, oserr, oserrstr);
     } else {
         PLUGIN_ERROR("Error: severity(%d)  message: %d:%s.", severity, dberr, dberrstr);
     }
 
-    return 2;
+    return INT_CANCEL;
 }
 
 static int mssql_msg(__attribute__((unused)) DBPROCESS *dbproc, DBINT msgno, int msgstate,
@@ -109,7 +109,7 @@ static unsigned int mssql_version(mssql_database_t *db)
 
     char buffer[256];
     buffer[0] = '\0';
-    int status = 0;
+    DBINT status = 0;
 
     if (dbresults(db->dbproc) != SUCCEED) {
         dbcanquery(db->dbproc);
@@ -153,8 +153,8 @@ static unsigned int mssql_version(mssql_database_t *db)
             ndots++;
     }
 
-    unsigned int mult3[] = { 1, 100, 1000000, 100000000};
-    unsigned int mult2[] = { 1, 10000, 1000000};
+    unsigned int mult3[] = { 1, 100, 1000000, 100000000 };
+    unsigned int mult2[] = { 1, 10000, 1000000 };
     unsigned int *mult;
     switch(ndots) {
     case 2:
@@ -247,7 +247,7 @@ static int mssql_read_database_query(mssql_database_t *db, db_query_t *q,
 {
     char **column_names = NULL;
     char **column_values = NULL;
-    int *column_status = NULL;
+    DBINT *column_status = NULL;
     int column_num = 0;
     bool prepared = false;
 
@@ -594,6 +594,10 @@ static int mssql_config_add_database(config_item_t *ci)
             PLUGIN_WARNING("'server' not given for instance '%s'", db->name);
             status = -1;
         }
+        if (db->queries_num == 0) {
+            PLUGIN_WARNING("No 'query' given for instance '%s'", db->name);
+            status = -1;
+        }
     }
 
     if (db->timeout == 0)
@@ -697,9 +701,11 @@ static int mssql_shutdown(void)
     queries = NULL;
     queries_num = 0;
 
-    do_dbinit--;
-    if (do_dbinit <= 0)
-        dbexit();
+    if (do_dbinit > 0) {
+        do_dbinit--;
+        if (do_dbinit == 0)
+            dbexit();
+    }
 
     return 0;
 }

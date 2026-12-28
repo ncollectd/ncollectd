@@ -57,7 +57,7 @@ int ncsensors_read(void)
         CFTypeRef property = NULL;
         char type[256];
         char location[256];
-        int value_int = 0;
+        int64_t value_int = 0;
         int fam = -1;
         double value_double = 0;
 
@@ -74,7 +74,7 @@ int ncsensors_read(void)
             goto next;
         if (CFGetTypeID(property) != CFStringGetTypeID())
             goto next;
-        if (!CFStringGetCString(property, type, sizeof(type), kCFStringEncodingASCII))
+        if (!CFStringGetCString(property, type, sizeof(type), kCFStringEncodingUTF8))
             goto next;
         type[sizeof(type) - 1] = '\0';
 
@@ -84,8 +84,9 @@ int ncsensors_read(void)
             goto next;
         if (CFGetTypeID(property) != CFStringGetTypeID())
             goto next;
-        if (!CFStringGetCString(property, location, sizeof(location), kCFStringEncodingASCII))
+        if (!CFStringGetCString(property, location, sizeof(location), kCFStringEncodingUTF8))
             goto next;
+        location[sizeof(location) - 1] = '\0';
 
         /* Get the actual value. Some computation, based on the `type' is necessary. */
         property = NULL;
@@ -93,7 +94,7 @@ int ncsensors_read(void)
             goto next;
         if (CFGetTypeID(property) != CFNumberGetTypeID())
             goto next;
-        if (!CFNumberGetValue(property, kCFNumberIntType, &value_int))
+        if (!CFNumberGetValue(property, kCFNumberSInt64Type, &value_int))
             goto next;
 
         if (strcmp(type, "temperature") == 0) {
@@ -152,5 +153,6 @@ int ncsensors_shutdown(void)
     }
 
     plugin_filter_free(sensors_filter);
+    sensors_filter = NULL;
     return 0;
 }

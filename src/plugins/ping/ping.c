@@ -30,18 +30,22 @@ static metric_family_t fams[FAM_PING_MAX] = {
     [FAM_PING_DROP_RATIO] = {
         .name = "ping_drop_ratio",
         .type = METRIC_TYPE_GAUGE,
+        .help = "Ratio of dropped ICMP echo requests.",
     },
     [FAM_PING_LATENCY_AVG_SECONDS] = {
         .name = "ping_latency_avg_seconds",
         .type = METRIC_TYPE_GAUGE,
+        .help = "Average ICMP echo round-trip latency in seconds.",
     },
     [FAM_PING_LATENCY_STDDEV_SECONDS] = {
         .name = "ping_latency_stddev_seconds",
         .type = METRIC_TYPE_GAUGE,
+        .help = "Standard deviation of ICMP echo round-trip latency in seconds.",
     },
     [FAM_PING_LATENCY_SECONDS] = {
         .name = "ping_latency_seconds",
         .type = METRIC_TYPE_HISTOGRAM,
+        .help = "Distribution of ICMP echo round-trip latency in seconds.",
     }
 };
 
@@ -93,7 +97,7 @@ static int ping_dispatch_all(pingobj_t *pingobj, ping_inst_t *inst)
     for (pinghost_t *ph = pingobj->head; ph != NULL; ph = ph->next) {
         hostlist_t *hl;
         for (hl = inst->hostlist_head; hl != NULL; hl = hl->next) {
-            if (strcmp(ph->username, hl->host) == 0)
+            if (strcasecmp(ph->username, hl->host) == 0)
                 break;
         }
 
@@ -347,17 +351,20 @@ static int ping_read(user_data_t *user_data)
     if (ping_thread_error) {
         PLUGIN_ERROR("The ping thread had a problem. Restarting it.");
 
-        ping_stop_thread(inst);
+        if (ping_stop_thread(inst) != 0)
+            return -1;
 
         for (hostlist_t *hl = inst->hostlist_head; hl != NULL; hl = hl->next) {
             hl->pkg_sent = 0;
             hl->pkg_recv = 0;
+            hl->pkg_missed = 0;
             hl->latency_total = 0.0;
             hl->latency_squared = 0.0;
             histogram_reset(hl->latency);
         }
 
-        ping_start_thread(inst);
+        if (ping_start_thread(inst) != 0)
+            PLUGIN_ERROR("Restarting ping thread failed.");
 
         return -1;
     }
@@ -386,7 +393,7 @@ static int ping_read(user_data_t *user_data)
         /* This e. g. happens when starting up. */
         if (pkg_sent == 0) {
             PLUGIN_DEBUG("No packages for host %s have been sent.", hl->host);
-            free(latency);
+            histogram_destroy(latency);
             continue;
         }
 
@@ -396,7 +403,7 @@ static int ping_read(user_data_t *user_data)
                                  &LABEL_PAIR_CONST("destination", hl->host),
                                  &LABEL_PAIR_CONST("source", hostname),
                                  NULL);
-            free(latency);
+            histogram_destroy(latency);
         }
 
         /* Calculate average. Beware of division by zero. */
@@ -500,6 +507,16 @@ static int ping_config_instance_host(config_item_t *ci, ping_inst_t *inst)
     }
 
     hl->host = host;
+
+    for (hostlist_t *iter = inst->hostlist_head; iter != NULL; iter = iter->next) {
+        if (strcasecmp(iter->host, hl->host) == 0) {
+            PLUGIN_ERROR("Duplicate host '%s' in %s:%d.",
+                         hl->host, cf_get_file(ci), cf_get_lineno(ci));
+            ping_hostlist_free(hl);
+            return -1;
+        }
+    }
+
     hl->pkg_sent = 0;
     hl->pkg_recv = 0;
     hl->pkg_missed = 0;
@@ -570,11 +587,11 @@ static int ping_config_instance(config_item_t *ci)
             char *af = NULL;
             status = cf_util_get_string(child, &af);
             if (status == 0) {
-                if (strncmp(af, "any", 3) == 0) {
+                if (strcasecmp(af, "any") == 0) {
                     inst->ping_af = AF_UNSPEC;
-                } else if (strncmp(af, "ipv4", 4) == 0) {
+                } else if (strcasecmp(af, "ipv4") == 0) {
                     inst->ping_af = AF_INET;
-                } else if (strncmp(af, "ipv6", 4) == 0) {
+                } else if (strcasecmp(af, "ipv6") == 0) {
                     inst->ping_af = AF_INET6;
                 } else {
                     PLUGIN_WARNING("Ignoring invalid address-family value '%s'", af);

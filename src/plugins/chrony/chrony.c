@@ -279,7 +279,7 @@ static metric_family_t fams[FAM_CHRONY_MAX] = {
     [FAM_CHRONY_FREQUENCY_ERROR] = {
         .name = "chrony_frequency_error_ppm",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Frequency error of the local oscilator, in parts per million."
+        .help = "Frequency error of the local oscillator, in parts per million."
     },
     [FAM_CHRONY_ROOT_DELAY] = {
         .name = "chrony_root_delay_seconds",
@@ -380,7 +380,7 @@ typedef struct {
     plugin_filter_t *filter;
     bool is_connected;
     bool seq_is_initialized;
-    uint32_t rand;
+    uint32_t seq;
     int socket;
     metric_family_t fams[FAM_CHRONY_MAX];
 } chrony_ctx_t;
@@ -586,47 +586,83 @@ static int chrony_query(chrony_ctx_t *ctx, const int command, chrony_request_t *
         if (valid_command == 0)
             break;
 
-        uint32_t seq_nr = rand_r(&ctx->rand);
+        uint32_t seq_nr = ++ctx->seq;
         p_req->header.f_cmd = htons(command);
         p_req->header.f_cmd_try = 0;
-        p_req->header.f_seq = seq_nr;
+        p_req->header.f_seq = htonl(seq_nr);
 
-        PLUGIN_DEBUG("Sending request (.cmd = %d, .seq = %u)", command,
-                    seq_nr);
+        PLUGIN_DEBUG("Sending request (.cmd = %d, .seq = %" PRIu32 ")", command, seq_nr);
         if (chrony_send_request(ctx, p_req, req_size) != 0)
             break;
 
-        PLUGIN_DEBUG("Waiting for response");
-        if (chrony_recv_response(ctx, p_resp, resp_size, p_resp_size) != 0)
+        cdtime_t deadline = cdtime() + ctx->timeout;
+        while (true) {
+            cdtime_t now = cdtime();
+            if (now >= deadline) {
+                PLUGIN_ERROR("Timed out waiting for response (seq = %" PRIu32 ").", seq_nr);
+                return -1;
+            }
+
+            cdtime_t remaining = deadline - now;
+            uint64_t timeout_ms = CDTIME_T_TO_MS(remaining);
+            if (timeout_ms < 1)
+                timeout_ms = 1;
+            else if (timeout_ms > INT_MAX)
+                timeout_ms = INT_MAX;
+
+            struct pollfd pfd = {
+                .fd = ctx->socket,
+                .events = POLLIN,
+            };
+            int prc = poll(&pfd, 1, (int)timeout_ms);
+            if (prc == 0) {
+                PLUGIN_ERROR("Timed out waiting for response (seq = %" PRIu32 ").", seq_nr);
+                return -1;
+            } else if (prc < 0) {
+                if (errno == EINTR)
+                    continue;
+                PLUGIN_ERROR("poll failed: %s.", STRERRNO);
+                return -1;
+            }
+
+            PLUGIN_DEBUG("Waiting for response");
+            if (chrony_recv_response(ctx, p_resp, resp_size, p_resp_size) != 0)
+                return -1;
+
+            if (*p_resp_size < sizeof(p_resp->header)) {
+                PLUGIN_ERROR("Short reply packet (Was: %zu, expected: %zu)",
+                             *p_resp_size, resp_size);
+                return -1;
+            }
+
+            uint32_t resp_seq = ntohl(p_resp->header.f_seq);
+            PLUGIN_DEBUG("Received response: .version = %u, .type = %u, .cmd = "
+                         "%u, .reply = %u, .status = %u, .seq = %" PRIu32,
+                         p_resp->header.f_version, p_resp->header.f_type,
+                         ntohs(p_resp->header.f_cmd), ntohs(p_resp->header.f_reply),
+                         ntohs(p_resp->header.f_status), resp_seq);
+
+            if (p_resp->header.f_version != p_req->header.f_version) {
+                PLUGIN_ERROR("Wrong protocol version (Was: %d, expected: %d)",
+                             p_resp->header.f_version, p_req->header.f_version);
+                return -1;
+            }
+            if (p_resp->header.f_type != PKT_TYPE_CMD_REPLY) {
+                PLUGIN_ERROR("Wrong packet type (Was: %d, expected: %d)",
+                             p_resp->header.f_type, PKT_TYPE_CMD_REPLY);
+                return -1;
+            }
+            if (resp_seq < seq_nr) {
+                PLUGIN_DEBUG("Ignoring stale sequence number (Was: %" PRIu32
+                             ", expected: %" PRIu32 ")", resp_seq, seq_nr);
+                continue;
+            }
+            if (resp_seq != seq_nr) {
+                PLUGIN_ERROR("Unexpected sequence number (Was: %" PRIu32
+                             ", expected: %" PRIu32 ")", resp_seq, seq_nr);
+                return -1;
+            }
             break;
-
-        if (*p_resp_size < sizeof(p_resp->header)) {
-            PLUGIN_ERROR("Short reply packet (Was: %zu, expected: %zu)",
-                         *p_resp_size, resp_size);
-            return -1;
-        }
-
-        PLUGIN_DEBUG("Received response: .version = %u, .type = %u, .cmd = "
-                     "%u, .reply = %u, .status = %u, .seq = %u",
-                     p_resp->header.f_version, p_resp->header.f_type,
-                     ntohs(p_resp->header.f_cmd), ntohs(p_resp->header.f_reply),
-                     ntohs(p_resp->header.f_status), p_resp->header.f_seq);
-
-        if (p_resp->header.f_version != p_req->header.f_version) {
-            PLUGIN_ERROR("Wrong protocol version (Was: %d, expected: %d)",
-                         p_resp->header.f_version, p_req->header.f_version);
-            return -1;
-        }
-        if (p_resp->header.f_type != PKT_TYPE_CMD_REPLY) {
-            PLUGIN_ERROR("Wrong packet type (Was: %d, expected: %d)",
-                         p_resp->header.f_type, PKT_TYPE_CMD_REPLY);
-            return -1;
-        }
-        if (p_resp->header.f_seq != seq_nr) {
-            /* FIXME: Implement sequence number handling */
-            PLUGIN_ERROR("Unexpected sequence number (Was: %"PRIu32", expected: %"PRIu32")",
-                         p_resp->header.f_seq, p_req->header.f_seq);
-            return -1;
         }
         if (p_resp->header.f_cmd != p_req->header.f_cmd) {
             PLUGIN_ERROR("Wrong reply command (Was: %d, expected: %d)",
@@ -710,8 +746,8 @@ static int chrony_init_seq(chrony_ctx_t *ctx)
     /* Try urandom */
     int fh = open(URAND_DEVICE_PATH, O_RDONLY);
     if (fh >= 0) {
-        ssize_t rc = read(fh, &ctx->rand, sizeof(ctx->rand));
-        if (rc != sizeof(ctx->rand)) {
+        ssize_t rc = read(fh, &ctx->seq, sizeof(ctx->seq));
+        if (rc != sizeof(ctx->seq)) {
             PLUGIN_ERROR("Reading from random source '%s' failed: %s",
                          URAND_DEVICE_PATH, STRERRNO);
             close(fh);
@@ -724,8 +760,8 @@ static int chrony_init_seq(chrony_ctx_t *ctx)
             /* URAND_DEVICE_PATH device not found. Try RAND_DEVICE_PATH as fall-back */
             fh = open(RAND_DEVICE_PATH, O_RDONLY);
             if (fh >= 0) {
-                ssize_t rc = read(fh, &ctx->rand, sizeof(ctx->rand));
-                if (rc != sizeof(ctx->rand)) {
+                ssize_t rc = read(fh, &ctx->seq, sizeof(ctx->seq));
+                if (rc != sizeof(ctx->seq)) {
                     PLUGIN_ERROR("Reading from random source '%s' failed: %s",
                                  RAND_DEVICE_PATH, STRERRNO);
                     close(fh);
@@ -736,7 +772,7 @@ static int chrony_init_seq(chrony_ctx_t *ctx)
             } else {
                 /* Error opening RAND_DEVICE_PATH. Try time(NULL) as fall-back */
                 PLUGIN_DEBUG("Seeding RNG from time(NULL)");
-                ctx->rand = time(NULL) ^ getpid();
+                ctx->seq = (uint32_t)time(NULL) ^ (uint32_t)getpid();
             }
         } else {
             PLUGIN_ERROR("Opening random source '%s' failed: %s",
@@ -745,6 +781,7 @@ static int chrony_init_seq(chrony_ctx_t *ctx)
         }
     }
 
+    ctx->seq &= 0x7fffffffU;
     return 0;
 }
 
@@ -900,29 +937,28 @@ static int chrony_request_source_data(chrony_ctx_t *ctx, int src_idx, char *src_
                  ntohf(chrony_resp.body.source_data.f_latest_meas),
                  ntohf(chrony_resp.body.source_data.f_latest_meas_err));
 
-    /* Push NaN if source is currently not reachable */
-    *is_reachable = ntohs(chrony_resp.body.source_data.f_reachability) & 0x01;
+    *is_reachable = (ntohs(chrony_resp.body.source_data.f_reachability) != 0);
 
     /* Forward results to ncollectd-daemon */
     value_t value = {0};
 
-    value = VALUE_GAUGE(*is_reachable ? ntohs(chrony_resp.body.source_data.f_stratum) : NAN);
+    value = VALUE_GAUGE(ntohs(chrony_resp.body.source_data.f_stratum));
     metric_family_append(&ctx->fams[FAM_CHRONY_SOURCE_CLOCK_STRATUM], value, &ctx->labels,
                          &LABEL_PAIR_CONST("source", src_addr), NULL);
 
-    value = VALUE_GAUGE(*is_reachable ? ntohs(chrony_resp.body.source_data.f_state) : NAN);
+    value = VALUE_GAUGE(ntohs(chrony_resp.body.source_data.f_state));
     metric_family_append(&ctx->fams[FAM_CHRONY_SOURCE_CLOCK_STATE], value, &ctx->labels,
                          &LABEL_PAIR_CONST("source", src_addr), NULL);
 
-    value = VALUE_GAUGE(*is_reachable ? ntohs(chrony_resp.body.source_data.f_mode) : NAN);
+    value = VALUE_GAUGE(ntohs(chrony_resp.body.source_data.f_mode));
     metric_family_append(&ctx->fams[FAM_CHRONY_SOURCE_CLOCK_MODE], value, &ctx->labels,
                          &LABEL_PAIR_CONST("source", src_addr), NULL);
 
-    value = VALUE_GAUGE(*is_reachable ? ntohs(chrony_resp.body.source_data.f_reachability) : NAN);
+    value = VALUE_GAUGE(ntohs(chrony_resp.body.source_data.f_reachability));
     metric_family_append(&ctx->fams[FAM_CHRONY_SOURCE_CLOCK_REACHABILITY], value, &ctx->labels,
                          &LABEL_PAIR_CONST("source", src_addr), NULL);
 
-    value = VALUE_GAUGE(*is_reachable ? ntohl(chrony_resp.body.source_data.f_since_sample) : NAN);
+    value = VALUE_GAUGE(ntohl(chrony_resp.body.source_data.f_since_sample));
     metric_family_append(&ctx->fams[FAM_CHRONY_SOURCE_CLOCK_LAST_MEAS], value, &ctx->labels,
                          &LABEL_PAIR_CONST("source", src_addr), NULL);
 
@@ -1040,6 +1076,14 @@ static int chrony_read(user_data_t *user_data)
         }
     }
 
+    if (status != 0) {
+        if (ctx->is_connected) {
+            close(ctx->socket);
+            ctx->socket = -1;
+            ctx->is_connected = false;
+        }
+    }
+
     plugin_dispatch_metric_family_array_filtered(ctx->fams, FAM_CHRONY_MAX, ctx->filter, 0);
 
     return 0;
@@ -1079,7 +1123,7 @@ static int chrony_config_instance(config_item_t *ci)
     ctx->is_connected = false;
     ctx->seq_is_initialized = false;
     ctx->socket = -1;
-    ctx->rand = 1;
+    ctx->seq = 1;
 
     memcpy(ctx->fams, fams, sizeof(ctx->fams[0])*FAM_CHRONY_MAX);
 

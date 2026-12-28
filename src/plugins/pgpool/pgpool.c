@@ -98,7 +98,7 @@ static metric_family_t pgpool_fams[FAM_PGPOOL_MAX] = {
     [FAM_PGPOOL_PROCESSES] = {
         .name = "pgpool_processes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Number of total child processed.",
+        .help = "Number of total child processes.",
     },
     [FAM_PGPOOL_PROCESSES_INUSE] = {
         .name = "pgpool_processes_inuse",
@@ -377,7 +377,9 @@ static int pgpool_check_connection(pgpool_instance_t *db)
     }
 
     if (PQstatus(db->conn) != CONNECTION_OK) {
-        PQreset(db->conn);
+        /* Do not retry immediately a connection just made. */
+        if (!init)
+            PQreset(db->conn);
 
         /* trigger c_release() */
         if (db->conn_complaint.interval == 0)
@@ -435,8 +437,8 @@ static char *pgpool_get_string(const PGresult *res, int row, const char *column_
 }
 
 __attribute__ ((sentinel(0)))
-static double pgpool_status_append(const PGresult *res, int row, const char *column_name,
-                                   metric_family_t *fam, label_set_t *labels, ...)
+static int pgpool_status_append(const PGresult *res, int row, const char *column_name,
+                                metric_family_t *fam, label_set_t *labels, ...)
 {
     int col = PQfnumber(res, column_name);
     if (col < 0)
@@ -496,8 +498,8 @@ static double pgpool_status_append(const PGresult *res, int row, const char *col
 }
 
 __attribute__ ((sentinel(0)))
-static double pgpool_timestamp_append(const PGresult *res, int row, const char *column_name,
-                                      metric_family_t *fam, label_set_t *labels, ...)
+static int pgpool_timestamp_append(const PGresult *res, int row, const char *column_name,
+                                   metric_family_t *fam, label_set_t *labels, ...)
 {
     int col = PQfnumber(res, column_name);
     if (col < 0)
@@ -947,8 +949,7 @@ static int pgpool_show_pool_cache(PGconn *conn, unsigned int version,
     size_t columns_size = STATIC_ARRAY_SIZE(columns);
 
     for (size_t i = 0; i < columns_size ; i++) {
-        pgpool_metric_append(res, 0, columns[i].name, &fams[columns[i].fam], 1.0, labels,
-                             NULL, NULL);
+        pgpool_metric_append(res, 0, columns[i].name, &fams[columns[i].fam], 1.0, labels, NULL);
     }
 
     PQclear(res);
@@ -1042,18 +1043,29 @@ static int pgpool_read(user_data_t *ud)
         return 0;
     }
 
-    metric_family_append(&db->fams[FAM_PGPOOL_UP], VALUE_GAUGE(1), &db->labels, NULL);
-
     cdtime_t submit = cdtime();
 
     unsigned int version = pgpool_show_pool_version(db->conn);
 
-    pgpool_show_pool_cache(db->conn, version, db->fams, &db->labels);
-    pgpool_show_pool_nodes(db->conn, db->fams, &db->labels);
-    pgpool_show_pool_backend_stats(db->conn, version, db->fams, &db->labels);
-    pgpool_show_pool_health_check_stats(db->conn, version, db->fams, &db->labels);
-    pgpool_show_pool_pools(db->conn, db->fams, &db->labels);
-    pgpool_show_pool_processes(db->conn, db->fams, &db->labels);
+    int failed = 0;
+    if (version == 0)
+        failed++;
+    if (pgpool_show_pool_cache(db->conn, version, db->fams, &db->labels) != 0)
+        failed++;
+    if (pgpool_show_pool_nodes(db->conn, db->fams, &db->labels) != 0)
+        failed++;
+    if (pgpool_show_pool_backend_stats(db->conn, version, db->fams, &db->labels) != 0)
+        failed++;
+    if (pgpool_show_pool_health_check_stats(db->conn, version, db->fams, &db->labels) != 0)
+        failed++;
+    if (pgpool_show_pool_pools(db->conn, db->fams, &db->labels) != 0)
+        failed++;
+    if (pgpool_show_pool_processes(db->conn, db->fams, &db->labels) != 0)
+        failed++;
+
+    /* PQstatus only reports a lost connection after an operation fails. */
+    bool up = (failed == 0) || (PQstatus(db->conn) == CONNECTION_OK);
+    metric_family_append(&db->fams[FAM_PGPOOL_UP], VALUE_GAUGE(up ? 1 : 0), &db->labels, NULL);
 
     plugin_dispatch_metric_family_array_filtered(db->fams, FAM_PGPOOL_MAX, db->filter, submit);
 

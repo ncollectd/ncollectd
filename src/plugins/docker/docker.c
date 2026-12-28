@@ -21,7 +21,7 @@ enum {
     FAM_DOCKER_CONTAINER_CPU_USAGE_SECONDS,
     FAM_DOCKER_CONTAINER_ONLINE_CPUS,
     FAM_DOCKER_CONTAINER_PROCESSES,
-    FAM_DOCKER_CONTAINER_PROCESSES_LIMITS,
+    FAM_DOCKER_CONTAINER_PROCESSES_LIMIT,
     FAM_DOCKER_CONTAINER_MEMORY_USAGE_BYTES,
     FAM_DOCKER_CONTAINER_MEMORY_LIMIT_BYTES,
     FAM_DOCKER_CONTAINER_NETWORK_RECEIVE_BYTES,
@@ -72,8 +72,8 @@ static metric_family_t fams_docker[FAM_DOCKER_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of processes running inside the container.",
     },
-    [FAM_DOCKER_CONTAINER_PROCESSES_LIMITS] = {
-        .name = "docker_container_processes_limits",
+    [FAM_DOCKER_CONTAINER_PROCESSES_LIMIT] = {
+        .name = "docker_container_processes_limit",
         .type = METRIC_TYPE_GAUGE,
         .help = "Max allowed processes running inside the container."
     },
@@ -198,6 +198,7 @@ typedef struct {
     metric_family_t *fams;
     label_set_t *labels;
     docker_instance_t *docker;
+    cdtime_t now;
 } docker_container_info_json_ctx_t;
 
 struct docker_instance_s {
@@ -1087,7 +1088,7 @@ static bool docker_container_info_json_end_map(void *ctx)
 
     if ((sctx->depth == 1) && (sctx->info.id[0] != '\0')) {
 
-        docker_stats_add(sctx->docker, sctx->info.id, cdtime());
+        docker_stats_add(sctx->docker, sctx->info.id, sctx->now);
 
         if ((sctx->info.image[0] != '\0') || (sctx->info.name[0] != '\0')) {
             label_set_t info = {
@@ -1309,10 +1310,13 @@ static int docker_read(user_data_t *user_data)
     }
 
 
+    cdtime_t now = cdtime();
+
     docker_container_info_json_ctx_t ictx = {0};
     ictx.fams = docker->fams;
     ictx.labels = &docker->labels;
     ictx.docker = docker;
+    ictx.now = now;
 
     json_parser_init(&docker->handle, 0, &docker_container_info_json_callbacks, &ictx);
 
@@ -1337,13 +1341,17 @@ static int docker_read(user_data_t *user_data)
 
     json_parser_free(&docker->handle);
 
-    docker_stats_purge(docker, cdtime() - plugin_get_interval());
+    docker_stats_purge(docker, now);
 
     pthread_mutex_lock(&docker->lock);
 
     c_avl_iterator_t *iter = c_avl_get_iterator(docker->ids);
-    if (iter == NULL)
+    if (iter == NULL) {
         PLUGIN_ERROR("c_avl_get_iterator failed.");
+        pthread_mutex_unlock(&docker->lock);
+        docker_fams_reset(docker);
+        return -1;
+    }
     docker_stats_t *docker_stats = NULL;
     char *id = NULL;
     while (c_avl_iterator_next(iter, (void*)&id, (void *)&docker_stats) == 0) {
@@ -1368,9 +1376,10 @@ static int docker_read(user_data_t *user_data)
         metric_family_append(&docker->fams[FAM_DOCKER_CONTAINER_PROCESSES],
                              VALUE_GAUGE(docker_stats->stats.pids_current), &docker->labels,
                              &LABEL_PAIR_CONST("id", docker_stats->id), NULL);
-        metric_family_append(&docker->fams[FAM_DOCKER_CONTAINER_PROCESSES_LIMITS],
-                             VALUE_GAUGE(docker_stats->stats.pids_limit), &docker->labels,
-                             &LABEL_PAIR_CONST("id", docker_stats->id), NULL);
+        if ((docker_stats->stats.pids_limit > 0) && (docker_stats->stats.pids_limit < UINT64_MAX))
+            metric_family_append(&docker->fams[FAM_DOCKER_CONTAINER_PROCESSES_LIMIT],
+                                 VALUE_GAUGE(docker_stats->stats.pids_limit), &docker->labels,
+                                 &LABEL_PAIR_CONST("id", docker_stats->id), NULL);
         metric_family_append(&docker->fams[FAM_DOCKER_CONTAINER_MEMORY_USAGE_BYTES],
                              VALUE_GAUGE(docker_stats->stats.mem_usage), &docker->labels,
                              &LABEL_PAIR_CONST("id", docker_stats->id), NULL);
@@ -1434,6 +1443,7 @@ static void docker_instance_free(void *arg)
     free(docker->clientkey);
     label_set_reset(&docker->labels);
     plugin_filter_free(docker->filter);
+    docker_fams_reset(docker);
 
     /* the entries of ladd are also in ids */
     if (docker->ladd != NULL)
@@ -1525,7 +1535,18 @@ static int docker_config_instance(config_item_t *ci)
                 status = -1;
             }
         } else if (strcasecmp("socket-path", child->key) == 0) {
+#ifdef HAVE_CURLOPT_UNIX_SOCKET_PATH
             status = cf_util_get_string(child, &docker->socket_path);
+            if ((status == 0) && (docker->socket_path[0] == '\0')) {
+                PLUGIN_ERROR("Option 'socket-path' in %s:%d must not be empty.",
+                             cf_get_file(child), cf_get_lineno(child));
+                status = -1;
+            }
+#else
+            PLUGIN_ERROR("Option 'socket-path' in %s:%d is not supported by this version of libcurl.",
+                         cf_get_file(child), cf_get_lineno(child));
+            status = -1;
+#endif
         } else if (strcasecmp("ca-cert", child->key) == 0) {
             status = cf_util_get_string(child, &docker->cacert);
         } else if (strcasecmp("client-cert", child->key) == 0) {
@@ -1579,6 +1600,13 @@ static int docker_config_instance(config_item_t *ci)
         return -1;
     }
 
+    status = label_set_add(&docker->labels, true, "instance", docker->instance);
+    if (status != 0) {
+        PLUGIN_ERROR("label_set_add failed.");
+        docker_instance_free(docker);
+        return -1;
+    }
+
     return plugin_register_complex_read("docker", docker->instance, docker_read, &interval,
                     &(user_data_t){.data = docker, .free_func = docker_instance_free});
 }
@@ -1605,9 +1633,27 @@ static int docker_config(config_item_t *ci)
     return 0;
 }
 
+static bool curl_initialized;
+
 static int docker_init(void)
 {
-    curl_global_init(CURL_GLOBAL_SSL);
+    if (!curl_initialized) {
+        CURLcode rcode = curl_global_init(CURL_GLOBAL_SSL);
+        if (rcode != CURLE_OK) {
+            PLUGIN_ERROR("curl_global_init failed: %s", curl_easy_strerror(rcode));
+            return -1;
+        }
+        curl_initialized = true;
+    }
+    return 0;
+}
+
+static int docker_shutdown(void)
+{
+    if (curl_initialized) {
+        curl_global_cleanup();
+        curl_initialized = false;
+    }
     return 0;
 }
 
@@ -1615,4 +1661,5 @@ void module_register(void)
 {
     plugin_register_init("docker", docker_init);
     plugin_register_config("docker", docker_config);
+    plugin_register_shutdown("docker", docker_shutdown);
 }

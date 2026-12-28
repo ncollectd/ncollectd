@@ -80,6 +80,9 @@ static int df_read(void)
     for (cu_mount_t *mnt_ptr = mnt_list; mnt_ptr != NULL; mnt_ptr = mnt_ptr->next) {
         char const *dev = (mnt_ptr->spec_device != NULL) ? mnt_ptr->spec_device : mnt_ptr->device;
 
+        if ((mnt_ptr->dir == NULL) || (mnt_ptr->type == NULL) || (dev == NULL))
+            continue;
+
         if (!exclist_match(&excl_device, dev))
             continue;
         if (!exclist_match(&excl_mountpoint, mnt_ptr->dir))
@@ -108,7 +111,7 @@ static int df_read(void)
         unsigned long long blocksize = statbuf.f_frsize ? statbuf.f_frsize : statbuf.f_bsize;
 
         /* Sanity-check for the values in the struct */
-        /* Check for negative "available" byes. For example UFS can
+        /* Check for negative/wrapped "available" bytes. For example UFS can
          * report negative free space for user. Notice. blk_reserved
          * will start to diminish after this. */
 
@@ -116,7 +119,7 @@ static int df_read(void)
          * compiler warnings.
          * ((struct statvfs).f_bavail is unsigned (POSIX)) */
         int64_t signed_bavail = (int64_t)statbuf.f_bavail;
-        if (signed_bavail < 0)
+        if ((signed_bavail < 0) || (statbuf.f_bavail > statbuf.f_blocks))
             statbuf.f_bavail = 0;
 
         /* Make sure that f_blocks >= f_bfree >= f_bavail */
@@ -146,6 +149,10 @@ static int df_read(void)
         /* inode handling */
         if (statbuf.f_files != 0) {
             /* Sanity-check for the values in the struct */
+            int64_t signed_favail = (int64_t)statbuf.f_favail;
+            if ((signed_favail < 0) || (statbuf.f_favail > statbuf.f_files))
+                statbuf.f_favail = 0;
+
             if (statbuf.f_ffree < statbuf.f_favail)
                 statbuf.f_ffree = statbuf.f_favail;
             if (statbuf.f_files < statbuf.f_ffree)
@@ -225,6 +232,7 @@ static int df_shutdown(void)
     exclist_reset(&excl_fstype);
     exclist_reset(&excl_errors);
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

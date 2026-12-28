@@ -110,13 +110,22 @@ static int profile_attach(struct ply_probe *pb)
 static int profile_detach(struct ply_probe *pb)
 {
     struct profile_data *data = pb->provider_data;
+    if (data == NULL)
+        return 0;
 
-    for (int i = 0; i < data->ncpus; i++) {
-        if (data->evfds[i] >= 0)
-            close(data->evfds[i]);
+    if (data->evfds != NULL) {
+        for (int i = 0; i < data->ncpus; i++) {
+            if (data->evfds[i] >= 0) {
+                if (data->evfds[i] == pb->ply->group_fd)
+                    pb->ply->group_fd = -1;
+                close(data->evfds[i]);
+                data->evfds[i] = -1;
+            }
+        }
+        free(data->evfds);
     }
-    free(data->evfds);
     free(data);
+    pb->provider_data = NULL;
 
     return 0;
 }

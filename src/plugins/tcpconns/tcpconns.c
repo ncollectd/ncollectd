@@ -330,8 +330,11 @@ static int tcpconn_config_port(config_item_t *ci, inet_addr_t *addr)
             return -1;
         }
 
-        char str_ports[256];
-        sstrncpy(str_ports, ci->values[0].value.string, sizeof(str_ports));
+        char *str_ports = strdup(ci->values[0].value.string);
+        if (str_ports == NULL) {
+            PLUGIN_ERROR("strdup failed.");
+            return -1;
+        }
 
         char *start = NULL;
         char *ptr = str_ports;
@@ -339,30 +342,49 @@ static int tcpconn_config_port(config_item_t *ci, inet_addr_t *addr)
         while ((start = strtok_r(ptr, ",", &saveptr)) != NULL) {
             ptr = NULL;
 
-            while(*start == ' ') start++;
+            while (*start == ' ')
+                start++;
 
             char *end = strchr(start, '-');
             if (end == NULL) {
                 int nstart = 0;
-                if (tcpconn_parse_port(ci, start, &nstart) != 0)
+                if (tcpconn_parse_port(ci, start, &nstart) != 0) {
+                    free(str_ports);
                     return -1;
+                }
                 int status = inet_port_append(ci, ports, nstart, 0);
-                if (status != 0)
+                if (status != 0) {
+                    free(str_ports);
                     return -1;
+                }
             } else {
                 *end = '\0';
                 end++;
                 int nstart = 0;
-                if (tcpconn_parse_port(ci, start, &nstart) != 0)
+                if (tcpconn_parse_port(ci, start, &nstart) != 0) {
+                    free(str_ports);
                     return -1;
+                }
                 int nend = 0;
-                if (tcpconn_parse_port(ci, end, &nend) != 0)
+                if (tcpconn_parse_port(ci, end, &nend) != 0) {
+                    free(str_ports);
                     return -1;
+                }
                 int status = inet_port_append(ci, ports, nstart, nend);
-                if (status != 0)
+                if (status != 0) {
+                    free(str_ports);
                     return -1;
+                }
             }
         }
+
+        free(str_ports);
+    }
+
+    if (ports->num == 0) {
+        PLUGIN_ERROR("The '%s' option in %s:%d requires at least one valid port.",
+                     ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
     }
 
     addr->flags |= TCPCONNS_CFG_PORT;

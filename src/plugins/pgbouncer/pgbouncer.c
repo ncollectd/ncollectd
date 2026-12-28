@@ -8,7 +8,6 @@
 
 #include "plugin.h"
 #include "libutils/common.h"
-#include "libutils/complain.h"
 
 #include <libpq-fe.h>
 #include <pg_config_manual.h>
@@ -58,7 +57,7 @@ static metric_family_t pgbouncer_fams[FAM_PGBOUNCER_MAX] = {
     [FAM_PGBOUNCER_UP] = {
         .name = "pgbouncer_up",
         .type = METRIC_TYPE_GAUGE,
-        .help = "",
+        .help = "Could the pgbouncer server be reached.",
     },
     [FAM_PGBOUNCER_DATABASE_POOL_SIZE] = {
         .name = "pgbouncer_database_pool_size",
@@ -263,7 +262,7 @@ typedef struct {
     char *instance;
 
     PGconn *conn;
-    c_complain_t conn_complaint;
+    complain_t conn_complaint;
 
     char *host;
     char *port;
@@ -379,21 +378,21 @@ static int pgb_check_connection(pgb_instance_t *db)
             db->conn_complaint.interval = plugin_get_interval();
 
         if (PQstatus(db->conn) != CONNECTION_OK) {
-            c_complain(LOG_ERR, &db->conn_complaint,
-                                "Failed to connect to database %s: %s", db->database,
-                                PQerrorMessage(db->conn));
+            PLUGIN_COMPLAIN_ERROR(&db->conn_complaint,
+                                  "Failed to connect to database %s: %s", db->database,
+                                  PQerrorMessage(db->conn));
             return -1;
         }
     }
 
-    if (c_would_release(&db->conn_complaint)) {
+    if (COMPLAIN_WOULD_RELEASE(&db->conn_complaint)) {
         char *server_host = PQhost(db->conn);
 
-        c_do_release(LOG_INFO, &db->conn_complaint,
-                                 "Successfully %sconnected to pgbouncer (db %s) (user %s) "
-                                 "at server %s%s%s ",
-                                 init ? "" : "re", PQdb(db->conn), PQuser(db->conn),
-                                 C_PSQL_SOCKET3(server_host, PQport(db->conn)));
+        PLUGIN_RELEASE_INFO(&db->conn_complaint,
+                            "Successfully %sconnected to pgbouncer (db %s) (user %s) "
+                            "at server %s%s%s ",
+                            init ? "" : "re", PQdb(db->conn), PQuser(db->conn),
+                            C_PSQL_SOCKET3(server_host, PQport(db->conn)));
 
     }
     return 0;
@@ -426,23 +425,35 @@ static int pgb_metric_append(const PGresult *res, int row, const char *column_na
     if (value == NULL)
         return -1;
 
-    va_list ap;
-    va_start(ap, labels);
-
-    switch(fam->type) {
+    value_t val = {0};
+    switch (fam->type) {
     case METRIC_TYPE_COUNTER:
-        if (scale != 1.0)
-            metric_family_append_va(fam, VALUE_COUNTER_FLOAT64(atof(value) * scale), labels, ap);
-        else
-            metric_family_append_va(fam, VALUE_COUNTER(atoull(value)), labels, ap);
+        if (scale != 1.0) {
+            double d = 0;
+            if ((strtodouble(value, &d) != 0) || !isfinite(d) || (d < 0.0))
+                return -1;
+            val = VALUE_COUNTER_FLOAT64(d * scale);
+        } else {
+            uint64_t u = 0;
+            if (strtouint(value, &u) != 0)
+                return -1;
+            val = VALUE_COUNTER(u);
+        }
         break;
-    case METRIC_TYPE_GAUGE:
-        metric_family_append_va(fam, VALUE_GAUGE(atof(value) * scale), labels, ap);
-        break;
-    default:
+    case METRIC_TYPE_GAUGE: {
+        double d = 0;
+        if (strtodouble(value, &d) != 0)
+            return -1;
+        val = VALUE_GAUGE(d * scale);
         break;
     }
+    default:
+        return -1;
+    }
 
+    va_list ap;
+    va_start(ap, labels);
+    metric_family_append_va(fam, val, labels, ap);
     va_end(ap);
 
     return 0;
@@ -590,8 +601,11 @@ static int pgb_show_pools(PGconn *conn, metric_family_t *fams, label_set_t *labe
         if ((maxwait == NULL) || (maxwait_us == NULL))
             continue;
 
-        double dmaxwait = atof(maxwait);
-        double dmaxwait_us = atof(maxwait_us);
+        double dmaxwait = 0;
+        double dmaxwait_us = 0;
+        if ((strtodouble(maxwait, &dmaxwait) != 0) ||
+            (strtodouble(maxwait_us, &dmaxwait_us) != 0))
+            continue;
 
         metric_family_append(&fams[FAM_PGBOUNCER_POOL_CLIENT_MAXWAIT_SECONDS],
                              VALUE_GAUGE(dmaxwait + dmaxwait_us * 1e-6), labels,
@@ -650,13 +664,19 @@ static int pgb_show_lists(PGconn *conn, metric_family_t *fams, label_set_t *labe
             if (strcmp(list, rows[j].name) == 0) {
                 metric_family_t *fam = &fams[rows[j].fam];
 
-                switch(fam->type) {
-                case METRIC_TYPE_COUNTER:
-                    metric_family_append(fam, VALUE_COUNTER(atoull(item)), labels, NULL);
+                switch (fam->type) {
+                case METRIC_TYPE_COUNTER: {
+                    uint64_t val = 0;
+                    if (strtouint(item, &val) == 0)
+                        metric_family_append(fam, VALUE_COUNTER(val), labels, NULL);
                     break;
-                case METRIC_TYPE_GAUGE:
-                    metric_family_append(fam, VALUE_GAUGE(atof(item)), labels, NULL);
+                }
+                case METRIC_TYPE_GAUGE: {
+                    double val = 0;
+                    if (strtodouble(item, &val) == 0)
+                        metric_family_append(fam, VALUE_GAUGE(val), labels, NULL);
                     break;
+                }
                 default:
                     break;
                 }
@@ -782,7 +802,12 @@ static int pgb_config_instance(config_item_t *ci)
         }
     }
 
-    label_set_add(&db->labels, true, "instance", db->instance);
+    status = label_set_add(&db->labels, true, "instance", db->instance);
+    if (status != 0) {
+        PLUGIN_ERROR("label_set_add failed.");
+        pgb_instance_delete(db);
+        return -1;
+    }
 
     return plugin_register_complex_read("pgbouncer", db->instance, pgb_read, &interval,
                                         &(user_data_t){.data=db, .free_func=pgb_instance_delete});

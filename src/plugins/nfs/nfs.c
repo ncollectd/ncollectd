@@ -31,7 +31,7 @@ static metric_family_t fams[FAM_NFS_MAX] = {
     [FAM_NFS_RPC_RETRANSMISSIONS] = {
         .name = "system_nfs_rpc_retransmissions",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of RPC transmissions performed.",
+        .help = "Number of RPC retransmissions performed.",
     },
     [FAM_NFS_RPC_AUTHENTICATION_REFRESHES] = {
         .name = "system_nfs_rpc_authentication_refreshes",
@@ -85,65 +85,65 @@ enum {
     FAM_NFS_MOUNT_DELAY,
     FAM_NFS_MOUNT_PNFS_READ,
     FAM_NFS_MOUNT_PNFS_WRITE,
-    FAM_NFS_MOUNT_XPTR_LOCAL_BIND,
-    FAM_NFS_MOUNT_XPTR_LOCAL_CONNECT,
-    FAM_NFS_MOUNT_XPTR_LOCAL_CONNECT_JIFFIES,
-    FAM_NFS_MOUNT_XPTR_LOCAL_IDLE_SECONDS,
-    FAM_NFS_MOUNT_XPTR_LOCAL_SENDS,
-    FAM_NFS_MOUNT_XPTR_LOCAL_RECVS,
-    FAM_NFS_MOUNT_XPTR_LOCAL_BAD_XIDS,
-    FAM_NFS_MOUNT_XPTR_LOCAL_REQUEST,
-    FAM_NFS_MOUNT_XPTR_LOCAL_BACKLOG,
-    FAM_NFS_MOUNT_XPTR_LOCAL_MAX_SLOTS,
-    FAM_NFS_MOUNT_XPTR_LOCAL_SENDING_QUEUE,
-    FAM_NFS_MOUNT_XPTR_LOCAL_PENDING_QUEUE,
-    FAM_NFS_MOUNT_XPTR_UDP_BIND,
-    FAM_NFS_MOUNT_XPTR_UDP_SENDS,
-    FAM_NFS_MOUNT_XPTR_UDP_RECVS,
-    FAM_NFS_MOUNT_XPTR_UDP_BAD_XIDS,
-    FAM_NFS_MOUNT_XPTR_UDP_REQUEST,
-    FAM_NFS_MOUNT_XPTR_UDP_BACKLOG,
-    FAM_NFS_MOUNT_XPTR_UDP_MAX_SLOTS,
-    FAM_NFS_MOUNT_XPTR_UDP_SENDING_QUEUE,
-    FAM_NFS_MOUNT_XPTR_UDP_PENDING_QUEUE,
-    FAM_NFS_MOUNT_XPTR_TCP_BIND,
-    FAM_NFS_MOUNT_XPTR_TCP_CONNECT,
-    FAM_NFS_MOUNT_XPTR_TCP_CONNECT_SECONDS,
-    FAM_NFS_MOUNT_XPTR_TCP_IDLE_SECONDS,
-    FAM_NFS_MOUNT_XPTR_TCP_SENDS,
-    FAM_NFS_MOUNT_XPTR_TCP_RECVS,
-    FAM_NFS_MOUNT_XPTR_TCP_BAD_XIDS,
-    FAM_NFS_MOUNT_XPTR_TCP_REQUEST,
-    FAM_NFS_MOUNT_XPTR_TCP_BACKLOG,
-    FAM_NFS_MOUNT_XPTR_TCP_MAX_SLOTS,
-    FAM_NFS_MOUNT_XPTR_TCP_SENDING_QUEUE,
-    FAM_NFS_MOUNT_XPTR_TCP_PENDING_QUEUE,
-    FAM_NFS_MOUNT_XPTR_RDMA_BIND,
-    FAM_NFS_MOUNT_XPTR_RDMA_CONNECT,
-    FAM_NFS_MOUNT_XPTR_RDMA_CONNECT_JIFFIES,
-    FAM_NFS_MOUNT_XPTR_RDMA_IDLE_SECONDS,
-    FAM_NFS_MOUNT_XPTR_RDMA_SENDS,
-    FAM_NFS_MOUNT_XPTR_RDMA_RECVS,
-    FAM_NFS_MOUNT_XPTR_RDMA_BAD_XIDS,
-    FAM_NFS_MOUNT_XPTR_RDMA_REQUEST,
-    FAM_NFS_MOUNT_XPTR_RDMA_BACKLOG ,
-    FAM_NFS_MOUNT_XPTR_RDMA_READ_CHUNK,
-    FAM_NFS_MOUNT_XPTR_RDMA_WRITE_CHUNK,
-    FAM_NFS_MOUNT_XPTR_RDMA_REPLY_CHUNK,
-    FAM_NFS_MOUNT_XPTR_RDMA_RDMA_REQUEST,
-    FAM_NFS_MOUNT_XPTR_RDMA_RDMA_REPLY,
-    FAM_NFS_MOUNT_XPTR_RDMA_PULLUP_COPY,
-    FAM_NFS_MOUNT_XPTR_RDMA_FIXUP_COPY,
-    FAM_NFS_MOUNT_XPTR_RDMA_HARDWAY_REGISTER,
-    FAM_NFS_MOUNT_XPTR_RDMA_FAILED_MARSHAL,
-    FAM_NFS_MOUNT_XPTR_RDMA_BAD_REPLY,
-    FAM_NFS_MOUNT_XPTR_RDMA_NOMSG_CALL,
-    FAM_NFS_MOUNT_XPTR_RDMA_MRS_RECYCLED,
-    FAM_NFS_MOUNT_XPTR_RDMA_MRS_ORPHANED,
-    FAM_NFS_MOUNT_XPTR_RDMA_MRS_ALLOCATED,
-    FAM_NFS_MOUNT_XPTR_RDMA_LOCAL_INV_NEEDED,
-    FAM_NFS_MOUNT_XPTR_RDMA_EMPTY_SENDCTX,
-    FAM_NFS_MOUNT_XPTR_RDMA_REPLY_WAITS_FOR_SEND,
+    FAM_NFS_MOUNT_XPRT_LOCAL_BIND,
+    FAM_NFS_MOUNT_XPRT_LOCAL_CONNECT,
+    FAM_NFS_MOUNT_XPRT_LOCAL_CONNECT_SECONDS,
+    FAM_NFS_MOUNT_XPRT_LOCAL_IDLE_SECONDS,
+    FAM_NFS_MOUNT_XPRT_LOCAL_SENDS,
+    FAM_NFS_MOUNT_XPRT_LOCAL_RECVS,
+    FAM_NFS_MOUNT_XPRT_LOCAL_BAD_XIDS,
+    FAM_NFS_MOUNT_XPRT_LOCAL_REQUEST,
+    FAM_NFS_MOUNT_XPRT_LOCAL_BACKLOG,
+    FAM_NFS_MOUNT_XPRT_LOCAL_MAX_SLOTS,
+    FAM_NFS_MOUNT_XPRT_LOCAL_SENDING_QUEUE,
+    FAM_NFS_MOUNT_XPRT_LOCAL_PENDING_QUEUE,
+    FAM_NFS_MOUNT_XPRT_UDP_BIND,
+    FAM_NFS_MOUNT_XPRT_UDP_SENDS,
+    FAM_NFS_MOUNT_XPRT_UDP_RECVS,
+    FAM_NFS_MOUNT_XPRT_UDP_BAD_XIDS,
+    FAM_NFS_MOUNT_XPRT_UDP_REQUEST,
+    FAM_NFS_MOUNT_XPRT_UDP_BACKLOG,
+    FAM_NFS_MOUNT_XPRT_UDP_MAX_SLOTS,
+    FAM_NFS_MOUNT_XPRT_UDP_SENDING_QUEUE,
+    FAM_NFS_MOUNT_XPRT_UDP_PENDING_QUEUE,
+    FAM_NFS_MOUNT_XPRT_TCP_BIND,
+    FAM_NFS_MOUNT_XPRT_TCP_CONNECT,
+    FAM_NFS_MOUNT_XPRT_TCP_CONNECT_SECONDS,
+    FAM_NFS_MOUNT_XPRT_TCP_IDLE_SECONDS,
+    FAM_NFS_MOUNT_XPRT_TCP_SENDS,
+    FAM_NFS_MOUNT_XPRT_TCP_RECVS,
+    FAM_NFS_MOUNT_XPRT_TCP_BAD_XIDS,
+    FAM_NFS_MOUNT_XPRT_TCP_REQUEST,
+    FAM_NFS_MOUNT_XPRT_TCP_BACKLOG,
+    FAM_NFS_MOUNT_XPRT_TCP_MAX_SLOTS,
+    FAM_NFS_MOUNT_XPRT_TCP_SENDING_QUEUE,
+    FAM_NFS_MOUNT_XPRT_TCP_PENDING_QUEUE,
+    FAM_NFS_MOUNT_XPRT_RDMA_BIND,
+    FAM_NFS_MOUNT_XPRT_RDMA_CONNECT,
+    FAM_NFS_MOUNT_XPRT_RDMA_CONNECT_SECONDS,
+    FAM_NFS_MOUNT_XPRT_RDMA_IDLE_SECONDS,
+    FAM_NFS_MOUNT_XPRT_RDMA_SENDS,
+    FAM_NFS_MOUNT_XPRT_RDMA_RECVS,
+    FAM_NFS_MOUNT_XPRT_RDMA_BAD_XIDS,
+    FAM_NFS_MOUNT_XPRT_RDMA_REQUEST,
+    FAM_NFS_MOUNT_XPRT_RDMA_BACKLOG,
+    FAM_NFS_MOUNT_XPRT_RDMA_READ_CHUNK,
+    FAM_NFS_MOUNT_XPRT_RDMA_WRITE_CHUNK,
+    FAM_NFS_MOUNT_XPRT_RDMA_REPLY_CHUNK,
+    FAM_NFS_MOUNT_XPRT_RDMA_REQUEST_BYTES,
+    FAM_NFS_MOUNT_XPRT_RDMA_REPLY_BYTES,
+    FAM_NFS_MOUNT_XPRT_RDMA_PULLUP_COPY,
+    FAM_NFS_MOUNT_XPRT_RDMA_FIXUP_COPY,
+    FAM_NFS_MOUNT_XPRT_RDMA_HARDWAY_REGISTER,
+    FAM_NFS_MOUNT_XPRT_RDMA_FAILED_MARSHAL,
+    FAM_NFS_MOUNT_XPRT_RDMA_BAD_REPLY,
+    FAM_NFS_MOUNT_XPRT_RDMA_NOMSG_CALL,
+    FAM_NFS_MOUNT_XPRT_RDMA_MRS_RECYCLED,
+    FAM_NFS_MOUNT_XPRT_RDMA_MRS_ORPHANED,
+    FAM_NFS_MOUNT_XPRT_RDMA_MRS_ALLOCATED,
+    FAM_NFS_MOUNT_XPRT_RDMA_LOCAL_INV_NEEDED,
+    FAM_NFS_MOUNT_XPRT_RDMA_EMPTY_SENDCTX,
+    FAM_NFS_MOUNT_XPRT_RDMA_REPLY_WAITS_FOR_SEND,
     FAM_NFS_MOUNT_OPERATION_REQUESTS,
     FAM_NFS_MOUNT_OPERATION_TRANSMISSIONS,
     FAM_NFS_MOUNT_OPERATION_TIMEOUTS,
@@ -214,7 +214,7 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
     [FAM_NFS_MOUNT_FSCACHE_PAGES_READ_FAIL] = {
         .name = "system_nfs_mount_fscache_pages_read_fail",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of failed reads from  the cache.",
+        .help = "Number of failed reads from the cache.",
     },
     [FAM_NFS_MOUNT_FSCACHE_PAGES_WRITTEN] = {
         .name = "system_nfs_mount_fscache_pages_written",
@@ -224,12 +224,12 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
     [FAM_NFS_MOUNT_FSCACHE_PAGES_WRITTEN_FAIL] = {
         .name = "system_nfs_mount_fscache_pages_written_fail",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of failed writtens to the cache.",
+        .help = "Number of failed writes to the cache.",
     },
     [FAM_NFS_MOUNT_FSCACHE_PAGES_UNCACHED] = {
         .name = "system_nfs_mount_fscache_pages_uncached",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number for unached pages from the cache.",
+        .help = "Number of uncached pages from the cache.",
     },
     [FAM_NFS_MOUNT_INODE_REVALIDATE] = {
         .name = "system_nfs_mount_inode_revalidate",
@@ -277,7 +277,7 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
     [FAM_NFS_MOUNT_VFS_READ_PAGE] = {
         .name = "system_nfs_mount_vfs_read_page",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The number of pages read via nfs_readpage()"
+        .help = "The number of pages read via nfs_readpage().",
     },
     [FAM_NFS_MOUNT_VFS_READ_PAGES] = {
         .name = "system_nfs_mount_vfs_read_pages",
@@ -287,12 +287,12 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
     [FAM_NFS_MOUNT_VFS_WRITE_PAGE] = {
         .name = "system_nfs_mount_vfs_write_page",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The number of pages written via nfs_writepage()",
+        .help = "The number of pages written via nfs_writepage().",
     },
     [FAM_NFS_MOUNT_VFS_WRITE_PAGES] = {
         .name = "system_nfs_mount_vfs_write_pages",
         .type = METRIC_TYPE_COUNTER,
-        .help = "count of grouped page writes.",
+        .help = "Count of grouped page writes.",
     },
     [FAM_NFS_MOUNT_VFS_GETDENTS] = {
         .name = "system_nfs_mount_vfs_getdents",
@@ -317,12 +317,12 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
     [FAM_NFS_MOUNT_VFS_LOCK] = {
         .name = "system_nfs_mount_vfs_lock",
         .type = METRIC_TYPE_COUNTER,
-        .help = "How many times have tried to lock (parts of) a file.",
+        .help = "How many times processes have tried to lock (parts of) a file.",
     },
     [FAM_NFS_MOUNT_VFS_RELEASE] = {
         .name = "system_nfs_mount_vfs_release",
         .type = METRIC_TYPE_COUNTER,
-        .help = "how many times files have been closed and released.",
+        .help = "How many times files have been closed and released.",
     },
     [FAM_NFS_MOUNT_TRUNCATE] = {
         .name = "system_nfs_mount_truncate",
@@ -359,305 +359,305 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
     [FAM_NFS_MOUNT_PNFS_READ] = {
         .name = "system_nfs_mount_pnfs_read",
         .type = METRIC_TYPE_COUNTER,
-        .help = "count the number of NFS v4.1+ pNFS reads.",
+        .help = "Count the number of NFS v4.1+ pNFS reads.",
     },
     [FAM_NFS_MOUNT_PNFS_WRITE] = {
         .name = "system_nfs_mount_pnfs_write",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Count the number of NFS v5.1+ pNFS writes.",
+        .help = "Count the number of NFS v4.1+ pNFS writes.",
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_BIND] = {
-        .name = "system_nfs_mount_xptr_local_bind",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_BIND] = {
+        .name = "system_nfs_mount_xprt_local_bind",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_CONNECT] = {
-        .name = "system_nfs_mount_xptr_local_connect",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_CONNECT] = {
+        .name = "system_nfs_mount_xprt_local_connect",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_CONNECT_JIFFIES] = {
-        .name = "system_nfs_mount_xptr_local_connect_jiffies",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_CONNECT_SECONDS] = {
+        .name = "system_nfs_mount_xprt_local_connect_seconds",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_IDLE_SECONDS] = {
-        .name = "system_nfs_mount_xptr_local_idle_seconds",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_IDLE_SECONDS] = {
+        .name = "system_nfs_mount_xprt_local_idle_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_SENDS] = {
-        .name = "system_nfs_mount_xptr_local_sends",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_SENDS] = {
+        .name = "system_nfs_mount_xprt_local_sends",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_RECVS] = {
-        .name = "system_nfs_mount_xptr_local_recvs",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_RECVS] = {
+        .name = "system_nfs_mount_xprt_local_recvs",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_BAD_XIDS] = {
-        .name = "system_nfs_mount_xptr_local_bad_xids",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_BAD_XIDS] = {
+        .name = "system_nfs_mount_xprt_local_bad_xids",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_REQUEST] = {
-        .name = "system_nfs_mount_xptr_local_request",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_REQUEST] = {
+        .name = "system_nfs_mount_xprt_local_request",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_BACKLOG] = {
-        .name = "system_nfs_mount_xptr_local_backlog",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_BACKLOG] = {
+        .name = "system_nfs_mount_xprt_local_backlog",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_MAX_SLOTS] = {
-        .name = "system_nfs_mount_xptr_local_max_slots",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_MAX_SLOTS] = {
+        .name = "system_nfs_mount_xprt_local_max_slots",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_SENDING_QUEUE] = {
-        .name = "system_nfs_mount_xptr_local_sending_queue",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_SENDING_QUEUE] = {
+        .name = "system_nfs_mount_xprt_local_sending_queue",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_LOCAL_PENDING_QUEUE] = {
-        .name = "system_nfs_mount_xptr_local_pending_queue",
+    [FAM_NFS_MOUNT_XPRT_LOCAL_PENDING_QUEUE] = {
+        .name = "system_nfs_mount_xprt_local_pending_queue",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_UDP_BIND] = {
-        .name = "system_nfs_mount_xptr_udp_bind",
+    [FAM_NFS_MOUNT_XPRT_UDP_BIND] = {
+        .name = "system_nfs_mount_xprt_udp_bind",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_UDP_SENDS] = {
-        .name = "system_nfs_mount_xptr_udp_sends",
+    [FAM_NFS_MOUNT_XPRT_UDP_SENDS] = {
+        .name = "system_nfs_mount_xprt_udp_sends",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_UDP_RECVS] = {
-        .name = "system_nfs_mount_xptr_udp_recvs",
+    [FAM_NFS_MOUNT_XPRT_UDP_RECVS] = {
+        .name = "system_nfs_mount_xprt_udp_recvs",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_UDP_BAD_XIDS] = {
-        .name = "system_nfs_mount_xptr_udp_bad_xids",
+    [FAM_NFS_MOUNT_XPRT_UDP_BAD_XIDS] = {
+        .name = "system_nfs_mount_xprt_udp_bad_xids",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_UDP_REQUEST] = {
-        .name = "system_nfs_mount_xptr_udp_request",
+    [FAM_NFS_MOUNT_XPRT_UDP_REQUEST] = {
+        .name = "system_nfs_mount_xprt_udp_request",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_UDP_BACKLOG] = {
-        .name = "system_nfs_mount_xptr_udp_backlog",
+    [FAM_NFS_MOUNT_XPRT_UDP_BACKLOG] = {
+        .name = "system_nfs_mount_xprt_udp_backlog",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_UDP_MAX_SLOTS] = {
-        .name = "system_nfs_mount_xptr_udp_max_slots",
+    [FAM_NFS_MOUNT_XPRT_UDP_MAX_SLOTS] = {
+        .name = "system_nfs_mount_xprt_udp_max_slots",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_UDP_SENDING_QUEUE] = {
-        .name = "system_nfs_mount_xptr_udp_sending_queue",
+    [FAM_NFS_MOUNT_XPRT_UDP_SENDING_QUEUE] = {
+        .name = "system_nfs_mount_xprt_udp_sending_queue",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_UDP_PENDING_QUEUE] = {
-        .name = "system_nfs_mount_xptr_udp_pending_queue",
+    [FAM_NFS_MOUNT_XPRT_UDP_PENDING_QUEUE] = {
+        .name = "system_nfs_mount_xprt_udp_pending_queue",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_BIND] = {
-        .name = "system_nfs_mount_xptr_tcp_bind",
+    [FAM_NFS_MOUNT_XPRT_TCP_BIND] = {
+        .name = "system_nfs_mount_xprt_tcp_bind",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_CONNECT] = {
-        .name = "system_nfs_mount_xptr_tcp_connect",
+    [FAM_NFS_MOUNT_XPRT_TCP_CONNECT] = {
+        .name = "system_nfs_mount_xprt_tcp_connect",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_CONNECT_SECONDS] = {
-        .name = "system_nfs_mount_xptr_tcp_connect_seconds",
+    [FAM_NFS_MOUNT_XPRT_TCP_CONNECT_SECONDS] = {
+        .name = "system_nfs_mount_xprt_tcp_connect_seconds",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_IDLE_SECONDS] = {
-        .name = "system_nfs_mount_xptr_tcp_idle_seconds",
+    [FAM_NFS_MOUNT_XPRT_TCP_IDLE_SECONDS] = {
+        .name = "system_nfs_mount_xprt_tcp_idle_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_SENDS] = {
-        .name = "system_nfs_mount_xptr_tcp_sends",
+    [FAM_NFS_MOUNT_XPRT_TCP_SENDS] = {
+        .name = "system_nfs_mount_xprt_tcp_sends",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_RECVS] = {
-        .name = "system_nfs_mount_xptr_tcp_recvs",
+    [FAM_NFS_MOUNT_XPRT_TCP_RECVS] = {
+        .name = "system_nfs_mount_xprt_tcp_recvs",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_BAD_XIDS] = {
-        .name = "system_nfs_mount_xptr_tcp_bad_xids",
+    [FAM_NFS_MOUNT_XPRT_TCP_BAD_XIDS] = {
+        .name = "system_nfs_mount_xprt_tcp_bad_xids",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_REQUEST] = {
-        .name = "system_nfs_mount_xptr_tcp_request",
+    [FAM_NFS_MOUNT_XPRT_TCP_REQUEST] = {
+        .name = "system_nfs_mount_xprt_tcp_request",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_BACKLOG] = {
-        .name = "system_nfs_mount_xptr_tcp_backlog",
+    [FAM_NFS_MOUNT_XPRT_TCP_BACKLOG] = {
+        .name = "system_nfs_mount_xprt_tcp_backlog",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_MAX_SLOTS] = {
-        .name = "system_nfs_mount_xptr_tcp_max_slots",
+    [FAM_NFS_MOUNT_XPRT_TCP_MAX_SLOTS] = {
+        .name = "system_nfs_mount_xprt_tcp_max_slots",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_SENDING_QUEUE] = {
-        .name = "system_nfs_mount_xptr_tcp_sending_queue",
+    [FAM_NFS_MOUNT_XPRT_TCP_SENDING_QUEUE] = {
+        .name = "system_nfs_mount_xprt_tcp_sending_queue",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_TCP_PENDING_QUEUE] = {
-        .name = "system_nfs_mount_xptr_tcp_pending_queue",
+    [FAM_NFS_MOUNT_XPRT_TCP_PENDING_QUEUE] = {
+        .name = "system_nfs_mount_xprt_tcp_pending_queue",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_BIND] = {
-        .name = "system_nfs_mount_xptr_rdma_bind",
+    [FAM_NFS_MOUNT_XPRT_RDMA_BIND] = {
+        .name = "system_nfs_mount_xprt_rdma_bind",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_CONNECT] = {
-        .name = "system_nfs_mount_xptr_rdma_connect",
+    [FAM_NFS_MOUNT_XPRT_RDMA_CONNECT] = {
+        .name = "system_nfs_mount_xprt_rdma_connect",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_CONNECT_JIFFIES] = {
-        .name = "system_nfs_mount_xptr_rdma_connect_jiffies",
+    [FAM_NFS_MOUNT_XPRT_RDMA_CONNECT_SECONDS] = {
+        .name = "system_nfs_mount_xprt_rdma_connect_seconds",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_IDLE_SECONDS] = {
-        .name = "system_nfs_mount_xptr_rdma_idle_seconds",
+    [FAM_NFS_MOUNT_XPRT_RDMA_IDLE_SECONDS] = {
+        .name = "system_nfs_mount_xprt_rdma_idle_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_SENDS] = {
-        .name = "system_nfs_mount_xptr_rdma_sends",
+    [FAM_NFS_MOUNT_XPRT_RDMA_SENDS] = {
+        .name = "system_nfs_mount_xprt_rdma_sends",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_RECVS] = {
-        .name = "system_nfs_mount_xptr_rdma_recvs",
+    [FAM_NFS_MOUNT_XPRT_RDMA_RECVS] = {
+        .name = "system_nfs_mount_xprt_rdma_recvs",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_BAD_XIDS] = {
-        .name = "system_nfs_mount_xptr_rdma_bad_xids",
+    [FAM_NFS_MOUNT_XPRT_RDMA_BAD_XIDS] = {
+        .name = "system_nfs_mount_xprt_rdma_bad_xids",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_REQUEST] = {
-        .name = "system_nfs_mount_xptr_rdma_request",
+    [FAM_NFS_MOUNT_XPRT_RDMA_REQUEST] = {
+        .name = "system_nfs_mount_xprt_rdma_request",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_BACKLOG ] = {
-        .name = "system_nfs_mount_xptr_rdma_backlog",
+    [FAM_NFS_MOUNT_XPRT_RDMA_BACKLOG] = {
+        .name = "system_nfs_mount_xprt_rdma_backlog",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_READ_CHUNK] = {
-        .name = "system_nfs_mount_xptr_rdma_read_chunk",
+    [FAM_NFS_MOUNT_XPRT_RDMA_READ_CHUNK] = {
+        .name = "system_nfs_mount_xprt_rdma_read_chunk",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_WRITE_CHUNK] = {
-        .name = "system_nfs_mount_xptr_rdma_write_chunk",
+    [FAM_NFS_MOUNT_XPRT_RDMA_WRITE_CHUNK] = {
+        .name = "system_nfs_mount_xprt_rdma_write_chunk",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_REPLY_CHUNK] = {
-        .name = "system_nfs_mount_xptr_rdma_reply_chunk",
+    [FAM_NFS_MOUNT_XPRT_RDMA_REPLY_CHUNK] = {
+        .name = "system_nfs_mount_xprt_rdma_reply_chunk",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_RDMA_REQUEST] = {
-        .name = "system_nfs_mount_xptr_rdma_rdma_request",
+    [FAM_NFS_MOUNT_XPRT_RDMA_REQUEST_BYTES] = {
+        .name = "system_nfs_mount_xprt_rdma_request_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_RDMA_REPLY] = {
-        .name = "system_nfs_mount_xptr_rdma_rdma_reply",
+    [FAM_NFS_MOUNT_XPRT_RDMA_REPLY_BYTES] = {
+        .name = "system_nfs_mount_xprt_rdma_reply_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_PULLUP_COPY] = {
-        .name = "system_nfs_mount_xptr_rdma_pullup_copy",
+    [FAM_NFS_MOUNT_XPRT_RDMA_PULLUP_COPY] = {
+        .name = "system_nfs_mount_xprt_rdma_pullup_copy",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_FIXUP_COPY] = {
-        .name = "system_nfs_mount_xptr_rdma_fixup_copy",
+    [FAM_NFS_MOUNT_XPRT_RDMA_FIXUP_COPY] = {
+        .name = "system_nfs_mount_xprt_rdma_fixup_copy",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_HARDWAY_REGISTER] = {
-        .name = "system_nfs_mount_xptr_rdma_hardway_register",
+    [FAM_NFS_MOUNT_XPRT_RDMA_HARDWAY_REGISTER] = {
+        .name = "system_nfs_mount_xprt_rdma_hardway_register",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_FAILED_MARSHAL] = {
-        .name = "system_nfs_mount_xptr_rdma_failed_marshal",
+    [FAM_NFS_MOUNT_XPRT_RDMA_FAILED_MARSHAL] = {
+        .name = "system_nfs_mount_xprt_rdma_failed_marshal",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_BAD_REPLY] = {
-        .name = "system_nfs_mount_xptr_rdma_bad_reply",
+    [FAM_NFS_MOUNT_XPRT_RDMA_BAD_REPLY] = {
+        .name = "system_nfs_mount_xprt_rdma_bad_reply",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_NOMSG_CALL] = {
-        .name = "system_nfs_mount_xptr_rdma_nomsg_call",
+    [FAM_NFS_MOUNT_XPRT_RDMA_NOMSG_CALL] = {
+        .name = "system_nfs_mount_xprt_rdma_nomsg_call",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_MRS_RECYCLED] = {
-        .name = "system_nfs_mount_xptr_rdma_mrs_recycled",
+    [FAM_NFS_MOUNT_XPRT_RDMA_MRS_RECYCLED] = {
+        .name = "system_nfs_mount_xprt_rdma_mrs_recycled",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_MRS_ORPHANED] = {
-        .name = "system_nfs_mount_xptr_rdma_mrs_orphaned",
+    [FAM_NFS_MOUNT_XPRT_RDMA_MRS_ORPHANED] = {
+        .name = "system_nfs_mount_xprt_rdma_mrs_orphaned",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_MRS_ALLOCATED] = {
-        .name = "system_nfs_mount_xptr_rdma_mrs_allocated",
+    [FAM_NFS_MOUNT_XPRT_RDMA_MRS_ALLOCATED] = {
+        .name = "system_nfs_mount_xprt_rdma_mrs_allocated",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_LOCAL_INV_NEEDED] = {
-        .name = "system_nfs_mount_xptr_rdma_local_inv_needed",
+    [FAM_NFS_MOUNT_XPRT_RDMA_LOCAL_INV_NEEDED] = {
+        .name = "system_nfs_mount_xprt_rdma_local_inv_needed",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_EMPTY_SENDCTX] = {
-        .name = "system_nfs_mount_xptr_rdma_empty_sendctx",
+    [FAM_NFS_MOUNT_XPRT_RDMA_EMPTY_SENDCTX] = {
+        .name = "system_nfs_mount_xprt_rdma_empty_sendctx",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_NFS_MOUNT_XPTR_RDMA_REPLY_WAITS_FOR_SEND] = {
-        .name = "system_nfs_mount_xptr_rdma_reply_waits_for_send",
+    [FAM_NFS_MOUNT_XPRT_RDMA_REPLY_WAITS_FOR_SEND] = {
+        .name = "system_nfs_mount_xprt_rdma_reply_waits_for_send",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
@@ -679,13 +679,13 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
     [FAM_NFS_MOUNT_OPERATION_SEND_BYTES] = {
         .name = "system_nfs_mount_operation_send_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total bytes send, his includes not just the RPC payload "
+        .help = "Total bytes sent, this includes not just the RPC payload "
                 "but also the RPC headers.",
     },
     [FAM_NFS_MOUNT_OPERATION_RECV_BYTES] = {
         .name = "system_nfs_mount_operation_recv_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total bytes received, his includes not just the RPC payload "
+        .help = "Total bytes received, this includes not just the RPC payload "
                 "but also the RPC headers.",
     },
     [FAM_NFS_MOUNT_OPERATION_QUEUE_SECONDS] = {
@@ -710,7 +710,7 @@ static metric_family_t nfs_mountstats_fams[FAM_NFS_MOUNT_MAX] = {
         .name = "system_nfs_mount_operation_error",
         .type = METRIC_TYPE_COUNTER,
         .help = "The count of operations that complete with tk_status < 0, "
-                "usually indicate error conditions.",
+                "usually indicating error conditions.",
     },
 };
 
@@ -906,140 +906,140 @@ static void nfs_read_mountstats_xprt(char *line, nfs_mountstats_t *nfs, label_se
     if (strcmp(fields[1], "local") == 0) {
         if (fields_num < 11)
             return;
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_BIND],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_BIND],
                              VALUE_COUNTER(atoull(fields[2])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_CONNECT],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_CONNECT],
                              VALUE_COUNTER(atoull(fields[3])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_CONNECT_JIFFIES],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_CONNECT_SECONDS],
                              VALUE_COUNTER(atoull(fields[4])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_IDLE_SECONDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_IDLE_SECONDS],
                              VALUE_GAUGE(atoull(fields[5])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_SENDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_SENDS],
                              VALUE_COUNTER(atoull(fields[6])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_RECVS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_RECVS],
                              VALUE_COUNTER(atoull(fields[7])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_BAD_XIDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_BAD_XIDS],
                              VALUE_COUNTER(atoull(fields[8])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_REQUEST],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_REQUEST],
                              VALUE_COUNTER(atoull(fields[9])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_BACKLOG],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_BACKLOG],
                              VALUE_COUNTER(atoull(fields[10])), labels, NULL);
         if (fields_num < 14)
             return;
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_MAX_SLOTS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_MAX_SLOTS],
                              VALUE_GAUGE((double)atoull(fields[11])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_SENDING_QUEUE],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_SENDING_QUEUE],
                              VALUE_COUNTER(atoull(fields[12])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_LOCAL_PENDING_QUEUE],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_LOCAL_PENDING_QUEUE],
                              VALUE_COUNTER(atoull(fields[13])), labels, NULL);
     } else if (strcmp(fields[1], "tcp") == 0) {
         if (fields_num < 12)
             return;
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_BIND],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_BIND],
                              VALUE_COUNTER(atoull(fields[3])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_CONNECT],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_CONNECT],
                              VALUE_COUNTER(atoull(fields[4])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_CONNECT_SECONDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_CONNECT_SECONDS],
                              VALUE_COUNTER(atoull(fields[5])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_IDLE_SECONDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_IDLE_SECONDS],
                              VALUE_GAUGE(atoull(fields[6])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_SENDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_SENDS],
                              VALUE_COUNTER(atoull(fields[7])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_RECVS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_RECVS],
                              VALUE_COUNTER(atoull(fields[8])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_BAD_XIDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_BAD_XIDS],
                              VALUE_COUNTER(atoull(fields[9])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_REQUEST],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_REQUEST],
                              VALUE_COUNTER(atoull(fields[10])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_BACKLOG],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_BACKLOG],
                              VALUE_COUNTER(atoull(fields[11])), labels, NULL);
         if (fields_num < 15)
             return;
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_MAX_SLOTS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_MAX_SLOTS],
                              VALUE_GAUGE((double)(atoull(fields[12]))), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_SENDING_QUEUE],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_SENDING_QUEUE],
                              VALUE_COUNTER(atoull(fields[13])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_TCP_PENDING_QUEUE],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_TCP_PENDING_QUEUE],
                              VALUE_COUNTER(atoull(fields[14])), labels, NULL);
     } else if (strcmp(fields[1], "udp") == 0) {
         if (fields_num < 9)
             return;
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_UDP_BIND],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_UDP_BIND],
                              VALUE_COUNTER(atoull(fields[3])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_UDP_SENDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_UDP_SENDS],
                              VALUE_COUNTER(atoull(fields[4])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_UDP_RECVS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_UDP_RECVS],
                              VALUE_COUNTER(atoull(fields[5])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_UDP_BAD_XIDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_UDP_BAD_XIDS],
                              VALUE_COUNTER(atoull(fields[6])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_UDP_REQUEST],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_UDP_REQUEST],
                              VALUE_COUNTER(atoull(fields[7])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_UDP_BACKLOG],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_UDP_BACKLOG],
                              VALUE_COUNTER(atoull(fields[8])), labels, NULL);
         if (fields_num < 12)
             return;
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_UDP_MAX_SLOTS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_UDP_MAX_SLOTS],
                              VALUE_GAUGE((double)atoull(fields[9])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_UDP_SENDING_QUEUE],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_UDP_SENDING_QUEUE],
                              VALUE_COUNTER(atoull(fields[10])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_UDP_PENDING_QUEUE],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_UDP_PENDING_QUEUE],
                              VALUE_COUNTER(atoull(fields[11])), labels, NULL);
     } else if (strcmp(fields[1], "rdma") == 0) {
         if (fields_num < 12)
             return;
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_BIND],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_BIND],
                              VALUE_COUNTER(atoull(fields[3])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_CONNECT],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_CONNECT],
                              VALUE_COUNTER(atoull(fields[4])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_CONNECT_JIFFIES],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_CONNECT_SECONDS],
                              VALUE_COUNTER(atoull(fields[5])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_IDLE_SECONDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_IDLE_SECONDS],
                              VALUE_GAUGE(atoull(fields[6])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_SENDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_SENDS],
                              VALUE_COUNTER(atoull(fields[7])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_RECVS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_RECVS],
                              VALUE_COUNTER(atoull(fields[8])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_BAD_XIDS],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_BAD_XIDS],
                              VALUE_COUNTER(atoull(fields[9])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_REQUEST],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_REQUEST],
                              VALUE_COUNTER(atoull(fields[10])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_BACKLOG ],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_BACKLOG],
                              VALUE_COUNTER(atoull(fields[11])), labels, NULL);
         if (fields_num < 29)
             return;
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_READ_CHUNK],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_READ_CHUNK],
                              VALUE_COUNTER(atoull(fields[12])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_WRITE_CHUNK],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_WRITE_CHUNK],
                              VALUE_COUNTER(atoull(fields[13])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_REPLY_CHUNK],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_REPLY_CHUNK],
                              VALUE_COUNTER(atoull(fields[14])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_RDMA_REQUEST],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_REQUEST_BYTES],
                              VALUE_COUNTER(atoull(fields[15])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_RDMA_REPLY],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_REPLY_BYTES],
                              VALUE_COUNTER(atoull(fields[16])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_PULLUP_COPY],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_PULLUP_COPY],
                              VALUE_COUNTER(atoull(fields[17])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_FIXUP_COPY],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_FIXUP_COPY],
                              VALUE_COUNTER(atoull(fields[18])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_HARDWAY_REGISTER],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_HARDWAY_REGISTER],
                              VALUE_COUNTER(atoull(fields[19])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_FAILED_MARSHAL],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_FAILED_MARSHAL],
                              VALUE_COUNTER(atoull(fields[20])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_BAD_REPLY],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_BAD_REPLY],
                              VALUE_COUNTER(atoull(fields[21])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_NOMSG_CALL],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_NOMSG_CALL],
                              VALUE_COUNTER(atoull(fields[22])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_MRS_RECYCLED],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_MRS_RECYCLED],
                              VALUE_COUNTER(atoull(fields[23])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_MRS_ORPHANED],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_MRS_ORPHANED],
                              VALUE_COUNTER(atoull(fields[24])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_MRS_ALLOCATED],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_MRS_ALLOCATED],
                              VALUE_COUNTER(atoull(fields[25])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_LOCAL_INV_NEEDED],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_LOCAL_INV_NEEDED],
                              VALUE_COUNTER(atoull(fields[26])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_EMPTY_SENDCTX],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_EMPTY_SENDCTX],
                              VALUE_COUNTER(atoull(fields[27])), labels, NULL);
-        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPTR_RDMA_REPLY_WAITS_FOR_SEND],
+        metric_family_append(&nfs->fams[FAM_NFS_MOUNT_XPRT_RDMA_REPLY_WAITS_FOR_SEND],
                              VALUE_COUNTER(atoull(fields[28])), labels, NULL);
     }
 }
@@ -1056,7 +1056,7 @@ static void nfs_read_mountstats_ops(char *line, nfs_mountstats_t *nfs, label_set
     if ((op_size > 0) && (fields[0][op_size-1] == ':'))
         fields[0][op_size-1] = '\0';
     for (size_t i = 0; i < op_size; i++)
-        fields[0][i] = tolower(fields[0][i]);
+        fields[0][i] = tolower((unsigned char)fields[0][i]);
 
     metric_family_append(&nfs->fams[FAM_NFS_MOUNT_OPERATION_REQUESTS],
                          VALUE_COUNTER(atoull(fields[1])), labels,
@@ -1150,7 +1150,7 @@ static int nfs_read_mountstats(void)
 
     char line[4096];
     while (fgets(line, sizeof(line), fh) != NULL) {
-        if (strncmp(line, "device", strlen("device")) == 0) {
+        if (strncmp(line, "device ", strlen("device ")) == 0) {
             char *str = strstr(line, " with fstype ");
             if (str == NULL)
                 continue;
@@ -1286,10 +1286,11 @@ static int nfs_read_net_rpc_nfs(void)
             if (strtouint(fields[3], &value) == 0)
                 metric_family_append(&fams[FAM_NFS_RPC_AUTHENTICATION_REFRESHES],
                                      VALUE_COUNTER(value), NULL, NULL);
-        } else if (strncmp(fields[0], "proc", strlen("proc")) == 0) {
+        } else if ((strncmp(fields[0], "proc", strlen("proc")) == 0) &&
+                   (fields[0][4] != '\0') && (fields[0][5] == '\0')) {
             const char **procedures_names;
             int procedures_names_num = 0;
-            switch (*(fields[0] + strlen("proc"))) {
+            switch (fields[0][4]) {
             case '2':
                 if (!(flags & COLLECT_NFS_V2))
                     continue;
@@ -1380,6 +1381,8 @@ static int nfs_init(void)
     path_proc_mountstats = plugin_procpath("self/mountstats");
     if (path_proc_mountstats == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        free(path_proc_nfs);
+        path_proc_nfs = NULL;
         return -1;
     }
 
@@ -1389,7 +1392,9 @@ static int nfs_init(void)
 static int nfs_shutdown(void)
 {
     free(path_proc_nfs);
+    path_proc_nfs = NULL;
     free(path_proc_mountstats);
+    path_proc_mountstats = NULL;
     return 0;
 }
 

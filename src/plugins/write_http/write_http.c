@@ -50,6 +50,7 @@ struct wh_callback_s {
     CURL *curl;
     uint64_t curl_stats_flags;
     struct curl_slist *headers;
+    bool headers_initialized;
     char curl_errbuf[CURL_ERROR_SIZE];
     unsigned int send_buffer_max;
     strbuf_t send_buffer;
@@ -92,7 +93,7 @@ static void wh_log_http_error(wh_callback_t *cb)
     long http_code = 0;
     curl_easy_getinfo(cb->curl, CURLINFO_RESPONSE_CODE, &http_code);
 
-    if (http_code != 200)
+    if ((http_code < 200) || (http_code >= 300))
         PLUGIN_INFO("HTTP Error code: %ld", http_code);
 }
 
@@ -179,6 +180,18 @@ static int wh_post(wh_callback_t *cb, char *data, size_t data_len)
     return status;
 }
 
+static int wh_append_header(struct curl_slist **headers, const char *header)
+{
+    struct curl_slist *temp = curl_slist_append(*headers, header);
+    if (temp == NULL) {
+        PLUGIN_ERROR("curl_slist_append failed.");
+        return -1;
+    }
+
+    *headers = temp;
+    return 0;
+}
+
 static int wh_callback_init(wh_callback_t *cb)
 {
     if (cb->curl != NULL)
@@ -233,22 +246,31 @@ static int wh_callback_init(wh_callback_t *cb)
         return -1;
     }
 
-    cb->headers = curl_slist_append(cb->headers, "Accept:  */*");
+    if (!cb->headers_initialized) {
+        if (wh_append_header(&cb->headers, "Accept:  */*") != 0)
+            return -1;
 
-    if (cb->content_type != NULL) {
-        char buffer[256];
-        ssnprintf(buffer, sizeof(buffer), "Content-Type: %s", cb->content_type);
-        cb->headers = curl_slist_append(cb->headers, buffer);
+        if (cb->content_type != NULL) {
+            char buffer[256];
+            ssnprintf(buffer, sizeof(buffer), "Content-Type: %s", cb->content_type);
+            if (wh_append_header(&cb->headers, buffer) != 0)
+                return -1;
+        }
+
+        const char *encoding = compress_get_encoding(cb->compress);
+        if (encoding != NULL) {
+            char buffer[256];
+            ssnprintf(buffer, sizeof(buffer), "Content-Encoding: %s", encoding);
+            if (wh_append_header(&cb->headers, buffer) != 0)
+                return -1;
+        }
+
+        if (wh_append_header(&cb->headers, "Expect:") != 0)
+            return -1;
+
+        cb->headers_initialized = true;
     }
 
-    const char *encoding = compress_get_encoding(cb->compress);
-    if (encoding != NULL) {
-        char buffer[256];
-        ssnprintf(buffer, sizeof(buffer), "Content-Encoding: %s", encoding);
-        cb->headers = curl_slist_append(cb->headers, buffer);
-    }
-
-    cb->headers = curl_slist_append(cb->headers, "Expect:");
     rcode = curl_easy_setopt(cb->curl, CURLOPT_HTTPHEADER, cb->headers);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_HTTPHEADER failed: %s",
@@ -298,9 +320,10 @@ static int wh_callback_init(wh_callback_t *cb)
         if (cb->pass != NULL)
             credentials_size += strlen(cb->pass);
 
+        free(cb->credentials);
         cb->credentials = malloc(credentials_size);
         if (cb->credentials == NULL) {
-            ERROR("curl plugin: malloc failed.");
+            PLUGIN_ERROR("malloc failed.");
             return -1;
         }
 
@@ -413,11 +436,6 @@ static void wh_callback_cleanup(wh_callback_t *cb)
 
 static int wh_flush_internal(wh_callback_t *cb, cdtime_t timeout)
 {
-    if (wh_callback_init(cb) != 0) {
-        wh_callback_cleanup(cb);
-        return -1;
-    }
-
     if (strbuf_len(&cb->send_buffer) == 0)
         return 0;
 
@@ -425,6 +443,11 @@ static int wh_flush_internal(wh_callback_t *cb, cdtime_t timeout)
     if (timeout > 0) {
         if ((cb->send_buffer_init_time + timeout) > cdtime())
             return 0;
+    }
+
+    if (wh_callback_init(cb) != 0) {
+        wh_callback_cleanup(cb);
+        return -1;
     }
 
     int status = wh_post(cb, cb->send_buffer.ptr, strbuf_len(&cb->send_buffer));
@@ -436,7 +459,7 @@ static int wh_flush_internal(wh_callback_t *cb, cdtime_t timeout)
 
 static int wh_flush(cdtime_t timeout, user_data_t *user_data)
 {
-    if (user_data == NULL)
+    if ((user_data == NULL) || (user_data->data == NULL))
         return -EINVAL;
 
     wh_callback_t *cb = user_data->data;
@@ -480,14 +503,30 @@ static void wh_callback_free(void *data)
     free(cb);
 }
 
+static bool wh_format_is_concatenable(format_stream_metric_t format)
+{
+    switch (format) {
+    case FORMAT_STREAM_METRIC_JSON:
+    case FORMAT_STREAM_METRIC_KAIROSDB_JSON:
+    case FORMAT_STREAM_METRIC_OPENTSDB_JSON:
+    case FORMAT_STREAM_METRIC_OPENTELEMETRY_JSON:
+        return false;
+    default:
+        return true;
+    }
+}
+
 static int wh_write(metric_family_t const *fam, user_data_t *user_data)
 {
-    if ((fam == NULL) || (user_data == NULL))
+    if ((fam == NULL) || (user_data == NULL) || (user_data->data == NULL))
         return EINVAL;
 
     wh_callback_t *cb = user_data->data;
 
-    if (strbuf_len(&cb->send_buffer) >= cb->send_buffer_max) {
+    bool concatenable = wh_format_is_concatenable(cb->format_metric);
+
+    if ((strbuf_len(&cb->send_buffer) > 0) &&
+        (!concatenable || (strbuf_len(&cb->send_buffer) >= cb->send_buffer_max))) {
         int status = wh_flush_internal(cb, 0);
         if (status != 0)
             return -1;
@@ -496,6 +535,8 @@ static int wh_write(metric_family_t const *fam, user_data_t *user_data)
     if (strbuf_len(&cb->send_buffer) == 0)
         cb->send_buffer_init_time = cdtime();
 
+    size_t pos = strbuf_len(&cb->send_buffer);
+
     format_stream_metric_ctx_t ctx = {0};
 
     int status = format_stream_metric_begin(&ctx, cb->format_metric, &cb->send_buffer);
@@ -503,19 +544,19 @@ static int wh_write(metric_family_t const *fam, user_data_t *user_data)
     status |= format_stream_metric_end(&ctx);
 
     if (status != 0) {
-        strbuf_reset(&cb->send_buffer);
+        strbuf_resetto(&cb->send_buffer, pos);
         PLUGIN_ERROR("Failed to format message.");
         return -1;
     }
 
-    return wh_flush_internal(cb, cb->flush_timeout);
+    return wh_flush_internal(cb, concatenable ? cb->flush_timeout : 0);
 }
 
 static int wh_notify(notification_t const *n, user_data_t *ud)
 {
     wh_callback_t *cb;
 
-    if ((ud == NULL) || (ud->data == NULL))
+    if ((n == NULL) || (ud == NULL) || (ud->data == NULL))
         return EINVAL;
 
     cb = ud->data;
@@ -587,7 +628,7 @@ static int wh_config_ssl_version(config_item_t *ci, long *sslversion)
     } else if (strcasecmp(ci->values[0].value.string, "tlsv1_2") == 0) {
         *sslversion = CURL_SSLVERSION_TLSv1_2;
 #endif
-#if (LIBCURL_VERSION_MAJOR > 7) ||  (LIBCURL_VERSION_MAJOR == 7 && LIBCURL_VERSION_MINOR >= 34)
+#if (LIBCURL_VERSION_MAJOR > 7) || (LIBCURL_VERSION_MAJOR == 7 && LIBCURL_VERSION_MINOR >= 52)
     } else if (strcasecmp(ci->values[0].value.string, "tlsv1_3") == 0) {
         *sslversion = CURL_SSLVERSION_TLSv1_3;
 #endif
@@ -616,7 +657,7 @@ static int wh_config_instance(config_item_t *ci)
 
     cb->verify_peer = true;
     cb->verify_host = true;
-    cb->format_metric = FORMAT_STREAM_METRIC_OPENMETRICS_TEXT,
+    cb->format_metric = FORMAT_STREAM_METRIC_OPENMETRICS_TEXT;
     cb->format_notification = FORMAT_NOTIFICATION_JSON;
     cb->sslversion = CURL_SSLVERSION_DEFAULT;
     cb->low_speed_limit = 0;

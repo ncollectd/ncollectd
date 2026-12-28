@@ -102,9 +102,12 @@ int isstring(const char *data, size_t len)
 {
     size_t i;
 
+    if (len == 0)
+        return 0;
+
     /* All characters up to a '\0' must be printable. */
     for (i = 0; (i < (len - 1)) && data[i]; i++)
-        if (!isprint(data[i]))
+        if (!isprint((unsigned char)data[i]))
             return 0;
 
     /* There must be at least one '\0', after which only more
@@ -120,11 +123,14 @@ FILE *fopenf(const char *mode, const char *fmt, ...)
 {
     va_list ap;
     FILE *fp;
-    char *path;
+    char *path = NULL;
+    int ret;
 
     va_start(ap, fmt);
-    vasprintf(&path, fmt, ap);
+    ret = vasprintf(&path, fmt, ap);
     va_end(ap);
+    if (ret < 0)
+        return NULL;
 
     fp = fopen(path, mode);
     free(path);

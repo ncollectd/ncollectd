@@ -117,7 +117,8 @@ static bool varnish_check_sem(varnish_instance_t *conf, const struct VSC_point *
     if (fam->type == METRIC_TYPE_GAUGE) {
         if (pt->semantics == 'g')
             return true;
-        if ((pt->semantics == 'c') && (nfam == FAM_VARNISH_MGT_UPTIME_SECONDS))
+        if ((pt->semantics == 'c') &&
+            ((nfam == FAM_VARNISH_MGT_UPTIME_SECONDS) || (nfam == FAM_VARNISH_UPTIME_SECONDS)))
             return true;
         if ((pt->semantics == 'b') && (nfam == FAM_VARNISH_VBE_UP))
             return true;
@@ -135,45 +136,71 @@ static bool varnish_check_sem(varnish_instance_t *conf, const struct VSC_point *
 }
 #endif
 
+static int varnish_tokenize(char *str, const char **tokens, size_t tokens_size, size_t *tokens_num)
+{
+    char *ptr = str;
+
+    while (*ptr != '\0') {
+        if (*ptr == '(') {
+            ptr++;
+            char *end = strchr(ptr, ')');
+            if (end == NULL)
+                return -1;
+            *end = '\0';
+            if (*tokens_num >= tokens_size)
+                return -1;
+            tokens[(*tokens_num)++] = ptr;
+            ptr = end + 1;
+            if (*ptr == '.')
+                ptr++;
+            continue;
+        }
+
+        char *end = ptr + strcspn(ptr, ".(");
+        char sep = *end;
+        *end = '\0';
+        if (*tokens_num >= tokens_size)
+            return -1;
+        tokens[(*tokens_num)++] = ptr;
+
+        if (sep == '.') {
+            ptr = end + 1;
+        } else if (sep == '(') {
+            ptr = end + 1;
+            char *close = strchr(ptr, ')');
+            if (close == NULL)
+                return -1;
+            *close = '\0';
+            if (*tokens_num >= tokens_size)
+                return -1;
+            tokens[(*tokens_num)++] = ptr;
+            ptr = close + 1;
+            if (*ptr == '.')
+                ptr++;
+        } else {
+            break;
+        }
+    }
+
+    return 0;
+}
+
 static int varnish_monitor(void *priv, const struct VSC_point *const pt)
 {
     varnish_instance_t *conf = priv;
 
     const char *tokens[12] = {NULL};
     size_t tokens_num = 0;
+    char buffer[1024];
 
     if (unlikely(pt == NULL))
         return 0;
 
 #if defined(HAVE_VARNISH_V6) || defined(HAVE_VARNISH_V5)
-    char buffer[1024];
     sstrncpy(buffer, pt->name, sizeof(buffer));
 
-    char *ptr = buffer;
-
-    tokens[tokens_num] = ptr;
-    tokens_num++;
-
-    char *end = NULL;
-    int sep = '.';
-    while ((end = strchr(ptr, sep)) != NULL) {
-        *(end++) = '\0';
-        if ((sep == ')') && (*end == '.')) end++;
-        ptr = end;
-        if (*ptr == '(') {
-            sep = ')';
-            if (tokens_num < STATIC_ARRAY_SIZE(tokens))
-                tokens[tokens_num] = ++ptr;
-            tokens_num++;
-        } else {
-            sep = '.';
-            if (tokens_num < STATIC_ARRAY_SIZE(tokens))
-                 tokens[tokens_num] = ptr;
-            tokens_num++;
-        }
-    }
-
-    if ((tokens_num < 2) || (tokens_num > STATIC_ARRAY_SIZE(tokens))) {
+    if ((varnish_tokenize(buffer, tokens, STATIC_ARRAY_SIZE(tokens), &tokens_num) != 0) ||
+        (tokens_num < 2)) {
         PLUGIN_DEBUG("Cannot parse '%s'", pt->name);
         return 0;
     }
@@ -182,30 +209,32 @@ static int varnish_monitor(void *priv, const struct VSC_point *const pt)
     if (pt->section->fantom->type[0] == 0)
         return 0;
 
-    tokens[0] = pt->section->fantom->type;
-    tokens_num++;
+    tokens[tokens_num++] = pt->section->fantom->type;
 
     if (pt->section->fantom->ident[0] != 0) {
-        tokens[tokens_num] = pt->section->fantom->ident;
-        tokens_num++;
+        sstrncpy(buffer, pt->section->fantom->ident, sizeof(buffer));
+        if (varnish_tokenize(buffer, tokens, STATIC_ARRAY_SIZE(tokens) - 1, &tokens_num) != 0) {
+            PLUGIN_DEBUG("Cannot parse '%s'", pt->section->fantom->ident);
+            return 0;
+        }
     }
 
-    tokens[tokens_num] = pt->desc->name;
-    tokens_num++;
+    tokens[tokens_num++] = pt->desc->name;
 #elif defined(HAVE_VARNISH_V3)
     if (pt->class[0] == 0)
         return 0;
 
-    tokens[0] = pt->class;
-    tokens_num++;
+    tokens[tokens_num++] = pt->class;
 
     if (pt->ident[0] != 0) {
-        tokens[tokens_num] = pt->ident;
-        tokens_num++;
+        sstrncpy(buffer, pt->ident, sizeof(buffer));
+        if (varnish_tokenize(buffer, tokens, STATIC_ARRAY_SIZE(tokens) - 1, &tokens_num) != 0) {
+            PLUGIN_DEBUG("Cannot parse '%s'", pt->ident);
+            return 0;
+        }
     }
 
-    tokens[tokens_num] = pt->name;
-    tokens_num++;
+    tokens[tokens_num++] = pt->name;
 #endif
 
     char mname[256];
@@ -258,18 +287,23 @@ static int varnish_monitor(void *priv, const struct VSC_point *const pt)
         }
     }
 
-    label_set_clone(&m.label, conf->labels);
+    int status = label_set_clone(&m.label, conf->labels);
+    if (status != 0) {
+        metric_reset(&m, fam->type);
+        return 0;
+    }
 
     if (vsh_metric->lkey != NULL)
-        metric_label_set(&m, vsh_metric->lkey, vsh_metric->lvalue);
+        status |= metric_label_set(&m, vsh_metric->lkey, vsh_metric->lvalue);
     if ((vsh_metric->tag1 != NULL) && (tokens_num > 2))
-        metric_label_set(&m, vsh_metric->tag1, tokens[1]);
+        status |= metric_label_set(&m, vsh_metric->tag1, tokens[1]);
     if ((vsh_metric->tag2 != NULL) && (tokens_num > 3))
-        metric_label_set(&m, vsh_metric->tag2, tokens[2]);
+        status |= metric_label_set(&m, vsh_metric->tag2, tokens[2]);
     if ((vsh_metric->tag3 != NULL) && (tokens_num > 4))
-        metric_label_set(&m, vsh_metric->tag3, tokens[3]);
+        status |= metric_label_set(&m, vsh_metric->tag3, tokens[3]);
 
-    metric_family_metric_append(fam, m);
+    if (status == 0)
+        metric_family_metric_append(fam, m);
 
     metric_reset(&m, fam->type);
 
@@ -479,7 +513,11 @@ static int varnish_config_instance(const config_item_t *ci)
         }
     }
 
-    label_set_add(&conf->labels, true, "instance", conf->instance);
+    status = label_set_add(&conf->labels, true, "instance", conf->instance);
+    if (status != 0) {
+        varnish_config_free(conf);
+        return -1;
+    }
 
     return plugin_register_complex_read("varnish", conf->instance, varnish_read, &interval,
                                         &(user_data_t){.data=conf, .free_func=varnish_config_free});

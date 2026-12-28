@@ -70,7 +70,7 @@ static int synproxy_read(void)
             continue;
         }
 
-        char *fields[SYNPROXY_FIELDS];
+        char *fields[SYNPROXY_FIELDS + 1];
         int numfields = strsplit(buf, fields, STATIC_ARRAY_SIZE(fields));
         if (numfields != SYNPROXY_FIELDS) {
             PLUGIN_ERROR("Unexpected number of columns in '%s'", path_proc_synproxy);
@@ -80,10 +80,16 @@ static int synproxy_read(void)
 
         /* 1st column (entries) is hardcoded to 0 in kernel code */
         for (size_t n = 1; n < SYNPROXY_FIELDS; n++) {
+            if (fields[n][0] == '-') {
+                PLUGIN_ERROR("Unable to parse value: '%s'", fields[n]);
+                fclose(fh);
+                return -1;
+            }
+
             char *endptr = NULL;
             errno = 0;
             uint64_t value = (uint64_t)strtoull(fields[n], &endptr, 16);
-            if ((endptr == fields[n]) || (errno != 0)) {
+            if ((endptr == fields[n]) || (*endptr != '\0') || (errno != 0)) {
                 PLUGIN_ERROR("Unable to parse value: '%s'", fields[n]);
                 fclose(fh);
                 return -1;

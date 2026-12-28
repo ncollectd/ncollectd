@@ -70,31 +70,61 @@ typedef struct {
     char dest[];
 } jstate_t;
 
+static bool cups_last_error_failed(void)
+{
+    ipp_status_t err = cupsLastError();
+    return (err < IPP_STATUS_OK) ||
+           ((err >= IPP_STATUS_ERROR_BAD_REQUEST) && (err != IPP_STATUS_ERROR_NOT_FOUND));
+}
+
+static void cups_tree_free(c_avl_tree_t *tree)
+{
+    if (tree == NULL)
+        return;
+
+    while (true) {
+        jstate_t *jstate = NULL;
+        char *key = NULL;
+        if (c_avl_pick(tree, (void *)&key, (void *)&jstate) != 0)
+            break;
+        free(jstate);
+    }
+    c_avl_destroy(tree);
+}
+
 static int cups_get(cups_instance_t *ins)
 {
     c_avl_tree_t *tree = c_avl_create((int (*)(const void *, const void *))strcmp);
     if (unlikely(tree == NULL)) {
         PLUGIN_ERROR("failed to create avl tree");
-        return 0;
+        return -1;
     }
 
     cups_dest_t *dest = NULL;
     int n_dest = cupsGetDests2(ins->http, &dest);
-    if (n_dest > 0) {
-        for (int n = 0; n < n_dest ; n++) {
+    if (n_dest <= 0) {
+        if (cups_last_error_failed()) {
+            PLUGIN_ERROR("cupsGetDests2 failed: %s", cupsLastErrorString());
+            c_avl_destroy(tree);
+            return -1;
+        }
+    } else {
+        for (int n = 0; n < n_dest; n++) {
             cups_option_t *options = dest[n].options;
             int n_options = dest[n].num_options;
             char *dest_name = dest[n].name;
+            if (dest_name == NULL)
+                continue;
 
             if (cupsGetOption("printer-uri-supported", n_options, options) == NULL)
                 continue;
 
             size_t len = strlen(dest_name);
-            jstate_t *jstate = calloc(1, sizeof(*jstate)+len+1);
+            jstate_t *jstate = calloc(1, sizeof(*jstate) + len + 1);
             if (unlikely(jstate == NULL))
                 continue;
 
-            memcpy(jstate->dest, dest_name, len+1);
+            memcpy(jstate->dest, dest_name, len + 1);
             int status = c_avl_insert(tree, jstate->dest, jstate);
             if (unlikely(status != 0)) {
                 free(jstate);
@@ -112,7 +142,6 @@ static int cups_get(cups_instance_t *ins)
                                      VALUE_GAUGE(0), &ins->labels,
                                      &LABEL_PAIR_CONST("printer", dest_name), NULL);
             }
-
 
             state_t states[] = {
                 { .name = "IDLE",       .enabled = false },
@@ -140,16 +169,23 @@ static int cups_get(cups_instance_t *ins)
             metric_family_append(&ins->fams[FAM_CUPS_PRINTER_STATUS],
                                  VALUE_STATE_SET(set), &ins->labels,
                                  &LABEL_PAIR_CONST("printer", dest_name), NULL);
-
         }
         cupsFreeDests(n_dest, dest);
     }
 
     cups_job_t *jobs = NULL;
     int n_jobs = cupsGetJobs2(ins->http, &jobs, NULL, 0, CUPS_WHICHJOBS_ACTIVE);
-    if (n_jobs > 0) {
-        for (int n = 0; n < n_jobs ; n++) {
+    if (n_jobs <= 0) {
+        if (cups_last_error_failed()) {
+            PLUGIN_ERROR("cupsGetJobs2 failed: %s", cupsLastErrorString());
+            cups_tree_free(tree);
+            return -1;
+        }
+    } else {
+        for (int n = 0; n < n_jobs; n++) {
             char *dest_name = jobs[n].dest;
+            if (dest_name == NULL)
+                continue;
 
             jstate_t *jstate = NULL;
             int status = c_avl_get(tree, dest_name, (void *)&jstate);
@@ -222,9 +258,18 @@ static int cups_read_instance(user_data_t *user_data)
         }
     }
 
-    metric_family_append(&ins->fams[FAM_CUPS_UP], VALUE_GAUGE(1), &ins->labels, NULL);
+    if (cups_get(ins) != 0) {
+        httpClose(ins->http);
+        ins->http = NULL;
+        for (size_t i = 0; i < FAM_CUPS_MAX; i++) {
+            metric_family_metric_reset(&ins->fams[i]);
+        }
+        metric_family_append(&ins->fams[FAM_CUPS_UP], VALUE_GAUGE(0), &ins->labels, NULL);
+        plugin_dispatch_metric_family_filtered(&ins->fams[FAM_CUPS_UP], ins->filter, submit);
+        return 0;
+    }
 
-    cups_get(ins);
+    metric_family_append(&ins->fams[FAM_CUPS_UP], VALUE_GAUGE(1), &ins->labels, NULL);
 
     plugin_dispatch_metric_family_array_filtered(ins->fams, FAM_CUPS_MAX, ins->filter, submit);
 
@@ -297,8 +342,20 @@ static int cups_config_instance(config_item_t *ci)
         return status;
     }
 
-    if (ins->host == NULL)
-        ins->host = strdup(cupsServer());
+    if (ins->host == NULL) {
+        const char *server = cupsServer();
+        if (server == NULL) {
+            PLUGIN_ERROR("cupsServer() returned NULL.");
+            cups_instance_free(ins);
+            return -1;
+        }
+        ins->host = strdup(server);
+        if (ins->host == NULL) {
+            PLUGIN_ERROR("strdup failed.");
+            cups_instance_free(ins);
+            return -1;
+        }
+    }
     if (ins->port == 0)
         ins->port = ippPort();
 
@@ -309,7 +366,11 @@ static int cups_config_instance(config_item_t *ci)
             ins->timeout = interval.interval;
     }
 
-    label_set_add(&ins->labels, true, "instance", ins->name);
+    status = label_set_add(&ins->labels, true, "instance", ins->name);
+    if (status != 0) {
+        cups_instance_free(ins);
+        return -1;
+    }
 
     return plugin_register_complex_read("cups", ins->name, cups_read_instance, &interval,
                                      &(user_data_t){.data = ins, .free_func = cups_instance_free});

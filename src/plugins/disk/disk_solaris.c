@@ -35,6 +35,8 @@ static int numdisk;
 #    define KIO_WOPS writes
 #    define KIO_RTIME rtime
 #    define KIO_WTIME wtime
+#else
+#    error "kstat_io_t does not have the required members"
 #endif
 
 static void disk_scan_chain(void)
@@ -101,7 +103,7 @@ int disk_read(void)
                                  &(label_pair_t){.name="device", .value=ksp[i]->ks_name}, NULL);
 
         } else if (strncmp(ksp[i]->ks_class, "partition", 9) == 0) {
-            if (!exclist_match(&excl_disk, ksp[i]->ks_name) != 0)
+            if (!exclist_match(&excl_disk, ksp[i]->ks_name))
                 continue;
 
             metric_family_append(&disk_fams[FAM_DISK_READ_BYTES], VALUE_COUNTER(kio.KIO_ROCTETS), NULL,

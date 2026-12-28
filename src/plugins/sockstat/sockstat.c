@@ -31,92 +31,92 @@ static metric_family_t fams_sockstat[FAM_SOCKETS_MAX] = {
     [FAM_SOCKETS_USED] = {
         .name = "system_sockets_used",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of sockets currently in use.",
     },
     [FAM_SOCKETS_TCP_INUSE] = {
         .name = "system_sockets_tcp_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv4 TCP sockets currently in use.",
     },
     [FAM_SOCKETS_TCP_ORPHAN] = {
         .name = "system_sockets_tcp_orphan",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv4 TCP sockets not attached to any user file handle.",
     },
     [FAM_SOCKETS_TCP_TIME_WAIT] = {
         .name = "system_sockets_tcp_time_wait",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv4 TCP sockets in TIME_WAIT state.",
     },
     [FAM_SOCKETS_TCP_ALLOC] = {
         .name = "system_sockets_tcp_alloc",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv4 TCP sockets allocated.",
     },
     [FAM_SOCKETS_TCP_MEM] = {
         .name = "system_sockets_tcp_mem_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Memory used by IPv4 TCP sockets in bytes.",
     },
     [FAM_SOCKETS_UDP_INUSE] = {
         .name = "system_sockets_udp_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv4 UDP sockets currently in use.",
     },
     [FAM_SOCKETS_UDP_MEM] = {
         .name = "system_sockets_udp_mem_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Memory used by IPv4 UDP sockets in bytes.",
     },
     [FAM_SOCKETS_UDPLITE_INUSE] = {
         .name = "system_sockets_udplite_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv4 UDPLite sockets currently in use.",
     },
     [FAM_SOCKETS_RAW_INUSE] = {
         .name = "system_sockets_raw_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv4 raw sockets currently in use.",
     },
     [FAM_SOCKETS_FRAG_INUSE] = {
         .name = "system_sockets_frag_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv4 fragments currently in use.",
     },
     [FAM_SOCKETS_FRAG_MEMORY] = {
         .name = "system_sockets_frag_memory_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Memory used by IPv4 fragments in bytes.",
     },
     [FAM_SOCKETS_TCP6_INUSE] = {
         .name = "system_sockets_tcp6_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv6 TCP sockets currently in use.",
     },
     [FAM_SOCKETS_UDP6_INUSE] = {
         .name = "system_sockets_udp6_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv6 UDP sockets currently in use.",
     },
     [FAM_SOCKETS_UDPLITE6_INUSE] = {
         .name = "system_sockets_udplite6_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv6 UDPLite sockets currently in use.",
     },
     [FAM_SOCKETS_RAW6_INUSE] = {
         .name = "system_sockets_raw6_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv6 raw sockets currently in use.",
     },
     [FAM_SOCKETS_FRAG6_INUSE] = {
         .name = "system_sockets_frag6_inuse",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Number of IPv6 fragments currently in use.",
     },
     [FAM_SOCKETS_FRAG6_MEMORY] = {
         .name = "system_sockets_frag6_memory_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Memory used by IPv6 fragments in bytes.",
     },
 };
 
@@ -201,7 +201,7 @@ static int sockstat4_read(void)
                          metric_family_append(&fams_sockstat[FAM_SOCKETS_UDP_MEM],
                                               VALUE_GAUGE(value * pagesize), NULL, NULL);
                 }
-            } else if ((strcmp(fields[0], "UDPLITE:") == 0) && (fields_num == 3)) {
+            } else if ((strcmp(fields[0], "UDPLITE:") == 0) && (fields_num >= 3)) {
                 if (strcmp(fields[1], "inuse") == 0) {
                     uint64_t value = 0;
                     if (strtouint(fields[2], &value) == 0)
@@ -337,6 +337,13 @@ static int sockstat_read(void)
 
 static int sockstat_init(void)
 {
+    long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0) {
+        PLUGIN_ERROR("Cannot get system page size.");
+        return -1;
+    }
+    pagesize = (uint64_t)page_size;
+
     path_proc_sockstat = plugin_procpath("net/sockstat");
     if (path_proc_sockstat == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
@@ -350,6 +357,9 @@ static int sockstat_init(void)
     path_proc_sockstat6 = plugin_procpath("net/sockstat6");
     if (path_proc_sockstat6 == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        free(path_proc_sockstat);
+        path_proc_sockstat = NULL;
+        path_proc_sockstat_found = false;
         return -1;
     }
 
@@ -357,15 +367,17 @@ static int sockstat_init(void)
     if (status == 0)
         path_proc_sockstat6_found = true;
 
-    pagesize = sysconf(_SC_PAGESIZE);
-
     return 0;
 }
 
 static int sockstat_shutdown(void)
 {
     free(path_proc_sockstat);
+    path_proc_sockstat = NULL;
+    path_proc_sockstat_found = false;
     free(path_proc_sockstat6);
+    path_proc_sockstat6 = NULL;
+    path_proc_sockstat6_found = false;
     return 0;
 }
 

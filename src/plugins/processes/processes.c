@@ -64,7 +64,7 @@ static metric_family_t fams_proc[FAM_PROC_MAX] = {
     [FAM_PROC_VMEM_RSS] = {
         .name = "system_process_vmem_rss_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Resident Set Size: number of bytes the process hasin real memory."
+        .help = "Resident Set Size: number of bytes the process has in real memory."
     },
     [FAM_PROC_VMEM_DATA] = {
         .name = "system_process_vmem_data_bytes",
@@ -84,14 +84,14 @@ static metric_family_t fams_proc[FAM_PROC_MAX] = {
     [FAM_PROC_CPU_USER] = {
         .name = "system_process_cpu_user_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Amount of time that this processes have been scheduled in user mode.",
+        .help = "Amount of time that these processes have been scheduled in user mode.",
     },
     [FAM_PROC_CPU_SYSTEM] = {
         .name = "system_process_cpu_system_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Amount of time that this processes have been scheduled in kernel mode.",
+        .help = "Amount of time that these processes have been scheduled in kernel mode.",
     },
-    [FAM_PROC_NUM_PROCESSS] = {
+    [FAM_PROC_NUM_PROCESSES] = {
         .name = "system_process_num_process",
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of processes."
@@ -99,7 +99,7 @@ static metric_family_t fams_proc[FAM_PROC_MAX] = {
     [FAM_PROC_NUM_THREADS] = {
         .name = "system_process_num_threads",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Number of threads in this processes.",
+        .help = "Number of threads in these processes.",
     },
     [FAM_PROC_VMEM_MINFLT] = {
         .name = "system_process_vmem_minflt",
@@ -173,12 +173,12 @@ static metric_family_t fams_proc[FAM_PROC_MAX] = {
     [FAM_PROC_DELAY_CPU] = {
         .name = "system_process_delay_cpu_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Delay waiting for cpu in seconds, while runnable count.",
+        .help = "Delay waiting for CPU in seconds while runnable.",
     },
     [FAM_PROC_DELAY_BLKIO] = {
         .name = "system_process_delay_blkio_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Delay waiting for synchronous block I/O to complete in seconds "
+        .help = "Delay waiting for synchronous block I/O to complete in seconds; "
                 "does not account for delays in I/O submission.",
     },
     [FAM_PROC_DELAY_SWAPIN] = {
@@ -214,7 +214,7 @@ static metric_family_t fams_proc[FAM_PROC_MAX] = {
     [FAM_PROC_SCHED_RUNNING] = {
         .name = "system_process_sched_running_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Time spent on the cpu in seconds.",
+        .help = "Time spent on the CPU in seconds.",
     },
     [FAM_PROC_SCHED_WAITING] = {
         .name = "system_process_sched_waiting_seconds",
@@ -224,7 +224,7 @@ static metric_family_t fams_proc[FAM_PROC_MAX] = {
     [FAM_PROC_SCHED_TIMESLICES] = {
         .name = "system_process_sched_timeslices",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of timeslices run on the cpu.",
+        .help = "Number of timeslices run on the CPU.",
     },
 };
 
@@ -734,7 +734,7 @@ void ps_metric_append_proc_list(procstat_t *ps)
     metric_family_append(&ps->fams[FAM_PROC_CPU_SYSTEM],
                          VALUE_COUNTER_FLOAT64((double)ps->cpu_system_counter * 1e-6),
                          &labels, NULL);
-    metric_family_append(&ps->fams[FAM_PROC_NUM_PROCESSS],
+    metric_family_append(&ps->fams[FAM_PROC_NUM_PROCESSES],
                          VALUE_GAUGE(ps->num_proc), &labels, NULL);
     metric_family_append(&ps->fams[FAM_PROC_NUM_THREADS],
                          VALUE_GAUGE(ps->num_lwp), &labels, NULL);

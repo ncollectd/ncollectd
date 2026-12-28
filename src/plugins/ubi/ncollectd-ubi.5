@@ -20,7 +20,7 @@ The \fBubi\fP plugin collects some statistics about the
 UBI (Unsorted Block Image).
 Values collected are the number of bad physical eraseblocks on
 the underlying MTD (Memory Technology Device) and the maximum erase
-counter value concerning one volume.
+counter value concerning one device.
 .Pp
 See following links for details:
 .Bl -bullet -offset indent
@@ -35,7 +35,7 @@ See following links for details:
 The plugin has the following options:
 .Bl -tag -width Ds
 .It \fBdevice\fP [\fIincl|include|excl|exclude\fP] \fIname\fP
-Select the device \fIname\fP of the UBI volume.
+Select the \fIname\fP of the UBI device.
 See \fBINCLUDE AND EXCLUDE LISTS\fP in
 .Xr ncollectd.conf 5 .
 .It \fBfilter\fP

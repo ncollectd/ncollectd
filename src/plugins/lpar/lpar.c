@@ -26,6 +26,7 @@ static bool donate_flag;
 static plugin_filter_t *filter;
 
 static perfstat_partition_total_t lparstats_old;
+static struct utsname name_old;
 
 enum {
     FAM_LPAR_ENTITLED,
@@ -103,12 +104,12 @@ static metric_family_t fams[FAM_LPAR_MAX] = {
     [FAM_LPAR_POOL_IDLE] = {
         .name = "system_lpar_pool_idle",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "The number of idle physical processors in the shared processor pool.",
     },
     [FAM_LPAR_POOL_BUSY] = {
         .name = "system_lpar_pool_busy",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "The number of busy physical processors in the shared processor pool.",
     },
 };
 
@@ -130,6 +131,30 @@ static int lpar_read(void)
     if (status != 1) {
         PLUGIN_ERROR("perfstat_partition_total failed: %s (%i)", STRERRNO, status);
         return -1;
+    }
+
+    bool reset = (strcmp(name.machine, name_old.machine) != 0) ||
+                 (lparstats.timebase_last < lparstats_old.timebase_last) ||
+                 (lparstats.puser < lparstats_old.puser) ||
+                 (lparstats.psys < lparstats_old.psys) ||
+                 (lparstats.pwait < lparstats_old.pwait) ||
+                 (lparstats.pidle < lparstats_old.pidle);
+#ifdef PERFSTAT_SUPPORTS_DONATION
+    if (donate_flag &&
+        ((lparstats.idle_donated_purr < lparstats_old.idle_donated_purr) ||
+         (lparstats.busy_donated_purr < lparstats_old.busy_donated_purr) ||
+         (lparstats.idle_stolen_purr < lparstats_old.idle_stolen_purr) ||
+         (lparstats.busy_stolen_purr < lparstats_old.busy_stolen_purr))) {
+        reset = true;
+    }
+#endif
+    if (pool_stats && (lparstats.pool_idle_time < lparstats_old.pool_idle_time))
+        reset = true;
+
+    if (reset) {
+        memcpy(&lparstats_old, &lparstats, sizeof(lparstats_old));
+        memcpy(&name_old, &name, sizeof(name_old));
+        return 0;
     }
 
     /* Number of ticks since we last run. */
@@ -236,6 +261,7 @@ static int lpar_read(void)
     }
 
     memcpy(&lparstats_old, &lparstats, sizeof(lparstats_old));
+    memcpy(&name_old, &name, sizeof(name_old));
 
     plugin_dispatch_metric_family_array_filtered(fams, FAM_LPAR_MAX, filter, 0);
 
@@ -267,6 +293,11 @@ static int lpar_config(config_item_t *ci)
 
 static int lpar_init(void)
 {
+    if (uname(&name_old) != 0) {
+        PLUGIN_ERROR("uname failed.");
+        return -1;
+    }
+
     /* Retrieve the initial metrics. Returns the number of structures filled. */
     int status = perfstat_partition_total(NULL, &lparstats_old, sizeof(perfstat_partition_total_t),
                                           1);
@@ -292,6 +323,7 @@ static int lpar_init(void)
 static int lpar_shutdown(void)
 {
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

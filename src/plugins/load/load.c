@@ -14,25 +14,23 @@
 
 #include <unistd.h>
 
-#ifdef HAVE_SYS_LOADAVG_H
-#include <sys/loadavg.h>
-#endif
-
 #if defined(KERNEL_LINUX)
 static char *path_proc_loadavg;
 
+#elif defined(HAVE_PERFSTAT)
+#include <sys/proc.h> /* AIX 5 */
+#include <sys/protosw.h>
+#include <libperfstat.h>
+
 #elif defined(HAVE_GETLOADAVG)
+#ifdef HAVE_SYS_LOADAVG_H
+#include <sys/loadavg.h>
+#endif
 #if !defined(LOADAVG_1MIN) || !defined(LOADAVG_5MIN) || !defined(LOADAVG_15MIN)
 #define LOADAVG_1MIN 0
 #define LOADAVG_5MIN 1
 #define LOADAVG_15MIN 2
 #endif
-#endif
-
-#ifdef HAVE_PERFSTAT
-#include <libperfstat.h>
-#include <sys/proc.h> /* AIX 5 */
-#include <sys/protosw.h>
 #endif
 
 enum {
@@ -76,24 +74,14 @@ static int load_read(void)
 
     char *fields[3];
     int numfields = strsplit(buffer, fields, 3);
-    if (unlikely(numfields < 3))
+    if (unlikely(numfields < 3)) {
+        PLUGIN_ERROR("Unexpected number of fields in '%s': %d", path_proc_loadavg, numfields);
         return -1;
+    }
 
     snum = atof(fields[0]);
     mnum = atof(fields[1]);
     lnum = atof(fields[2]);
-
-#elif defined(HAVE_GETLOADAVG)
-    double load[3];
-    int num = getloadavg(load, 3);
-    if (unlikely(num != 3)) {
-        PLUGIN_WARNING("getloadavg failed: %s", STRERRNO);
-        return -1;
-    }
-
-    snum = load[LOADAVG_1MIN];
-    mnum = load[LOADAVG_5MIN];
-    lnum = load[LOADAVG_15MIN];
 
 #elif defined(HAVE_PERFSTAT)
     perfstat_cpu_total_t cputotal;
@@ -107,6 +95,18 @@ static int load_read(void)
     snum = (double)cputotal.loadavg[0] / (double)(1 << SBITS);
     mnum = (double)cputotal.loadavg[1] / (double)(1 << SBITS);
     lnum = (double)cputotal.loadavg[2] / (double)(1 << SBITS);
+
+#elif defined(HAVE_GETLOADAVG)
+    double load[3];
+    int num = getloadavg(load, 3);
+    if (unlikely(num != 3)) {
+        PLUGIN_WARNING("getloadavg failed: %s", STRERRNO);
+        return -1;
+    }
+
+    snum = load[LOADAVG_1MIN];
+    mnum = load[LOADAVG_5MIN];
+    lnum = load[LOADAVG_15MIN];
 
 #else
 #error "No applicable input method."
@@ -136,6 +136,7 @@ static int load_init(void)
 static int load_shutdown(void)
 {
     free(path_proc_loadavg);
+    path_proc_loadavg = NULL;
     return 0;
 }
 #endif

@@ -114,7 +114,7 @@ ats_incoming_responses_total{hostname="localhost.localdomain",instance="local",p
 ats_transaction_errors_total{hostname="localhost.localdomain",instance="local",protocol="http",state="abort"} 5060
 ats_transaction_errors_total{hostname="localhost.localdomain",instance="local",protocol="http",state="connect_failed"} 5999
 ats_transaction_errors_total{hostname="localhost.localdomain",instance="local",protocol="http",state="other"} 7123
-ats_transaction_errors_total{hostname="localhost.localdomain",instance="local",protocol="http",state="possible_aborts"} 6988
+ats_transaction_errors_total{hostname="localhost.localdomain",instance="local",protocol="http",state="possible_abort"} 6988
 # TYPE ats_transaction_hits counter
 # HELP ats_transaction_hits Transaction hit counts.
 ats_transaction_hits_total{hostname="localhost.localdomain",instance="local",protocol="http",state="fresh"} 1030
@@ -127,9 +127,9 @@ ats_transaction_misses_total{hostname="localhost.localdomain",instance="local",p
 # TYPE ats_transaction_others counter
 # HELP ats_transaction_others Transaction other/unclassified counts
 ats_transaction_others_total{hostname="localhost.localdomain",instance="local",protocol="http",state="unclassified"} 1850
-# TYPE ats_transactions_time counter
-# HELP ats_transactions_time Total transaction time in seconds
-ats_transactions_time_total{hostname="localhost.localdomain",instance="local",protocol="http"} 239678846
+# TYPE ats_transactions_time_seconds counter
+# HELP ats_transactions_time_seconds Total transaction time in seconds
+ats_transactions_time_seconds_total{hostname="localhost.localdomain",instance="local",protocol="http"} 0.239678846
 # TYPE ats_request_size_bytes counter
 ats_request_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="parent_proxy"} 266
 ats_request_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="user_agent"} 14268
@@ -141,15 +141,15 @@ ats_response_size_bytes_total{hostname="localhost.localdomain",instance="local",
 # TYPE ats_request_header_size_bytes counter
 ats_request_header_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="origin_server"} 31628
 ats_request_header_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="user_agent"} 14268
-# TYPE ats_reponse_header_size_bytes counter
-ats_reponse_header_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="origin_server"} 13860
-ats_reponse_header_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="user_agent"} 26320
+# TYPE ats_response_header_size_bytes counter
+ats_response_header_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="origin_server"} 13860
+ats_response_header_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="user_agent"} 26320
 # TYPE ats_request_document_size_bytes counter
 ats_request_document_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="origin_server"} 2527
 ats_request_document_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="user_agent"} 116
-# TYPE ats_reponse_document_size_bytes counter
-ats_reponse_document_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="origin_server"} 5364170
-ats_reponse_document_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="user_agent"} 5364170
+# TYPE ats_response_document_size_bytes counter
+ats_response_document_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="origin_server"} 5364170
+ats_response_document_size_bytes_total{hostname="localhost.localdomain",instance="local",protocol="http",source="user_agent"} 5364170
 # TYPE ats_cache_volume_ram_cache_used_bytes gauge
 ats_cache_volume_ram_cache_used_bytes{hostname="localhost.localdomain",instance="local",volume="1"} 1024
 # TYPE ats_cache_volume_ram_cache_total_bytes gauge

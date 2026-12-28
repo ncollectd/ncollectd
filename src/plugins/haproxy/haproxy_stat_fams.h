@@ -241,10 +241,10 @@ enum {
     FAM_HAPROXY_FRONTEND_H1_SESSIONS,
     FAM_HAPROXY_FRONTEND_H2_SESSIONS,
     FAM_HAPROXY_FRONTEND_H3_SESSIONS,
-    FAM_HAPROXY_FRONTEND_OTHER_REQUEST,
-    FAM_HAPROXY_FRONTEND_H1_REQUEST,
-    FAM_HAPROXY_FRONTEND_H2_REQUEST,
-    FAM_HAPROXY_FRONTEND_H3_REQUEST,
+    FAM_HAPROXY_FRONTEND_OTHER_REQUESTS,
+    FAM_HAPROXY_FRONTEND_H1_REQUESTS,
+    FAM_HAPROXY_FRONTEND_H2_REQUESTS,
+    FAM_HAPROXY_FRONTEND_H3_REQUESTS,
     FAM_HAPROXY_FRONTEND_SSL_SESSIONS,
     FAM_HAPROXY_FRONTEND_SSL_REUSE_SESSIONS,
     FAM_HAPROXY_FRONTEND_SSL_FAILED_HANDSHAKE,
@@ -639,26 +639,26 @@ static metric_family_t fams_haproxy_stat[FAM_HAPROXY_STAT_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of HTTP/3 sessions since process started.",
     },
-    [FAM_HAPROXY_FRONTEND_OTHER_REQUEST] = {
-        .name = "haproxy_frontend_other_request",
+    [FAM_HAPROXY_FRONTEND_OTHER_REQUESTS] = {
+        .name = "haproxy_frontend_other_requests",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of sessions other than HTTP processed by this object "
                 "since the worker process started.",
     },
-    [FAM_HAPROXY_FRONTEND_H1_REQUEST] = {
-        .name = "haproxy_frontend_h1_request",
+    [FAM_HAPROXY_FRONTEND_H1_REQUESTS] = {
+        .name = "haproxy_frontend_h1_requests",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of HTTP/1 sessions processed by this object "
                 "since the worker process started.",
     },
-    [FAM_HAPROXY_FRONTEND_H2_REQUEST] = {
-        .name = "haproxy_frontend_h2_request",
+    [FAM_HAPROXY_FRONTEND_H2_REQUESTS] = {
+        .name = "haproxy_frontend_h2_requests",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of hTTP/2 sessions processed by this object "
+        .help = "Total number of HTTP/2 sessions processed by this object "
                 "since the worker process started.",
     },
-    [FAM_HAPROXY_FRONTEND_H3_REQUEST] = {
-        .name = "haproxy_frontend_h3_request",
+    [FAM_HAPROXY_FRONTEND_H3_REQUESTS] = {
+        .name = "haproxy_frontend_h3_requests",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of HTTP/3 sessions processed by this object "
                 "since the worker process started.",
@@ -914,7 +914,7 @@ static metric_family_t fams_haproxy_stat[FAM_HAPROXY_STAT_MAX] = {
         .help = "Total number of H3_VERSION_FALLBACK errors received",
     },
     [FAM_HAPROXY_FRONTEND_H3_QPACK_DECOMPRESSION_FAILED] = {
-        .name = "haproxy_frontend_h3_pack_decompression_failed",
+        .name = "haproxy_frontend_h3_qpack_decompression_failed",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of QPACK_DECOMPRESSION_FAILED errors received",
     },

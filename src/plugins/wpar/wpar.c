@@ -10,8 +10,8 @@
 #include <libperfstat.h>
 
 enum {
-    FAM_WPAR_CPU_USER,
-    FAM_WPAR_CPU_SYSTEM,
+    FAM_WPAR_CPU_USER_SECONDS,
+    FAM_WPAR_CPU_SYSTEM_SECONDS,
     FAM_WPAR_LOAD_1M,
     FAM_WPAR_LOAD_5M,
     FAM_WPAR_LOAD_15M,
@@ -23,16 +23,16 @@ enum {
 };
 
 static metric_family_t fams[FAM_WPAR_MAX] = {
-    [FAM_WPAR_CPU_USER] = {
-        .name = "system_wpar_cpu_user",
+    [FAM_WPAR_CPU_USER_SECONDS] = {
+        .name = "system_wpar_cpu_user_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Time spent by the WPAR in user mode, in hundredths of a second "
+        .help = "Time spent by the WPAR in user mode, in seconds "
                 "normalized by the number of physical processors.",
     },
-    [FAM_WPAR_CPU_SYSTEM] = {
-        .name = "system_wpar_cpu_system",
+    [FAM_WPAR_CPU_SYSTEM_SECONDS] = {
+        .name = "system_wpar_cpu_system_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Time spent by the WPAR in system mode, in hundredths of a second "
+        .help = "Time spent by the WPAR in system mode, in seconds "
                 "normalized by the number of physical processors.",
     },
     [FAM_WPAR_LOAD_1M] = {
@@ -76,7 +76,7 @@ static int pagesize;
 static int wpar_total_num;
 static perfstat_wpar_total_t *wpar_total = NULL;
 static unsigned long long timebase_saved;
-static time_t time_saved;
+static cdtime_t time_saved;
 
 typedef struct wpar_cpu {
     u_longlong_t user;
@@ -85,8 +85,13 @@ typedef struct wpar_cpu {
     bool valid;
 } wpar_cpu_t;
 
+typedef struct wpar_cpu_cnt {
+    double user;
+    double sys;
+} wpar_cpu_cnt_t;
+
 static wpar_cpu_t *prev_wcpu;
-static wpar_cpu_t *cnt_wcpu;
+static wpar_cpu_cnt_t *cnt_wcpu;
 
 static int wpar_read (void)
 {
@@ -99,13 +104,15 @@ static int wpar_read (void)
     }
 
     unsigned long long hardware_ticks = 0;
-    if (timebase_saved > 0)
+    if ((timebase_saved > 0) && (part.timebase_last > timebase_saved))
         hardware_ticks = part.timebase_last - timebase_saved;
 
     timebase_saved = part.timebase_last;
 
-    time_t time_now = time(NULL);
-    time_t time_diff = time_now - time_saved;
+    cdtime_t time_now = cdtime();
+    double time_diff = 0.0;
+    if ((time_saved > 0) && (time_now > time_saved))
+        time_diff = CDTIME_T_TO_DOUBLE(time_now - time_saved);
     time_saved = time_now;
 
     /* Read the number of partitions */
@@ -119,7 +126,8 @@ static int wpar_read (void)
         return 0;
 
     /* If necessary, reallocate the "wpar_total" memory. */
-    if ((wpar_total_num != nwpar) || (wpar_total == NULL)) {
+    if ((wpar_total_num != nwpar) || (wpar_total == NULL) ||
+        (prev_wcpu == NULL) || (cnt_wcpu == NULL)) {
         perfstat_wpar_total_t *tmp = realloc (wpar_total, nwpar * sizeof (*wpar_total));
         if (tmp == NULL) {
             PLUGIN_ERROR("realloc failed.");
@@ -128,16 +136,18 @@ static int wpar_read (void)
         wpar_total = tmp;
 
         free(prev_wcpu);
-        prev_wcpu = calloc (nwpar, sizeof (wpar_cpu_t));
+        prev_wcpu = calloc (nwpar, sizeof (*prev_wcpu));
         if (prev_wcpu == NULL) {
             PLUGIN_ERROR("calloc failed.");
+            wpar_total_num = 0;
             return -1;
         }
 
         free(cnt_wcpu);
-        cnt_wcpu = calloc (nwpar, sizeof (wpar_cpu_t));
+        cnt_wcpu = calloc (nwpar, sizeof (*cnt_wcpu));
         if (cnt_wcpu == NULL) {
             PLUGIN_ERROR("calloc failed.");
+            wpar_total_num = 0;
             return -1;
         }
         /* Skip one loop in cpu collection to fill prev_wcpu */
@@ -215,32 +225,34 @@ static int wpar_read (void)
         bool same_wpar = prev_wcpu[i].valid &&
                          (prev_wcpu[i].wpar_id == (long long)wpar_total[i].wpar_id);
         if (!same_wpar) {
-            cnt_wcpu[i].sys = 0;
-            cnt_wcpu[i].user = 0;
+            cnt_wcpu[i].sys = 0.0;
+            cnt_wcpu[i].user = 0.0;
         }
 
-        if ((hardware_ticks > 0) && same_wpar) {
+        if ((hardware_ticks > 0) && (time_diff > 0.0) && same_wpar) {
             /* Number of physical processors */
-            int pncpus = wcpu.ncpus;
-            if (pncpus > 0) {
-                if (part.smt_thrds > 0 )
-                    pncpus = wcpu.ncpus / part.smt_thrds;
+            double pncpus = (double)wcpu.ncpus;
+            if (part.smt_thrds > 0)
+                pncpus /= (double)part.smt_thrds;
 
+            if (pncpus > 0.0) {
                 if (wcpu.psys >= prev_wcpu[i].sys) {
-                    u_longlong_t diff_sys = (wcpu.psys - prev_wcpu[i].sys) * 100 * time_diff;
-                    cnt_wcpu[i].sys += (diff_sys / hardware_ticks) / pncpus;
+                    double diff_sys = (double)(wcpu.psys - prev_wcpu[i].sys) * time_diff;
+                    cnt_wcpu[i].sys += (diff_sys / (double)hardware_ticks) / pncpus;
                 }
 
                 if (wcpu.puser >= prev_wcpu[i].user) {
-                    u_longlong_t diff_user = (wcpu.puser - prev_wcpu[i].user) * 100 * time_diff;
-                    cnt_wcpu[i].user += (diff_user / hardware_ticks) / pncpus;
+                    double diff_user = (double)(wcpu.puser - prev_wcpu[i].user) * time_diff;
+                    cnt_wcpu[i].user += (diff_user / (double)hardware_ticks) / pncpus;
                 }
             }
         }
 
-        metric_family_append(&fams[FAM_WPAR_CPU_USER], VALUE_COUNTER(cnt_wcpu[i].user), NULL,
+        metric_family_append(&fams[FAM_WPAR_CPU_USER_SECONDS],
+                             VALUE_COUNTER_FLOAT64(cnt_wcpu[i].user), NULL,
                              &LABEL_PAIR_CONST("wpar_name", wname), NULL);
-        metric_family_append(&fams[FAM_WPAR_CPU_SYSTEM], VALUE_COUNTER(cnt_wcpu[i].sys), NULL,
+        metric_family_append(&fams[FAM_WPAR_CPU_SYSTEM_SECONDS],
+                             VALUE_COUNTER_FLOAT64(cnt_wcpu[i].sys), NULL,
                              &LABEL_PAIR_CONST("wpar_name", wname), NULL);
 
         prev_wcpu[i].sys = wcpu.psys;
@@ -269,6 +281,8 @@ static int wpar_shutdown(void)
     free(cnt_wcpu);
     cnt_wcpu = NULL;
     wpar_total_num = 0;
+    timebase_saved = 0;
+    time_saved = 0;
     return 0;
 }
 

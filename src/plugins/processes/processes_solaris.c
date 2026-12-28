@@ -314,7 +314,7 @@ int ps_read(void)
 
         status = ps_read_process(pid, &pse, &state);
         if (status != 0) {
-            DEBUG("ps_read_process failed: %i", status);
+            PLUGIN_DEBUG("ps_read_process failed: %i", status);
             continue;
         }
 

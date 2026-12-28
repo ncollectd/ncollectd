@@ -33,7 +33,11 @@ static int uname_read(void)
                 {.name = "sysname",  .value = name.sysname },
                 {.name = "version",  .value = name.version }
     }}};
-    metric_family_metric_append(&fam_uname, m);
+    status = metric_family_metric_append(&fam_uname, m);
+    if (status != 0) {
+        PLUGIN_ERROR("metric_family_metric_append failed.");
+        return -1;
+    }
 
     plugin_dispatch_metric_family(&fam_uname, 0);
 

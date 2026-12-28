@@ -197,12 +197,12 @@ static metric_family_t fams[FAM_ZRAM_MAX] = {
     [FAM_ZRAM_BACKING_READ_BYTES] = {
         .name = "system_zram_backing_read_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The number of reads from backing device.",
+        .help = "The number of bytes read from backing device.",
     },
     [FAM_ZRAM_BACKING_WRITTEN_BYTES] = {
         .name = "system_zram_backing_written_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "The number of writes to backing device.",
+        .help = "The number of bytes written to backing device.",
     },
 };
 
@@ -214,7 +214,7 @@ static int zram_read_device_stat(int dirfd, const char *device)
 {
     char path[PATH_MAX];
     int size = snprintf(path, sizeof(path), "%s/stat", device);
-    if (unlikely(size < 0))
+    if (unlikely((size < 0) || ((size_t)size >= sizeof(path))))
         return -1;
 
     char buffer[512];
@@ -294,7 +294,7 @@ static int zram_read_device_io_stat(int dirfd, const char *device)
 {
     char path[PATH_MAX];
     int size = snprintf(path, sizeof(path), "%s/io_stat", device);
-    if (unlikely(size < 0))
+    if (unlikely((size < 0) || ((size_t)size >= sizeof(path))))
         return -1;
 
     char buffer[512];
@@ -331,7 +331,7 @@ static int zram_read_device_mm_stat(int dirfd, const char *device)
 {
     char path[PATH_MAX];
     int size = snprintf(path, sizeof(path), "%s/mm_stat", device);
-    if (unlikely(size < 0))
+    if (unlikely((size < 0) || ((size_t)size >= sizeof(path))))
         return -1;
 
     char buffer[512];
@@ -382,7 +382,7 @@ static int zram_read_device_bd_stat(int dirfd, const char *device)
 {
     char path[PATH_MAX];
     int size = snprintf(path, sizeof(path), "%s/bd_stat", device);
-    if (unlikely(size < 0))
+    if (unlikely((size < 0) || ((size_t)size >= sizeof(path))))
         return -1;
 
     char buffer[512];
@@ -476,8 +476,10 @@ static int zram_init(void)
 static int zram_shutdown(void)
 {
     free(path_sys_block);
+    path_sys_block = NULL;
     exclist_reset(&excl_device);
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

@@ -150,22 +150,27 @@ static int nf_conntrack_read(void)
         return -1;
     }
 
-    field_fam_t field2fam[FAM_NF_CONNTRACK_MAX];
-    for (size_t i = 0 ; i < STATIC_ARRAY_SIZE(field2fam); i++) {
+    field_fam_t field2fam[32];
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(field2fam); i++) {
         field2fam[i].fam = -1;
         field2fam[i].count = 0;
     }
 
-    char *fields[17];
-    char buffer[256];
+    char *fields[32];
+    char buffer[512];
     if (fgets(buffer, sizeof(buffer), fh) == NULL) {
         fclose(fh);
-        PLUGIN_WARNING("Unable to read  %s", path_proc_nf_conntrack);
+        PLUGIN_WARNING("Unable to read %s", path_proc_nf_conntrack);
         return -1;
     }
-    int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
-    for (size_t i = 0; i < (size_t)fields_num; i++) {
-        if (i > STATIC_ARRAY_SIZE(field2fam))
+    int header_fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
+    if (header_fields_num <= 0) {
+        fclose(fh);
+        PLUGIN_WARNING("Unable to parse header in %s", path_proc_nf_conntrack);
+        return -1;
+    }
+    for (size_t i = 0; i < (size_t)header_fields_num; i++) {
+        if (i >= STATIC_ARRAY_SIZE(field2fam))
             break;
 
         const struct nfconntrack_map *nfmap = nfconntrack_map_get_key(fields[i], strlen(fields[i]));
@@ -175,13 +180,14 @@ static int nf_conntrack_read(void)
         field2fam[i].fam = nfmap->fam;
     }
 
-    while(fgets(buffer, sizeof(buffer), fh) != NULL) {
-        fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
-        if (fields_num < 17)
+    size_t rows = 0;
+    while (fgets(buffer, sizeof(buffer), fh) != NULL) {
+        int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
+        if (fields_num != header_fields_num)
             continue;
 
         for (size_t i = 0; i < (size_t)fields_num; i++) {
-            if (i > STATIC_ARRAY_SIZE(field2fam))
+            if (i >= STATIC_ARRAY_SIZE(field2fam))
                 break;
 
             if (field2fam[i].fam >= 0) {
@@ -191,9 +197,13 @@ static int nf_conntrack_read(void)
                     field2fam[i].count += (uint64_t)strtoull(fields[i], NULL, 16);
             }
         }
+        rows++;
     }
 
     fclose(fh);
+
+    if (rows == 0)
+        return -1;
 
     for (size_t i = 0 ; i < STATIC_ARRAY_SIZE(field2fam); i++) {
         if (field2fam[i].fam < 0)
@@ -224,6 +234,7 @@ static int nf_conntrack_init(void)
 static int nf_conntrack_shutdown(void)
 {
     free(path_proc_nf_conntrack);
+    path_proc_nf_conntrack = NULL;
     return 0;
 }
 

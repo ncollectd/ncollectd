@@ -27,7 +27,7 @@
 
 #define DIGEST_OPAQUE "af845c05130244b1b0204c8fe3f194d7"
 
-#if MHD_VERSION >= 0x00097002
+#if defined(MHD_VERSION) && MHD_VERSION >= 0x00097002
 #define MHD_RESULT enum MHD_Result
 #else
 #define MHD_RESULT int
@@ -177,6 +177,8 @@ static void exporter_expire(exporter_t *exporter, cdtime_t now)
     char *name;
     metric_family_t *fam;
     c_avl_iterator_t *iter = c_avl_get_iterator(exporter->metrics);
+    if (iter == NULL)
+        return;
     while (c_avl_iterator_next(iter, (void *)&name, (void *)&fam) == 0) {
         size_t num = 0;
         for (size_t i = 0; i < fam->metric.num; i++) {
@@ -279,13 +281,15 @@ static MHD_RESULT http_handler(void *cls, struct MHD_Connection *connection,
     char *unused_name;
     metric_family_t *fam;
     c_avl_iterator_t *iter = c_avl_get_iterator(exporter->metrics);
-    while (c_avl_iterator_next(iter, (void *)&unused_name, (void *)&fam) == 0) {
-        if (fam->metric.num == 0)
-            continue;
+    if (iter != NULL) {
+        while (c_avl_iterator_next(iter, (void *)&unused_name, (void *)&fam) == 0) {
+            if (fam->metric.num == 0)
+                continue;
 
-        exporter_format_family(&ctx, fam, exporter->staleness_delta);
+            exporter_format_family(&ctx, fam, exporter->staleness_delta);
+        }
+        c_avl_iterator_destroy(iter);
     }
-    c_avl_iterator_destroy(iter);
     pthread_mutex_unlock(&exporter->metrics_lock);
 
     format_stream_metric_end(&ctx);
@@ -298,12 +302,15 @@ static MHD_RESULT http_handler(void *cls, struct MHD_Connection *connection,
     }
 
     struct MHD_Response *res = NULL;
+    void *data = (buf.ptr != NULL) ? (void *)buf.ptr : (void *)"";
 #if defined(MHD_VERSION) && MHD_VERSION >= 0x00090500
-    res = MHD_create_response_from_buffer(buf.pos, buf.ptr, MHD_RESPMEM_MUST_COPY);
+    res = MHD_create_response_from_buffer(buf.pos, data, MHD_RESPMEM_MUST_COPY);
 #else
-    res = MHD_create_response_from_data(buf.pos, buf.ptr, 0, 1);
+    res = MHD_create_response_from_data(buf.pos, data, 0, 1);
 #endif
     strbuf_destroy(&buf);
+    if (res == NULL)
+        return MHD_NO;
 
     const char *content_type = format_stream_metric_content_type(exporter->format);
     if (content_type != NULL) {
@@ -328,7 +335,7 @@ static void exporter_logger(__attribute__((unused)) void *arg, char const *fmt, 
     PLUGIN_ERROR("%s", errbuf);
 }
 
-#if MHD_VERSION >= 0x00090000
+#if defined(MHD_VERSION) && MHD_VERSION >= 0x00090000
 static int exporter_open_socket(exporter_t *exporter, int addrfamily)
 {
     char service[NI_MAXSERV];
@@ -392,7 +399,7 @@ static int exporter_open_socket(exporter_t *exporter, int addrfamily)
 static struct MHD_Daemon *exporter_start_daemon(exporter_t *exporter)
 {
     unsigned int flags = MHD_USE_DEBUG;
-#if MHD_VERSION >= 0x00095300
+#if defined(MHD_VERSION) && MHD_VERSION >= 0x00095300
     flags |= MHD_USE_INTERNAL_POLLING_THREAD;
 #endif
 
@@ -401,7 +408,7 @@ static struct MHD_Daemon *exporter_start_daemon(exporter_t *exporter)
     ops[nops++] = (struct MHD_OptionItem){ MHD_OPTION_EXTERNAL_LOGGER,
                                            (intptr_t)exporter_logger, NULL };
 
-#if MHD_VERSION >= 0x00090000
+#if defined(MHD_VERSION) && MHD_VERSION >= 0x00090000
     int fd = exporter_open_socket(exporter, PF_INET6);
     if (fd == -1)
         fd = exporter_open_socket(exporter, PF_INET);
@@ -416,18 +423,16 @@ static struct MHD_Daemon *exporter_start_daemon(exporter_t *exporter)
 
     if (exporter->private_key != NULL) {
         flags |= MHD_USE_SSL;
-        if (exporter->private_key != NULL) {
-            ops[nops++] = (struct MHD_OptionItem){ MHD_OPTION_HTTPS_MEM_KEY, 0,
-                                                   exporter->private_key };
-            if (exporter->private_key_pass != NULL) {
+        ops[nops++] = (struct MHD_OptionItem){ MHD_OPTION_HTTPS_MEM_KEY, 0,
+                                               exporter->private_key };
+        if (exporter->private_key_pass != NULL) {
 #if defined(MHD_VERSION) && MHD_VERSION >= 0x00094000
-                ops[nops++] = (struct MHD_OptionItem){ MHD_OPTION_HTTPS_KEY_PASSWORD, 0,
-                                                       exporter->private_key_pass };
+            ops[nops++] = (struct MHD_OptionItem){ MHD_OPTION_HTTPS_KEY_PASSWORD, 0,
+                                                   exporter->private_key_pass };
 #else
-                PLUGIN_WARNING("This version of libmicrohttpd "
-                               "doesn't support MHD_OPTION_HTTPS_KEY_PASSWORD");
+            PLUGIN_WARNING("This version of libmicrohttpd "
+                           "doesn't support MHD_OPTION_HTTPS_KEY_PASSWORD");
 #endif
-            }
         }
         if (exporter->certificate != NULL)
             ops[nops++] = (struct MHD_OptionItem){ MHD_OPTION_HTTPS_MEM_CERT, 0,
@@ -454,6 +459,12 @@ static struct MHD_Daemon *exporter_start_daemon(exporter_t *exporter)
 
 static int exporter_write(metric_family_t const *fam, user_data_t *ud)
 {
+    if ((fam == NULL) || (ud == NULL) || (ud->data == NULL))
+        return -1;
+
+    if (fam->metric.num == 0)
+        return 0;
+
     exporter_t *exporter = ud->data;
 
     pthread_mutex_lock(&exporter->metrics_lock);
@@ -471,8 +482,9 @@ static int exporter_write(metric_family_t const *fam, user_data_t *ud)
             return -1;
         }
         /* Sort the metrics so that lookup is fast. */
-        qsort(exporter_fam->metric.ptr, exporter_fam->metric.num,
-              sizeof(*exporter_fam->metric.ptr), exporter_metric_cmp);
+        if (exporter_fam->metric.num > 1)
+            qsort(exporter_fam->metric.ptr, exporter_fam->metric.num,
+                  sizeof(*exporter_fam->metric.ptr), exporter_metric_cmp);
 
         int status = c_avl_insert(exporter->metrics, exporter_fam->name, exporter_fam);
         if (status != 0) {
@@ -489,13 +501,20 @@ static int exporter_write(metric_family_t const *fam, user_data_t *ud)
     for (size_t i = 0; i < fam->metric.num; i++) {
         metric_t const *m = &fam->metric.ptr[i];
 
-        metric_t *mmatch = bsearch(m, exporter_fam->metric.ptr, exporter_fam->metric.num,
-                                      sizeof(*exporter_fam->metric.ptr), exporter_metric_cmp);
+        metric_t *mmatch = NULL;
+        if (exporter_fam->metric.num > 0)
+            mmatch = bsearch(m, exporter_fam->metric.ptr, exporter_fam->metric.num,
+                             sizeof(*exporter_fam->metric.ptr), exporter_metric_cmp);
         if (mmatch == NULL) {
-            metric_family_metric_append(exporter_fam, *m);
+            int status = metric_family_metric_append(exporter_fam, *m);
+            if (status != 0) {
+                PLUGIN_ERROR("Failed to append metric to '%s'.", fam->name);
+                continue;
+            }
             /* Sort the metrics so that lookup is fast. */
-            qsort(exporter_fam->metric.ptr, exporter_fam->metric.num,
-                        sizeof(*exporter_fam->metric.ptr), exporter_metric_cmp);
+            if (exporter_fam->metric.num > 1)
+                qsort(exporter_fam->metric.ptr, exporter_fam->metric.num,
+                      sizeof(*exporter_fam->metric.ptr), exporter_metric_cmp);
             continue;
         }
 
@@ -576,6 +595,7 @@ static int exporter_config_instance(config_item_t *ci)
 
     exporter_t *exporter = calloc(1, sizeof(*exporter));
     if (exporter == NULL) {
+        free(name);
         PLUGIN_ERROR("calloc failed");
         return -1;
     }
@@ -600,7 +620,7 @@ static int exporter_config_instance(config_item_t *ci)
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("host", child->key) == 0) {
-#if MHD_VERSION >= 0x00090000
+#if defined(MHD_VERSION) && MHD_VERSION >= 0x00090000
             status = cf_util_get_string(child, &exporter->host);
 #else
             PLUGIN_ERROR("Option 'host' not supported. "

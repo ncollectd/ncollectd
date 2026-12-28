@@ -54,7 +54,7 @@ static uint32_t kafka_hash(const char *keydata, size_t keylen)
 {
     uint32_t hash = 5381;
     for (; keylen > 0; keylen--)
-        hash = ((hash << 5) + hash) + keydata[keylen - 1];
+        hash = ((hash << 5) + hash) + (unsigned char)keydata[keylen - 1];
     return hash;
 }
 
@@ -73,14 +73,17 @@ static int32_t kafka_partition(const rd_kafka_topic_t *rkt, const void *keydata,
                                __attribute__((unused)) void *p,
                                __attribute__((unused)) void *m)
 {
+    if (partition_cnt <= 0)
+        return RD_KAFKA_PARTITION_UA;
+
     uint32_t key = kafka_hash(keydata, keylen);
-    uint32_t target = key % partition_cnt;
+    uint32_t target = key % (uint32_t)partition_cnt;
     int32_t i = partition_cnt;
 
     while (--i > 0 && !rd_kafka_topic_partition_available(rkt, target)) {
-        target = (target + 1) % partition_cnt;
+        target = (target + 1) % (uint32_t)partition_cnt;
     }
-    return target;
+    return (int32_t)target;
 }
 
 static int kafka_handle(kafka_topic_context_t *ctx)
@@ -121,8 +124,8 @@ static int kafka_handle(kafka_topic_context_t *ctx)
         }
 
         if ((ctx->topic = rd_kafka_topic_new(ctx->kafka, ctx->topic_name, topic_conf)) == NULL) {
-            PLUGIN_ERROR("cannot create topic : %s\n", rd_kafka_err2str(kafka_error()));
-            return errno;
+            PLUGIN_ERROR("cannot create topic : %s", rd_kafka_err2str(kafka_error()));
+            return -1;
         }
 
         rd_kafka_topic_conf_destroy(ctx->conf);
@@ -140,6 +143,8 @@ static int kafka_handle(kafka_topic_context_t *ctx)
 static int kafka_produce(kafka_topic_context_t *ctx, void *key, size_t keylen)
 {
     size_t size = strbuf_len(&ctx->buf);
+    if (size == 0)
+        return 0;
 
     for (int i = 0; ; i++) {
         int status = rd_kafka_produce(ctx->topic, RD_KAFKA_PARTITION_UA, RD_KAFKA_MSG_F_COPY,
@@ -167,7 +172,7 @@ static int kafka_produce(kafka_topic_context_t *ctx, void *key, size_t keylen)
 
 static int kafka_flush(__attribute__((unused)) cdtime_t timeout, user_data_t *user_data)
 {
-    if (user_data == NULL)
+    if ((user_data == NULL) || (user_data->data == NULL))
         return EINVAL;
 
     kafka_topic_context_t *ctx = user_data->data;
@@ -179,7 +184,7 @@ static int kafka_flush(__attribute__((unused)) cdtime_t timeout, user_data_t *us
 
 static int kafka_notif(notification_t const *n, user_data_t *user_data)
 {
-    if ((n == NULL) || (user_data == NULL))
+    if ((n == NULL) || (user_data == NULL) || (user_data->data == NULL))
         return EINVAL;
 
     kafka_topic_context_t *ctx = user_data->data;
@@ -203,8 +208,11 @@ static int kafka_notif(notification_t const *n, user_data_t *user_data)
 
 static int kafka_write(metric_family_t const *fam, user_data_t *user_data)
 {
-    if ((fam == NULL) || (user_data == NULL))
+    if ((fam == NULL) || (user_data == NULL) || (user_data->data == NULL))
         return EINVAL;
+
+    if (fam->metric.num == 0)
+        return 0;
 
     kafka_topic_context_t *ctx = user_data->data;
 
@@ -346,6 +354,10 @@ static int kafka_config_instance(config_item_t *ci)
             if ((status == 0) && (strcasecmp("random", tctx->key) == 0)) {
                 free(tctx->key);
                 tctx->key = strdup(kafka_random_key(KAFKA_RANDOM_KEY_BUFFER));
+                if (tctx->key == NULL) {
+                    PLUGIN_ERROR("strdup failed.");
+                    status = -1;
+                }
             }
         } else if (strcasecmp("write", child->key) == 0) {
             status = cf_uti_get_send(child, &send);

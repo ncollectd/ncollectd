@@ -186,7 +186,8 @@ static int ipc_read_msg(metric_family_t *fam)
     struct msginfo msginfo;
 
     if (msgctl(0, MSG_INFO, (struct msqid_ds *)(void *)&msginfo) < 0) {
-        PLUGIN_ERROR("Kernel is not configured for message queues");
+        PLUGIN_ERROR("msgctl(2) failed: %s. Maybe the kernel is not configured for message queues?",
+                     STRERRNO);
         return -1;
     }
 
@@ -200,71 +201,89 @@ static int ipc_read_msg(metric_family_t *fam)
 static int ipc_init(void)
 {
     pagesize_g = sysconf(_SC_PAGESIZE);
+    if (pagesize_g <= 0) {
+        PLUGIN_ERROR("sysconf(_SC_PAGESIZE) failed: %s", STRERRNO);
+        return -1;
+    }
     return 0;
 }
 /* #endif KERNEL_LINUX */
 
 #elif defined(KERNEL_AIX)
-static caddr_t ipc_get_info(cid_t cid, int cmd, int version, int stsize, int *nmemb)
+static int ipc_get_info(cid_t cid, int cmd, int version, int stsize, caddr_t *out_buff, int *nmemb)
 {
     int size = 0;
     caddr_t buff = NULL;
 
-    if (get_ipc_info(cid, cmd, version, buff, &size) < 0) {
+    *out_buff = NULL;
+    *nmemb = 0;
+
+    if (get_ipc_info(cid, cmd, version, NULL, &size) < 0) {
         if (errno != ENOSPC) {
             PLUGIN_WARNING("get_ipc_info: %s", STRERRNO);
-            return NULL;
+            return -1;
         }
     }
 
-    if (size == 0)
-        return NULL;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (size == 0) {
+            free(buff);
+            return 0;
+        }
 
-    if (size % stsize) {
-        PLUGIN_ERROR("ipc_get_info: mismatch struct size and buffer size");
-        return NULL;
+        if ((size < 0) || ((size % stsize) != 0)) {
+            PLUGIN_ERROR("ipc_get_info: mismatch struct size and buffer size");
+            free(buff);
+            return -1;
+        }
+
+        caddr_t tmp = realloc(buff, (size_t)size);
+        if (tmp == NULL) {
+            PLUGIN_ERROR("ipc_get_info malloc failed.");
+            free(buff);
+            return -1;
+        }
+        buff = tmp;
+
+        if (get_ipc_info(cid, cmd, version, buff, &size) == 0) {
+            if (size == 0) {
+                free(buff);
+                return 0;
+            }
+            if ((size < 0) || ((size % stsize) != 0)) {
+                PLUGIN_ERROR("ipc_get_info: mismatch struct size and buffer size");
+                free(buff);
+                return -1;
+            }
+            *out_buff = buff;
+            *nmemb = size / stsize;
+            return 0;
+        }
+
+        if (errno != ENOSPC) {
+            PLUGIN_WARNING("get_ipc_info: %s", STRERRNO);
+            free(buff);
+            return -1;
+        }
     }
 
-    buff = malloc(size);
-    if (buff == NULL) {
-        PLUGIN_ERROR("ipc_get_info malloc failed.");
-        return NULL;
-    }
-
-    if (get_ipc_info(cid, cmd, version, buff, &size) < 0) {
-        PLUGIN_WARNING("get_ipc_info: %s", STRERRNO);
-        free(buff);
-        return NULL;
-    }
-
-    if (size == 0) {
-        free(buff);
-        return NULL;
-    }
-
-    if (size % stsize) {
-        PLUGIN_ERROR("ipc_get_info: mismatch struct size and buffer size");
-        free(buff);
-        return NULL;
-    }
-
-    *nmemb = size / stsize;
-
-    return buff;
+    PLUGIN_WARNING("get_ipc_info: %s", STRERRNO);
+    free(buff);
+    return -1;
 }
 
 static int ipc_read_sem(metric_family_t *fam)
 {
-    ipcinfo_sem_t *ipcinfo_sem;
+    caddr_t raw = NULL;
     uint64_t sem_nsems = 0;
     uint64_t sems = 0;
-    int n;
+    int n = 0;
 
-    ipcinfo_sem = (ipcinfo_sem_t *)ipc_get_info(0, GET_IPCINFO_SEM_ALL, IPCINFO_SEM_VERSION,
-                                                sizeof(ipcinfo_sem_t), &n);
-    if (ipcinfo_sem == NULL)
+    if (ipc_get_info(0, GET_IPCINFO_SEM_ALL, IPCINFO_SEM_VERSION,
+                     sizeof(ipcinfo_sem_t), &raw, &n) != 0)
         return -1;
 
+    ipcinfo_sem_t *ipcinfo_sem = (ipcinfo_sem_t *)raw;
     for (int i = 0; i < n; i++) {
         sem_nsems += ipcinfo_sem[i].sem_nsems;
         sems++;
@@ -279,20 +298,19 @@ static int ipc_read_sem(metric_family_t *fam)
 
 static int ipc_read_shm(metric_family_t *fam)
 {
-    ipcinfo_shm_t *ipcinfo_shm;
-    ipcinfo_shm_t *pshm;
+    caddr_t raw = NULL;
     unsigned int shm_segments = 0;
     size64_t shm_bytes = 0;
-    int i, n;
+    int n = 0;
 
-    ipcinfo_shm = (ipcinfo_shm_t *)ipc_get_info(0, GET_IPCINFO_SHM_ALL, IPCINFO_SHM_VERSION,
-                                                sizeof(ipcinfo_shm_t), &n);
-    if (ipcinfo_shm == NULL)
+    if (ipc_get_info(0, GET_IPCINFO_SHM_ALL, IPCINFO_SHM_VERSION,
+                     sizeof(ipcinfo_shm_t), &raw, &n) != 0)
         return -1;
 
-    for (i = 0, pshm = ipcinfo_shm; i < n; i++, pshm++) {
+    ipcinfo_shm_t *ipcinfo_shm = (ipcinfo_shm_t *)raw;
+    for (int i = 0; i < n; i++) {
         shm_segments++;
-        shm_bytes += pshm->shm_segsz;
+        shm_bytes += ipcinfo_shm[i].shm_segsz;
     }
     free(ipcinfo_shm);
 
@@ -304,17 +322,17 @@ static int ipc_read_shm(metric_family_t *fam)
 
 static int ipc_read_msg(metric_family_t *fam)
 {
-    ipcinfo_msg_t *ipcinfo_msg;
-    uint32_t msg_used_space = 0;
+    caddr_t raw = NULL;
+    uint64_t msg_used_space = 0;
     uint32_t msg_alloc_queues = 0;
-    msgqnum32_t msg_qnum = 0;
-    int n;
+    uint64_t msg_qnum = 0;
+    int n = 0;
 
-    ipcinfo_msg = (ipcinfo_msg_t *)ipc_get_info(0, GET_IPCINFO_MSG_ALL, IPCINFO_MSG_VERSION,
-                                                sizeof(ipcinfo_msg_t), &n);
-    if (ipcinfo_msg == NULL)
+    if (ipc_get_info(0, GET_IPCINFO_MSG_ALL, IPCINFO_MSG_VERSION,
+                     sizeof(ipcinfo_msg_t), &raw, &n) != 0)
         return -1;
 
+    ipcinfo_msg_t *ipcinfo_msg = (ipcinfo_msg_t *)raw;
     for (int i = 0; i < n; i++) {
         msg_alloc_queues++;
         msg_used_space += ipcinfo_msg[i].msg_cbytes;

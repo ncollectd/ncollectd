@@ -86,6 +86,7 @@ static int dmi_init(void)
 static int dmi_shutdown(void)
 {
     free(path_sys_dmi);
+    path_sys_dmi = NULL;
     return 0;
 }
 

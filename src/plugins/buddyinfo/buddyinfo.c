@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// SPDX-FileCopyrightText Copyright (C) 2019 Asaf Kahlon
+// SPDX-FileCopyrightText: Copyright (C) 2019 Asaf Kahlon
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Manuel Sanmartín
 // SPDX-FileContributor: Asaf Kahlon <asafka7 at gmail.com>
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
@@ -63,10 +63,13 @@ static int buddyinfo_read(void)
         ssnprintf(node_name, sizeof(node_name), "%d", node_num);
 
         for (int i = 1; i <= orders; i++) {
+            uint64_t freepages = 0;
+            if (strtouint(fields[i + 3], &freepages) != 0)
+                continue;
             char pagesize_kb[24];
             ssnprintf(pagesize_kb, sizeof(pagesize_kb), "%" PRIu64,
                       ((uint64_t)pagesize / 1024) << (i - 1));
-            metric_family_append(&fam, VALUE_GAUGE(atoi(fields[i + 3])), NULL,
+            metric_family_append(&fam, VALUE_GAUGE(freepages), NULL,
                                  &LABEL_PAIR_CONST("node", node_name),
                                  &LABEL_PAIR_CONST("zone", zone),
                                  &LABEL_PAIR_CONST("pagesize_kb", pagesize_kb),
@@ -119,6 +122,7 @@ static int buddyinfo_init(void)
 static int buddyinfo_shutdown(void)
 {
     free(path_proc_buddyinfo);
+    path_proc_buddyinfo = NULL;
     exclist_reset(&excl_zone);
     return 0;
 }

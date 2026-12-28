@@ -10,6 +10,10 @@
 #define NVME_ADMIN_GET_LOG_PAGE 0x02
 #define NVME_ADMIN_IDENTIFY 0x06
 
+/* Identify: CNS value for the Identify Controller data structure and its size */
+#define NVME_IDENTIFY_CNS_CTRL 0x01
+#define NVME_IDENTIFY_DATA_SIZE 4096
+
 union nvme_smart_log {
   struct {
     __u8 critical_warning;

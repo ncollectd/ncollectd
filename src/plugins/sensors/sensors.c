@@ -42,15 +42,15 @@ metric_family_t sensors_fams[FAM_SENSOR_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Power average in watts.",
     },
-    [FAM_SENSOR_CURRENT_AMPS] = {
-        .name = "system_sensor_current_amps",
+    [FAM_SENSOR_CURRENT_AMPERES] = {
+        .name = "system_sensor_current_amperes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Current in amps.",
+        .help = "Current in amperes.",
     },
-    [FAM_SENSOR_HUMIDITY] = {
-        .name = "system_sensor_humidity_percent",
+    [FAM_SENSOR_HUMIDITY_RATIO] = {
+        .name = "system_sensor_humidity_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Ambient relative humidity (percent).",
+        .help = "Ambient relative humidity as a ratio (0 to 1).",
     },
     [FAM_SENSOR_INTRUSION_ALARM] = {
         .name = "system_sensor_intrusion_alarm",
@@ -77,7 +77,7 @@ static int ncsensors_config(config_item_t *ci)
 #ifdef KERNEL_LINUX
             status = cf_util_get_boolean(child, &sensors_use_labels);
 #else
-            PLUGIN_WARNING("The 'use_labels' is only supported in Linux.");
+            PLUGIN_WARNING("The 'use-labels' is only supported in Linux.");
 #endif
         } else if (strcasecmp(child->key, "filter") == 0) {
             status = plugin_filter_configure(child, &sensors_filter);
@@ -106,6 +106,8 @@ int ncsensors_init(void)
 __attribute__(( weak ))
 int ncsensors_shutdown(void)
 {
+    plugin_filter_free(sensors_filter);
+    sensors_filter = NULL;
     return 0;
 }
 

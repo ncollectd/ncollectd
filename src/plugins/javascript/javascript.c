@@ -40,6 +40,7 @@ struct qjs_callback {
     char *plugin_name;
     char *plugin_full_name;
     char *name;
+    bool unregistered;
     qjs_script_t *qjs;
     qjs_callback_t *next;
 };
@@ -56,8 +57,12 @@ struct qjs_script {
     qjs_callback_t *cb_init;
     qjs_callback_t *cb_shutdown;
     qjs_callback_t *cb_config;
+    qjs_callback_t *cb_free;
     qjs_callback_t *cb_running;
     pthread_mutex_t lock;
+    pthread_cond_t cond;
+    bool busy;
+    const char *unregistering;
     bool in_write_callback;
     bool in_notification_callback;
     qjs_script_t *next;
@@ -74,7 +79,7 @@ static void qjs_strbuf_value(void *opaque, const char *buf, size_t len)
 
 static void qjs_dump_error(JSContext *ctx)
 {
-    char buff[4096];
+    char buff[4096] = "";
     strbuf_t sbuf = STRBUF_CREATE_FIXED(buff, sizeof(buff));
 
     JSValue exception_val = JS_GetException(ctx);
@@ -188,13 +193,74 @@ static void qjs_callback_free(qjs_callback_t *qjc)
     if (qjc == NULL)
         return;
 
-    JS_FreeValue(qjc->qjs->ctx, qjc->cb);
-    JS_FreeValue(qjc->qjs->ctx, qjc->data);
+    if (qjc->qjs->ctx != NULL) {
+        JS_FreeValue(qjc->qjs->ctx, qjc->cb);
+        JS_FreeValue(qjc->qjs->ctx, qjc->data);
+    }
     free(qjc->plugin_name);
     free(qjc->plugin_full_name);
     free(qjc->name);
 
     free(qjc);
+}
+
+static void qjs_drain_free_callbacks(qjs_script_t *qjs)
+{
+    pthread_mutex_lock(&qjs->lock);
+    qjs_callback_t *list = qjs->cb_free;
+    qjs->cb_free = NULL;
+    pthread_mutex_unlock(&qjs->lock);
+
+    while (list != NULL) {
+        qjs_callback_t *next = list->next;
+        qjs_callback_free(list);
+        list = next;
+    }
+}
+
+static void qjs_enter(qjs_script_t *qjs)
+{
+    pthread_mutex_lock(&qjs->lock);
+    while (qjs->busy)
+        pthread_cond_wait(&qjs->cond, &qjs->lock);
+    qjs->busy = true;
+    pthread_mutex_unlock(&qjs->lock);
+
+    qjs_drain_free_callbacks(qjs);
+}
+
+static bool qjs_enter_callback(qjs_callback_t *qjc)
+{
+    qjs_script_t *qjs = qjc->qjs;
+    pthread_mutex_lock(&qjs->lock);
+    while (qjs->busy) {
+        if (qjc->unregistered ||
+            ((qjs->unregistering != NULL) &&
+             (strcasecmp(qjs->unregistering, qjc->plugin_full_name) == 0))) {
+            pthread_mutex_unlock(&qjs->lock);
+            return false;
+        }
+        pthread_cond_wait(&qjs->cond, &qjs->lock);
+    }
+    if (qjc->unregistered) {
+        pthread_mutex_unlock(&qjs->lock);
+        return false;
+    }
+    qjs->busy = true;
+    pthread_mutex_unlock(&qjs->lock);
+
+    qjs_drain_free_callbacks(qjs);
+    return true;
+}
+
+static void qjs_leave(qjs_script_t *qjs)
+{
+    qjs_drain_free_callbacks(qjs);
+
+    pthread_mutex_lock(&qjs->lock);
+    qjs->busy = false;
+    pthread_cond_broadcast(&qjs->cond);
+    pthread_mutex_unlock(&qjs->lock);
 }
 
 static void qjs_callback_user_data_free(void *data)
@@ -206,7 +272,9 @@ static void qjs_callback_user_data_free(void *data)
     qjs_script_t *qjs = qjc->qjs;
 
     pthread_mutex_lock(&qjs->lock);
-    qjs_callback_free(qjc);
+    qjc->unregistered = true;
+    qjc->next = qjs->cb_free;
+    qjs->cb_free = qjc;
     pthread_mutex_unlock(&qjs->lock);
 }
 
@@ -424,13 +492,14 @@ static int qjs_read(user_data_t *user_data)
 
     qjs_callback_t *qjc = user_data->data;
 
-    pthread_mutex_lock(&qjc->qjs->lock);
+    if (!qjs_enter_callback(qjc))
+        return -1;
 
     JS_UpdateStackTop(qjc->qjs->rt);
     JSValue ret = qjs_call0(qjc->qjs->ctx, qjc->cb, qjc->data);
     int status = qjs_callback_status(qjc, ret);
 
-    pthread_mutex_unlock(&qjc->qjs->lock);
+    qjs_leave(qjc->qjs);
 
     return status;
 }
@@ -442,13 +511,15 @@ static int qjs_write(metric_family_t const *fam, user_data_t *user_data)
 
     qjs_callback_t *qjc = user_data->data;
 
-    pthread_mutex_lock(&qjc->qjs->lock);
+    if (!qjs_enter_callback(qjc))
+        return -1;
+
     JS_UpdateStackTop(qjc->qjs->rt);
 
     JSValue jfam = qjs_metric_family_new(qjc->qjs->ctx, fam);
     if (JS_IsException(jfam)) {
         qjs_dump_error(qjc->qjs->ctx);
-        pthread_mutex_unlock(&qjc->qjs->lock);
+        qjs_leave(qjc->qjs);
         return -1;
     }
 
@@ -458,7 +529,7 @@ static int qjs_write(metric_family_t const *fam, user_data_t *user_data)
     int status = qjs_callback_status(qjc, ret);
     qjc->qjs->in_write_callback = false;
 
-    pthread_mutex_unlock(&qjc->qjs->lock);
+    qjs_leave(qjc->qjs);
 
     return status;
 }
@@ -470,13 +541,15 @@ static int qjs_notification(const notification_t *n, user_data_t *user_data)
 
     qjs_callback_t *qjc = user_data->data;
 
-    pthread_mutex_lock(&qjc->qjs->lock);
+    if (!qjs_enter_callback(qjc))
+        return -1;
+
     JS_UpdateStackTop(qjc->qjs->rt);
 
     JSValue jn = qjs_notification_new(qjc->qjs->ctx, n);
     if (JS_IsException(jn)) {
         qjs_dump_error(qjc->qjs->ctx);
-        pthread_mutex_unlock(&qjc->qjs->lock);
+        qjs_leave(qjc->qjs);
         return -1;
     }
 
@@ -486,7 +559,7 @@ static int qjs_notification(const notification_t *n, user_data_t *user_data)
     int status = qjs_callback_status(qjc, ret);
     qjc->qjs->in_notification_callback = false;
 
-    pthread_mutex_unlock(&qjc->qjs->lock);
+    qjs_leave(qjc->qjs);
 
     return status;
 }
@@ -664,15 +737,23 @@ static JSValue qjs_unregister_generic(JSContext *ctx, JSValueConst this_val, int
         status = plugin_unregister_read(name);
         break;
     case QJS_CB_WRITE:
-        if (qjs->in_write_callback) {
+        if (qjs->in_write_callback || qjs->in_notification_callback) {
             JS_FreeCString(ctx, name);
             return JS_ThrowTypeError(ctx, "cannot unregister a write callback "
-                                          "from a write callback");
+                                          "from a write or notification callback");
         }
-        pthread_mutex_unlock(&qjs->lock);
-        status = plugin_unregister_write(name);
         pthread_mutex_lock(&qjs->lock);
-        JS_UpdateStackTop(qjs->rt);
+        qjs->unregistering = name;
+        pthread_cond_broadcast(&qjs->cond);
+        pthread_mutex_unlock(&qjs->lock);
+
+        status = plugin_unregister_write(name);
+
+        pthread_mutex_lock(&qjs->lock);
+        qjs->unregistering = NULL;
+        pthread_mutex_unlock(&qjs->lock);
+
+        qjs_drain_free_callbacks(qjs);
         break;
     case QJS_CB_SHUTDOWN:
         status = qjs_callback_list_remove(&qjs->cb_shutdown, name);
@@ -681,15 +762,23 @@ static JSValue qjs_unregister_generic(JSContext *ctx, JSValueConst this_val, int
         status = qjs_callback_list_remove(&qjs->cb_config, name);
         break;
     case QJS_CB_NOTIFICATION:
-        if (qjs->in_notification_callback) {
+        if (qjs->in_write_callback || qjs->in_notification_callback) {
             JS_FreeCString(ctx, name);
             return JS_ThrowTypeError(ctx, "cannot unregister a notification callback "
-                                          "from a notification callback");
+                                          "from a write or notification callback");
         }
-        pthread_mutex_unlock(&qjs->lock);
-        status = plugin_unregister_notification(name);
         pthread_mutex_lock(&qjs->lock);
-        JS_UpdateStackTop(qjs->rt);
+        qjs->unregistering = name;
+        pthread_cond_broadcast(&qjs->cond);
+        pthread_mutex_unlock(&qjs->lock);
+
+        status = plugin_unregister_notification(name);
+
+        pthread_mutex_lock(&qjs->lock);
+        qjs->unregistering = NULL;
+        pthread_mutex_unlock(&qjs->lock);
+
+        qjs_drain_free_callbacks(qjs);
         break;
     }
 
@@ -845,7 +934,7 @@ static void qjs_script_free(qjs_script_t *qjs)
     if (qjs == NULL)
         return;
 
-    pthread_mutex_lock(&qjs->lock);
+    qjs_enter(qjs);
 
     free(qjs->filename);
 
@@ -857,15 +946,20 @@ static void qjs_script_free(qjs_script_t *qjs)
     qjs_callback_list_free(qjs->cb_config);
     qjs_callback_list_free(qjs->cb_init);
     qjs_callback_list_free(qjs->cb_shutdown);
+    qjs_drain_free_callbacks(qjs);
 
-    if (qjs->ctx != NULL)
+    if (qjs->ctx != NULL) {
         JS_FreeContext(qjs->ctx);
+        qjs->ctx = NULL;
+    }
     if (qjs->rt != NULL) {
         js_std_free_handlers(qjs->rt);
         JS_FreeRuntime(qjs->rt);
+        qjs->rt = NULL;
     }
 
-    pthread_mutex_unlock(&qjs->lock);
+    qjs_leave(qjs);
+    pthread_cond_destroy(&qjs->cond);
     pthread_mutex_destroy(&qjs->lock);
 
     free(qjs);
@@ -983,17 +1077,13 @@ static int qjs_config_script(config_item_t *ci)
     }
 
     qjs->load_std = true;
-    /* Recursive: the daemon can call qjs_callback_user_data_free() from inside the
-     * script, with the lock already held (e.g. when a registration fails). */
-    pthread_mutexattr_t attr;
-    pthread_mutexattr_init(&attr);
-    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-    pthread_mutex_init(&qjs->lock, &attr);
-    pthread_mutexattr_destroy(&attr);
+    pthread_mutex_init(&qjs->lock, NULL);
+    pthread_cond_init(&qjs->cond, NULL);
 
     int status = cf_util_get_string(ci, &qjs->filename);
     if (status != 0) {
         PLUGIN_ERROR("Missing filename.");
+        pthread_cond_destroy(&qjs->cond);
         pthread_mutex_destroy(&qjs->lock);
         free(qjs);
         return status;
@@ -1130,10 +1220,10 @@ static int qjs_init(void)
 
     qjs_script_t *qjs = qjs_scripts;
     while (qjs != NULL) {
-        pthread_mutex_lock(&qjs->lock);
+        qjs_enter(qjs);
         int status = qjs_script_init(qjs);
         if (status != 0) {
-            pthread_mutex_unlock(&qjs->lock);
+            qjs_leave(qjs);
             ret = -1;
             qjs = qjs->next;
             continue;
@@ -1161,7 +1251,7 @@ static int qjs_init(void)
             qjc = qjc->next;
         }
 
-        pthread_mutex_unlock(&qjs->lock);
+        qjs_leave(qjs);
 
         qjs = qjs->next;
     }
@@ -1174,13 +1264,13 @@ static int qjs_shutdown(void)
     qjs_script_t *qjs = qjs_scripts;
     while (qjs != NULL) {
         qjs_script_t *next = qjs->next;
-        pthread_mutex_lock(&qjs->lock);
+        qjs_enter(qjs);
         qjs_callback_t *qjc = qjs->cb_shutdown;
         while (qjc != NULL) {
             qjs_cb_call(qjc);
             qjc = qjc->next;
         }
-        pthread_mutex_unlock(&qjs->lock);
+        qjs_leave(qjs);
         qjs_script_free(qjs);
         qjs = next;
     }

@@ -36,9 +36,9 @@
 enum {
     FAM_TURBOSTAT_CPU_C0_RATIO,
     FAM_TURBOSTAT_CPU_C1_RATIO,
-    FAM_TURBOSTAT_CPU_FREQUENCY_AVERAGE,
-    FAM_TURBOSTAT_CPU_FREQUENCY_BUSY,
-    FAM_TURBOSTAT_CPU_TSC,
+    FAM_TURBOSTAT_CPU_FREQUENCY_AVERAGE_HZ,
+    FAM_TURBOSTAT_CPU_FREQUENCY_BUSY_HZ,
+    FAM_TURBOSTAT_CPU_TSC_HZ,
     FAM_TURBOSTAT_CPU_SMI,
     FAM_TURBOSTAT_CORE_C3_RATIO,
     FAM_TURBOSTAT_CORE_C6_RATIO,
@@ -59,7 +59,7 @@ enum {
     FAM_TURBOSTAT_PKG_DRAM_POWER_WATTS,
     FAM_TURBOSTAT_PKG_TURBO_ENABLED,
     FAM_TURBOSTAT_PKG_PSTATES_ENABLED,
-    FAM_TURBOSTAT_PKG_UNCORE_RATIO,
+    FAM_TURBOSTAT_PKG_UNCORE_FREQUENCY_HZ,
     FAM_TURBOSTAT_PKG_TCC_ACTIVATION_CELSIUS,
     FAM_TURBOSTAT_MAX,
 };
@@ -75,20 +75,20 @@ static metric_family_t fams[FAM_TURBOSTAT_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Ratio of time the CPU was in the C1 state.",
     },
-    [FAM_TURBOSTAT_CPU_FREQUENCY_AVERAGE] = {
-        .name = "system_turbostat_cpu_frequency_average",
+    [FAM_TURBOSTAT_CPU_FREQUENCY_AVERAGE_HZ] = {
+        .name = "system_turbostat_cpu_frequency_average_hz",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Average frequency of the CPU in MHz, including idle time.",
+        .help = "Average frequency of the CPU in Hz, including idle time.",
     },
-    [FAM_TURBOSTAT_CPU_FREQUENCY_BUSY] = {
-        .name = "system_turbostat_cpu_frequency_busy",
+    [FAM_TURBOSTAT_CPU_FREQUENCY_BUSY_HZ] = {
+        .name = "system_turbostat_cpu_frequency_busy_hz",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Average frequency of the CPU in MHz while it was in the C0 state.",
+        .help = "Average frequency of the CPU in Hz while it was in the C0 state.",
     },
-    [FAM_TURBOSTAT_CPU_TSC] = {
-        .name = "system_turbostat_cpu_tsc",
+    [FAM_TURBOSTAT_CPU_TSC_HZ] = {
+        .name = "system_turbostat_cpu_tsc_hz",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Average frequency of the Time Stamp Counter in MHz.",
+        .help = "Average frequency of the Time Stamp Counter in Hz.",
     },
     [FAM_TURBOSTAT_CPU_SMI] = {
         .name = "system_turbostat_cpu_smi",
@@ -190,10 +190,10 @@ static metric_family_t fams[FAM_TURBOSTAT_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Whether P-states are enabled in the package.",
     },
-    [FAM_TURBOSTAT_PKG_UNCORE_RATIO] = {
-        .name = "system_turbostat_pkg_uncore_ratio",
+    [FAM_TURBOSTAT_PKG_UNCORE_FREQUENCY_HZ] = {
+        .name = "system_turbostat_pkg_uncore_frequency_hz",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Uncore frequency ratio of the package.",
+        .help = "Uncore frequency of the package in Hz.",
     },
     [FAM_TURBOSTAT_PKG_TCC_ACTIVATION_CELSIUS] = {
         .name = "system_turbostat_pkg_tcc_activation_celsius",
@@ -598,7 +598,7 @@ static int __attribute__((warn_unused_result)) get_counters(struct thread_data *
     }
     if (do_power_fields & UFS_PLATFORM) {
         READ_MSR(MSR_UNCORE_FREQ_SCALING, &msr);
-        p->uncore = msr & 0x1F;
+        p->uncore = msr & 0x7F;
     }
 
 out:
@@ -738,6 +738,9 @@ static int submit_counters(struct thread_data *t, struct core_data *c,
     PLUGIN_DEBUG("submit stats for cpu: %u, core: %u, pkg: %u",
                 t->cpu_id, c->core_id, p->package_id);
 
+    if (time_delta == 0)
+        return 0;
+
     double interval_float = CDTIME_T_TO_DOUBLE(time_delta);
 
     metric_t m = {0};
@@ -762,16 +765,16 @@ static int submit_counters(struct thread_data *t, struct core_data *c,
         m.value = VALUE_GAUGE(1.0 * t->c1 / t->tsc);
         metric_family_metric_append(&fams[FAM_TURBOSTAT_CPU_C1_RATIO], m);
 
-        m.value = VALUE_GAUGE(1.0 / 1000000 * t->aperf / interval_float);
-        metric_family_metric_append(&fams[FAM_TURBOSTAT_CPU_FREQUENCY_AVERAGE], m);
+        m.value = VALUE_GAUGE(1.0 * t->aperf / interval_float);
+        metric_family_metric_append(&fams[FAM_TURBOSTAT_CPU_FREQUENCY_AVERAGE_HZ], m);
 
-        m.value = VALUE_GAUGE(1.0 * t->tsc / 1000000 * t->aperf / t->mperf / interval_float);
-        metric_family_metric_append(&fams[FAM_TURBOSTAT_CPU_FREQUENCY_BUSY], m);
+        m.value = VALUE_GAUGE(1.0 * t->tsc * t->aperf / t->mperf / interval_float);
+        metric_family_metric_append(&fams[FAM_TURBOSTAT_CPU_FREQUENCY_BUSY_HZ], m);
     }
 
     /* Sanity check (should stay stable) */
-    m.value = VALUE_GAUGE(1.0 * t->tsc / 1000000 / interval_float);
-    metric_family_metric_append(&fams[FAM_TURBOSTAT_CPU_TSC], m);
+    m.value = VALUE_GAUGE(1.0 * t->tsc / interval_float);
+    metric_family_metric_append(&fams[FAM_TURBOSTAT_CPU_TSC_HZ], m);
 
     /* SMI */
     if (do_smi) {
@@ -873,8 +876,8 @@ static int submit_counters(struct thread_data *t, struct core_data *c,
         metric_family_metric_append(&fams[FAM_TURBOSTAT_PKG_PSTATES_ENABLED], m);
     }
     if (do_power_fields & UFS_PLATFORM) {
-        m.value = VALUE_GAUGE(p->uncore);
-        metric_family_metric_append(&fams[FAM_TURBOSTAT_PKG_UNCORE_RATIO], m);
+        m.value = VALUE_GAUGE((double)p->uncore * 100000000.0);
+        metric_family_metric_append(&fams[FAM_TURBOSTAT_PKG_UNCORE_FREQUENCY_HZ], m);
     }
     /* tcc_activation_temp is only set when dts or ptm are enabled */
     if (do_dts || do_ptm) {
@@ -896,6 +899,8 @@ done:
  */
 static int cpu_is_not_present(unsigned int cpu)
 {
+    if (cpu > topology.max_cpu_id)
+        return 1;
     return !CPU_ISSET_S(cpu, cpu_present_setsize, cpu_present_set);
 }
 
@@ -1063,7 +1068,7 @@ set_temperature_target(struct thread_data *t,
 guess:
     p->tcc_activation_temp = TJMAX_DEFAULT;
     PLUGIN_WARNING("cpu%u: Guessing tjMax %u C,"
-                    " Please use TCCActivationTemp to specify it.",
+                    " Please use tcc-activation-temp to specify it.",
                     t->cpu_id, p->tcc_activation_temp);
 
     return 0;
@@ -1295,11 +1300,11 @@ static int __attribute__((warn_unused_result)) probe_cpu(void)
             return 0;
         }
 
-        rapl_power_units = 1.0 / (1 << (msr & 0xF));
+        rapl_power_units = 1.0 / (double)(1ULL << (msr & 0xF));
         if (model == 0x37)
-            rapl_energy_units = 1.0 * (1 << (msr >> 8 & 0x1F)) / 1000000;
+            rapl_energy_units = 1.0 * (double)(1ULL << ((msr >> 8) & 0x1F)) / 1000000;
         else
-            rapl_energy_units = 1.0 / (1 << (msr >> 8 & 0x1F));
+            rapl_energy_units = 1.0 / (double)(1ULL << ((msr >> 8) & 0x1F));
 
         /* On these server models the DRAM energy unit is fixed to 15.3 uJ
          * and does not follow MSR_RAPL_POWER_UNIT */
@@ -1645,17 +1650,17 @@ static int allocate_counters(struct thread_data **threads,
         return -1;
     }
 
-    unsigned int total_threads = topology.num_threads * topology.num_cores * topology.num_packages;
+    size_t total_threads = (size_t)topology.num_threads * topology.num_cores * topology.num_packages;
     *threads = calloc(total_threads, sizeof(struct thread_data));
     if (*threads == NULL) {
         PLUGIN_ERROR("calloc failed");
         return -1;
     }
 
-    for (unsigned int i = 0; i < total_threads; ++i)
+    for (size_t i = 0; i < total_threads; ++i)
         (*threads)[i].cpu_id = topology.max_cpu_id + 1;
 
-    unsigned int total_cores = topology.num_cores * topology.num_packages;
+    size_t total_cores = (size_t)topology.num_cores * topology.num_packages;
     *cores = calloc(total_cores, sizeof(struct core_data));
     if (*cores == NULL) {
         PLUGIN_ERROR("calloc failed");
@@ -1849,7 +1854,7 @@ static int turbostat_read(void)
 
     if (save_affinity() != 0) {
         PLUGIN_ERROR("Unable to save the CPU affinity. Please read the "
-                    "docs about RestoreAffinityPolicy option.");
+                    "docs about restore-affinity-policy option.");
         return -1;
     }
 
@@ -1868,6 +1873,10 @@ static int turbostat_read(void)
             goto out;
         time_odd = cdtime();
         is_even = false;
+        if (time_odd <= time_even) {
+            ret = 0;
+            goto out;
+        }
         time_delta = time_odd - time_even;
         if ((ret = for_all_cpus_delta(ODD_COUNTERS, EVEN_COUNTERS)) < 0)
             goto out;
@@ -1878,6 +1887,10 @@ static int turbostat_read(void)
             goto out;
         time_even = cdtime();
         is_even = true;
+        if (time_even <= time_odd) {
+            ret = 0;
+            goto out;
+        }
         time_delta = time_even - time_odd;
         if ((ret = for_all_cpus_delta(EVEN_COUNTERS, ODD_COUNTERS)) < 0)
             goto out;
@@ -1940,7 +1953,7 @@ static int check_permissions(void)
 static int turbostat_init(void)
 {
     struct stat sb;
-    int ret;
+    int ret = -1;
 
     if (path_proc_stat == NULL) {
         path_proc_stat = plugin_procpath("stat");
@@ -1954,7 +1967,7 @@ static int turbostat_init(void)
         path_sys_cpu = plugin_syspath("devices/system/cpu");
         if (path_sys_cpu == NULL) {
             PLUGIN_ERROR("Cannot get sys path.");
-            return -1;
+            goto err;
         }
     }
 
@@ -1963,7 +1976,7 @@ static int turbostat_init(void)
                     "does not exist while the CPU supports MSR. You may be "
                     "missing the corresponding kernel module, please try '# "
                     "modprobe msr'");
-        return -1;
+        goto err;
     }
 
     DO_OR_GOTO_ERR(check_permissions());
@@ -1976,6 +1989,10 @@ static int turbostat_init(void)
 
     return 0;
 err:
+    free(path_proc_stat);
+    path_proc_stat = NULL;
+    free(path_sys_cpu);
+    path_sys_cpu = NULL;
     free_all_buffers();
     return ret;
 }
@@ -1988,22 +2005,28 @@ static int turbostat_config(config_item_t *ci)
         config_item_t *child = ci->children + i;
         if (strcasecmp(child->key, "core-cstates") == 0) {
             status = cf_util_get_unsigned_int(child, &config_core_cstate);
-            apply_config_core_cstate = true;
+            if (status == 0)
+                apply_config_core_cstate = true;
         } else if (strcasecmp(child->key, "package-cstates") == 0) {
             status = cf_util_get_unsigned_int(child, &config_pkg_cstate);
-            apply_config_pkg_cstate = true;
+            if (status == 0)
+                apply_config_pkg_cstate = true;
         } else if (strcasecmp(child->key, "system-management-interrupt") == 0) {
             status = cf_util_get_boolean(child, &config_smi);
-            apply_config_smi = true;
+            if (status == 0)
+                apply_config_smi = true;
         } else if (strcasecmp(child->key, "digital-temperature-sensor") == 0) {
             status = cf_util_get_boolean(child, &config_dts);
-            apply_config_dts = true;
+            if (status == 0)
+                apply_config_dts = true;
         } else if (strcasecmp(child->key, "package-thermal-management") == 0) {
             status = cf_util_get_boolean(child, &config_ptm);
-            apply_config_ptm = true;
+            if (status == 0)
+                apply_config_ptm = true;
         } else if (strcasecmp(child->key, "running-average-power-limit") == 0) {
             status = cf_util_get_unsigned_int(child, &config_rapl);
-            apply_config_rapl = true;
+            if (status == 0)
+                apply_config_rapl = true;
         } else if (strcasecmp(child->key, "tcc-activation-temp") == 0) {
             status = cf_util_get_unsigned_int(child, &tcc_activation_temp);
         } else if (strcasecmp(child->key, "restore-affinity-policy") == 0) {

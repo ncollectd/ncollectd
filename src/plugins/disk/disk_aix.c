@@ -44,7 +44,7 @@ typedef struct diskstats {
 
 static diskstats_t *disklist;
 
-static double disk_calc_time_incr(int64_t delta_time, int64_t delta_ops)
+static double disk_calc_time_incr(uint64_t delta_time, uint64_t delta_ops)
 {
     double interval = CDTIME_T_TO_DOUBLE(plugin_get_interval());
     double avg_time = (double)HTIC2SEC(delta_time) / (double)delta_ops;
@@ -119,7 +119,8 @@ int disk_read(void)
         uint64_t write_time = stat_disk[i].wserv;
 
         uint64_t read_ops = stat_disk[i].xrate;
-        uint64_t write_ops = stat_disk[i].xfers - stat_disk[i].xrate;
+        uint64_t write_ops = (stat_disk[i].xfers >= stat_disk[i].xrate)
+                             ? (stat_disk[i].xfers - stat_disk[i].xrate) : 0;
 
         uint64_t diff_read_ops = counter_diff(ds->read_ops, read_ops);
         ds->read_ops = read_ops;
@@ -131,9 +132,9 @@ int disk_read(void)
         uint64_t diff_write_time = counter_diff(ds->write_time, write_time);
         ds->write_time = write_time;
 
-        if (diff_read_ops != 0)
+        if ((ds->poll_count > 0) && (diff_read_ops != 0))
             ds->avg_read_time += disk_calc_time_incr(diff_read_time, diff_read_ops);
-        if (diff_write_ops != 0)
+        if ((ds->poll_count > 0) && (diff_write_ops != 0))
             ds->avg_write_time += disk_calc_time_incr(diff_write_time, diff_write_ops);
 
         ds->poll_count++;

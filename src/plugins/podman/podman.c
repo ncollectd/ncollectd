@@ -16,14 +16,14 @@ enum {
     FAM_PODMAN_CONTAINER_EXIT_CODE,
     FAM_PODMAN_CONTAINER_EXITED_SECONDS,
     FAM_PODMAN_CONTAINER_PID,
-    FAM_PODMAN_CONTAINER_BLOCK_INPUT,
-    FAM_PODMAN_CONTAINER_BLOCK_OUTPUT,
+    FAM_PODMAN_CONTAINER_BLOCK_INPUT_BYTES,
+    FAM_PODMAN_CONTAINER_BLOCK_OUTPUT_BYTES,
     FAM_PODMAN_CONTAINER_CPU_SECONDS,
     FAM_PODMAN_CONTAINER_CPU_SYSTEM_SECONDS,
     FAM_PODMAN_CONTAINER_MEM_LIMIT_BYTES,
     FAM_PODMAN_CONTAINER_MEM_USAGE_BYTES,
-    FAM_PODMAN_CONTAINER_NET_INPUT,
-    FAM_PODMAN_CONTAINER_NET_OUTPUT,
+    FAM_PODMAN_CONTAINER_NET_INPUT_BYTES,
+    FAM_PODMAN_CONTAINER_NET_OUTPUT_BYTES,
     FAM_PODMAN_MAX,
 };
 
@@ -38,15 +38,15 @@ static metric_family_t fams_podman[FAM_PODMAN_MAX] = {
         .type = METRIC_TYPE_STATE_SET,
         .help = "Container current state",
     },
-    [FAM_PODMAN_CONTAINER_BLOCK_INPUT] = {
-        .name = "podman_container_block_input",
+    [FAM_PODMAN_CONTAINER_BLOCK_INPUT_BYTES] = {
+        .name = "podman_container_block_input_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Container block input.",
+        .help = "Container block input in bytes.",
     },
-    [FAM_PODMAN_CONTAINER_BLOCK_OUTPUT] = {
-        .name = "podman_container_block_output",
+    [FAM_PODMAN_CONTAINER_BLOCK_OUTPUT_BYTES] = {
+        .name = "podman_container_block_output_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Container block output.",
+        .help = "Container block output in bytes.",
     },
     [FAM_PODMAN_CONTAINER_CPU_SECONDS] = {
         .name = "podman_container_cpu_seconds",
@@ -89,15 +89,15 @@ static metric_family_t fams_podman[FAM_PODMAN_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Container memory usage.",
     },
-    [FAM_PODMAN_CONTAINER_NET_INPUT] = {
-        .name = "podman_container_net_input",
+    [FAM_PODMAN_CONTAINER_NET_INPUT_BYTES] = {
+        .name = "podman_container_net_input_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Container network input.",
+        .help = "Container network input in bytes.",
     },
-    [FAM_PODMAN_CONTAINER_NET_OUTPUT] = {
-        .name = "podman_container_net_output",
+    [FAM_PODMAN_CONTAINER_NET_OUTPUT_BYTES] = {
+        .name = "podman_container_net_output_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Container network output.",
+        .help = "Container network output in bytes.",
     },
     [FAM_PODMAN_CONTAINER_PID] = {
         .name = "podman_container_pid",
@@ -147,11 +147,11 @@ typedef struct {
     char image[512];
     char name[256];
     char state[16];
-    uint64_t pid;
+    int64_t pid;
     uint64_t created;
-    uint64_t started;
-    uint64_t exit_at;
-    uint64_t exit_code;
+    int64_t started;
+    int64_t exit_at;
+    int64_t exit_code;
 } podman_container_info_t;
 
 typedef enum {
@@ -371,16 +371,16 @@ static bool podman_container_stats_json_end_map(void *ctx)
             metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_MEM_LIMIT_BYTES],
                                  VALUE_GAUGE(sctx->stats.mem_limit), sctx->labels,
                                  &LABEL_PAIR_CONST("id", sctx->stats.id), NULL);
-            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_BLOCK_INPUT],
+            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_BLOCK_INPUT_BYTES],
                                  VALUE_COUNTER(sctx->stats.block_input), sctx->labels,
                                  &LABEL_PAIR_CONST("id", sctx->stats.id), NULL);
-            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_BLOCK_OUTPUT],
+            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_BLOCK_OUTPUT_BYTES],
                                  VALUE_COUNTER(sctx->stats.block_output), sctx->labels,
                                  &LABEL_PAIR_CONST("id", sctx->stats.id), NULL);
-            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_NET_INPUT],
+            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_NET_INPUT_BYTES],
                                  VALUE_COUNTER(sctx->stats.net_input), sctx->labels,
                                  &LABEL_PAIR_CONST("id", sctx->stats.id), NULL);
-            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_NET_OUTPUT],
+            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_NET_OUTPUT_BYTES],
                                  VALUE_COUNTER(sctx->stats.net_output), sctx->labels,
                                  &LABEL_PAIR_CONST("id", sctx->stats.id), NULL);
 
@@ -469,6 +469,21 @@ static int podman_parse_rfc3339(const char *str, size_t str_len, uint64_t *ret)
     return 0;
 }
 
+static int podman_strtoint64(const char *str, int64_t *ret)
+{
+    if ((str == NULL) || (ret == NULL))
+        return -1;
+
+    errno = 0;
+    char *endptr = NULL;
+    long long val = strtoll(str, &endptr, 10);
+    if ((errno != 0) || (endptr == str) || (*endptr != '\0'))
+        return -1;
+
+    *ret = (int64_t)val;
+    return 0;
+}
+
 static bool podman_container_info_json_string(void *ctx, const char *string, size_t string_len)
 {
     podman_container_info_json_ctx_t *sctx = ctx;
@@ -482,7 +497,8 @@ static bool podman_container_info_json_string(void *ctx, const char *string, siz
             sstrnncpy(sctx->info.image, sizeof(sctx->info.image), string, string_len);
             break;
         case PODMAN_CONTAINER_INFO_JSON_NAME:
-            sstrnncpy(sctx->info.name, sizeof(sctx->info.name), string, string_len);
+            if (sctx->info.name[0] == '\0')
+                sstrnncpy(sctx->info.name, sizeof(sctx->info.name), string, string_len);
             break;
         case PODMAN_CONTAINER_INFO_JSON_STATE:
             sstrnncpy(sctx->info.state, sizeof(sctx->info.state), string, string_len);
@@ -510,18 +526,16 @@ static bool podman_container_info_json_number(void *ctx, const char *number_val,
     case 1:
         switch (sctx->stack[0]) {
         case PODMAN_CONTAINER_INFO_JSON_PID:
-            strtouint(number, &sctx->info.pid);
+            podman_strtoint64(number, &sctx->info.pid);
             break;
         case PODMAN_CONTAINER_INFO_JSON_EXITED_AT:
-            if (number_val[0] != '-')
-                strtouint(number, &sctx->info.exit_at);
+            podman_strtoint64(number, &sctx->info.exit_at);
             break;
         case PODMAN_CONTAINER_INFO_JSON_EXIT_CODE:
-            strtouint(number, &sctx->info.exit_code);
+            podman_strtoint64(number, &sctx->info.exit_code);
             break;
         case PODMAN_CONTAINER_INFO_JSON_STARTED_AT:
-            if (number_val[0] != '-')
-                strtouint(number, &sctx->info.started);
+            podman_strtoint64(number, &sctx->info.started);
             break;
         default:
             break;
@@ -576,7 +590,7 @@ static bool podman_container_info_json_map_key(void * ctx, const char * key, siz
             } else if (strncmp("State", (const char *)key, key_len) == 0) {
                 sctx->stack[0] = PODMAN_CONTAINER_INFO_JSON_STATE;
                 return true;
-            } else if (strncmp("Names", (const char *)key, key_len) == 0) { // FIXME is array?
+            } else if (strncmp("Names", (const char *)key, key_len) == 0) {
                 sctx->stack[0] = PODMAN_CONTAINER_INFO_JSON_NAME;
                 return true;
             }
@@ -655,15 +669,17 @@ static bool podman_container_info_json_end_map(void *ctx)
             metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_CREATED_SECONDS],
                                  VALUE_GAUGE(sctx->info.created), sctx->labels,
                                  &LABEL_PAIR_CONST("id", sctx->info.id), NULL);
-        metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_STARTED_SECONDS],
-                             VALUE_GAUGE(sctx->info.started), sctx->labels,
-                             &LABEL_PAIR_CONST("id", sctx->info.id), NULL);
+        if (sctx->info.started > 0)
+            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_STARTED_SECONDS],
+                                 VALUE_GAUGE(sctx->info.started), sctx->labels,
+                                 &LABEL_PAIR_CONST("id", sctx->info.id), NULL);
         metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_EXIT_CODE],
                              VALUE_GAUGE(sctx->info.exit_code), sctx->labels,
                              &LABEL_PAIR_CONST("id", sctx->info.id), NULL);
-        metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_EXITED_SECONDS],
-                             VALUE_GAUGE(sctx->info.exit_at), sctx->labels,
-                             &LABEL_PAIR_CONST("id", sctx->info.id), NULL);
+        if (sctx->info.exit_at > 0)
+            metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_EXITED_SECONDS],
+                                 VALUE_GAUGE(sctx->info.exit_at), sctx->labels,
+                                 &LABEL_PAIR_CONST("id", sctx->info.id), NULL);
         metric_family_append(&sctx->fams[FAM_PODMAN_CONTAINER_PID],
                              VALUE_GAUGE(sctx->info.pid), sctx->labels,
                              &LABEL_PAIR_CONST("id", sctx->info.id), NULL);
@@ -876,7 +892,10 @@ static int podman_curl_init(podman_instance_t *podman)
 
     cdtime_t timeout = podman->timeout != 0 ? podman->timeout : plugin_get_interval();
 #ifdef HAVE_CURLOPT_TIMEOUT_MS
-    rcode = curl_easy_setopt(podman->curl, CURLOPT_TIMEOUT_MS, (long)CDTIME_T_TO_MS(timeout));
+    uint64_t timeout_ms = CDTIME_T_TO_MS(timeout);
+    long curl_timeout_ms = (timeout_ms < 1) ? 1L
+                         : ((timeout_ms > (uint64_t)LONG_MAX) ? LONG_MAX : (long)timeout_ms);
+    rcode = curl_easy_setopt(podman->curl, CURLOPT_TIMEOUT_MS, curl_timeout_ms);
     if (rcode != CURLE_OK) {
         PLUGIN_ERROR("curl_easy_setopt CURLOPT_TIMEOUT_MS failed: %s",
                      curl_easy_strerror(rcode));
@@ -933,6 +952,21 @@ static int podman_curl_read(podman_instance_t *podman, const char *url,
         return -1;
     }
 
+    long response_code = 0;
+    rcode = curl_easy_getinfo(podman->curl, CURLINFO_RESPONSE_CODE, &response_code);
+    if (rcode != CURLE_OK) {
+        PLUGIN_ERROR("curl_easy_getinfo CURLINFO_RESPONSE_CODE failed: %s",
+                     curl_easy_strerror(rcode));
+        json_parser_free(&podman->handle);
+        podman_curl_cleanup(podman);
+        return -1;
+    }
+
+    if ((response_code < 200) || (response_code >= 300)) {
+        PLUGIN_ERROR("Request to '%s' returned HTTP status %ld.", url, response_code);
+        json_parser_free(&podman->handle);
+        return -1;
+    }
 
     json_status_t status = json_parser_complete(&podman->handle);
     if (status != JSON_STATUS_OK) {
@@ -950,35 +984,29 @@ static int podman_curl_read(podman_instance_t *podman, const char *url,
 
 static int podman_read(user_data_t *user_data)
 {
-    podman_instance_t *podman = user_data->data;
-
-    if (podman == NULL) {
+    if ((user_data == NULL) || (user_data->data == NULL)) {
         PLUGIN_ERROR("podman instance is NULL.");
         return -1;
     }
+
+    podman_instance_t *podman = user_data->data;
 
     podman_container_info_json_ctx_t ictx = {0};
     ictx.fams = podman->fams;
     ictx.labels = &podman->labels;
 
-    int status = podman_curl_read(podman, podman->url_info,
-                                  podman_container_info_json_callbacks, &ictx);
-    if (status != 0) {
-
-    }
+    int status_info = podman_curl_read(podman, podman->url_info,
+                                       podman_container_info_json_callbacks, &ictx);
 
     podman_container_stats_json_ctx_t sctx = {0};
     sctx.fams = podman->fams;
     sctx.labels = &podman->labels;
 
-    status = podman_curl_read(podman, podman->url_stats,
-                              podman_container_stats_json_callbacks, &sctx);
-    if (status != 0) {
-
-    }
+    int status_stats = podman_curl_read(podman, podman->url_stats,
+                                        podman_container_stats_json_callbacks, &sctx);
 
     plugin_dispatch_metric_family_array_filtered(podman->fams, FAM_PODMAN_MAX, podman->filter, 0);
-    return 0;
+    return ((status_info != 0) && (status_stats != 0)) ? -1 : 0;
 }
 
 static void podman_instance_free(void *arg)
@@ -1067,7 +1095,8 @@ static int podman_config_instance(config_item_t *ci)
             status = cf_util_get_string(child, &podman->client_key_pass);
         } else if (strcasecmp("ssl-ciphers", child->key) == 0) {
             status = cf_util_get_string(child, &podman->ssl_ciphers);
-        } else if (strcasecmp("labels", child->key) == 0) {
+        } else if ((strcasecmp("label", child->key) == 0) ||
+                   (strcasecmp("labels", child->key) == 0)) {
             status = cf_util_get_label(child, &podman->labels);
         } else if (strcasecmp("timeout", child->key) == 0) {
             status = cf_util_get_cdtime(child, &podman->timeout);
@@ -1121,6 +1150,13 @@ static int podman_config_instance(config_item_t *ci)
                                         "v1.0.0/libpod/containers/stats?stream=false");
     if (podman->url_stats == NULL) {
         PLUGIN_ERROR("ssnprintf_alloc failed.");
+        podman_instance_free(podman);
+        return -1;
+    }
+
+    status = label_set_add(&podman->labels, true, "instance", podman->instance);
+    if (status != 0) {
+        PLUGIN_ERROR("label_set_add failed.");
         podman_instance_free(podman);
         return -1;
     }

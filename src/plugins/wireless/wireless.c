@@ -32,7 +32,25 @@ static plugin_filter_t *filter;
 struct wireless_dev_s;
 typedef struct wireless_dev_s wireless_dev_t;
 
+enum {
+    STA_HAS_MAC            = 1U << 0,
+    STA_HAS_RX_BYTES       = 1U << 1,
+    STA_HAS_RX_BYTES64     = 1U << 2,
+    STA_HAS_TX_BYTES       = 1U << 3,
+    STA_HAS_TX_BYTES64     = 1U << 4,
+    STA_HAS_RX_PACKETS     = 1U << 5,
+    STA_HAS_TX_PACKETS     = 1U << 6,
+    STA_HAS_TX_RETRIES     = 1U << 7,
+    STA_HAS_TX_FAILED      = 1U << 8,
+    STA_HAS_BEACON_RX      = 1U << 9,
+    STA_HAS_BEACON_LOSS    = 1U << 10,
+    STA_HAS_CONNECTED_TIME = 1U << 11,
+    STA_HAS_INACTIVE_TIME  = 1U << 12,
+    STA_HAS_SIGNAL         = 1U << 13,
+};
+
 typedef struct {
+    uint32_t flags;
     uint8_t mac[ETH_ALEN];
     double rx_bitrate;
     double tx_bitrate;
@@ -69,7 +87,7 @@ struct wireless_dev_s {
 static wireless_dev_t *wireless_dev_list;
 
 enum {
-    FAM_WIRELESS_INTERFACE_FREQUENCY_HERTZ,
+    FAM_WIRELESS_INTERFACE_FREQUENCY_HZ,
     FAM_WIRELESS_INTERFACE_CHANNEL,
     FAM_WIRELESS_STATION_CONNECTED_SECONDS,
     FAM_WIRELESS_STATION_INACTIVE_SECONDS,
@@ -83,13 +101,14 @@ enum {
     FAM_WIRELESS_STATION_TX_FAILED,
     FAM_WIRELESS_STATION_SIGNAL_POWER_DBM,
     FAM_WIRELESS_STATION_SIGNAL_QUALITY,
+    FAM_WIRELESS_STATION_BEACON_RX,
     FAM_WIRELESS_STATION_BEACON_LOSS,
     FAM_WIRELESS_MAX
 };
 
 static metric_family_t fams[FAM_WIRELESS_MAX] = {
-    [FAM_WIRELESS_INTERFACE_FREQUENCY_HERTZ] = {
-        .name = "system_wireless_interface_frequency_hertz",
+    [FAM_WIRELESS_INTERFACE_FREQUENCY_HZ] = {
+        .name = "system_wireless_interface_frequency_hz",
         .type = METRIC_TYPE_GAUGE,
         .help = "The current frequency the WiFi interface is operating at, in hertz.",
     },
@@ -158,6 +177,11 @@ static metric_family_t fams[FAM_WIRELESS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "The current WiFi signal quality, from 30 (-90 dBm) to 100 (-20 dBm).",
     },
+    [FAM_WIRELESS_STATION_BEACON_RX] = {
+        .name = "system_wireless_station_beacon_rx",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "The total number of beacons received from the connected access point.",
+    },
     [FAM_WIRELESS_STATION_BEACON_LOSS] = {
         .name = "system_wireless_station_beacon_loss",
         .type = METRIC_TYPE_COUNTER,
@@ -170,7 +194,7 @@ static metric_family_t fams[FAM_WIRELESS_MAX] = {
 
 static void mnl_socket_flush(struct mnl_socket *nls)
 {
-    char buf[MNL_SOCKET_BUFFER_SIZE];
+    char buf[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
 
     int fd = mnl_socket_get_fd(nls);
 
@@ -267,9 +291,9 @@ static int get_family_id_msg_cb(const struct nlmsghdr *nlh, void *data)
 
 static int get_family_id(void)
 {
-    char buffer[MNL_SOCKET_BUFFER_SIZE];
+    char buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
     uint32_t seq = nlmsg_seq++;
-    pid_t pid = getpid();
+    unsigned int port_id = mnl_socket_get_portid(nl);
 
     struct nlmsghdr *nlh = mnl_nlmsg_put_header(buffer);
     *nlh = (struct nlmsghdr){
@@ -277,7 +301,7 @@ static int get_family_id(void)
         .nlmsg_type = GENL_ID_CTRL,
         .nlmsg_flags = NLM_F_REQUEST,
         .nlmsg_seq = seq,
-        .nlmsg_pid = pid,
+        .nlmsg_pid = port_id,
     };
 
     struct genlmsghdr *genh = mnl_nlmsg_put_extra_header(nlh, sizeof(*genh));
@@ -312,8 +336,6 @@ static int get_family_id(void)
             mnl_socket_flush(nl);
             return -1;
         }
-
-        unsigned int port_id = mnl_socket_get_portid(nl);
 
         status = mnl_cb_run(buffer, buffer_size, seq, port_id,
                             get_family_id_msg_cb, &genl_id_nl80211);
@@ -397,9 +419,9 @@ static int nl80211_cmd_get_interfaces_msg_cb(const struct nlmsghdr *nlh,
 
 static int nl80211_cmd_get_interfaces(void)
 {
-    char buffer[MNL_SOCKET_BUFFER_SIZE];
+    char buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
     uint32_t seq = nlmsg_seq++;
-    pid_t pid = getpid();
+    unsigned int port_id = mnl_socket_get_portid(nl);
 
     struct nlmsghdr *nlh = mnl_nlmsg_put_header(buffer);
     *nlh = (struct nlmsghdr){
@@ -407,7 +429,7 @@ static int nl80211_cmd_get_interfaces(void)
         .nlmsg_type = genl_id_nl80211,
         .nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK | NLM_F_DUMP,
         .nlmsg_seq = seq,
-        .nlmsg_pid = pid,
+        .nlmsg_pid = port_id,
     };
 
     struct genlmsghdr *genl = mnl_nlmsg_put_extra_header(nlh, sizeof(struct genlmsghdr));
@@ -438,8 +460,6 @@ static int nl80211_cmd_get_interfaces(void)
             mnl_socket_flush(nl);
             return -1;
         }
-
-        unsigned int port_id = mnl_socket_get_portid(nl);
 
         status = mnl_cb_run(buffer, buffer_size, seq, port_id,
                             nl80211_cmd_get_interfaces_msg_cb, NULL);
@@ -547,10 +567,9 @@ static int nl80211_cmd_get_scan_msg_cb(const struct nlmsghdr *nlh, void *data)
 
 static int nl80211_cmd_get_scan(wireless_dev_t *wdev)
 {
-    char buffer[MNL_SOCKET_BUFFER_SIZE];
+    char buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
     uint32_t seq = nlmsg_seq++;
-
-    pid_t pid = getpid();
+    unsigned int port_id = mnl_socket_get_portid(nl);
 
     struct nlmsghdr *nlh = mnl_nlmsg_put_header(buffer);
     *nlh = (struct nlmsghdr){
@@ -558,7 +577,7 @@ static int nl80211_cmd_get_scan(wireless_dev_t *wdev)
         .nlmsg_type = genl_id_nl80211,
         .nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP | NLM_F_ACK,
         .nlmsg_seq = seq,
-        .nlmsg_pid = pid,
+        .nlmsg_pid = port_id,
     };
 
     struct genlmsghdr *genl = mnl_nlmsg_put_extra_header(nlh, sizeof(struct genlmsghdr));
@@ -592,8 +611,6 @@ static int nl80211_cmd_get_scan(wireless_dev_t *wdev)
             return -1;
         }
 
-        unsigned int port_id = mnl_socket_get_portid(nl);
-
         status = mnl_cb_run(buffer, buffer_size, seq, port_id,
                             nl80211_cmd_get_scan_msg_cb, wdev);
         if (status < MNL_CB_STOP) {
@@ -614,9 +631,15 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
 
     switch (mnl_attr_get_type(attr)) {
     case NL80211_ATTR_MAC: {
-         uint8_t *mac_payload = mnl_attr_get_payload(attr);
-         if (mac_payload != NULL)
+        if (mnl_attr_validate2(attr, MNL_TYPE_BINARY, sizeof(wst->mac)) < 0) {
+            PLUGIN_ERROR("mnl_attr_validate2(NL80211_ATTR_MAC) failed: %s", STRERRNO);
+            return MNL_CB_ERROR;
+        }
+        uint8_t *mac_payload = mnl_attr_get_payload(attr);
+        if (mac_payload != NULL) {
             memcpy(wst->mac, mac_payload, sizeof(wst->mac));
+            wst->flags |= STA_HAS_MAC;
+        }
     }   break;
     case NL80211_ATTR_STA_INFO:
         if (mnl_attr_validate(attr, MNL_TYPE_NESTED) < 0) {
@@ -634,6 +657,28 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
             case NL80211_STA_INFO_TX_BITRATE:
                 attr_sta_info_tx_bitrate = nested;
                 break;
+            case NL80211_STA_INFO_RX_BYTES:
+                if (mnl_attr_validate(nested, MNL_TYPE_U32) < 0) {
+                    PLUGIN_ERROR("mnl_attr_validate(NL80211_STA_INFO_RX_BYTES) failed: %s",
+                                 STRERRNO);
+                    return MNL_CB_ERROR;
+                }
+                if (!(wst->flags & STA_HAS_RX_BYTES64)) {
+                    wst->rx_bytes = mnl_attr_get_u32(nested);
+                    wst->flags |= STA_HAS_RX_BYTES;
+                }
+                break;
+            case NL80211_STA_INFO_TX_BYTES:
+                if (mnl_attr_validate(nested, MNL_TYPE_U32) < 0) {
+                    PLUGIN_ERROR("mnl_attr_validate(NL80211_STA_INFO_TX_BYTES) failed: %s",
+                                 STRERRNO);
+                    return MNL_CB_ERROR;
+                }
+                if (!(wst->flags & STA_HAS_TX_BYTES64)) {
+                    wst->tx_bytes = mnl_attr_get_u32(nested);
+                    wst->flags |= STA_HAS_TX_BYTES;
+                }
+                break;
             case NL80211_STA_INFO_RX_BYTES64:
                 if (mnl_attr_validate(nested, MNL_TYPE_U64) < 0) {
                     PLUGIN_ERROR("mnl_attr_validate(NL80211_STA_INFO_RX_BYTES64) failed: %s",
@@ -641,6 +686,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                     return MNL_CB_ERROR;
                 }
                 wst->rx_bytes = mnl_attr_get_u64(nested);
+                wst->flags |= STA_HAS_RX_BYTES | STA_HAS_RX_BYTES64;
                 break;
             case NL80211_STA_INFO_TX_BYTES64:
                 if (mnl_attr_validate(nested, MNL_TYPE_U64) < 0) {
@@ -649,6 +695,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                     return MNL_CB_ERROR;
                 }
                 wst->tx_bytes = mnl_attr_get_u64(nested);
+                wst->flags |= STA_HAS_TX_BYTES | STA_HAS_TX_BYTES64;
                 break;
             case NL80211_STA_INFO_RX_PACKETS:
                 if (mnl_attr_validate(nested, MNL_TYPE_U32) < 0) {
@@ -657,6 +704,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                     return MNL_CB_ERROR;
                 }
                 wst->rx_pckts = mnl_attr_get_u32(nested);
+                wst->flags |= STA_HAS_RX_PACKETS;
                 break;
             case NL80211_STA_INFO_TX_PACKETS:
                 if (mnl_attr_validate(nested, MNL_TYPE_U32) < 0) {
@@ -665,6 +713,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                     return MNL_CB_ERROR;
                 }
                 wst->tx_pckts = mnl_attr_get_u32(nested);
+                wst->flags |= STA_HAS_TX_PACKETS;
                 break;
             case NL80211_STA_INFO_TX_RETRIES:
                 if (mnl_attr_validate(nested, MNL_TYPE_U32) < 0) {
@@ -673,6 +722,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                     return MNL_CB_ERROR;
                 }
                 wst->tx_retries = mnl_attr_get_u32(nested);
+                wst->flags |= STA_HAS_TX_RETRIES;
                 break;
             case NL80211_STA_INFO_TX_FAILED:
                 if (mnl_attr_validate(nested, MNL_TYPE_U32) < 0) {
@@ -681,6 +731,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                     return MNL_CB_ERROR;
                 }
                 wst->tx_failed = mnl_attr_get_u32(nested);
+                wst->flags |= STA_HAS_TX_FAILED;
                 break;
             case NL80211_STA_INFO_BEACON_RX:
                 if (mnl_attr_validate(nested, MNL_TYPE_U64) < 0) {
@@ -688,7 +739,8 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                                  STRERRNO);
                     return MNL_CB_ERROR;
                 }
-                wst->beacon_rx =  mnl_attr_get_u64(nested);
+                wst->beacon_rx = mnl_attr_get_u64(nested);
+                wst->flags |= STA_HAS_BEACON_RX;
                 break;
             case NL80211_STA_INFO_BEACON_LOSS:
                 if (mnl_attr_validate(nested, MNL_TYPE_U32) < 0) {
@@ -697,6 +749,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                     return MNL_CB_ERROR;
                 }
                 wst->beacon_loss = mnl_attr_get_u32(nested);
+                wst->flags |= STA_HAS_BEACON_LOSS;
                 break;
             case NL80211_STA_INFO_CONNECTED_TIME:
                 if (mnl_attr_validate(nested, MNL_TYPE_U32) < 0) {
@@ -705,6 +758,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                     return MNL_CB_ERROR;
                 }
                 wst->connected_time = mnl_attr_get_u32(nested);
+                wst->flags |= STA_HAS_CONNECTED_TIME;
                 break;
             case NL80211_STA_INFO_INACTIVE_TIME:
                 if (mnl_attr_validate(nested, MNL_TYPE_U32) < 0) {
@@ -713,6 +767,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                     return MNL_CB_ERROR;
                 }
                 wst->inactive_time = (double)mnl_attr_get_u32(nested) / 1000.0;
+                wst->flags |= STA_HAS_INACTIVE_TIME;
                 break;
             case NL80211_STA_INFO_SIGNAL: {
                 if (mnl_attr_validate(nested, MNL_TYPE_U8) < 0) {
@@ -723,6 +778,7 @@ static int nl80211_cmd_get_station_attr_cb(const struct nlattr *attr, void *data
                 int8_t signal = mnl_attr_get_u8(nested);
                 wst->signal_level = signal;
                 wst->quality = nl80211_xbm_to_percent(signal, 1);
+                wst->flags |= STA_HAS_SIGNAL;
             }   break;
             }
         }
@@ -831,58 +887,72 @@ static int nl80211_cmd_get_station_msg_cb(const struct nlmsghdr *nlh, void *data
     if (status != MNL_CB_OK)
         return status;
 
-    if (memcmp(wst.mac, wdev->bss.bssid, sizeof(wst.mac)) != 0)
+    if (!(wst.flags & STA_HAS_MAC) || (memcmp(wst.mac, wdev->bss.bssid, sizeof(wst.mac)) != 0))
         return MNL_CB_OK;
 
     char mac[ETH_ALEN*3+1];
+    char *ssid = (wdev->ssid[0] != '\0') ? wdev->ssid : wdev->bss.essid;
 
     label_set_t labels = {
         .num = 3,
         .ptr = (label_pair_t[]){
             {.name = "bssid",  .value = mac2str(wst.mac, mac) },
             {.name = "device", .value = wdev->name            },
-            {.name = "ssid",   .value = wdev->ssid            }
+            {.name = "ssid",   .value = ssid                  }
         }
     };
 
-    metric_family_append(&fams[FAM_WIRELESS_STATION_CONNECTED_SECONDS],
-                         VALUE_COUNTER(wst.connected_time), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_INACTIVE_SECONDS],
-                         VALUE_GAUGE(wst.inactive_time), &labels, NULL);
+    if (wst.flags & STA_HAS_CONNECTED_TIME)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_CONNECTED_SECONDS],
+                             VALUE_COUNTER(wst.connected_time), &labels, NULL);
+    if (wst.flags & STA_HAS_INACTIVE_TIME)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_INACTIVE_SECONDS],
+                             VALUE_GAUGE(wst.inactive_time), &labels, NULL);
     if (!isnan(wst.rx_bitrate))
         metric_family_append(&fams[FAM_WIRELESS_STATION_RX_BITRATE],
                              VALUE_GAUGE(wst.rx_bitrate), &labels, NULL);
     if (!isnan(wst.tx_bitrate))
         metric_family_append(&fams[FAM_WIRELESS_STATION_TX_BITRATE],
                              VALUE_GAUGE(wst.tx_bitrate), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_RX_BYTES],
-                         VALUE_COUNTER(wst.rx_bytes), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_TX_BYTES],
-                         VALUE_COUNTER(wst.tx_bytes), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_RX_PACKETS],
-                         VALUE_COUNTER(wst.rx_pckts), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_TX_PACKETS],
-                         VALUE_COUNTER(wst.tx_pckts), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_TX_RETRIES],
-                         VALUE_COUNTER(wst.tx_retries), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_TX_FAILED],
-                         VALUE_COUNTER(wst.tx_failed), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_SIGNAL_POWER_DBM],
-                         VALUE_GAUGE(wst.signal_level), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_SIGNAL_QUALITY],
-                         VALUE_GAUGE(wst.quality), &labels, NULL);
-    metric_family_append(&fams[FAM_WIRELESS_STATION_BEACON_LOSS],
-                         VALUE_COUNTER(wst.beacon_loss), &labels, NULL);
+    if (wst.flags & STA_HAS_RX_BYTES)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_RX_BYTES],
+                             VALUE_COUNTER(wst.rx_bytes), &labels, NULL);
+    if (wst.flags & STA_HAS_TX_BYTES)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_TX_BYTES],
+                             VALUE_COUNTER(wst.tx_bytes), &labels, NULL);
+    if (wst.flags & STA_HAS_RX_PACKETS)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_RX_PACKETS],
+                             VALUE_COUNTER(wst.rx_pckts), &labels, NULL);
+    if (wst.flags & STA_HAS_TX_PACKETS)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_TX_PACKETS],
+                             VALUE_COUNTER(wst.tx_pckts), &labels, NULL);
+    if (wst.flags & STA_HAS_TX_RETRIES)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_TX_RETRIES],
+                             VALUE_COUNTER(wst.tx_retries), &labels, NULL);
+    if (wst.flags & STA_HAS_TX_FAILED)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_TX_FAILED],
+                             VALUE_COUNTER(wst.tx_failed), &labels, NULL);
+    if (wst.flags & STA_HAS_SIGNAL) {
+        metric_family_append(&fams[FAM_WIRELESS_STATION_SIGNAL_POWER_DBM],
+                             VALUE_GAUGE(wst.signal_level), &labels, NULL);
+        metric_family_append(&fams[FAM_WIRELESS_STATION_SIGNAL_QUALITY],
+                             VALUE_GAUGE(wst.quality), &labels, NULL);
+    }
+    if (wst.flags & STA_HAS_BEACON_RX)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_BEACON_RX],
+                             VALUE_COUNTER(wst.beacon_rx), &labels, NULL);
+    if (wst.flags & STA_HAS_BEACON_LOSS)
+        metric_family_append(&fams[FAM_WIRELESS_STATION_BEACON_LOSS],
+                             VALUE_COUNTER(wst.beacon_loss), &labels, NULL);
 
     return MNL_CB_OK;
 }
 
 static int nl80211_cmd_get_station(wireless_dev_t *wdev)
 {
-    char buffer[MNL_SOCKET_BUFFER_SIZE];
+    char buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
     uint32_t seq = nlmsg_seq++;
-
-    pid_t pid = getpid();
+    unsigned int port_id = mnl_socket_get_portid(nl);
 
     struct nlmsghdr *nlh = mnl_nlmsg_put_header(buffer);
     *nlh = (struct nlmsghdr){
@@ -890,7 +960,7 @@ static int nl80211_cmd_get_station(wireless_dev_t *wdev)
         .nlmsg_type = genl_id_nl80211,
         .nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP | NLM_F_ACK,
         .nlmsg_seq = seq,
-        .nlmsg_pid = pid,
+        .nlmsg_pid = port_id,
     };
 
     struct genlmsghdr *genl = mnl_nlmsg_put_extra_header(nlh, sizeof(struct genlmsghdr));
@@ -924,8 +994,6 @@ static int nl80211_cmd_get_station(wireless_dev_t *wdev)
             mnl_socket_flush(nl);
             return -1;
         }
-
-        unsigned int port_id = mnl_socket_get_portid(nl);
 
         status = mnl_cb_run(buffer, buffer_size, seq, port_id,
                             nl80211_cmd_get_station_msg_cb, wdev);
@@ -971,7 +1039,7 @@ static int wireless_read(void)
 
         nl80211_cmd_get_station(wdev);
 
-        metric_family_append(&fams[FAM_WIRELESS_INTERFACE_FREQUENCY_HERTZ],
+        metric_family_append(&fams[FAM_WIRELESS_INTERFACE_FREQUENCY_HZ],
                              VALUE_GAUGE(wdev->frequency), NULL,
                              &LABEL_PAIR_CONST("device", wdev->name), NULL);
         metric_family_append(&fams[FAM_WIRELESS_INTERFACE_CHANNEL],
@@ -1035,8 +1103,10 @@ static int wireless_init(void)
 
 static int wireless_shutdown(void)
 {
-    if (nl != NULL)
+    if (nl != NULL) {
         mnl_socket_close(nl);
+        nl = NULL;
+    }
 
     wireless_dev_t *wdev = wireless_dev_list;
     while (wdev != NULL) {
@@ -1049,6 +1119,7 @@ static int wireless_shutdown(void)
     exclist_reset(&excl_device);
 
     plugin_filter_free(filter);
+    filter = NULL;
 
     return 0;
 }

@@ -24,6 +24,10 @@
 #include <linux/ethtool.h>
 #endif
 
+#if !defined(KERNEL_LINUX) || !defined(HAVE_LINUX_ETHTOOL_H)
+#error "No applicable input method."
+#endif
+
 typedef struct {
     char *key;
     char *name;
@@ -123,10 +127,10 @@ static void ethstat_submit_value(interface_t *interface, const char *name, uint6
 
 static int ethstat_read_interface(interface_t *interface)
 {
-    int fd = socket(AF_INET, SOCK_DGRAM, /* protocol = */ 0);
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, /* protocol = */ 0);
     if (fd < 0) {
         PLUGIN_ERROR("Failed to open control socket: %s", STRERRNO);
-        return 1;
+        return -1;
     }
 
     struct ethtool_drvinfo drvinfo = {.cmd = ETHTOOL_GDRVINFO};
@@ -203,7 +207,7 @@ static int ethstat_read_interface(interface_t *interface)
         char *stat_name = (char *)&strings->data[i * ETH_GSTRING_LEN];
 
         stat_name[ETH_GSTRING_LEN-1] = '\0';
-        while (isspace((int)*stat_name))
+        while (isspace((unsigned char)*stat_name))
             stat_name++;
 
         if (*stat_name == '\0')
@@ -226,7 +230,7 @@ static int ethstat_read_interface(interface_t *interface)
                 value_t value = {0};
                 if (fam.type == METRIC_TYPE_GAUGE) {
                     value = VALUE_GAUGE(stats->data[i]);
-                } if (fam.type == METRIC_TYPE_COUNTER) {
+                } else if (fam.type == METRIC_TYPE_COUNTER) {
                     value = VALUE_COUNTER(stats->data[i]);
                 }
 
@@ -264,8 +268,10 @@ static int ethstat_config_interface_map(const config_item_t *ci, interface_t *if
         return -1;
 
     int status = cf_util_get_string(ci, &map->key);
-    if (status != 0)
+    if (status != 0) {
+        interface_map_free(map);
         return status;
+    }
 
     map->type = METRIC_TYPE_COUNTER;
 
@@ -329,8 +335,10 @@ static int ethstat_config_interface(const config_item_t *ci)
         return -1;
 
     int status = cf_util_get_string(ci, &interface->device);
-    if (status != 0)
+    if (status != 0) {
+        interface_reset(interface);
         return status;
+    }
 
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
@@ -395,6 +403,8 @@ static int ethstat_shutdown(void)
     }
 
     free(interfaces);
+    interfaces = NULL;
+    interfaces_num = 0;
     return 0;
 }
 

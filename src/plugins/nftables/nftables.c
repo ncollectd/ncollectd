@@ -27,10 +27,12 @@ static metric_family_t fams[FAM_NFTABLES_MAX] = {
     [FAM_NFTABLES_BYTES] = {
         .name = "system_nftables_bytes",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of bytes matched by the nftables counter.",
     },
     [FAM_NFTABLES_PACKETS] = {
         .name = "system_nftables_packets",
         .type = METRIC_TYPE_COUNTER,
+        .help = "Number of packets matched by the nftables counter.",
     },
 };
 
@@ -45,6 +47,7 @@ static size_t counter_count;
 
 static struct mnl_socket *nl;
 static uint32_t portid;
+static uint32_t nl_seq;
 
 static void mnl_socket_flush(struct mnl_socket *nls)
 {
@@ -145,6 +148,9 @@ static int counter_cb(const struct nlmsghdr *nlh, void *data)
 
 static int nftables_read(void)
 {
+    if (nl == NULL)
+        return -1;
+
     int num_failures = 0;
     char buf[MNL_SOCKET_BUFFER_SIZE];
 
@@ -161,8 +167,7 @@ static int nftables_read(void)
             continue;
         }
 
-        /* coverity[Y2K38_SAFETY] */
-        uint32_t seq = time(NULL);
+        uint32_t seq = ++nl_seq;
         struct nlmsghdr *nlh = nftnl_nlmsg_build_hdr(buf, NFT_MSG_GETOBJ, family, NLM_F_DUMP, seq);
 
         if (table != NULL)
@@ -204,34 +209,39 @@ static int nftables_read(void)
 
 static int nftables_append_counter(int family, char *table, char *counter)
 {
+    char *table_dup = NULL;
+    if (table != NULL) {
+        table_dup = strdup(table);
+        if (table_dup == NULL) {
+            PLUGIN_ERROR("strdup failed.");
+            return -1;
+        }
+    }
+
+    char *counter_dup = NULL;
+    if (counter != NULL) {
+        counter_dup = strdup(counter);
+        if (counter_dup == NULL) {
+            free(table_dup);
+            PLUGIN_ERROR("strdup failed.");
+            return -1;
+        }
+    }
+
     nftables_counter_t *list = realloc(counter_list,
                                        (counter_count + 1) * sizeof(nftables_counter_t));
     if (list == NULL) {
+        free(table_dup);
+        free(counter_dup);
         PLUGIN_ERROR("list realloc failed: %s", STRERRNO);
         return -1;
     }
 
     counter_list = list;
     counter_list[counter_count].family = family;
-    counter_list[counter_count].table = NULL;
-    counter_list[counter_count].counter = NULL;
+    counter_list[counter_count].table = table_dup;
+    counter_list[counter_count].counter = counter_dup;
     counter_count++;
-
-    if (table != NULL) {
-        counter_list[counter_count-1].table = strdup(table);
-        if (counter_list[counter_count-1].table == NULL) {
-            PLUGIN_ERROR("strdup failed.");
-            return -1;
-        }
-    }
-
-    if (counter != NULL) {
-        counter_list[counter_count-1].counter = strdup(counter);
-        if (counter_list[counter_count-1].counter == NULL) {
-            PLUGIN_ERROR("strdup failed.");
-            return -1;
-        }
-    }
 
     return 0;
 }
@@ -374,6 +384,8 @@ static int nftables_shutdown(void)
     }
 
     free(counter_list);
+    counter_list = NULL;
+    counter_count = 0;
 
     return 0;
 }

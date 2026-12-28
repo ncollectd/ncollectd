@@ -42,7 +42,6 @@ typedef struct {
     plugin_filter_t *filter;
     char *socketpath;
     char *url;
-    int address_family;
     char *user;
     char *pass;
     char *credentials;
@@ -103,10 +102,10 @@ static haproxy_field_t haproxy_frontend_fields[] = {
     { HA_STAT_H1SESS,                                          FAM_HAPROXY_FRONTEND_H1_SESSIONS                               },
     { HA_STAT_H2SESS,                                          FAM_HAPROXY_FRONTEND_H2_SESSIONS                               },
     { HA_STAT_H3SESS,                                          FAM_HAPROXY_FRONTEND_H3_SESSIONS                               },
-    { HA_STAT_REQ_OTHER,                                       FAM_HAPROXY_FRONTEND_OTHER_REQUEST                             },
-    { HA_STAT_H1REQ,                                           FAM_HAPROXY_FRONTEND_H1_REQUEST                                },
-    { HA_STAT_H2REQ,                                           FAM_HAPROXY_FRONTEND_H2_REQUEST                                },
-    { HA_STAT_H3REQ,                                           FAM_HAPROXY_FRONTEND_H3_REQUEST                                },
+    { HA_STAT_REQ_OTHER,                                       FAM_HAPROXY_FRONTEND_OTHER_REQUESTS                            },
+    { HA_STAT_H1REQ,                                           FAM_HAPROXY_FRONTEND_H1_REQUESTS                               },
+    { HA_STAT_H2REQ,                                           FAM_HAPROXY_FRONTEND_H2_REQUESTS                               },
+    { HA_STAT_H3REQ,                                           FAM_HAPROXY_FRONTEND_H3_REQUESTS                               },
     { HA_STAT_EXTRA_SSL_SESS,                                  FAM_HAPROXY_FRONTEND_SSL_SESSIONS                              },
     { HA_STAT_EXTRA_SSL_REUSED_SESS,                           FAM_HAPROXY_FRONTEND_SSL_REUSE_SESSIONS                        },
     { HA_STAT_EXTRA_SSL_FAILED_HANDSHAKE,                      FAM_HAPROXY_FRONTEND_SSL_FAILED_HANDSHAKE                      },
@@ -439,10 +438,8 @@ static FILE *haproxy_cmd(haproxy_t *ha, char *cmd)
         return NULL;
     }
 
-    ssize_t cmd_len = strlen(cmd);
-
-    if (send(fd, cmd, cmd_len, 0) < cmd_len) {
-        PLUGIN_ERROR("unix socket send command failed");
+    if (swrite(fd, cmd, strlen(cmd)) != 0) {
+        PLUGIN_ERROR("unix socket write command failed: %s", STRERRNO);
         close(fd);
         return NULL;
     }
@@ -493,12 +490,18 @@ static size_t haproxy_stat_split(char *line, char *fields[], size_t fields_size)
 
 static int haproxy_read_stat_header(char *line, int stat_header[HA_STAT_MAX])
 {
+    if (strncmp(line, "# ", strlen("# ")) == 0)
+        line += strlen("# ");
+    else if (line[0] == '#')
+        line++;
+
     char *fields[512];
 
     size_t fields_len = haproxy_stat_split(line, fields, STATIC_ARRAY_SIZE(fields));
     if (fields_len < (HA_STAT_MIN + 1))
         return 0;
 
+    stat_header[0] = -1;
     for (size_t i = 0; i < fields_len; i++) {
         const struct hastat_extra *hse = hastat_extra_get_key(fields[i], strlen(fields[i]));
         if (hse == NULL)
@@ -801,7 +804,7 @@ static int haproxy_read_curl_stat(haproxy_t *ha, cdtime_t when)
     char *ptr = ha->buffer.ptr;
     char *saveptr = NULL;
     char *line;
-    while ((line = strtok_r(ptr, "\n", &saveptr)) != NULL) {
+    while ((line = strtok_r(ptr, "\r\n", &saveptr)) != NULL) {
         ptr = NULL;
         if (line[0] == '#') {
             if (!stat_header_found) {
@@ -836,14 +839,7 @@ static int haproxy_read_cmd_stat(haproxy_t *ha)
     char *buffer = NULL;
     size_t buffer_size = 0;
     while (getline(&buffer, &buffer_size, fp) != -1) {
-
-        size_t len = strlen(buffer);
-        while ((len > 0) && (buffer[len-1] == '\n')) {
-            buffer[len-1] = '\0';
-            len--;
-        }
-
-        if (*buffer == '\0')
+        if (strstripnewline(buffer) == 0)
             continue;
 
         if (buffer[0] == '#') {
@@ -894,14 +890,8 @@ static int haproxy_read_cmd_info(haproxy_t *ha)
         val++;
 
         while (*val == ' ') val++;
-        if (*val == '\0')
+        if (strstripnewline(val) == 0)
             continue;
-
-        size_t len = strlen(val);
-        while ((len > 0) && (val[len-1] == '\n')) {
-            val[len-1] = '\0';
-            len--;
-        }
 
         const struct hainfo_metric *hm = hainfo_get_key (key, strlen(key));
         if (hm == NULL)
@@ -928,6 +918,12 @@ static int haproxy_read_cmd_info(haproxy_t *ha)
             if (strtodouble(val, &boottime) != 0)
                 continue;
             value = VALUE_GAUGE(boottime / 1000.0);
+            metric_family_append(fam, value, &ha->labels, NULL);
+        } else if (hm->fam == FAM_HAPROXY_PROCESS_IDLE_TIME_RATIO) {
+            double idle = 0;
+            if (strtodouble(val, &idle) != 0)
+                continue;
+            value = VALUE_GAUGE(idle / 100.0);
             metric_family_append(fam, value, &ha->labels, NULL);
         } else {
             if (fam->type == METRIC_TYPE_GAUGE) {
@@ -997,6 +993,10 @@ static int haproxy_read_cmd_table(haproxy_t *ha)
         }
 
         if (strncmp(fields[6], "used:", strlen("used:")) == 0) {
+            size_t used_len = strlen(fields[6]);
+            if (fields[6][used_len - 1] == ',')
+                fields[6][used_len - 1] = '\0';
+
             double value = 0;
             if (strtodouble(fields[6] + strlen("used:"), &value) == 0)
                 metric_family_append(&ha->fams_sticktable[FAM_HAPROXY_STICKTABLE_USED],
@@ -1401,12 +1401,13 @@ static int haproxy_config_instance(config_item_t *ci)
         }
     }
 
+    if (status == 0)
+        status = label_set_add(&ha->labels, true, "instance", ha->instance);
+
     if (status != 0) {
         haproxy_free(ha);
         return status;
     }
-
-    label_set_add(&ha->labels, true, "instance", ha->instance);
 
     return plugin_register_complex_read("haproxy", ha->instance, haproxy_read, &interval,
                                         &(user_data_t){.data = ha, .free_func = haproxy_free});

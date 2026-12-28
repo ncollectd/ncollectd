@@ -8,6 +8,7 @@
 #include <math.h>
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
 #include <stdint.h>
 #include <inttypes.h>
 #include <assert.h>
@@ -64,6 +65,32 @@ typedef struct {
     void *user_data;
 } rt_internal_data_t;
 
+static double rt_parse_rate (const char *str)
+{
+    if (str == NULL)
+        return NAN;
+
+    errno = 0;
+    char *endptr = NULL;
+    double val = strtod (str, &endptr);
+    if ((endptr == str) || (errno != 0) || !isfinite (val))
+        return NAN;
+
+    while ((*endptr == ' ') || (*endptr == '\t'))
+        endptr++;
+
+    if (strncasecmp (endptr, "Gbps", 4) == 0)
+        return val * 1000000000.0;
+    if (strncasecmp (endptr, "Mbps", 4) == 0)
+        return val * 1000000.0;
+    if (strncasecmp (endptr, "kbps", 4) == 0)
+        return val * 1000.0;
+    if (strncasecmp (endptr, "bps", 3) == 0)
+        return val;
+
+    return val * 1000000.0;
+}
+
 static ros_registration_table_t *rt_reply_to_regtable_entry (const ros_reply_t *r)
 {
     ros_registration_table_t *ret;
@@ -80,8 +107,8 @@ static ros_registration_table_t *rt_reply_to_regtable_entry (const ros_reply_t *
     ret->ap = ros_sstrtob (ros_reply_param_val_by_key (r, "ap"));
     ret->wds = ros_sstrtob (ros_reply_param_val_by_key (r, "wds"));
 
-    ret->rx_rate = ros_sstrtod (ros_reply_param_val_by_key (r, "rx-rate"));
-    ret->tx_rate = ros_sstrtod (ros_reply_param_val_by_key (r, "tx-rate"));
+    ret->rx_rate = rt_parse_rate (ros_reply_param_val_by_key (r, "rx-rate"));
+    ret->tx_rate = rt_parse_rate (ros_reply_param_val_by_key (r, "tx-rate"));
 
     ros_sstrto_rx_tx_counters (ros_reply_param_val_by_key (r, "packets"),
             &ret->rx_packets, &ret->tx_packets);

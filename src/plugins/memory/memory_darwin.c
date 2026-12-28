@@ -38,11 +38,11 @@ int memory_read(void)
         return EINVAL;
 
     vm_statistics64_data_t vm_data = {0};
-    mach_msg_type_number_t vm_data_len = sizeof(vm_data) / sizeof(integer_t);
+    mach_msg_type_number_t vm_data_len = HOST_VM_INFO64_COUNT;
     kern_return_t status = host_statistics64(port_host, HOST_VM_INFO64,
-                                           (host_info_t)&vm_data, &vm_data_len);
+                                             (host_info64_t)&vm_data, &vm_data_len);
     if (status != KERN_SUCCESS) {
-        PLUGIN_ERROR("host_statistics failed and returned the value %d", (int)status);
+        PLUGIN_ERROR("host_statistics64 failed and returned the value %d", (int)status);
         return (int)status;
     }
 
@@ -67,13 +67,13 @@ int memory_read(void)
      */
 
     metric_family_append(&memory_fams[FAM_MEMORY_WIRED_BYTES],
-                         VALUE_GAUGE(vm_data.wire_count * pagesize), NULL, NULL);
+                         VALUE_GAUGE((double)vm_data.wire_count * pagesize), NULL, NULL);
     metric_family_append(&memory_fams[FAM_MEMORY_ACTIVE_BYTES],
-                         VALUE_GAUGE(vm_data.active_count * pagesize), NULL, NULL);
+                         VALUE_GAUGE((double)vm_data.active_count * pagesize), NULL, NULL);
     metric_family_append(&memory_fams[FAM_MEMORY_INACTIVE_BYTES],
-                         VALUE_GAUGE(vm_data.inactive_count * pagesize), NULL, NULL);
+                         VALUE_GAUGE((double)vm_data.inactive_count * pagesize), NULL, NULL);
     metric_family_append(&memory_fams[FAM_MEMORY_FREE_BYTES],
-                         VALUE_GAUGE(vm_data.free_count * pagesize), NULL, NULL);
+                         VALUE_GAUGE((double)vm_data.free_count * pagesize), NULL, NULL);
 
     plugin_dispatch_metric_family_array(memory_fams, FAM_MEMORY_MAX, 0);
 
@@ -86,7 +86,9 @@ int memory_init(void)
 
     kern_return_t status = host_page_size(port_host, &pagesize);
     if (status != KERN_SUCCESS) {
-        PLUGIN_ERROR("host_page_size_failed and returned the value %d", (int)status);
+        PLUGIN_ERROR("host_page_size failed and returned the value %d", (int)status);
+        mach_port_deallocate(mach_task_self(), port_host);
+        port_host = MACH_PORT_NULL;
         return -1;
     }
 
@@ -95,6 +97,9 @@ int memory_init(void)
 
 int memory_shutdown(void)
 {
-    mach_port_deallocate(mach_task_self(), port_host);
+    if (port_host != MACH_PORT_NULL) {
+        mach_port_deallocate(mach_task_self(), port_host);
+        port_host = MACH_PORT_NULL;
+    }
     return 0;
 }

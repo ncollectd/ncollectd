@@ -25,7 +25,11 @@
 #include "smart_fams.h"
 
 #define NVME_SMART_CDW10(numdl) (((((numdl) >> 2) - 1) << 16) | 0x00000002)
-#define SHIFT_BYTE_LEFT 256
+/* NVMe SMART log: data units are reported in thousands of 512 byte blocks. */
+#define NVME_DATA_UNIT_BYTES 512000.0
+/* Intel additional SMART log: NAND and host bytes written are reported
+ * in units of 65536 sectors (1 count = 32 MiB). */
+#define INTEL_BYTES_WRITTEN_UNIT 33554432.0
 struct nvme_admin_cmd {
     __u8 opcode;
     __u8 rsvd1[3];
@@ -112,7 +116,7 @@ static void handle_attribute(__attribute__((unused)) SkDisk *d,
         notification_label_set(&n, "attribute", a->name);
 
         char message[1024];
-        ssnprintf(message, sizeof(message), "attribute %s is below allowed threshold (%d < %d)",
+        ssnprintf(message, sizeof(message), "attribute %s is at or below the threshold (%d <= %d)",
                                             a->name, a->current_value, a->threshold);
         notification_annotation_set(&n, "summary", message);
 
@@ -134,81 +138,76 @@ static inline uint16_t le16_to_cpu(__le16 x)
     return le16toh((__force __u16)x);
 }
 
-static inline double int96_to_double(__u8 *data)
+/* Convert an unsigned little endian integer of len bytes to double. */
+static inline double le_bytes_to_double(const __u8 *data, size_t len)
 {
-    double sum = 0;
-    for (int i = 0; i < 16; i++) {
-        double add = data[15 - i];
-        for (int j = i + 1; j < 16; j++) {
-            add *= SHIFT_BYTE_LEFT;
-        }
-        sum += add;
-    }
-    return sum;
+    double value = 0;
+    for (size_t i = len; i > 0; i--)
+        value = value * 256.0 + data[i - 1];
+    return value;
 }
 
-static inline double int48_to_double(__u8 *data)
+static inline double uint128_to_double(const __u8 *data)
 {
-    double sum = 0;
-    for (int i = 0; i < 6; i++) {
-        double add = data[5 - i];
-        for (int j = i + 1; j < 6; j++) {
-            add *= SHIFT_BYTE_LEFT;
-        }
-        sum += add;
-    }
-    return sum;
+    return le_bytes_to_double(data, 16);
 }
 
-static int get_vendor_id(const char *dev)
+static inline double uint48_to_double(const __u8 *data)
 {
-    __le16 *vid = smart_alloc(sizeof(*vid));
-    if (vid == NULL) {
-        PLUGIN_ERROR("Failed to alloc __len16.");
+    return le_bytes_to_double(data, 6);
+}
+
+/* Returns 0 on success, -1 if the ioctl failed (already logged) or the
+ * NVMe status code (> 0) if the controller rejected the command. */
+static int smart_nvme_admin_cmd(int fd, const char *dev, struct nvme_admin_cmd *cmd)
+{
+    int status = ioctl(fd, NVME_IOCTL_ADMIN_CMD, cmd);
+    if (unlikely(status < 0)) {
+        PLUGIN_ERROR("ioctl(NVME_IOCTL_ADMIN_CMD) on '%s' failed: %s.", dev, STRERRNO);
         return -1;
     }
 
-    int fd = open(dev, O_RDONLY);
-    if (unlikely(fd < 0)) {
-        PLUGIN_ERROR("open(%s) failed: %s", dev, STRERRNO);
-        free(vid);
-        return fd;
+    return status;
+}
+
+static int smart_nvme_vendor_id(int fd, const char *dev)
+{
+    __u8 *id = smart_alloc(NVME_IDENTIFY_DATA_SIZE);
+    if (id == NULL) {
+        PLUGIN_ERROR("Failed to alloc NVMe identify buffer.");
+        return -1;
     }
 
-    int err = ioctl(fd, NVME_IOCTL_ADMIN_CMD,
+    /* The controller always transfers the whole Identify Controller data
+     * structure, so the buffer and data_len must cover all of it. */
+    int status = smart_nvme_admin_cmd(fd, dev,
                      &(struct nvme_admin_cmd){.opcode = NVME_ADMIN_IDENTIFY,
                                               .nsid = 0,
-                                              .addr = (unsigned long)vid,
-                                              .data_len = sizeof(*vid),
-                                              .cdw10 = 1,
+                                              .addr = (unsigned long)id,
+                                              .data_len = NVME_IDENTIFY_DATA_SIZE,
+                                              .cdw10 = NVME_IDENTIFY_CNS_CTRL,
                                               .cdw11 = 0});
-
-    if (unlikely(err < 0)) {
-        PLUGIN_ERROR("ioctl(NVME_IOCTL_ADMIN_CMD) on '%s' failed: %s.", dev, STRERRNO);
-        close(fd);
-        free(vid);
-        return err;
+    if (status != 0) {
+        if (status > 0)
+            PLUGIN_ERROR("NVMe identify controller on '%s' failed with status 0x%x.",
+                         dev, (unsigned int)status);
+        free(id);
+        return -1;
     }
 
-    int vendor_id = (int)le16_to_cpu(*vid);
-    free(vid);
-    close(fd);
+    /* PCI Vendor ID (VID): bytes 01:00, little endian. */
+    int vendor_id = ((int)id[1] << 8) | id[0];
+    free(id);
 
     return vendor_id;
 }
 
-static int smart_read_nvme_disk(const char *dev, metric_family_t *fams, label_set_t *labels)
+static int smart_read_nvme_disk(int fd, const char *dev,
+                                metric_family_t *fams, label_set_t *labels)
 {
     union nvme_smart_log *smart_log = smart_alloc(sizeof(*smart_log));
     if (smart_log == NULL) {
         PLUGIN_ERROR("Failed to alloc union nvme_smart_log.");
-        return -1;
-    }
-
-    int fd = open(dev, O_RDONLY);
-    if (unlikely(fd < 0)) {
-        PLUGIN_ERROR("open(%s) failed: %s.", dev, STRERRNO);
-        free(smart_log);
         return -1;
     }
 
@@ -220,29 +219,34 @@ static int smart_read_nvme_disk(const char *dev, metric_family_t *fams, label_se
      * - Log Page Identifier (bits 7:0) - for SMART the id is 0x02
      */
 
-    int status = ioctl(fd, NVME_IOCTL_ADMIN_CMD,
-                       &(struct nvme_admin_cmd){.opcode = NVME_ADMIN_GET_LOG_PAGE,
-                                                .nsid = NVME_NSID_ALL,
-                                                .addr = (unsigned long)smart_log,
-                                                .data_len = sizeof(*smart_log),
-                                                .cdw10 = NVME_SMART_CDW10(sizeof(*smart_log))});
-    if (unlikely(status < 0)) {
-        PLUGIN_ERROR("ioctl(NVME_IOCTL_ADMIN_CMD) on '%s' failed: %s.", dev, STRERRNO);
+    int status = smart_nvme_admin_cmd(fd, dev,
+                     &(struct nvme_admin_cmd){.opcode = NVME_ADMIN_GET_LOG_PAGE,
+                                              .nsid = NVME_NSID_ALL,
+                                              .addr = (unsigned long)smart_log,
+                                              .data_len = sizeof(*smart_log),
+                                              .cdw10 = NVME_SMART_CDW10(sizeof(*smart_log))});
+    if (status != 0) {
+        if (status > 0)
+            PLUGIN_ERROR("NVMe get SMART log page on '%s' failed with status 0x%x.",
+                         dev, (unsigned int)status);
         free(smart_log);
-        close(fd);
-        return status;
+        return -1;
     }
-
-    close(fd);
 
     value_t value = {0};
 
     value = VALUE_GAUGE(smart_log->data.critical_warning);
     metric_family_append(&fams[FAM_SMART_NVME_CRITICAL_WARNING], value, labels, NULL);
 
-    value = VALUE_GAUGE(((smart_log->data.temperature[1] << 8) +
-                                    smart_log->data.temperature[0] - 273));
-    metric_family_append(&fams[FAM_SMART_NVME_TEMPERATURE], value, labels, NULL);
+    /* Temperatures are reported in Kelvin as an integer: the device adds 273 to
+     * its reading in Celsius, so subtract 273 (and not 273.15) to get it back,
+     * as nvme-cli and smartctl do. A value of 0 means not reported. */
+    uint16_t temp = ((uint16_t)smart_log->data.temperature[1] << 8) |
+                    smart_log->data.temperature[0];
+    if (temp > 0) {
+        value = VALUE_GAUGE((double)temp - 273.0);
+        metric_family_append(&fams[FAM_SMART_NVME_TEMPERATURE_CELSIUS], value, labels, NULL);
+    }
 
     value = VALUE_GAUGE(smart_log->data.avail_spare);
     metric_family_append(&fams[FAM_SMART_NVME_AVAIL_SPARE], value, labels, NULL);
@@ -256,47 +260,54 @@ static int smart_read_nvme_disk(const char *dev, metric_family_t *fams, label_se
     value = VALUE_GAUGE(smart_log->data.endu_grp_crit_warn_sumry);
     metric_family_append(&fams[FAM_SMART_NVME_ENDU_GRP_CRIT_WARN_SUMRY], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.data_units_read));
-    metric_family_append(&fams[FAM_SMART_NVME_DATA_UNITS_READ], value, labels, NULL);
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.data_units_read) *
+                                  NVME_DATA_UNIT_BYTES);
+    metric_family_append(&fams[FAM_SMART_NVME_DATA_READ_BYTES], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.data_units_written));
-    metric_family_append(&fams[FAM_SMART_NVME_DATA_UNITS_WRITTEN], value, labels, NULL);
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.data_units_written) *
+                                  NVME_DATA_UNIT_BYTES);
+    metric_family_append(&fams[FAM_SMART_NVME_DATA_WRITTEN_BYTES], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.host_commands_read));
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.host_commands_read));
     metric_family_append(&fams[FAM_SMART_NVME_HOST_COMMANDS_READ], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.host_commands_written));
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.host_commands_written));
     metric_family_append(&fams[FAM_SMART_NVME_HOST_COMMANDS_WRITTEN], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.ctrl_busy_time));
-    metric_family_append(&fams[FAM_SMART_NVME_CTRL_BUSY_TIME], value, labels, NULL);
+    /* Controller busy time is reported in minutes. */
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.ctrl_busy_time) * 60.0);
+    metric_family_append(&fams[FAM_SMART_NVME_CTRL_BUSY_TIME_SECONDS], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.power_cycles));
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.power_cycles));
     metric_family_append(&fams[FAM_SMART_NVME_POWER_CYCLES], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.power_on_hours));
-    metric_family_append(&fams[FAM_SMART_NVME_POWER_ON_HOURS], value, labels, NULL);
+    /* Power on time is reported in hours. */
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.power_on_hours) * 3600.0);
+    metric_family_append(&fams[FAM_SMART_NVME_POWER_ON_SECONDS], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.unsafe_shutdowns));
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.unsafe_shutdowns));
     metric_family_append(&fams[FAM_SMART_NVME_UNSAFE_SHUTDOWNS], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.media_errors));
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.media_errors));
     metric_family_append(&fams[FAM_SMART_NVME_MEDIA_ERRORS], value, labels, NULL);
 
-    value = VALUE_COUNTER_FLOAT64(int96_to_double(smart_log->data.num_err_log_entries));
+    value = VALUE_COUNTER_FLOAT64(uint128_to_double(smart_log->data.num_err_log_entries));
     metric_family_append(&fams[FAM_SMART_NVME_NUM_ERR_LOG_ENTRIES], value, labels, NULL);
 
-    value = VALUE_COUNTER(le32toh(smart_log->data.warning_temp_time));
-    metric_family_append(&fams[FAM_SMART_NVME_WARNING_TEMP_TIME], value, labels, NULL);
+    /* Warning and critical composite temperature times are reported in minutes. */
+    value = VALUE_COUNTER((uint64_t)le32toh(smart_log->data.warning_temp_time) * 60);
+    metric_family_append(&fams[FAM_SMART_NVME_WARNING_TEMP_TIME_SECONDS], value, labels, NULL);
 
-    value = VALUE_COUNTER(le32toh(smart_log->data.critical_comp_time));
-    metric_family_append(&fams[FAM_SMART_NVME_CRITICAL_COMP_TIME], value, labels, NULL);
+    value = VALUE_COUNTER((uint64_t)le32toh(smart_log->data.critical_comp_time) * 60);
+    metric_family_append(&fams[FAM_SMART_NVME_CRITICAL_COMP_TIME_SECONDS], value, labels, NULL);
 
     const char *temp_sensor[] = { "1", "2", "3", "4", "5", "6", "7", "8" };
     for (size_t i = 0; i < 8; i++) {
-        if (smart_log->data.temp_sensor[i] > 0) {
-            value = VALUE_GAUGE(le16toh(smart_log->data.temp_sensor[i]) - 273);
-            metric_family_append(&fams[FAM_SMART_NVME_TEMP_SENSOR], value, labels,
+        /* A value of 0 means that the sensor is not implemented. */
+        uint16_t sensor_temp = le16toh(smart_log->data.temp_sensor[i]);
+        if (sensor_temp > 0) {
+            value = VALUE_GAUGE((double)sensor_temp - 273.0);
+            metric_family_append(&fams[FAM_SMART_NVME_TEMP_SENSOR_CELSIUS], value, labels,
                                  &LABEL_PAIR_CONST("sensor", temp_sensor[i]),
                                  NULL);
         }
@@ -306,8 +317,9 @@ static int smart_read_nvme_disk(const char *dev, metric_family_t *fams, label_se
     metric_family_append(&fams[FAM_SMART_NVME_THERMAL_MGMT_TEMP1_TRANSITION_COUNT],
                          value, labels, NULL);
 
+    /* Thermal management total times are already reported in seconds. */
     value = VALUE_COUNTER(le32toh(smart_log->data.thm_temp1_total_time));
-    metric_family_append(&fams[FAM_SMART_NVME_THERMAL_MGMT_TEMP1_TOTAL_TIME],
+    metric_family_append(&fams[FAM_SMART_NVME_THERMAL_MGMT_TEMP1_TOTAL_TIME_SECONDS],
                          value, labels, NULL);
 
     value = VALUE_COUNTER(le32toh(smart_log->data.thm_temp2_trans_count));
@@ -315,14 +327,15 @@ static int smart_read_nvme_disk(const char *dev, metric_family_t *fams, label_se
                          value, labels, NULL);
 
     value = VALUE_COUNTER(le32toh(smart_log->data.thm_temp2_total_time));
-    metric_family_append(&fams[FAM_SMART_NVME_THERMAL_MGMT_TEMP2_TOTAL_TIME],
+    metric_family_append(&fams[FAM_SMART_NVME_THERMAL_MGMT_TEMP2_TOTAL_TIME_SECONDS],
                          value, labels, NULL);
 
     free(smart_log);
     return 0;
 }
 
-static int smart_read_nvme_intel_disk(const char *dev, metric_family_t *fams, label_set_t *labels)
+static int smart_read_nvme_intel_disk(int fd, const char *dev,
+                                      metric_family_t *fams, label_set_t *labels)
 {
     struct nvme_additional_smart_log *intel_smart_log = smart_alloc(sizeof(*intel_smart_log));
     if (intel_smart_log == NULL) {
@@ -330,44 +343,40 @@ static int smart_read_nvme_intel_disk(const char *dev, metric_family_t *fams, la
         return -1;
     }
 
-    int fd = open(dev, O_RDONLY);
-    if (unlikely(fd < 0)) {
-        PLUGIN_ERROR("open(%s) failed: %s.", dev, STRERRNO);
-        free(intel_smart_log);
-        return -1;
-    }
-
     /**
      * Prepare Get Log Page command
      * - Additional SMART Attributes (Log Identfiter CAh)
      */
-    int status = ioctl(fd, NVME_IOCTL_ADMIN_CMD,
-                        &(struct nvme_admin_cmd){.opcode = NVME_ADMIN_GET_LOG_PAGE,
-                                                 .nsid = NVME_NSID_ALL,
-                                                 .addr = (unsigned long)intel_smart_log,
-                                                 .data_len = sizeof(*intel_smart_log),
-                                                 .cdw10 = NVME_SMART_INTEL_CDW10});
-    if (unlikely(status < 0)) {
-        PLUGIN_ERROR("ioctl(NVME_IOCTL_ADMIN_CMD) on '%s' failed: %s.", dev, STRERRNO);
+    int status = smart_nvme_admin_cmd(fd, dev,
+                     &(struct nvme_admin_cmd){.opcode = NVME_ADMIN_GET_LOG_PAGE,
+                                              .nsid = NVME_NSID_ALL,
+                                              .addr = (unsigned long)intel_smart_log,
+                                              .data_len = sizeof(*intel_smart_log),
+                                              .cdw10 = NVME_SMART_INTEL_CDW10});
+    if (status != 0) {
         free(intel_smart_log);
-        close(fd);
+        if (status > 0) {
+            /* Not all the devices with the Intel vendor id implement this
+             * vendor specific log page: there is nothing to collect. */
+            PLUGIN_DEBUG("NVMe get log page 0xca on '%s' failed with status 0x%x.",
+                         dev, (unsigned int)status);
+            return 0;
+        }
         return -1;
     }
-
-    close(fd);
 
     value_t value = {0};
 
     value = VALUE_GAUGE(intel_smart_log->program_fail_cnt.norm);
     metric_family_append(&fams[FAM_SMART_NVME_PROGRAM_FAIL_COUNT_NORM], value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->program_fail_cnt.raw));
+    value = VALUE_COUNTER_FLOAT64(uint48_to_double(intel_smart_log->program_fail_cnt.raw));
     metric_family_append(&fams[FAM_SMART_NVME_PROGRAM_FAIL_COUNT_RAW], value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->erase_fail_cnt.norm);
     metric_family_append(&fams[FAM_SMART_NVME_ERASE_FAIL_COUNT_NORM], value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->erase_fail_cnt.raw));
+    value = VALUE_COUNTER_FLOAT64(uint48_to_double(intel_smart_log->erase_fail_cnt.raw));
     metric_family_append(&fams[FAM_SMART_NVME_ERASE_FAIL_COUNT_RAW], value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->wear_leveling_cnt.norm);
@@ -386,33 +395,40 @@ static int smart_read_nvme_intel_disk(const char *dev, metric_family_t *fams, la
     metric_family_append(&fams[FAM_SMART_NVME_END_TO_END_ERROR_DETECTION_COUNT_NORM],
                          value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->e2e_err_cnt.raw));
+    value = VALUE_COUNTER_FLOAT64(uint48_to_double(intel_smart_log->e2e_err_cnt.raw));
     metric_family_append(&fams[FAM_SMART_NVME_END_TO_END_ERROR_DETECTION_COUNT_RAW],
                          value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->crc_err_cnt.norm);
     metric_family_append(&fams[FAM_SMART_NVME_CRC_ERROR_COUNT_NORM], value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->crc_err_cnt.raw));
+    value = VALUE_COUNTER_FLOAT64(uint48_to_double(intel_smart_log->crc_err_cnt.raw));
     metric_family_append(&fams[FAM_SMART_NVME_CRC_ERROR_COUNT_RAW], value, labels, NULL);
 
+    /* The timed workload values are reset with the workload timer: they are gauges. */
     value = VALUE_GAUGE(intel_smart_log->timed_workload_media_wear.norm);
     metric_family_append(&fams[FAM_SMART_NVME_TIMED_WORKLOAD_MEDIA_WEAR_NORM], value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->timed_workload_media_wear.raw));
-    metric_family_append(&fams[FAM_SMART_NVME_TIMED_WORKLOAD_MEDIA_WEAR_RAW], value, labels, NULL);
+    /* The raw value is the percentage of the maximum rated cycles multiplied by 1024. */
+    value = VALUE_GAUGE(uint48_to_double(intel_smart_log->timed_workload_media_wear.raw) /
+                        1024.0);
+    metric_family_append(&fams[FAM_SMART_NVME_TIMED_WORKLOAD_MEDIA_WEAR_PERCENT],
+                         value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->timed_workload_host_reads.norm);
     metric_family_append(&fams[FAM_SMART_NVME_TIMED_WORKLOAD_HOST_READS_NORM], value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->timed_workload_host_reads.raw));
-    metric_family_append(&fams[FAM_SMART_NVME_TIMED_WORKLOAD_HOST_READS_RAW], value, labels, NULL);
+    /* The raw value is already an integer percentage from 0 to 100. */
+    value = VALUE_GAUGE(uint48_to_double(intel_smart_log->timed_workload_host_reads.raw));
+    metric_family_append(&fams[FAM_SMART_NVME_TIMED_WORKLOAD_HOST_READS_PERCENT],
+                         value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->timed_workload_timer.norm);
     metric_family_append(&fams[FAM_SMART_NVME_TIMED_WORKLOAD_TIMER_NORM], value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->timed_workload_timer.raw));
-    metric_family_append(&fams[FAM_SMART_NVME_TIMED_WORKLOAD_TIMER_RAW], value, labels, NULL);
+    /* The raw value is the number of minutes since the workload timer was started. */
+    value = VALUE_GAUGE(uint48_to_double(intel_smart_log->timed_workload_timer.raw) * 60.0);
+    metric_family_append(&fams[FAM_SMART_NVME_TIMED_WORKLOAD_TIMER_SECONDS], value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->thermal_throttle_status.norm);
     metric_family_append(&fams[FAM_SMART_NVME_THERMAL_THROTTLE_STATUS_NORM], value, labels, NULL);
@@ -420,38 +436,57 @@ static int smart_read_nvme_intel_disk(const char *dev, metric_family_t *fams, la
     value = VALUE_GAUGE(intel_smart_log->thermal_throttle_status.thermal_throttle.pct);
     metric_family_append(&fams[FAM_SMART_NVME_THERMAL_THROTTLE_STATUS_PCT], value, labels, NULL);
 
-    value = VALUE_GAUGE(intel_smart_log->thermal_throttle_status.thermal_throttle.count);
+    value = VALUE_COUNTER(le32toh(intel_smart_log->thermal_throttle_status.thermal_throttle.count));
     metric_family_append(&fams[FAM_SMART_NVME_THERMAL_THROTTLE_STATUS_COUNT], value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->retry_buffer_overflow_cnt.norm);
     metric_family_append(&fams[FAM_SMART_NVME_RETRY_BUFFER_OVERFLOW_COUNT_NORM],
                          value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->retry_buffer_overflow_cnt.raw));
+    value = VALUE_COUNTER_FLOAT64(uint48_to_double(intel_smart_log->retry_buffer_overflow_cnt.raw));
     metric_family_append(&fams[FAM_SMART_NVME_RETRY_BUFFER_OVERFLOW_COUNT_RAW],
                          value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->pll_lock_loss_cnt.norm);
     metric_family_append(&fams[FAM_SMART_NVME_PLL_LOCK_LOSS_COUNT_NORM], value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->pll_lock_loss_cnt.raw));
+    value = VALUE_COUNTER_FLOAT64(uint48_to_double(intel_smart_log->pll_lock_loss_cnt.raw));
     metric_family_append(&fams[FAM_SMART_NVME_PLL_LOCK_LOSS_COUNT_RAW], value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->nand_bytes_written.norm);
     metric_family_append(&fams[FAM_SMART_NVME_NAND_BYTES_WRITTEN_NORM], value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->nand_bytes_written.raw));
-    metric_family_append(&fams[FAM_SMART_NVME_NAND_BYTES_WRITTEN_RAW], value, labels, NULL);
+    value = VALUE_COUNTER_FLOAT64(uint48_to_double(intel_smart_log->nand_bytes_written.raw) *
+                                  INTEL_BYTES_WRITTEN_UNIT);
+    metric_family_append(&fams[FAM_SMART_NVME_NAND_WRITTEN_BYTES], value, labels, NULL);
 
     value = VALUE_GAUGE(intel_smart_log->host_bytes_written.norm);
     metric_family_append(&fams[FAM_SMART_NVME_HOST_BYTES_WRITTEN_NORM], value, labels, NULL);
 
-    value = VALUE_GAUGE(int48_to_double(intel_smart_log->host_bytes_written.raw));
-    metric_family_append(&fams[FAM_SMART_NVME_HOST_BYTES_WRITTEN_RAW], value, labels, NULL);
+    value = VALUE_COUNTER_FLOAT64(uint48_to_double(intel_smart_log->host_bytes_written.raw) *
+                                  INTEL_BYTES_WRITTEN_UNIT);
+    metric_family_append(&fams[FAM_SMART_NVME_HOST_WRITTEN_BYTES], value, labels, NULL);
 
     free(intel_smart_log);
 
     return 0;
+}
+
+static void smart_read_nvme(const char *dev, metric_family_t *fams, label_set_t *labels)
+{
+    int fd = open(dev, O_RDONLY);
+    if (unlikely(fd < 0)) {
+        PLUGIN_ERROR("open(%s) failed: %s.", dev, STRERRNO);
+        return;
+    }
+
+    if (smart_read_nvme_disk(fd, dev, fams, labels) == 0) {
+        /* Vendor specific attributes */
+        if (smart_nvme_vendor_id(fd, dev) == INTEL_VENDOR_ID)
+            smart_read_nvme_intel_disk(fd, dev, fams, labels);
+    }
+
+    close(fd);
 }
 
 static void smart_read_sata_disk(SkDisk *d, char const *name,
@@ -486,7 +521,7 @@ static void smart_read_sata_disk(SkDisk *d, char const *name,
     /* Get some specific values */
     uint64_t value;
     if (sk_disk_smart_get_power_on(d, &value) >= 0) {
-        metric_family_append(&fams[FAM_SMART_POWER_ON],
+        metric_family_append(&fams[FAM_SMART_POWER_ON_SECONDS],
                              VALUE_COUNTER_FLOAT64(((double)value) / 1000.0), labels, NULL);
     } else {
         PLUGIN_DEBUG("Unable to get milliseconds since power on for '%s'.", name);
@@ -506,7 +541,7 @@ static void smart_read_sata_disk(SkDisk *d, char const *name,
     }
 
     if (sk_disk_smart_get_temperature(d, &value) >= 0) {
-        metric_family_append(&fams[FAM_SMART_TEMPERATURE],
+        metric_family_append(&fams[FAM_SMART_TEMPERATURE_CELSIUS],
                              VALUE_GAUGE(((double)value) / 1000. - 273.15),
                              labels, NULL);
     } else {
@@ -537,11 +572,11 @@ static void smart_handle_disk(const char *dev, const char *serial, metric_family
         return;
     }
 
-    if (serial != NULL) {
-        if (!exclist_match(&excl_serial, serial)) {
-            PLUGIN_DEBUG("Ignoring '%s'. serial= %s", dev, serial);
-            return;
-        }
+    /* A disk without serial number is matched as an empty string, so it is
+     * ignored if there is an include list for the serial numbers. */
+    if (!exclist_match(&excl_serial, serial != NULL ? serial : "")) {
+        PLUGIN_DEBUG("Ignoring '%s'. serial= %s", dev, serial != NULL ? serial : "");
+        return;
     }
 
     PLUGIN_DEBUG("Checking SMART status of %s.", dev);
@@ -552,22 +587,7 @@ static void smart_handle_disk(const char *dev, const char *serial, metric_family
         label_set_add(&labels, true, "serial", serial);
 
     if (strstr(dev, "nvme")) {
-        int err = smart_read_nvme_disk(dev, fams, &labels);
-        if (err < 0) {
-            PLUGIN_ERROR("smart_read_nvme_disk failed: %d", err);
-        } else {
-            switch (get_vendor_id(dev)) {
-            case INTEL_VENDOR_ID:
-                err = smart_read_nvme_intel_disk(dev, fams, &labels);
-                if (err < 0)
-                    PLUGIN_ERROR("smart_read_nvme_intel_disk failed: %d", err);
-                break;
-
-            default:
-                PLUGIN_DEBUG("No support vendor specific attributes");
-                break;
-            }
-        }
+        smart_read_nvme(dev, fams, &labels);
     } else {
         SkDisk *d = NULL;
         if (sk_disk_open(dev, &d) < 0) {
@@ -608,13 +628,8 @@ static int smart_read(void)
         return -1;
     }
 
+    /* An empty list is not an error: there are no disks to collect. */
     struct udev_list_entry *devices = udev_enumerate_get_list_entry(enumerate);
-    if (devices == NULL) {
-        udev_enumerate_unref(enumerate);
-        udev_unref(handle_udev);
-        PLUGIN_ERROR("udev returned an empty list of devices.");
-        return -1;
-    }
 
     struct udev_list_entry *dev_list_entry;
     udev_list_entry_foreach(dev_list_entry, devices) {

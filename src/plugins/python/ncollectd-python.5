@@ -110,7 +110,7 @@ or Python3 are used.
 Python2 has \fIstr\fP, which is just bytes, and \fIunicode\fP.
 Python3 has \fIstr\fP, which is a unicode object, and \fIbytes\fP.
 .Pp
-When passing strings from Python to ncollectd all of these object are supported
+When passing strings from Python to ncollectd all of these objects are supported
 in all places, however \fIstr\fP should be used if possible.
 These strings must not contain a NUL byte.
 Ignoring this will result in a \fITypeError\fP exception.
@@ -138,8 +138,8 @@ The following types of \fBcallback functions\fP are known to ncollectd
 .Bl -tag -width Ds
 .It \fBconfiguration functions\fP
 These are called during configuration if an appropriate
-\fBmodule\fP block has been encountered.
-It is called once for each \fBmodule\fP block which matches the name of
+\fBplugin\fP block has been encountered.
+It is called once for each \fBplugin\fP block which matches the name of
 the callback as provided with the \f(CWregister_config\fP method - see below.
 .Pp
 Python thread support has not been initialized at this point so do not use any
@@ -187,7 +187,7 @@ with ncollectd.
 .Pp
 To enable a module, copy it to a place where Python can find it (i. e. a
 directory listed in \f(CWsys.path\fP) just as any other Python plugin and add
-an appropriate \fBimport\fP option to the configuration file.
+an appropriate \fBload-plugin\fP option to the configuration file.
 After restarting ncollectd you're done.
 .Sh CLASSES
 The following complex types are used to pass values between the Python plugin
@@ -204,7 +204,7 @@ and it will never generate a stacktrace.
 .Pp
 Basic exception for ncollectd Python scripts.
 Throwing this exception will not cause a stacktrace to be logged, even if
-LogTraces is enabled in the config.
+\fBlog-traces\fP is enabled in the config.
 .It \fBConfig\fP
 The Config class is an object which keeps the information provided in the
 configuration file.
@@ -228,7 +228,7 @@ This is the keyword of this item, i.e. the first word of any given line in the
 config file.
 It will always be a string.
 .It \fBvalues\fP
-This is a tuple (which might be empty) of all value, i.e. words following the
+This is a tuple (which might be empty) of all values, i.e. words following the
 keyword in any given line in the config file.
 .Pp
 Every item in this tuple will be either a string, a float or a boolean,
@@ -260,7 +260,7 @@ in the config file will be used (default: 10).
 .Pp
 If you submit values more often than the specified interval, the average will
 be used.
-If you submit less values, your graphs will have gaps.
+If you submit fewer values, your graphs will have gaps.
 .El
 .It \fBMetricUnknownDouble\fP
 .Bd -literal
@@ -473,7 +473,7 @@ Assign or compare to \fBNOTIF_FAILURE\fP, \fBNOTIF_WARNING\fP or
 The following functions provide the C-interface to Python-modules.
 .Bl -tag -width Ds
 .It \fBregister_*\fP(\fIcallback\fP[, \fIdata\fP][, \fIname\fP]) -> \fIidentifier\fP
-There are seven different register functions to get callback for seven
+There are seven different register functions to get callbacks for seven
 different events.
 With one exception all of them are called as shown above.
 .Bl -tag -width Ds
@@ -504,13 +504,13 @@ These functions are called in the various stages of the daemon (see the section
 .It \fBregister_config\fP
 The only argument passed is a \fIConfig\fP object.
 See above for the layout of this data type.
-Note that you cannot receive the whole config files this way, only \fBmodule\fP
+Note that you cannot receive the whole config files this way, only \fBplugin\fP
 blocks inside the Python configuration block.
 Additionally you will only receive blocks where your callback identifier
-matches \fBpython\fP.\fIblockname\fP.
+matches \fBpython\fP/\fIblockname\fP.
 .It \fBregister_init\fP
 The callback will be called without arguments.
-.It \fBregister_read\fP(\fIcallback\fP[, \fIinterval\fI][, \fIdata\fP][, \fIname\fP]) -> \fIidentifier\fP
+.It \fBregister_read\fP(\fIcallback\fP[, \fIinterval\fP][, \fIdata\fP][, \fIname\fP]) -> \fIidentifier\fP
 This function takes an additional parameter: \fIinterval\fP.
 It specifies the time between calls to the callback function.
 .Pp
@@ -541,7 +541,7 @@ The only argument passed is a \fINotification\fP object.
 See above for the layout of this data type.
 .El
 .It \fBunregister_*\fP(\fIidentifier\fP) -> None
-Removes a callback or data-set from collectd's internal list of callback
+Removes a callback or data-set from ncollectd's internal list of callback
 functions.
 Every \fIregister_*\fP function has an \fIunregister_*\fP function.
 \fIidentifier\fP is either the string that was returned by the register function
@@ -592,7 +592,7 @@ A very simple write function might look like:
         return 0
 .Ed
 .Pp
-To register those functions with collectd:
+To register those functions with ncollectd:
 .Bd -literal
     ncollectd.register_read(read)
     ncollectd.register_write(write)
@@ -612,7 +612,7 @@ registered callback may be called more than once in parallel).
 .Pp
 The Python thread module is initialized just before calling the init callbacks.
 This means you must not use Python's threading module prior to this point.
-This includes all config and possibly other callback as well.
+This includes all config and possibly other callbacks as well.
 .Pp
 The python plugin exports the internal API of ncollectd which is considered
 unstable and subject to change at any time.

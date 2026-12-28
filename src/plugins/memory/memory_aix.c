@@ -21,10 +21,10 @@ int memory_read(void)
     perfstat_memory_total_t pmemory = {0};
     double pagesize = 4096;
 
-    int status = perfstat_memory_total(NULL, &pmemory, sizeof(pmemory), 1);
-    if (status < 0) {
-        PLUGIN_ERROR("perfstat_memory_total failed: %s", STRERRNO);
-        return errno;
+    if (perfstat_memory_total(NULL, &pmemory, sizeof(pmemory), 1) < 0) {
+        int status = errno;
+        PLUGIN_ERROR("perfstat_memory_total failed: %s", STRERROR(status));
+        return status;
     }
 
     /* Unfortunately, the AIX documentation is not very clear on how these

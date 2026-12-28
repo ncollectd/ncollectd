@@ -7,6 +7,10 @@
 #include "plugin.h"
 #include "libutils/common.h"
 
+#ifndef KERNEL_LINUX
+#error "No applicable input method."
+#endif
+
 enum {
     FAM_HOST_FILE_HANDLES_ALLOCATED,
     FAM_HOST_FILE_HANDLES_MAXIMUM,
@@ -17,7 +21,7 @@ static metric_family_t fams[FAM_HOST_FILE_MAX] = {
     [FAM_HOST_FILE_HANDLES_ALLOCATED] = {
         .name = "system_file_handles_allocated",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Number of allocated file handle."
+        .help = "Number of allocated file handles."
     },
     [FAM_HOST_FILE_HANDLES_MAXIMUM] = {
         .name = "system_file_handles_maximum",
@@ -51,13 +55,19 @@ static int fhcount_read(void)
         return -1;
     }
 
-    double used = 0;
-    if (strtodouble(fields[0], &used) == 0)
-        metric_family_append(&fams[FAM_HOST_FILE_HANDLES_ALLOCATED], VALUE_GAUGE(used), NULL, NULL);
+    uint64_t used = 0;
+    if (strtouint(fields[0], &used) == 0) {
+        value_t v = (used <= INT64_MAX) ? VALUE_GAUGE_INT64((int64_t)used)
+                                        : VALUE_GAUGE((double)used);
+        metric_family_append(&fams[FAM_HOST_FILE_HANDLES_ALLOCATED], v, NULL, NULL);
+    }
 
-    double max = 0;
-    if (strtodouble(fields[2], &max) == 0)
-        metric_family_append(&fams[FAM_HOST_FILE_HANDLES_MAXIMUM], VALUE_GAUGE(max), NULL, NULL);
+    uint64_t max = 0;
+    if (strtouint(fields[2], &max) == 0) {
+        value_t v = (max <= INT64_MAX) ? VALUE_GAUGE_INT64((int64_t)max)
+                                       : VALUE_GAUGE((double)max);
+        metric_family_append(&fams[FAM_HOST_FILE_HANDLES_MAXIMUM], v, NULL, NULL);
+    }
 
     plugin_dispatch_metric_family_array(fams, FAM_HOST_FILE_MAX, 0);
     return 0;
@@ -77,6 +87,7 @@ static int fhcount_init(void)
 static int fhcount_shutdown(void)
 {
     free(path_proc_file_nr);
+    path_proc_file_nr = NULL;
     return 0;
 }
 

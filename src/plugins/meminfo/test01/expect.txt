@@ -60,8 +60,8 @@ system_meminfo_page_tables_bytes{hostname="localhost.localdomain"} 44265472
 system_meminfo_secondary_page_tables_bytes{hostname="localhost.localdomain"} 0
 # TYPE system_meminfo_bounce_bytes gauge
 system_meminfo_bounce_bytes{hostname="localhost.localdomain"} 0
-# TYPE system_meminfo_write_back_tmp_bytes gauge
-system_meminfo_write_back_tmp_bytes{hostname="localhost.localdomain"} 0
+# TYPE system_meminfo_writeback_tmp_bytes gauge
+system_meminfo_writeback_tmp_bytes{hostname="localhost.localdomain"} 0
 # TYPE system_meminfo_commit_limit_bytes gauge
 system_meminfo_commit_limit_bytes{hostname="localhost.localdomain"} 59694977024
 # TYPE system_meminfo_committed_bytes gauge
@@ -96,8 +96,8 @@ system_meminfo_hugepages{hostname="localhost.localdomain"} 0
 system_meminfo_hugepages_free{hostname="localhost.localdomain"} 0
 # TYPE system_meminfo_hugepages_reserved gauge
 system_meminfo_hugepages_reserved{hostname="localhost.localdomain"} 0
-# TYPE system_meminfo_hugepages_surpassed gauge
-system_meminfo_hugepages_surpassed{hostname="localhost.localdomain"} 0
+# TYPE system_meminfo_hugepages_surplus gauge
+system_meminfo_hugepages_surplus{hostname="localhost.localdomain"} 0
 # TYPE system_meminfo_hugepage_size_bytes gauge
 system_meminfo_hugepage_size_bytes{hostname="localhost.localdomain"} 2097152
 # TYPE system_meminfo_hugepages_bytes gauge

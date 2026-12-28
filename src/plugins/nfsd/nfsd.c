@@ -256,42 +256,37 @@ static int nfsd_read(void)
             int procedures_names_num = 0;
             int first = 0;
             char *proto = NULL;
-            switch (*(fields[0] + strlen("proc"))) {
-            case '2':
+            if (strcmp(fields[0], "proc2") == 0) {
                 if (!(flags & COLLECT_NFS_V2))
                     continue;
                 proto = "2";
                 procedures_names = nfs2_procedures_names;
                 procedures_names_num = nfs2_procedures_names_num;
-                break;
-            case '3':
+            } else if (strcmp(fields[0], "proc3") == 0) {
                 if (!(flags & COLLECT_NFS_V3))
                     continue;
                 proto = "3";
                 procedures_names = nfs3_procedures_names;
                 procedures_names_num = nfs3_procedures_names_num;
-                break;
-            case '4':
+            } else if (strcmp(fields[0], "proc4") == 0) {
                 if (!(flags & COLLECT_NFS_V4))
                     continue;
                 proto = "4";
                 procedures_names = nfs4_procedures_names;
-                if (strcmp(fields[0], "proc4") == 0) {
-                    /* "proc4 2 <null> <compound>": the two NFSv4 procedures. */
-                    procedures_names_num = 2;
-                } else if (strcmp(fields[0], "proc4ops") == 0) {
-                    /* The operations are indexed by their number: the slots
-                     * 0 and 1 are not operations and are always 0, null and
-                     * compound are reported in the "proc4" line. */
-                    procedures_names_num = nfs4_procedures_names_num;
-                    first = 2;
-                } else {
+                /* "proc4 2 <null> <compound>": the two NFSv4 procedures. */
+                procedures_names_num = 2;
+            } else if (strcmp(fields[0], "proc4ops") == 0) {
+                if (!(flags & COLLECT_NFS_V4))
                     continue;
-                }
-                break;
-            default:
+                proto = "4";
+                procedures_names = nfs4_procedures_names;
+                /* The operations are indexed by their number: the slots
+                 * 0 and 1 are not operations and are always 0, null and
+                 * compound are reported in the "proc4" line. */
+                procedures_names_num = nfs4_procedures_names_num;
+                first = 2;
+            } else {
                 continue;
-                break;
             }
 
             fields_num = fields_num - 2;
@@ -352,6 +347,7 @@ static int nfsd_init(void)
 static int nfsd_shutdown(void)
 {
     free(path_proc_nfsd);
+    path_proc_nfsd = NULL;
     return 0;
 }
 

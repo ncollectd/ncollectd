@@ -5,6 +5,7 @@
 // From https://github.com/wkz/ply
 
 #include <assert.h>
+#include <ctype.h>
 #include <errno.h>
 #include <limits.h>
 #include <string.h>
@@ -260,10 +261,25 @@ static int tracepoint_parse_field(char *line, struct tfield *f, size_t *struct_s
     if (!(type && offs_s && size_s && sign_s))
         return -EINVAL;
 
-    type   += sizeof("field:");
-    offs_s += sizeof("offset:");
-    size_s += sizeof("size:");
-    sign_s += sizeof("signed:");
+    while (isspace((unsigned char)*type))
+        type++;
+    while (isspace((unsigned char)*offs_s))
+        offs_s++;
+    while (isspace((unsigned char)*size_s))
+        size_s++;
+    while (isspace((unsigned char)*sign_s))
+        sign_s++;
+
+    if ((strncmp(type, "field:", strlen("field:")) != 0) ||
+        (strncmp(offs_s, "offset:", strlen("offset:")) != 0) ||
+        (strncmp(size_s, "size:", strlen("size:")) != 0) ||
+        (strncmp(sign_s, "signed:", strlen("signed:")) != 0))
+        return -EINVAL;
+
+    type   += strlen("field:");
+    offs_s += strlen("offset:");
+    size_s += strlen("size:");
+    sign_s += strlen("signed:");
 
     unsigned long offs = strtoul(offs_s, NULL, 0);
     unsigned long size = strtoul(size_s, NULL, 0);
@@ -299,7 +315,14 @@ static int tracepoint_parse_field(char *line, struct tfield *f, size_t *struct_s
         return -EINVAL;
 
     f->name = strdup(name);
+    if (!f->name)
+        return -ENOMEM;
     f->type = len ? type_array_of(t, len) : t;
+    if (!f->type) {
+        free(f->name);
+        f->name = NULL;
+        return -ENOMEM;
+    }
     f->offset = offs;
     *struct_size = offs + type_sizeof(f->type);
     return 0;
@@ -321,8 +344,18 @@ static int tracepoint_parse(struct ply_probe *pb)
         if (!strstr(line, "field:"))
             continue;
 
-        t->sou.fields = realloc(t->sou.fields, sizeof(*t->sou.fields)*(++n));
-        assert(t->sou.fields);
+        struct tfield *fields = realloc(t->sou.fields, sizeof(*t->sou.fields) * (n + 1));
+        if (fields == NULL) {
+            free(line);
+            fclose(fmt);
+            for (int i = 0; i < n; i++)
+                free(t->sou.fields[i].name);
+            free(t->sou.fields);
+            t->sou.fields = NULL;
+            return -ENOMEM;
+        }
+        t->sou.fields = fields;
+        n++;
 
         int err = tracepoint_parse_field(line, &t->sou.fields[n - 1], &t->sou.size);
         if (err < 0) {
@@ -342,7 +375,15 @@ static int tracepoint_parse(struct ply_probe *pb)
     free(line);
     fclose(fmt);
 
-    t->sou.fields = realloc(t->sou.fields, sizeof(*t->sou.fields)*(n + 1));
+    struct tfield *fields = realloc(t->sou.fields, sizeof(*t->sou.fields) * (n + 1));
+    if (fields == NULL) {
+        for (int i = 0; i < n; i++)
+            free(t->sou.fields[i].name);
+        free(t->sou.fields);
+        t->sou.fields = NULL;
+        return -ENOMEM;
+    }
+    t->sou.fields = fields;
     t->sou.fields[n] = (struct tfield) { .name = NULL, .type = NULL };
     return 0;
 }
@@ -353,9 +394,11 @@ static int tracepoint_attach(struct ply_probe *pb)
 
     tp->evfd = perf_event_attach(pb, tp->path, 0);
     if (tp->evfd < 0) {
-        PLUGIN_ERROR("%s: Unabled to attach tracepoint: %s.",
+        PLUGIN_ERROR("%s: Unable to attach tracepoint: %s.",
            pb->probe, strerror(errno));
-        return tp->evfd;
+        int err = tp->evfd;
+        tp->evfd = -1;
+        return err;
     }
 
     return 0;
@@ -364,23 +407,30 @@ static int tracepoint_attach(struct ply_probe *pb)
 static int tracepoint_detach(struct ply_probe *pb)
 {
     struct tracepoint *tp = pb->provider_data;
-    struct type *t = tp->data_func.type->ptr.type;
+    if (tp == NULL)
+        return 0;
 
     if (tp->evfd >= 0) {
         if (tp->evfd == pb->ply->group_fd)
             pb->ply->group_fd = -1;
         close(tp->evfd);
+        tp->evfd = -1;
     }
 
-    if (t->sou.fields != NULL) {
-        tfields_foreach(f, t->sou.fields) {
-            free(f->name);
+    if (tp->data_func.type != NULL) {
+        struct type *t = tp->data_func.type->ptr.type;
+        if (t != NULL) {
+            if (t->sou.fields != NULL) {
+                tfields_foreach(f, t->sou.fields) {
+                    free(f->name);
+                }
+                free(t->sou.fields);
+            }
+            free(t);
         }
-        free(t->sou.fields);
+        free(tp->data_func.type);
     }
 
-    free(t);
-    free(tp->data_func.type);
     free(tp->path);
     free(tp);
     pb->provider_data = NULL;
@@ -397,10 +447,20 @@ static int tracepoint_probe(struct ply_probe *pb)
     assert(name);
     name++;
 
-    size_t pathsz;
+    size_t pathsz = 0;
     FILE *fp = open_memstream(&tp->path, &pathsz);
+    if (fp == NULL) {
+        free(tp);
+        pb->provider_data = NULL;
+        return -ENOMEM;
+    }
     fprintf(fp, "%sevents/%s", tracepath(), name);
     fclose(fp);
+    if (tp->path == NULL) {
+        free(tp);
+        pb->provider_data = NULL;
+        return -ENOMEM;
+    }
 
     tp->data_func = tracepoint_data_func;
 
@@ -431,6 +491,7 @@ err_free:
     free(tp->data_func.type);
     free(tp->path);
     free(tp);
+    pb->provider_data = NULL;
     return err;
 }
 

@@ -25,7 +25,7 @@ This means that depending on your firewall layout you can collect certain
 services (such as the amount of web-traffic), source or destination hosts
 or networks, dropped packets and much more.
 .Pp
-The plugin support the following options:
+The plugin supports the following options:
 .Bl -tag -width Ds
 .It \fBchain\fP \fItable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
 .It \fBchain6\fP \fItable\fP \fIchain\fP [\fIcomment|number\fP [\fIname\fP]]
@@ -36,9 +36,9 @@ the counters of all rules which have a comment-match.
 .Pp
 If \fIcomment\fP or \fInumber\fP is given, only the rule with the matching
 comment or the \fIn\fPth rule will be collected.
-Again, the comment (or the number) will be used as the type-instance.
+Again, the comment (or the number) will be used as the \fBrule\fP label.
 .Pp
-If \fIname\fP is supplied, it will be used as the type-instance instead of the
+If \fIname\fP is supplied, it will be used as the \fBrule\fP label instead of the
 comment or the number.
 .El
 .Sh "SEE ALSO"

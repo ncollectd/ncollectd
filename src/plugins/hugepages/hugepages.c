@@ -9,6 +9,8 @@
 #include "plugin.h"
 #include "libutils/common.h"
 
+#include <ctype.h>
+
 static bool report_numa = true;
 static bool report_mm = true;
 
@@ -122,10 +124,14 @@ static int hp_read_hugepages(__attribute__((unused)) int dirfd, const char *path
     if (strncmp("hugepages-", entry, strlen("hugepages-")) != 0)
         return 0;
 
-    char *node = ud;
+    const char *node = ud;
 
     const char *hpage = entry + strlen("hugepages-");
-    long hpage_size = strtol(hpage, NULL, 10);
+    errno = 0;
+    char *endptr = NULL;
+    long long hpage_size = strtoll(hpage, &endptr, 10);
+    if ((errno != 0) || (endptr == hpage) || (hpage_size <= 0))
+        return 0;
 
     double value = 0;
 
@@ -239,13 +245,12 @@ static int hp_read_node(__attribute__((unused)) int dirfd,
     if (strncmp(entry, "node", strlen("node")) != 0)
         return 0;
     const char *node = entry + strlen("node");
+    if (!isdigit((unsigned char)node[0]))
+        return 0;
 
     char npath[PATH_MAX];
     ssnprintf(npath, sizeof(npath), "%s/%s/hugepages", path, entry);
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdiscarded-qualifiers"
-    return walk_directory(npath, hp_read_hugepages, node, 0);
-#pragma GCC diagnostic pop
+    return walk_directory(npath, hp_read_hugepages, discard_const(node), 0);
 }
 
 static int hp_read(void)
@@ -297,6 +302,8 @@ static int hp_init(void)
 
     path_sys_node = plugin_syspath("devices/system/node");
     if (path_sys_node == NULL) {
+        free(path_sys_mm_hugepages);
+        path_sys_mm_hugepages = NULL;
         PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
@@ -307,7 +314,9 @@ static int hp_init(void)
 static int hp_shutdown(void)
 {
     free(path_sys_mm_hugepages);
+    path_sys_mm_hugepages = NULL;
     free(path_sys_node);
+    path_sys_node = NULL;
     return 0;
 }
 

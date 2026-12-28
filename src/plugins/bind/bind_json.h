@@ -54,3 +54,5 @@ int bind_json_parse(bind_json_ctx_t *ctx);
 int bind_json_parse_chunk(bind_json_ctx_t *ctx, const char unsigned *data, int size);
 
 int bind_json_parse_end(bind_json_ctx_t *ctx);
+
+void bind_json_parse_free(bind_json_ctx_t *ctx);

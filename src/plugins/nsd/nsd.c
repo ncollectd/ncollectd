@@ -202,6 +202,8 @@ typedef struct {
 
 static int nsd_parse_metric(nsd_t *nsd, char *line)
 {
+    strstripnewline(line);
+
     char *value = strchr(line, '=');
     if (value == NULL)
         return -1;
@@ -232,22 +234,22 @@ static int nsd_parse_metric(nsd_t *nsd, char *line)
             key =  buffer;
         }
     } else if (key[0] == 'n') {
-        if ((key_len > 8) && (memcmp("num.type", key, 8) == 0)) {
+        if ((key_len > 9) && (memcmp("num.type.", key, 9) == 0)) {
             key[8] = '\0';
             key_len = 8;
             lkey = "type";
             lvalue = key + 9;
-        } else if ((key_len > 9) && (memcmp("num.class", key, 9) == 0)) {
+        } else if ((key_len > 10) && (memcmp("num.class.", key, 10) == 0)) {
             key[9] = '\0';
             key_len = 9;
             lkey = "class";
             lvalue = key + 10;
-        } else if ((key_len > 9) && (memcmp("num.rcode", key, 9) == 0)) {
+        } else if ((key_len > 10) && (memcmp("num.rcode.", key, 10) == 0)) {
             key[9] = '\0';
             key_len = 9;
             lkey = "rcode";
             lvalue = key + 10;
-        } else if ((key_len > 10) && (memcmp("num.opcode", key, 10) == 0)) {
+        } else if ((key_len > 11) && (memcmp("num.opcode.", key, 11) == 0)) {
             key[10] = '\0';
             key_len = 10;
             lkey = "opcode";
@@ -265,9 +267,15 @@ static int nsd_parse_metric(nsd_t *nsd, char *line)
     value_t mvalue = {0};
 
     if (nsd->fams[nm->fam].type == METRIC_TYPE_COUNTER) {
-        mvalue = VALUE_COUNTER(atoll(value));
+        uint64_t val = 0;
+        if (strtouint(value, &val) != 0)
+            return -1;
+        mvalue = VALUE_COUNTER(val);
     } else if (nsd->fams[nm->fam].type == METRIC_TYPE_GAUGE) {
-        mvalue = VALUE_GAUGE(atof(value));
+        double val = 0;
+        if (strtodouble(value, &val) != 0)
+            return -1;
+        mvalue = VALUE_GAUGE(val);
     } else {
         return 0;
     }
@@ -308,6 +316,8 @@ static void nsd_free(void *data)
     free(nsd->control_cert_file);
     label_set_reset(&nsd->labels);
     plugin_filter_free(nsd->filter);
+    for (size_t i = 0; i < FAM_NSD_MAX; i++)
+        metric_family_metric_reset(&nsd->fams[i]);
 
     free(nsd);
 }
@@ -437,6 +447,7 @@ static int nsd_read_ssl(nsd_t *nsd)
     }
 
     strbuf_t buf = STRBUF_CREATE;
+    bool read_error = false;
     while (true) {
         char buffer[4096];
         int buffer_size = sizeof(buffer);
@@ -445,20 +456,23 @@ static int nsd_read_ssl(nsd_t *nsd)
             int err = SSL_get_error(ssl, rsize);
             /* The server can close the connection with or without a close_notify. */
             if ((err == SSL_ERROR_ZERO_RETURN) ||
-                ((err == SSL_ERROR_SYSCALL) && (ERR_peek_error() == 0)))
+                ((err == SSL_ERROR_SYSCALL) && (ERR_peek_error() == 0) && (rsize == 0)))
                 break;
             const char *reason = ERR_reason_error_string(ERR_peek_error());
             PLUGIN_ERROR("could not SSL_read: %d %s", err, reason == NULL ? "" : reason);
+            read_error = true;
             break;
         }
         buffer[rsize] = '\0';
 
-        strbuf_putstrn(&buf, buffer, rsize);
+        if (strbuf_putstrn(&buf, buffer, (size_t)rsize) != 0) {
+            PLUGIN_ERROR("strbuf_putstrn failed.");
+            read_error = true;
+            break;
+        }
     }
 
-    /* NSD can close the connection without a close_notify, so any data
-       received is considered a valid response. */
-    if (strbuf_len(&buf) > 0) {
+    if (!read_error && (strbuf_len(&buf) > 0)) {
         rc = 0;
         char *ptr = buf.ptr;
         char *saveptr = NULL;
@@ -500,9 +514,9 @@ static int nsd_read_stream(nsd_t *nsd)
         return -1;
 
     const char *command = "NSDCT1 stats_noreset\n";
-    int command_len = strlen(command);
-    if (send(fd, command, command_len, 0) < command_len) {
-        PLUGIN_ERROR("unix socket send command failed");
+    size_t command_len = strlen(command);
+    if (swrite(fd, command, command_len) != 0) {
+        PLUGIN_ERROR("send command failed: %s", STRERRNO);
         close(fd);
         return -1;
     }
@@ -527,6 +541,9 @@ static int nsd_read_stream(nsd_t *nsd)
         nsd_parse_metric(nsd, buffer);
     }
 
+    if (ferror(fh))
+        failed = true;
+
     fclose(fh);
 
     /* An empty response means that the server could not be queried. */
@@ -540,7 +557,7 @@ static int nsd_read(user_data_t *user_data)
 {
     nsd_t *nsd = user_data->data;
     if (nsd == NULL)
-        return  -1;
+        return -1;
 
     int status = 0;
     if (nsd->socketpath != NULL)
@@ -550,8 +567,15 @@ static int nsd_read(user_data_t *user_data)
     else
         status = nsd_read_ssl(nsd);
 
-    metric_family_append(&nsd->fams[FAM_NSD_UP], VALUE_GAUGE(status == 0 ? 1 : 0),
-                         &nsd->labels, NULL);
+    if (status != 0) {
+        for (size_t i = 0; i < FAM_NSD_MAX; i++)
+            metric_family_metric_reset(&nsd->fams[i]);
+        metric_family_append(&nsd->fams[FAM_NSD_UP], VALUE_GAUGE(0), &nsd->labels, NULL);
+        plugin_dispatch_metric_family_filtered(&nsd->fams[FAM_NSD_UP], nsd->filter, 0);
+        return 0;
+    }
+
+    metric_family_append(&nsd->fams[FAM_NSD_UP], VALUE_GAUGE(1), &nsd->labels, NULL);
 
     plugin_dispatch_metric_family_array_filtered(nsd->fams, FAM_NSD_MAX, nsd->filter, 0);
 
@@ -654,7 +678,12 @@ static int nsd_config_instance (config_item_t *ci)
     if (nsd->timeout == 0)
         nsd->timeout = ((interval.interval != 0) ? interval.interval : plugin_get_interval()) / 2;
 
-    label_set_add(&nsd->labels, true, "instance", nsd->name);
+    status = label_set_add(&nsd->labels, true, "instance", nsd->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add the 'instance' label.");
+        nsd_free(nsd);
+        return -1;
+    }
 
     return plugin_register_complex_read("nsd", nsd->name, nsd_read, &interval,
                                         &(user_data_t){.data = nsd, .free_func = nsd_free});

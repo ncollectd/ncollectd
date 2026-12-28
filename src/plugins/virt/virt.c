@@ -147,12 +147,12 @@ enum {
     FAM_VIRT_DOMAIN_BLOCK_WRITE_TIME_SECONDS,
     FAM_VIRT_DOMAIN_BLOCK_FLUSH_REQUESTS,
     FAM_VIRT_DOMAIN_BLOCK_FLUSH_TIME_SECONDS,
-    FAM_VIRT_DOMAIN_BLOCK_ALLOCATION,
-    FAM_VIRT_DOMAIN_BLOCK_CAPACITY,
-    FAM_VIRT_DOMAIN_BLOCK_PHYSICALSIZE,
-    FAM_VIRT_DOMAIN_PERF_CMT,
-    FAM_VIRT_DOMAIN_PERF_MBMT,
-    FAM_VIRT_DOMAIN_PERF_MBML,
+    FAM_VIRT_DOMAIN_BLOCK_ALLOCATION_BYTES,
+    FAM_VIRT_DOMAIN_BLOCK_CAPACITY_BYTES,
+    FAM_VIRT_DOMAIN_BLOCK_PHYSICALSIZE_BYTES,
+    FAM_VIRT_DOMAIN_PERF_CMT_BYTES,
+    FAM_VIRT_DOMAIN_PERF_MBMT_BYTES,
+    FAM_VIRT_DOMAIN_PERF_MBML_BYTES,
     FAM_VIRT_DOMAIN_PERF_CACHE_MISSES,
     FAM_VIRT_DOMAIN_PERF_CACHE_REFERENCES,
     FAM_VIRT_DOMAIN_PERF_INSTRUCTIONS,
@@ -163,8 +163,8 @@ enum {
     FAM_VIRT_DOMAIN_PERF_STALLED_CYCLES_FRONTEND,
     FAM_VIRT_DOMAIN_PERF_STALLED_CYCLES_BACKEND,
     FAM_VIRT_DOMAIN_PERF_REF_CPU_CYCLES,
-    FAM_VIRT_DOMAIN_PERF_CPU_CLOCK,
-    FAM_VIRT_DOMAIN_PERF_TASK_CLOCK,
+    FAM_VIRT_DOMAIN_PERF_CPU_CLOCK_SECONDS,
+    FAM_VIRT_DOMAIN_PERF_TASK_CLOCK_SECONDS,
     FAM_VIRT_DOMAIN_PERF_PAGE_FAULTS,
     FAM_VIRT_DOMAIN_PERF_CONTEXT_SWITCHES,
     FAM_VIRT_DOMAIN_PERF_CPU_MIGRATIONS,
@@ -388,37 +388,37 @@ static metric_family_t fams_virt[FAM_VIRT_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total time spent on cache flushing to a block device, in seconds.",
     },
-    [FAM_VIRT_DOMAIN_BLOCK_ALLOCATION] = {
-        .name = "virt_domain_block_allocation",
+    [FAM_VIRT_DOMAIN_BLOCK_ALLOCATION_BYTES] = {
+        .name = "virt_domain_block_allocation_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Offset of the highest written sector on a block device.",
+        .help = "Host storage in bytes occupied by the block device backing image.",
     },
-    [FAM_VIRT_DOMAIN_BLOCK_CAPACITY] = {
-        .name = "virt_domain_block_capacity",
+    [FAM_VIRT_DOMAIN_BLOCK_CAPACITY_BYTES] = {
+        .name = "virt_domain_block_capacity_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Logical size in bytes of the block device    backing image.",
+        .help = "Logical size in bytes of the block device backing image.",
     },
-    [FAM_VIRT_DOMAIN_BLOCK_PHYSICALSIZE] = {
-        .name = "virt_domain_block_physicalsize",
+    [FAM_VIRT_DOMAIN_BLOCK_PHYSICALSIZE_BYTES] = {
+        .name = "virt_domain_block_physicalsize_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Physical size in bytes of the container of the backing image.",
     },
-    [FAM_VIRT_DOMAIN_PERF_CMT] = {
-        .name = "virt_domain_perf_cmt",
-        .type = METRIC_TYPE_COUNTER,
+    [FAM_VIRT_DOMAIN_PERF_CMT_BYTES] = {
+        .name = "virt_domain_perf_cmt_bytes",
+        .type = METRIC_TYPE_GAUGE,
         .help = "CMT perf event which can be used to measure the usage of cache (bytes) by "
                 "applications running on the platform.",
     },
-    [FAM_VIRT_DOMAIN_PERF_MBMT] = {
-        .name = "virt_domain_perf_mbmt",
+    [FAM_VIRT_DOMAIN_PERF_MBMT_BYTES] = {
+        .name = "virt_domain_perf_mbmt_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "MBMT perf event which can be used to monitor total system bandwidth (bytes/s) "
+        .help = "MBMT perf event which can be used to monitor total system bandwidth (bytes) "
                 "from one level of cache to another.",
     },
-    [FAM_VIRT_DOMAIN_PERF_MBML] = {
-        .name = "virt_domain_perf_mbml",
+    [FAM_VIRT_DOMAIN_PERF_MBML_BYTES] = {
+        .name = "virt_domain_perf_mbml_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = "MBML perf event which can be used to monitor the amount of data (bytes/s) sent "
+        .help = "MBML perf event which can be used to monitor the amount of data (bytes) sent "
                 "through the memory controller on the socket.",
     },
     [FAM_VIRT_DOMAIN_PERF_CACHE_MISSES] = {
@@ -483,17 +483,17 @@ static metric_family_t fams_virt[FAM_VIRT_MAX] = {
                 "total cpu cycles not affected by CPU frequency scaling "
                  "by applications running on the platform."
     },
-    [FAM_VIRT_DOMAIN_PERF_CPU_CLOCK] = {
-        .name = "virt_domain_perf_cpu_clock",
+    [FAM_VIRT_DOMAIN_PERF_CPU_CLOCK_SECONDS] = {
+        .name = "virt_domain_perf_cpu_clock_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Cpu_clock perf event which can be used to measure the count of cpu "
-                "clock time by applications running on the platform.",
+        .help = "Cpu_clock perf event which can be used to measure the cpu "
+                "clock time in seconds by applications running on the platform.",
     },
-    [FAM_VIRT_DOMAIN_PERF_TASK_CLOCK] = {
-        .name = "virt_domain_perf_task_clock",
+    [FAM_VIRT_DOMAIN_PERF_TASK_CLOCK_SECONDS] = {
+        .name = "virt_domain_perf_task_clock_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Task_clock perf event which can be used to measure the count of task "
-                "clock time by applications running on the platform.",
+        .help = "Task_clock perf event which can be used to measure the task "
+                "clock time in seconds by applications running on the platform.",
     },
     [FAM_VIRT_DOMAIN_PERF_PAGE_FAULTS] = {
         .name = "virt_domain_perf_page_faults",
@@ -784,10 +784,17 @@ static int map_domain_event_detail_to_reason(int event, int detail)
         case VIR_DOMAIN_EVENT_SUSPENDED_FROM_SNAPSHOT: /* Restored from paused snapshot */
             ret = VIR_DOMAIN_PAUSED_FROM_SNAPSHOT;
             break;
+#ifdef HAVE_DOM_REASON_PAUSED_API_ERROR
+        case VIR_DOMAIN_EVENT_SUSPENDED_API_ERROR: /* Suspended after failure during
+                                                      libvirt API call */
+            ret = VIR_DOMAIN_PAUSED_API_ERROR;
+            break;
+#elif defined(HAVE_DOM_REASON_PAUSED_SNAPSHOT)
         case VIR_DOMAIN_EVENT_SUSPENDED_API_ERROR: /* Suspended after failure during
                                                       libvirt API call */
             ret = VIR_DOMAIN_PAUSED_UNKNOWN;
             break;
+#endif
 #ifdef HAVE_DOM_REASON_POSTCOPY
         case VIR_DOMAIN_EVENT_SUSPENDED_POSTCOPY: /* Suspended for post-copy migration */
             ret = VIR_DOMAIN_PAUSED_POSTCOPY;
@@ -873,14 +880,17 @@ static int map_domain_event_detail_to_reason(int event, int detail)
         case VIR_DOMAIN_EVENT_PMSUSPENDED_MEMORY: /* Guest was PM suspended to memory */
             ret = VIR_DOMAIN_PMSUSPENDED_UNKNOWN;
             break;
+#ifdef HAVE_DOM_REASON_PAUSED_SNAPSHOT
         case VIR_DOMAIN_EVENT_PMSUSPENDED_DISK: /* Guest was PM suspended to disk */
-            ret = VIR_DOMAIN_PMSUSPENDED_DISK_UNKNOWN;
+            ret = VIR_DOMAIN_PMSUSPENDED_UNKNOWN;
             break;
+#endif
         default:
             ret = VIR_DOMAIN_PMSUSPENDED_UNKNOWN;
         }
         break;
 #endif
+#ifdef HAVE_DOM_REASON_PAUSED_CRASHED
     case VIR_DOMAIN_EVENT_CRASHED:
         switch (detail) {
         case VIR_DOMAIN_EVENT_CRASHED_PANICKED: /* Guest was panicked */
@@ -890,6 +900,7 @@ static int map_domain_event_detail_to_reason(int event, int detail)
             ret = VIR_DOMAIN_CRASHED_UNKNOWN;
         }
         break;
+#endif
     default:
         ret = VIR_DOMAIN_NOSTATE_UNKNOWN;
     }
@@ -1275,89 +1286,104 @@ static int get_perf_events(virt_ctx_t *ctx, virDomainPtr domain,
         virDomainStatsRecordPtr perf = stats[i];
 
         for (int j = 0; j < perf->nparams; j++) {
-            size_t len = strlen(perf->params[j].field);
+            const char *field = perf->params[j].field;
+            if (strncmp(field, "perf.", strlen("perf.")) == 0)
+                field += strlen("perf.");
+
+            size_t len = strlen(field);
             int fam = -1;
 
             switch (len) {
             case 3:
-                if (strncmp(perf->params[j].field, "cmt", 3) == 0)
-                    fam = FAM_VIRT_DOMAIN_PERF_CMT;
+                if (strncmp(field, "cmt", 3) == 0)
+                    fam = FAM_VIRT_DOMAIN_PERF_CMT_BYTES;
                 break;
             case 4:
-                if (strncmp(perf->params[j].field, "mbmt", 4) == 0)
-                    fam = FAM_VIRT_DOMAIN_PERF_MBMT;
-                else if (strncmp(perf->params[j].field, "mbml", 4) == 0)
-                    fam = FAM_VIRT_DOMAIN_PERF_MBML;
+                if (strncmp(field, "mbmt", 4) == 0)
+                    fam = FAM_VIRT_DOMAIN_PERF_MBMT_BYTES;
+                else if (strncmp(field, "mbml", 4) == 0)
+                    fam = FAM_VIRT_DOMAIN_PERF_MBML_BYTES;
                 break;
             case 9:
-                if (strncmp(perf->params[j].field, "cpu_clock", 9) == 0)
-                    fam = FAM_VIRT_DOMAIN_PERF_CPU_CLOCK;
+                if (strncmp(field, "cpu_clock", 9) == 0)
+                    fam = FAM_VIRT_DOMAIN_PERF_CPU_CLOCK_SECONDS;
                 break;
             case 10:
-                if (strncmp(perf->params[j].field, "bus_cycles", 10) == 0)
+                if (strncmp(field, "bus_cycles", 10) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_BUS_CYCLES;
-                else if (strncmp(perf->params[j].field, "task_clock", 10) == 0)
-                    fam = FAM_VIRT_DOMAIN_PERF_TASK_CLOCK;
-                else if (strncmp(perf->params[j].field, "cpu_cycles", 10) == 0)
+                else if (strncmp(field, "task_clock", 10) == 0)
+                    fam = FAM_VIRT_DOMAIN_PERF_TASK_CLOCK_SECONDS;
+                else if (strncmp(field, "cpu_cycles", 10) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_CPU_CYCLES;
                 break;
             case 11:
-                if (strncmp(perf->params[j].field, "page_faults", 11) == 0)
+                if (strncmp(field, "page_faults", 11) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_PAGE_FAULTS;
                 break;
             case 12:
-                if (strncmp(perf->params[j].field, "cache_misses", 12) == 0)
+                if (strncmp(field, "cache_misses", 12) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_CACHE_MISSES;
-                else if (strncmp(perf->params[j].field, "instructions", 12) == 0)
+                else if (strncmp(field, "instructions", 12) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_INSTRUCTIONS;
                 break;
             case 13:
-                if (strncmp(perf->params[j].field, "branch_misses", 13) == 0)
+                if (strncmp(field, "branch_misses", 13) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_BRANCH_MISSES;
                 break;
             case 14:
-                if (strncmp(perf->params[j].field, "cpu_migrations", 14) == 0)
+                if (strncmp(field, "cpu_migrations", 14) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_CPU_MIGRATIONS;
-                else if (strncmp(perf->params[j].field, "ref_cpu_cycles", 14) == 0)
+                else if (strncmp(field, "ref_cpu_cycles", 14) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_REF_CPU_CYCLES;
                 break;
             case 15:
-                if (strncmp(perf->params[j].field, "page_faults_min", 15) == 0)
+                if (strncmp(field, "page_faults_min", 15) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_PAGE_FAULTS_MIN;
-                else if (strncmp(perf->params[j].field, "page_faults_maj", 15) == 0)
+                else if (strncmp(field, "page_faults_maj", 15) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_PAGE_FAULTS_MAJ;
                 break;
             case 16:
-                if (strncmp(perf->params[j].field, "cache_references", 16) == 0)
+                if (strncmp(field, "cache_references", 16) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_CACHE_REFERENCES;
-                else if (strncmp(perf->params[j].field, "context_switches", 16) == 0)
+                else if (strncmp(field, "context_switches", 16) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_CONTEXT_SWITCHES;
-                else if (strncmp(perf->params[j].field, "alignment_faults", 16) == 0)
+                else if (strncmp(field, "alignment_faults", 16) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_ALIGNMENT_FAULTS;
-                else if (strncmp(perf->params[j].field, "emulation_faults", 16) == 0)
+                else if (strncmp(field, "emulation_faults", 16) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_EMULATION_FAULTS;
                 break;
             case 19:
-                if (strncmp(perf->params[j].field, "branch_instructions", 19) == 0)
+                if (strncmp(field, "branch_instructions", 19) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_BRANCH_INSTRUCTIONS;
                 break;
             case 22:
-                if (strncmp(perf->params[j].field, "stalled_cycles_backend", 22) == 0)
+                if (strncmp(field, "stalled_cycles_backend", 22) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_STALLED_CYCLES_BACKEND;
                 break;
             case 23:
-                if (strncmp(perf->params[j].field, "stalled_cycles_frontend", 23) == 0)
+                if (strncmp(field, "stalled_cycles_frontend", 23) == 0)
                     fam = FAM_VIRT_DOMAIN_PERF_STALLED_CYCLES_FRONTEND;
                 break;
             }
 
-            if ((fam > 0) && (ctx->fams[fam].type == METRIC_TYPE_COUNTER)) {
-                metric_family_append(&ctx->fams[fam], VALUE_COUNTER(perf->params[j].value.ul),
+            if (fam >= 0) {
+                value_t val;
+                if (ctx->fams[fam].type == METRIC_TYPE_GAUGE) {
+                    val = VALUE_GAUGE(perf->params[j].value.ul);
+                } else if ((fam == FAM_VIRT_DOMAIN_PERF_CPU_CLOCK_SECONDS) ||
+                           (fam == FAM_VIRT_DOMAIN_PERF_TASK_CLOCK_SECONDS)) {
+                    val = VALUE_COUNTER_FLOAT64((double)perf->params[j].value.ul * 1e-9);
+                } else if (ctx->fams[fam].type == METRIC_TYPE_COUNTER) {
+                    val = VALUE_COUNTER(perf->params[j].value.ul);
+                } else {
+                    continue;
+                }
+
+                metric_family_append(&ctx->fams[fam], val,
                                      &ctx->labels,
                                      &LABEL_PAIR_CONST("domain", ndomain ),
                                      &LABEL_PAIR_CONST("uuid", uuid),
                                      NULL);
-
             }
         }
     }
@@ -1530,7 +1556,9 @@ static int submit_domain_state(virt_ctx_t *ctx, virDomainPtr domain,
         { .name = "SHUTDOWN",    .enabled = false },
         { .name = "SHUTOFF",     .enabled = false },
         { .name = "CRASHED",     .enabled = false },
+#ifdef HAVE_DOM_STATE_PMSUSPENDED
         { .name = "PMSUSPENDED", .enabled = false },
+#endif
     };
     state_set_t set_states = { .num = STATIC_ARRAY_SIZE(states), .ptr = states };
 
@@ -1556,9 +1584,11 @@ static int submit_domain_state(virt_ctx_t *ctx, virDomainPtr domain,
     case VIR_DOMAIN_CRASHED:
         set_states.ptr[6].enabled = true;
         break;
+#ifdef HAVE_DOM_STATE_PMSUSPENDED
     case VIR_DOMAIN_PMSUSPENDED:
         set_states.ptr[7].enabled = true;
         break;
+#endif
     default:
         set_states.ptr[0].enabled = true;
         break;
@@ -1687,7 +1717,7 @@ static int get_memory_stats(virt_ctx_t *ctx, virDomainPtr domain,
             break;
         }
 
-        if (fam > 0) {
+        if (fam >= 0) {
            if (ctx->fams[fam].type == METRIC_TYPE_COUNTER) {
               metric_family_append(&ctx->fams[fam], VALUE_COUNTER(val), &ctx->labels,
                                     &LABEL_PAIR_CONST("domain", ndomain),
@@ -1813,7 +1843,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
                                     COLLECT_VIRT_DISK_PHYSICAL);
                 }
 
-                return -1;
+                init_block_info(&binfo);
             }
         }
     }
@@ -1830,7 +1860,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
     char uuid[VIR_UUID_STRING_BUFLEN] = {0};
     virDomainGetUUIDString(block_dev->dom, uuid);
 
-    if (bstats.bi.rd_req != -1) {
+    if (bstats.bi.rd_req >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_READ_REQUESTS],
                             VALUE_COUNTER(bstats.bi.rd_req), &ctx->labels,
                             &LABEL_PAIR_CONST("domain", ndomain ),
@@ -1839,7 +1869,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
                             NULL);
     }
 
-    if (bstats.bi.wr_req != -1) {
+    if (bstats.bi.wr_req >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_WRITE_REQUESTS],
                             VALUE_COUNTER(bstats.bi.wr_req), &ctx->labels,
                             &LABEL_PAIR_CONST("domain", ndomain ),
@@ -1848,7 +1878,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
                             NULL);
     }
 
-    if (bstats.bi.rd_bytes != -1) {
+    if (bstats.bi.rd_bytes >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_READ_BYTES],
                             VALUE_COUNTER(bstats.bi.rd_bytes), &ctx->labels,
                             &LABEL_PAIR_CONST("domain", ndomain ),
@@ -1857,7 +1887,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
                             NULL);
     }
 
-    if (bstats.bi.wr_bytes != -1) {
+    if (bstats.bi.wr_bytes >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_WRITE_BYTES],
                             VALUE_COUNTER(bstats.bi.wr_bytes), &ctx->labels,
                             &LABEL_PAIR_CONST("domain", ndomain ),
@@ -1867,7 +1897,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
     }
 
     if (ctx->flags & COLLECT_VIRT_DISK) {
-        if (bstats.rd_total_times != -1) {
+        if (bstats.rd_total_times >= 0) {
            metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_READ_TIME_SECONDS],
                                 VALUE_COUNTER_FLOAT64((double)bstats.rd_total_times * 1e-9),
                                 &ctx->labels,
@@ -1877,7 +1907,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
                                 NULL);
         }
 
-        if (bstats.wr_total_times != -1) {
+        if (bstats.wr_total_times >= 0) {
            metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_WRITE_TIME_SECONDS],
                                 VALUE_COUNTER_FLOAT64((double)bstats.wr_total_times * 1e-9),
                                 &ctx->labels,
@@ -1887,7 +1917,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
                                 NULL);
         }
 
-        if (bstats.fl_req != -1) {
+        if (bstats.fl_req >= 0) {
            metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_FLUSH_REQUESTS],
                                 VALUE_COUNTER(bstats.fl_req), &ctx->labels,
                                 &LABEL_PAIR_CONST("domain", ndomain ),
@@ -1896,7 +1926,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
                                 NULL);
         }
 
-        if (bstats.fl_total_times != -1) {
+        if (bstats.fl_total_times >= 0) {
            metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_FLUSH_TIME_SECONDS],
                                 VALUE_COUNTER_FLOAT64((double)bstats.fl_total_times * 1e-9),
                                 &ctx->labels,
@@ -1910,7 +1940,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
 
     if ((ctx->flags & COLLECT_VIRT_DISK_ALLOCATION) &&
         (binfo.allocation != (unsigned long long)-1)) {
-       metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_ALLOCATION],
+       metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_ALLOCATION_BYTES],
                              VALUE_GAUGE(binfo.allocation), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
                              &LABEL_PAIR_CONST("uuid", uuid),
@@ -1919,7 +1949,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
     }
     if ((ctx->flags & COLLECT_VIRT_DISK_CAPACITY) &&
         (binfo.capacity != (unsigned long long)-1)) {
-       metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_CAPACITY],
+       metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_CAPACITY_BYTES],
                              VALUE_GAUGE(binfo.capacity), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
                              &LABEL_PAIR_CONST("uuid", uuid),
@@ -1928,7 +1958,7 @@ static int get_block_device_stats(virt_ctx_t *ctx, struct block_device *block_de
     }
     if ((ctx->flags & COLLECT_VIRT_DISK_PHYSICAL) &&
         (binfo.physical != (unsigned long long)-1)) {
-       metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_PHYSICALSIZE],
+       metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_BLOCK_PHYSICALSIZE_BYTES],
                              VALUE_GAUGE(binfo.physical), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
                              &LABEL_PAIR_CONST("uuid", uuid),
@@ -1961,20 +1991,26 @@ static int get_fs_info(virt_ctx_t *ctx, virDomainPtr domain, const char *ndomain
 
     for (int i = 0; i < mount_points_cnt; i++) {
         label_set_t info = {0};
+        int status = 0;
 
-        label_set_add(&info, false, "mountpoint", fs_info[i]->mountpoint);
-        label_set_add(&info, false, "name", fs_info[i]->name);
-        label_set_add(&info, false, "fstype", fs_info[i]->fstype);
+        if (fs_info[i]->mountpoint != NULL)
+            status |= label_set_add(&info, false, "mountpoint", fs_info[i]->mountpoint);
+        if (fs_info[i]->name != NULL)
+            status |= label_set_add(&info, false, "name", fs_info[i]->name);
+        if (fs_info[i]->fstype != NULL)
+            status |= label_set_add(&info, false, "fstype", fs_info[i]->fstype);
 
         for (size_t j = 0; j < fs_info[i]->ndevAlias; j++) {
             char alias[64];
             ssnprintf(alias, sizeof(alias), "devalias%zu", j);
-            label_set_add(&info, false, alias, fs_info[i]->devAlias[j]);
+            if (fs_info[i]->devAlias[j] != NULL)
+                status |= label_set_add(&info, false, alias, fs_info[i]->devAlias[j]);
         }
 
-        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_FS], VALUE_INFO(info), &ctx->labels,
-                             &LABEL_PAIR_CONST("domain", ndomain ),
-                             &LABEL_PAIR_CONST("uuid", uuid), NULL);
+        if (status == 0)
+            metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_FS], VALUE_INFO(info), &ctx->labels,
+                                 &LABEL_PAIR_CONST("domain", ndomain ),
+                                 &LABEL_PAIR_CONST("uuid", uuid), NULL);
 
         label_set_reset(&info);
 
@@ -2036,13 +2072,13 @@ static int get_domain_metrics(virt_ctx_t *ctx, domain_t *domain,
                          NULL);
 
     metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_MEMORY_MAX_BYTES],
-                         VALUE_GAUGE(info.maxMem * 1024), &ctx->labels,
+                         VALUE_GAUGE((double)info.maxMem * 1024.0), &ctx->labels,
                          &LABEL_PAIR_CONST("domain", ndomain ),
                          &LABEL_PAIR_CONST("uuid", uuid),
                          NULL);
 
     metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_MEMORY_BYTES],
-                         VALUE_GAUGE(info.memory * 1024), &ctx->labels,
+                         VALUE_GAUGE((double)info.memory * 1024.0), &ctx->labels,
                          &LABEL_PAIR_CONST("domain", ndomain ),
                          &LABEL_PAIR_CONST("uuid", uuid),
                          NULL);
@@ -2106,7 +2142,7 @@ static int get_if_dev_stats(virt_ctx_t *ctx, struct interface_device *if_dev)
     char uuid[VIR_UUID_STRING_BUFLEN] = {0};
     virDomainGetUUIDString(if_dev->dom, uuid);
 
-    if ((stats.rx_bytes != -1) && (stats.tx_bytes != -1)) {
+    if (stats.rx_bytes >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_INTERFACE_RECEIVE_BYTES],
                              VALUE_COUNTER(stats.rx_bytes), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
@@ -2115,6 +2151,8 @@ static int get_if_dev_stats(virt_ctx_t *ctx, struct interface_device *if_dev)
                              &LABEL_PAIR_CONST("device_number", if_dev->number),
                              &LABEL_PAIR_CONST("address", if_dev->address),
                              NULL);
+    }
+    if (stats.tx_bytes >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_INTERFACE_TRANSMIT_BYTES],
                              VALUE_COUNTER(stats.tx_bytes), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
@@ -2125,7 +2163,7 @@ static int get_if_dev_stats(virt_ctx_t *ctx, struct interface_device *if_dev)
                              NULL);
     }
 
-    if ((stats.rx_packets != -1) && (stats.tx_packets != -1)) {
+    if (stats.rx_packets >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_INTERFACE_RECEIVE_PACKETS],
                              VALUE_COUNTER(stats.rx_packets), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
@@ -2134,6 +2172,8 @@ static int get_if_dev_stats(virt_ctx_t *ctx, struct interface_device *if_dev)
                              &LABEL_PAIR_CONST("device_number", if_dev->number),
                              &LABEL_PAIR_CONST("address", if_dev->address),
                              NULL);
+    }
+    if (stats.tx_packets >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_INTERFACE_TRANSMIT_PACKETS],
                              VALUE_COUNTER(stats.tx_packets), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
@@ -2144,7 +2184,7 @@ static int get_if_dev_stats(virt_ctx_t *ctx, struct interface_device *if_dev)
                              NULL);
     }
 
-    if ((stats.rx_errs != -1) && (stats.tx_errs != -1)) {
+    if (stats.rx_errs >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_INTERFACE_RECEIVE_ERRORS],
                              VALUE_COUNTER(stats.rx_errs), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
@@ -2153,6 +2193,8 @@ static int get_if_dev_stats(virt_ctx_t *ctx, struct interface_device *if_dev)
                              &LABEL_PAIR_CONST("device_number", if_dev->number),
                              &LABEL_PAIR_CONST("address", if_dev->address),
                              NULL);
+    }
+    if (stats.tx_errs >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_INTERFACE_TRANSMIT_ERRORS],
                              VALUE_COUNTER(stats.tx_errs), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
@@ -2163,7 +2205,7 @@ static int get_if_dev_stats(virt_ctx_t *ctx, struct interface_device *if_dev)
                              NULL);
     }
 
-    if ((stats.rx_drop != -1) && (stats.tx_drop != -1)) {
+    if (stats.rx_drop >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_INTERFACE_RECEIVE_DROPS],
                              VALUE_COUNTER(stats.rx_drop), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
@@ -2172,6 +2214,8 @@ static int get_if_dev_stats(virt_ctx_t *ctx, struct interface_device *if_dev)
                              &LABEL_PAIR_CONST("device_number", if_dev->number),
                              &LABEL_PAIR_CONST("address", if_dev->address),
                              NULL);
+    }
+    if (stats.tx_drop >= 0) {
        metric_family_append(&ctx->fams[FAM_VIRT_DOMAIN_INTERFACE_TRANSMIT_DROPS],
                              VALUE_COUNTER(stats.tx_drop), &ctx->labels,
                              &LABEL_PAIR_CONST("domain", ndomain ),
@@ -2335,6 +2379,10 @@ static int start_event_loop(virt_ctx_t *ctx)
 #endif
     if (ctx->domain_event_cb_id == -1) {
         PLUGIN_ERROR("error while callback registering");
+        if (ctx->event_loop_ref) {
+            virt_notif_thread_put(&notif_thread);
+            ctx->event_loop_ref = false;
+        }
         return -1;
     }
 
@@ -2596,10 +2644,14 @@ static void lv_add_block_devices(virt_ctx_t *ctx, struct lv_read_state *state, v
 
             /* we are interested only in either "target" or "source" elements */
             if (xmlStrEqual(child->name, (const xmlChar *)"target")) {
+                if (path_str != NULL)
+                    xmlFree(path_str);
                 path_str = (char *)xmlGetProp(child, (const xmlChar *)"dev");
             } else if (xmlStrEqual(child->name, (const xmlChar *)"source")) {
                 /* name of the source is located in "dev" or "file" element (it depends
                  * on type of source). Trying "dev" at first*/
+                if (source_str != NULL)
+                    xmlFree(source_str);
                 source_str = (char *)xmlGetProp(child, (const xmlChar *)"dev");
                 if (!source_str)
                     source_str = (char *)xmlGetProp(child, (const xmlChar *)"file");
@@ -2667,10 +2719,14 @@ static void lv_add_network_interfaces(virt_ctx_t *ctx, struct lv_read_state *sta
                 continue;
 
             if (xmlStrEqual(child->name, (const xmlChar *)"target")) {
+                if (path != NULL)
+                    xmlFree(path);
                 path = (char *)xmlGetProp(child, (const xmlChar *)"dev");
                 if (!path)
                     continue;
             } else if (xmlStrEqual(child->name, (const xmlChar *)"mac")) {
+                if (address != NULL)
+                    xmlFree(address);
                 address = (char *)xmlGetProp(child, (const xmlChar *)"address");
                 if (!address)
                     continue;
@@ -2688,7 +2744,7 @@ static void lv_add_network_interfaces(virt_ctx_t *ctx, struct lv_read_state *sta
                 device_ignored = true;
             break;
         case if_number: {
-            char number_string[4];
+            char number_string[ITOA_MAX];
             ssnprintf(number_string, sizeof(number_string), "%d", itf_number);
             if (!exclist_device_match(&ctx->excl_interface_devices, domname, number_string))
                 device_ignored = true;
@@ -2853,6 +2909,10 @@ static int refresh_lists(virt_ctx_t *ctx, struct lv_read_instance *inst)
         }
 
         xpath_ctx = xmlXPathNewContext(xml_doc);
+        if (xpath_ctx == NULL) {
+            PLUGIN_ERROR("xmlXPathNewContext failed.");
+            goto cont;
+        }
 
         /* Block devices. */
         lv_add_block_devices(ctx, state, dom, domname, xpath_ctx);
@@ -3146,7 +3206,11 @@ static int lv_config_instance(config_item_t *ci)
         return -1;
     }
 
-    label_set_add(&ctx->labels, true, "instance", ctx->name);
+    status = label_set_add(&ctx->labels, true, "instance", ctx->name);
+    if (status != 0) {
+        lv_free(ctx);
+        return -1;
+    }
 
     return plugin_register_complex_read("virt", ctx->name, lv_read, &interval,
                                         &(user_data_t){.data = ctx, .free_func = lv_free});

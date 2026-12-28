@@ -10,23 +10,23 @@
 \fBmatch\fP xpath {
     \fBmetric-prefix\fP \fIprefix\fP
     \fBlabel\fP \fIkey\fP \fIvalue\fP
-    \fBnamespace\fP \fIprefix\fP \fIurl\fP
+    \fBnamespace\fP \fIprefix\fP \fIurl\fP
     \fBmetric\fP {
-        \fBxpath\fP \fIxpath-expresion\fP
+        \fBxpath\fP \fIxpath-expression\fP
         \fBtype\fP [\fIgauge\fP [\fIaverage|min|max|last|inc|add|persist\fP] | \fIcounter\fP [\fIset|add|inc\fP]]
         \fBmetric\fP \fImetric\fP
         \fBhelp\fP \fIhelp\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBmetric-prefix\fP \fIprefix\fP
-        \fBmetric-from\fP \fIxpath-expresion\fP
-        \fBlabel-from\fP \fIkey\fP \fIxpath-expresion\fP
-        \fBvalue-from\fP \fIxpath-expresion\fP
-        \fBtime-from\fP \fIxpath-expresion\fP
+        \fBmetric-from\fP \fIxpath-expression\fP
+        \fBlabel-from\fP \fIkey\fP \fIxpath-expression\fP
+        \fBvalue-from\fP \fIxpath-expression\fP
+        \fBtime-from\fP \fIxpath-expression\fP
     }
 }
 .Ed
 .Sh DESCRIPTION
-The \fBxpath\fP match plugin parser data as Extensible Markup Language (XML).
+The \fBxpath\fP match plugin parses data as Extensible Markup Language (XML).
 The parsed tree is then traversed according to the user's configuration,
 using the XML Path Language (XPath).
 .Bl -tag -width Ds
@@ -49,11 +49,11 @@ Examples:
 .Ed
 .It \fBmetric\fP
 .Bl -tag -width Ds
-.It \fBxpath\fP \fIxpath-expresion\fP
+.It \fBxpath\fP \fIxpath-expression\fP
 Specifies how to get one type of information.
 The string argument must be a valid XPath expression which returns a list
 of "base elements".
-.It \fBtype\fP [\fIgauge\fP [\fIaverage|min|max|last|inc|add|persist\fI] | \fIcounter\fP [\fIset|add|inc\fP]]
+.It \fBtype\fP [\fIgauge\fP [\fIaverage|min|max|last|inc|add|persist\fP] | \fIcounter\fP [\fIset|add|inc\fP]]
 .Bl -tag -width Ds
 .It \fBgauge\fP
 The value is a gauge, you must specify also the type of the gauge:
@@ -89,20 +89,20 @@ Increase the internal counter by one.
 .It \fBmetric\fP \fImetric\fP
 Set the metric name.
 .It \fBhelp\fP \fIhelp\fP
-Set the  metric help.
+Set the metric help.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 .It \fBmetric-prefix\fP \fIprefix\fP
 The prefix to prepend to the metric name obtained with \fBmetric-from\fP.
-.It \fBmetric-from\fP \fIxpath-expresion\fP
-Specifies a XPath expression to use for the metric name.
-.It \fBlabel-from\fP \fIkey\fP \fIxpath-expresion\fP
-Specifies a XPath expression to use for value of the label \fIkey\fP.
-.It \fBvalue-from\fP \fIxpath-expresion\fP
-Specifies a XPath expression to use for reading the value.
+.It \fBmetric-from\fP \fIxpath-expression\fP
+Specifies an XPath expression to use for the metric name.
+.It \fBlabel-from\fP \fIkey\fP \fIxpath-expression\fP
+Specifies an XPath expression to use for value of the label \fIkey\fP.
+.It \fBvalue-from\fP \fIxpath-expression\fP
+Specifies an XPath expression to use for reading the value.
 This option is required.
-.It \fBtime-from\fP \fIxpath-expresion\fP
-Specifies a XPath expression to use for determining the
+.It \fBtime-from\fP \fIxpath-expression\fP
+Specifies an XPath expression to use for determining the
 timestamp of the metric.
 .El
 .El

@@ -56,7 +56,7 @@ typedef struct amqp1_config_inst_s {
 
 static int amqp1_send_out_messages(amqp1_instance_t *inst, pn_link_t *link)
 {
-    if (inst->stopping)
+    if (inst->stopping || (link == NULL))
         return 0;
 
     int link_credit = pn_link_credit(link);
@@ -109,9 +109,6 @@ static bool handle(amqp1_instance_t *inst, pn_event_t *event)
     switch (pn_event_type(event)) {
     case PN_CONNECTION_INIT: {
         pn_connection_t *conn = pn_event_connection(event);
-        pthread_mutex_lock(&inst->send_lock);
-        inst->conn = conn;
-        pthread_mutex_unlock(&inst->send_lock);
         pn_connection_set_container(conn, inst->name);
         pn_connection_open(conn);
         pn_session_t *ssn = pn_session(conn);
@@ -119,6 +116,9 @@ static bool handle(amqp1_instance_t *inst, pn_event_t *event)
         inst->sender = pn_sender(ssn, PACKAGE_NAME);
         pn_link_set_snd_settle_mode(inst->sender, PN_SND_MIXED);
         pn_link_open(inst->sender);
+        pthread_mutex_lock(&inst->send_lock);
+        inst->conn = conn;
+        pthread_mutex_unlock(&inst->send_lock);
     }   break;
     case PN_LINK_FLOW:
         /* peer has given us credit, send outbound messages */
@@ -162,13 +162,13 @@ static bool handle(amqp1_instance_t *inst, pn_event_t *event)
         pthread_mutex_unlock(&inst->send_lock);
     }   break;
     case PN_CONNECTION_REMOTE_CLOSE: {
-        pn_session_t *s = pn_event_session(event);
-        if (s != NULL) {
-            pn_condition_t *condition = pn_session_remote_condition(s);
+        pn_connection_t *c = pn_event_connection(event);
+        if (c != NULL) {
+            pn_condition_t *condition = pn_connection_remote_condition(c);
             if (condition != NULL)
                 check_condition(inst, event, condition);
+            pn_connection_close(c);
         }
-        pn_connection_close(pn_event_connection(event));
     }   break;
     case PN_SESSION_REMOTE_CLOSE: {
         pn_session_t *s = pn_event_session(event);
@@ -207,23 +207,11 @@ static void *event_thread(void *arg)
 
     amqp1_instance_t *inst = arg;
 
-    pn_proactor_t *proactor = pn_proactor();
-    if (proactor == NULL) {
-        PLUGIN_ERROR("Creating proactor failed.");
-        inst->event_thread_running = false;
-        return NULL;
-    }
-
-    pthread_mutex_lock(&inst->send_lock);
-    inst->proactor = proactor;
-    pthread_mutex_unlock(&inst->send_lock);
-
     pn_ssl_domain_t *ssl_domain = NULL;
     if (inst->tls_enabled) {
         ssl_domain = pn_ssl_domain(PN_SSL_MODE_CLIENT);
         if (ssl_domain == NULL) {
             PLUGIN_ERROR("Creating ssl domain failed.");
-            pn_proactor_free(proactor);
             inst->event_thread_running = false;
             return NULL;
         }
@@ -234,7 +222,6 @@ static void *event_thread(void *arg)
                 PLUGIN_ERROR("Setting trusted CA database '%s' failed: %d.",
                              inst->tls_cacert, status);
                 pn_ssl_domain_free(ssl_domain);
-                pn_proactor_free(proactor);
                 inst->event_thread_running = false;
                 return NULL;
             }
@@ -246,11 +233,23 @@ static void *event_thread(void *arg)
         if (status != 0) {
             PLUGIN_ERROR("Setting peer authentication failed: %d.", status);
             pn_ssl_domain_free(ssl_domain);
-            pn_proactor_free(proactor);
             inst->event_thread_running = false;
             return NULL;
         }
     }
+
+    pn_proactor_t *proactor = pn_proactor();
+    if (proactor == NULL) {
+        PLUGIN_ERROR("Creating proactor failed.");
+        if (ssl_domain != NULL)
+            pn_ssl_domain_free(ssl_domain);
+        inst->event_thread_running = false;
+        return NULL;
+    }
+
+    pthread_mutex_lock(&inst->send_lock);
+    inst->proactor = proactor;
+    pthread_mutex_unlock(&inst->send_lock);
 
     pn_proactor_addr(addr, sizeof(addr), inst->host, inst->port);
 
@@ -265,15 +264,11 @@ static void *event_thread(void *arg)
             pn_connection_set_user(conn, inst->user);
             pn_connection_set_password(conn, inst->password);
         }
-        pthread_mutex_lock(&inst->send_lock);
-        inst->conn = conn;
-        pthread_mutex_unlock(&inst->send_lock);
 
         pn_transport_t *transport = pn_transport();
         if (transport == NULL) {
             PLUGIN_ERROR("Creating transport failed.");
-            pn_connection_free(inst->conn);
-            inst->conn = NULL;
+            pn_connection_free(conn);
             break;
         }
 
@@ -283,8 +278,7 @@ static void *event_thread(void *arg)
             if (status != 0) {
                 PLUGIN_ERROR("Initializing ssl failed: %d.", status);
                 pn_transport_free(transport);
-                pn_connection_free(inst->conn);
-                inst->conn = NULL;
+                pn_connection_free(conn);
                 break;
             }
         }
@@ -292,7 +286,7 @@ static void *event_thread(void *arg)
         if (inst->allow_insecure_mechs)
             pn_sasl_set_allow_insecure_mechs(pn_sasl(transport), true);
 
-        pn_proactor_connect2(proactor, inst->conn, transport, addr);
+        pn_proactor_connect2(proactor, conn, transport, addr);
 
         bool engine_running = true;
         while (engine_running && !inst->stopping) {
@@ -305,6 +299,12 @@ static void *event_thread(void *arg)
             }
             pn_proactor_done(proactor, events);
         }
+
+        pthread_mutex_lock(&inst->send_lock);
+        inst->conn = NULL;
+        inst->sender = NULL;
+        pthread_mutex_unlock(&inst->send_lock);
+
         PLUGIN_DEBUG("retrying connection");
         int delay = inst->retry_delay;
         while (delay-- > 0 && !inst->stopping) {
@@ -315,6 +315,7 @@ static void *event_thread(void *arg)
     pthread_mutex_lock(&inst->send_lock);
     inst->proactor = NULL;
     inst->conn = NULL;
+    inst->sender = NULL;
     pthread_mutex_unlock(&inst->send_lock);
 
     pn_proactor_free(proactor);
@@ -348,6 +349,7 @@ static int message_encode(pn_message_t *msg, pn_rwbytes_t *buffer)
             PLUGIN_ERROR("realloc failed");
             free(buffer->start);
             buffer->start = NULL;
+            buffer->size = 0;
             return -1;
         }
         buffer->start = start;
@@ -357,6 +359,8 @@ static int message_encode(pn_message_t *msg, pn_rwbytes_t *buffer)
 
     if (err != 0) {
         free(buffer->start);
+        buffer->start = NULL;
+        buffer->size = 0;
         return -1;
     }
 
@@ -495,7 +499,7 @@ static int amqp1_event_thread(amqp1_instance_t *inst)
 
 static int amqp1_notify(notification_t const *n, user_data_t *user_data)
 {
-    if ((n == NULL) || (user_data == NULL))
+    if ((n == NULL) || (user_data == NULL) || (user_data->data == NULL))
         return EINVAL;
 
     amqp1_instance_t *inst = user_data->data;
@@ -508,8 +512,14 @@ static int amqp1_notify(notification_t const *n, user_data_t *user_data)
     if (status != 0) {
         PLUGIN_ERROR("Failed to format notification.");
         strbuf_destroy(&buf);
+        return -1;
+    }
+
+    if (strbuf_len(&buf) == 0) {
+        strbuf_destroy(&buf);
         return 0;
     }
+
     const char *content_type = format_notification_content_type(inst->format_notification);
 
     status = encqueue(inst, buf.ptr, strbuf_len(&buf), content_type);
@@ -523,8 +533,11 @@ static int amqp1_notify(notification_t const *n, user_data_t *user_data)
 
 static int amqp1_write(metric_family_t const *fam, user_data_t *user_data)
 {
-    if (fam == NULL || user_data == NULL)
+    if ((fam == NULL) || (user_data == NULL) || (user_data->data == NULL))
         return EINVAL;
+
+    if (fam->metric.num == 0)
+        return 0;
 
     amqp1_instance_t *inst = user_data->data;
 
@@ -540,8 +553,14 @@ static int amqp1_write(metric_family_t const *fam, user_data_t *user_data)
     if (status != 0) {
         PLUGIN_ERROR("Failed to format metric.");
         strbuf_destroy(&buf);
+        return -1;
+    }
+
+    if (strbuf_len(&buf) == 0) {
+        strbuf_destroy(&buf);
         return 0;
     }
+
     const char *content_type = format_stream_metric_content_type(inst->format_metric);
 
     /* encode message and place on outbound queue */

@@ -15,8 +15,11 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBlog_file\fP plugin receives log messages from the daemon and
-writes them to a text file.
+The \fBlog_file\fP plugin receives log messages and notifications from the
+daemon and writes them to a text file.
+Notifications are logged with severity \fBnotice\fP (\fBok\fP),
+\fBwarning\fP (\fBwarning\fP), or \fBerr\fP (\fBfailure\fP), filtered by
+\fBlog-level\fP.
 .Pp
 In order for other plugins to be able to report errors and warnings
 during initialization, the \fBlog_file\fP plugin should be loaded as
@@ -24,7 +27,7 @@ one of the first plugins, if not as the first plugin.
 This means that its \fBload-plugin\fP line should be one of the first
 lines in the configuration file.
 .Pp
-The plugin has de following options:
+The plugin has the following options:
 .Bl -tag -width Ds
 .It \fBlog-level\fP \fIdebug|info|notice|warning|err\fP
 Sets the log-level.

@@ -10,7 +10,8 @@
 
 void pids_list_free(pids_list_t *list)
 {
-    assert(list);
+    if (list == NULL)
+        return;
 
     free(list->pids);
     free(list);
@@ -57,6 +58,9 @@ int pids_list_add_list(pids_list_t *dst, pids_list_t *src)
 {
     assert(dst);
     assert(src);
+
+    if (src->size == 0)
+        return 0;
 
     if (dst->allocated < dst->size + src->size) {
         pid_t *new_pids = realloc(dst->pids, sizeof(pid_t) * (dst->size + src->size));
@@ -174,7 +178,7 @@ static int get_pid_number(struct dirent *entry, pid_t *pid)
     if ((pid == NULL) || (entry == NULL))
         return -1;
 
-    if (entry->d_type != DT_DIR)
+    if ((entry->d_type != DT_DIR) && (entry->d_type != DT_UNKNOWN))
         return -1;
 
     /* trying to get pid number from directory name*/
@@ -233,8 +237,8 @@ static void swap_proc_pids(proc_pids_t **proc_pids, size_t proc_pids_num)
 
 int proc_pids_update(const char *procfs_path, proc_pids_t **proc_pids, size_t proc_pids_num)
 {
-    assert(procfs_path);
-    assert(proc_pids);
+    if ((procfs_path == NULL) || (proc_pids == NULL))
+        return -1;
 
     DIR *proc_dir = opendir(procfs_path);
     if (proc_dir == NULL) {
@@ -326,7 +330,12 @@ int pids_list_diff(proc_pids_t *proc, pids_list_t *added, pids_list_t *removed)
 
 int proc_pids_free(proc_pids_t *proc_pids[], size_t proc_pids_num)
 {
+    if (proc_pids == NULL)
+        return 0;
+
     for (size_t i = 0; i < proc_pids_num; i++) {
+        if (proc_pids[i] == NULL)
+            continue;
         if (proc_pids[i]->curr != NULL)
             pids_list_free(proc_pids[i]->curr);
         if (proc_pids[i]->prev != NULL)

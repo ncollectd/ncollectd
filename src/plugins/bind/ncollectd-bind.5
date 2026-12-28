@@ -23,7 +23,7 @@
 .Sh DESCRIPTION
 Starting with BIND 9.5.0, it provides extensive statistics about queries,
 responses and lots of other information.
-The \fPbind\fP plugin retrieves this information that's encoded in XML or
+The \fBbind\fP plugin retrieves this information that's encoded in XML or
 JSON and provided via HTTP and submits the values to ncollectd.
 To use this plugin, you first need to tell BIND to make this information
 available.
@@ -46,7 +46,7 @@ to \fBurl\fP, in seconds.
 By default, the configured \fBinterval\fP is used to set the timeout.
 .It \fBlabel\fP "\fIkey\fP" "\fIvalue\fP"
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBinstance\fP block.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected from this
 instance.
@@ -56,8 +56,8 @@ What is not set is inherited, see the description of \fBinterval\fP in
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in
-.Xr ncollectd.conf 5
+.Xr ncollectd.conf 5 .
 .El
 .Sh "SEE ALSO"
-.Xr ncollectd  1 ,
+.Xr ncollectd 1 ,
 .Xr ncollectd.conf 5

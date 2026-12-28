@@ -20,9 +20,9 @@ struct ntpd_vars {
 %%
 leap,                     COLLECT_SYSINFO,   FAM_NTPD_LEAP_STATUS,                      0
 stratum,                  COLLECT_SYSINFO,   FAM_NTPD_STRATUM,                          0
-rootdelay,                COLLECT_SYSINFO,   FAM_NPTD_ROOT_DELAY,                       0.001
-rootdisp,                 COLLECT_SYSINFO,   FAM_NPTD_ROOT_DISPERSION,                  0.001
-rootdist,                 COLLECT_SYSINFO,   FAM_NPTD_ROOT_DISTANCE,                    0.001
+rootdelay,                COLLECT_SYSINFO,   FAM_NTPD_ROOT_DELAY,                       0.001
+rootdisp,                 COLLECT_SYSINFO,   FAM_NTPD_ROOT_DISPERSION,                  0.001
+rootdist,                 COLLECT_SYSINFO,   FAM_NTPD_ROOT_DISTANCE,                    0.001
 sys_jitter,               COLLECT_SYSINFO,   FAM_NTPD_SYSTEM_JITTER,                    0.001
 clk_jitter,               COLLECT_SYSINFO,   FAM_NTPD_CLOCK_JITTER,                     0.001
 clk_wander,               COLLECT_SYSINFO,   FAM_NTPD_CLOCK_FREQUENCY_WANDER,           0
@@ -37,7 +37,7 @@ kppsfreq,                 COLLECT_KERNINFO,  FAM_NTPD_KERNEL_PPS_FREQUENCY,     
 kppsstab,                 COLLECT_KERNINFO,  FAM_NTPD_KERNEL_PPS_STABILITY,             0
 kppsjitter,               COLLECT_KERNINFO,  FAM_NTPD_KERNEL_PPS_JITTER,                0.001
 kppscalibdur,             COLLECT_KERNINFO,  FAM_NTPD_KERNEL_PPS_CALIBRATION_INTERVAL,  0
-kppscalibs,               COLLECT_KERNINFO,  FAM_NTPD_KERNEL_PPS_CALIBRATION_CICLES,    0
+kppscalibs,               COLLECT_KERNINFO,  FAM_NTPD_KERNEL_PPS_CALIBRATION_CYCLES,    0
 kppsjitexc,               COLLECT_KERNINFO,  FAM_NTPD_KERNEL_PPS_JITTER_LIMIT,          0
 kppsstbexc,               COLLECT_KERNINFO,  FAM_NTPD_KERNEL_PPS_STABILITY_EXCEEDED,    0
 kppscaliberrs,            COLLECT_KERNINFO,  FAM_NTPD_KERNEL_PPS_CALIBRATION_ERROR,     0
@@ -58,10 +58,10 @@ free_rbuf,                COLLECT_IOSTATS,   FAM_NTPD_RECEIVE_BUFFERS_FREE,     
 io_dropped,               COLLECT_IOSTATS,   FAM_NTPD_IO_PACKETS_DROPPED,               0
 io_ignored,               COLLECT_IOSTATS,   FAM_NTPD_IO_PACKETS_IGNORED,               0
 io_received,              COLLECT_IOSTATS,   FAM_NTPD_IO_PACKETS_RECEIVED,              0
-io_sent,                  COLLECT_IOSTATS,   FAM_NTPD_IO_PACKETS_SEND,                  0
+io_sent,                  COLLECT_IOSTATS,   FAM_NTPD_IO_PACKETS_SENT,                  0
 io_sendfailed,            COLLECT_IOSTATS,   FAM_NTPD_IO_PACKETS_SEND_FAILURES,         0
 io_wakeups,               COLLECT_IOSTATS,   FAM_NTPD_IO_WAKEUPS,                       0
-io_goodwakeups,           COLLECT_IOSTATS,   FAM_NTPD_IO_GOOOD_WAKEUPS,                 0
+io_goodwakeups,           COLLECT_IOSTATS,   FAM_NTPD_IO_GOOD_WAKEUPS,                  0
 authkeys,                 COLLECT_AUTHINFO,  FAM_NTPD_AUTH_KEYS,                        0           
 authfreek,                COLLECT_AUTHINFO,  FAM_NTPD_AUTH_KEYS_FREE,                   0
 authklookups,             COLLECT_AUTHINFO,  FAM_NTPD_AUTH_KEYS_LOOKUPS,                0

@@ -45,13 +45,12 @@ static char const *pf_lcounters[LCNT_MAX + 1] = LCNT_NAMES;
 static char const *pf_fcounters[FCNT_MAX + 1] = FCNT_NAMES;
 static char const *pf_scounters[SCNT_MAX + 1] = SCNT_NAMES;
 
-static complain_t pf_complaint;
-
 #else
 #    error "Neither of them is defined: DIOCGETSTATUSNV DIOCGETSTATUS"
 #endif
 
 static char const *pf_device = "/dev/pf";
+static complain_t pf_complaint;
 
 enum {
     FAM_PF_COUNTERS,
@@ -91,6 +90,8 @@ static metric_family_t fams[FAM_PF_MAX] = {
 };
 
 #if defined(DIOCGETSTATUSNV)
+#define PF_IOCTL_MAX_SIZE (16 * 1024 * 1024)
+
 static int pf_ioctl(int dev, uint cmd, size_t size, nvlist_t **nvl)
 {
     struct pfioc_nv nv;
@@ -119,8 +120,13 @@ retry:
     status = ioctl(dev, cmd, &nv);
     int ioctl_errno = errno;
     if ((status == -1) && (ioctl_errno == ENOSPC)) {
-        size *= 2;
         free(nv.data);
+        nv.data = NULL;
+        if (size >= PF_IOCTL_MAX_SIZE) {
+            status = ENOSPC;
+            goto out;
+        }
+        size = (size > PF_IOCTL_MAX_SIZE / 2) ? PF_IOCTL_MAX_SIZE : (size * 2);
         goto retry;
     }
 
@@ -190,6 +196,12 @@ static int pf_read(void)
 
 #if defined(DIOCGETSTATUSNV)
     nvlist_t *nvl = nvlist_create(0);
+    if (nvl == NULL) {
+        PLUGIN_ERROR("nvlist_create() failed.");
+        close(fd);
+        return -1;
+    }
+
     int status = pf_ioctl(fd, DIOCGETSTATUSNV, 4096, &nvl);
     if (status != 0) {
         PLUGIN_ERROR("ioctl(DIOCGETSTATUSNV) failed: %s", STRERROR(status));
@@ -199,6 +211,14 @@ static int pf_read(void)
     }
 
     close(fd);
+
+    if (nvlist_exists_bool(nvl, "running") && !nvlist_get_bool(nvl, "running")) {
+        PLUGIN_COMPLAIN_WARNING(&pf_complaint, "PF is not running.");
+        nvlist_destroy(nvl);
+        return -1;
+    }
+
+    PLUGIN_RELEASE_INFO(&pf_complaint, "PF is running again.");
 
     pf_status_counters(nvl, "counters", &fams[FAM_PF_COUNTERS], "counter");
     pf_status_counters(nvl, "lcounters", &fams[FAM_PF_LIMITS], "limit");

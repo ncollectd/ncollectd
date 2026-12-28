@@ -7,6 +7,7 @@
 #include "libutils/complain.h"
 #include "libutils/strbuf.h"
 #include "libutils/dtoa.h"
+#include "libmetric/metric_chars.h"
 #include "libxson/tree.h"
 #include "jsonpath.h"
 
@@ -168,29 +169,42 @@ static cdtime_t metric_path_match_time(metric_path_t *mpath, xson_value_t *val)
     return t;
 }
 
+static void match_jsonpath_sanitize_metric_name(char *name, size_t pos)
+{
+    for (size_t i = pos; name[i] != '\0'; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if ((valid_metric_chars[c] == 0) || ((i == 0) && (valid_metric_chars[c] != 1)))
+            name[i] = '_';
+    }
+}
+
 static int match_jsonpath_match_metric(match_metric_family_set_t *set,
                                        match_jsonpath_t *jp, match_jsonpath_metric_t *jp_metric,
                                        xson_value_t *root, xson_value_t *current)
 {
-    strbuf_t buf = STRBUF_CREATE;
-
     char *value = NULL;
-    if (jp_metric->value_path.expr != NULL) {
-        value = metric_path_match_string(&jp_metric->value_path, current);
-    } else if (jp_metric->value_root_path.expr != NULL) {
-        value = metric_path_match_string(&jp_metric->value_root_path, root);
+    if ((jp_metric->type != MATCH_METRIC_TYPE_GAUGE_INC) &&
+        (jp_metric->type != MATCH_METRIC_TYPE_COUNTER_INC)) {
+        if (jp_metric->value_path.expr != NULL) {
+            value = metric_path_match_string(&jp_metric->value_path, current);
+        } else if (jp_metric->value_root_path.expr != NULL) {
+            value = metric_path_match_string(&jp_metric->value_root_path, root);
+        }
+
+        if (value == NULL)
+            return -1;
     }
 
-    if (value == NULL)
-        return -1;
+    strbuf_t buf = STRBUF_CREATE;
+    int status = 0;
 
     if (jp->metric_prefix != NULL)
-        strbuf_putstr(&buf, jp->metric_prefix);
+        status |= strbuf_putstr(&buf, jp->metric_prefix);
     if (jp_metric->metric_prefix != NULL)
-        strbuf_putstr(&buf, jp_metric->metric_prefix);
+        status |= strbuf_putstr(&buf, jp_metric->metric_prefix);
 
     if (jp_metric->metric != NULL) {
-        strbuf_putstr(&buf, jp_metric->metric);
+        status |= strbuf_putstr(&buf, jp_metric->metric);
     } else if (jp_metric->metric_path.expr != NULL) {
         char *str = metric_path_match_string(&jp_metric->metric_path, current);
         if (str == NULL) {
@@ -198,7 +212,10 @@ static int match_jsonpath_match_metric(match_metric_family_set_t *set,
             strbuf_destroy(&buf);
             return -1;
         }
-        strbuf_putstr(&buf, str);
+        size_t pos = strbuf_len(&buf);
+        status |= strbuf_putstr(&buf, str);
+        if ((status == 0) && (buf.ptr != NULL))
+            match_jsonpath_sanitize_metric_name(buf.ptr, pos);
         free(str);
     } else if (jp_metric->metric_root_path.expr != NULL) {
         char *str = metric_path_match_string(&jp_metric->metric_root_path, root);
@@ -207,12 +224,16 @@ static int match_jsonpath_match_metric(match_metric_family_set_t *set,
             strbuf_destroy(&buf);
             return -1;
         }
-        strbuf_putstr(&buf, str);
+        size_t pos = strbuf_len(&buf);
+        status |= strbuf_putstr(&buf, str);
+        if ((status == 0) && (buf.ptr != NULL))
+            match_jsonpath_sanitize_metric_name(buf.ptr, pos);
         free(str);
     }
 
-    if (strbuf_len(&buf) == 0) {
-        PLUGIN_WARNING("Empty metric name for path '%s', ignoring metric.", jp_metric->path.path);
+    if ((status != 0) || (strbuf_len(&buf) == 0)) {
+        PLUGIN_WARNING("Cannot build metric name for path '%s', ignoring metric.",
+                       jp_metric->path.path);
         free(value);
         strbuf_destroy(&buf);
         return -1;
@@ -228,7 +249,6 @@ static int match_jsonpath_match_metric(match_metric_family_set_t *set,
     }
 
     label_set_t mlabel = {0};
-    int status = 0;
 
     for (size_t i = 0; i < jp->labels.num; i++) {
         if (label_set_add(&mlabel, true, jp->labels.ptr[i].name, jp->labels.ptr[i].value) != 0)
@@ -429,6 +449,11 @@ static int config_metric_path_label_append(const config_item_t *ci, metric_label
         return -1;
     }
 
+    if (!label_check_name(ci->values[0].value.string, strlen(ci->values[0].value.string))) {
+        PLUGIN_ERROR("Invalid label name '%s' in '%s'.", ci->values[0].value.string, ci->key);
+        return -1;
+    }
+
     metric_label_path_t *tmp = realloc(*var, ((*len) + 1) * sizeof(**var));
     if (tmp == NULL) {
         PLUGIN_ERROR("realloc failed: %s.", STRERRNO);
@@ -572,7 +597,9 @@ static int config_match_jsonpath_metric(const config_item_t *ci, match_jsonpath_
         return -1;
     }
 
-    if ((jp_metric->value_path.expr == NULL) && (jp_metric->value_root_path.expr == NULL)) {
+    if ((jp_metric->type != MATCH_METRIC_TYPE_GAUGE_INC) &&
+        (jp_metric->type != MATCH_METRIC_TYPE_COUNTER_INC) &&
+        (jp_metric->value_path.expr == NULL) && (jp_metric->value_root_path.expr == NULL)) {
         PLUGIN_ERROR("Missing 'value-path' or 'value-root-path' in metric %s:%d",
                      cf_get_file(ci), cf_get_lineno(ci));
         return -1;

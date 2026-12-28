@@ -29,6 +29,7 @@ static size_t cpus_num;
 static cpu_map_t *cpus;
 static size_t cpu_max_found;
 static size_t cpu_max_topology;
+static bool topology_refresh;
 
 /* Cores are indexed by (package_id, core_id) as core_id is only unique in
  * a package: package_id * thermal_throttle_cores_per_package + core_id */
@@ -71,7 +72,7 @@ static metric_family_t fams[FAM_THERMAL_THROTTLE_MAX] = {
         .name = "system_thermal_throttle_package_time_seconds",
         .type = METRIC_TYPE_COUNTER,
         .help = "The total time in seconds for which \"Thermal Status flag\" has been set "
-                "to 1 this package."
+                "to 1 for this package."
     }
 };
 
@@ -103,8 +104,13 @@ static int thermal_throttle_cpu(int dir_fd, __attribute__((unused)) const char *
         return 0;
     if (cpu > cpu_max_found)
         cpu_max_found = cpu;
-    if (cpu >= cpus_num)
+    if ((cpu >= cpus_num) || (cpus[cpu].core_id < 0)) {
+        char path[PATH_MAX];
+        ssnprintf(path, sizeof(path), "%s/topology/core_id", filename);
+        if (faccessat(dir_fd, path, R_OK, 0) == 0)
+            topology_refresh = true;
         return 0;
+    }
 
     int core_id = cpus[cpu].core_id;
     int core_package_id = cpus[cpu].package_id;
@@ -242,6 +248,7 @@ static void thermal_throttle_free(void)
     }
     cpus_num = 0;
     cpu_max_topology = 0;
+    topology_refresh = false;
 
     core_max_id = -1;
     package_max_id = -1;
@@ -262,7 +269,7 @@ static void thermal_throttle_free(void)
 
 static int thermal_throttle_read(void)
 {
-    if ((cpus_num == 0) || (cpu_max_found != cpu_max_topology)) {
+    if ((cpus_num == 0) || (cpu_max_found != cpu_max_topology) || topology_refresh) {
         thermal_throttle_free();
 
         walk_directory(path_sys_devices, thermal_throttle_topology, NULL, 0);
@@ -272,7 +279,7 @@ static int thermal_throttle_read(void)
             return 0;
         }
 
-        thermal_throttle_packages_num = package_max_id + 1;
+        thermal_throttle_packages_num = (size_t)package_max_id + 1;
         thermal_throttle_packages = calloc(thermal_throttle_packages_num,
                                            sizeof(*thermal_throttle_packages));
         if (thermal_throttle_packages == NULL) {
@@ -281,7 +288,12 @@ static int thermal_throttle_read(void)
             return 0;
         }
 
-        thermal_throttle_cores_per_package = core_max_id + 1;
+        thermal_throttle_cores_per_package = (size_t)core_max_id + 1;
+        if (thermal_throttle_cores_per_package > (SIZE_MAX / thermal_throttle_packages_num)) {
+            PLUGIN_ERROR("Topology size overflow.");
+            thermal_throttle_free();
+            return 0;
+        }
         thermal_throttle_cores_num = thermal_throttle_cores_per_package *
                                      thermal_throttle_packages_num;
         thermal_throttle_cores = calloc(thermal_throttle_cores_num,
@@ -371,6 +383,7 @@ static int thermal_throttle_init(void)
 static int thermal_throttle_shutdown(void)
 {
     free(path_sys_devices);
+    path_sys_devices = NULL;
     thermal_throttle_free();
     return 0;
 }

@@ -48,12 +48,12 @@ Defaults to "5672".
 .It \fBuser-env\fP \fIenv-name\fP
 .It \fBpassword\fP \fIpassword\fP
 Credentials used to authenticate to the AMQP 1.0 intermediary.
-By default "guest"/"guest" is used.
+By default no credentials are sent.
 .It \fBpassword-env\fP \fIenv-name\fP
 Get the credentials used to authenticate to the AMQP 1.0 intermediary from
 the environment variable \fIenv-name\fP.
 .It \fBaddress\fP \fIaddress\fP
-This option specifies the prefix for the send-to value in the message.
+This option specifies the destination address set on outgoing messages.
 .It \fBtls-enabled\fP \fItrue|false\fP
 If set to \fItrue\fP then connect to the intermediary using a TLS connection.
 Defaults to \fIfalse\fP.
@@ -72,7 +72,7 @@ Defaults to \fIfalse\fP.
 .It \fBretry-delay\fP \fIretry-delay\fP
 When the AMQP1 connection is lost, defines the time in seconds to wait
 before attempting to reconnect.
-Defaults to 1, which implies attempt to reconnect at 1 second intervals.
+Defaults to 1, which implies attempting to reconnect at 1 second intervals.
 .It \fBpre-settle\fP \fItrue|false\fP
 If set to \fIfalse\fP (the default), the plugin will wait for a message
 acknowledgement from the messaging bus before sending the next
@@ -81,7 +81,7 @@ This indicates transfer of ownership to the messaging system.
 If set to \fItrue\fP, the plugin will not wait for a message
 acknowledgement and the message may be dropped prior to transfer of
 ownership.
-.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|remote\fP
+.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
 Selects the format in which messages are sent to the intermediary.
 .Bl -tag -width Ds
 .It \fBinfluxdb\fP [\fIsec|msec|usec|nsec\fP]

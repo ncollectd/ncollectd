@@ -35,6 +35,30 @@ int cpu_read(void)
         return -1;
     }
 
+    int numcpu = perfstat_cpu(NULL, NULL, sizeof(perfstat_cpu_t), 0);
+    if (numcpu <= 0) {
+        PLUGIN_WARNING("perfstat_cpu: %s", STRERRNO);
+        return -1;
+    }
+
+    if ((pnumcpu != numcpu) || (perfcpu == NULL)) {
+        free(perfcpu);
+        pnumcpu = 0;
+        perfcpu = malloc((size_t)numcpu * sizeof(perfstat_cpu_t));
+        if (perfcpu == NULL) {
+            PLUGIN_ERROR("malloc failed.");
+            return -1;
+        }
+        pnumcpu = numcpu;
+    }
+
+    perfstat_id_t id = {0};
+    int cpus = perfstat_cpu(&id, perfcpu, sizeof(perfstat_cpu_t), numcpu);
+    if (cpus <= 0) {
+        PLUGIN_WARNING("perfstat_cpu: %s", STRERRNO);
+        return -1;
+    }
+
     metric_family_append(&fams[FAM_CPU_ALL_USAGE],
                          VALUE_COUNTER_FLOAT64((double)cputotal.idle/tick_hz), NULL,
                          &LABEL_PAIR_CONST("state", "idle"), NULL);
@@ -47,34 +71,6 @@ int cpu_read(void)
     metric_family_append(&fams[FAM_CPU_ALL_USAGE],
                          VALUE_COUNTER_FLOAT64((double)cputotal.wait/tick_hz), NULL,
                          &LABEL_PAIR_CONST("state", "wait"), NULL);
-
-
-    int numcpu = perfstat_cpu(NULL, NULL, sizeof(perfstat_cpu_t), 0);
-    if (numcpu == -1) {
-        PLUGIN_WARNING("perfstat_cpu: %s", STRERRNO);
-        plugin_dispatch_metric_family_array(fams, FAM_CPU_MAX, 0);
-        return -1;
-    }
-
-    if ((pnumcpu != numcpu) || (perfcpu == NULL)) {
-        free(perfcpu);
-        perfcpu = malloc(numcpu * sizeof(perfstat_cpu_t));
-        if (perfcpu == NULL) {
-            PLUGIN_ERROR("malloc failed.");
-            pnumcpu = 0;
-            plugin_dispatch_metric_family_array(fams, FAM_CPU_MAX, 0);
-            return -1;
-        }
-    }
-    pnumcpu = numcpu;
-
-    perfstat_id_t id = {0};
-    int cpus = perfstat_cpu(&id, perfcpu, sizeof(perfstat_cpu_t), numcpu);
-    if (cpus < 0) {
-        PLUGIN_WARNING("perfstat_cpu: %s", STRERRNO);
-        plugin_dispatch_metric_family_array(fams, FAM_CPU_MAX, 0);
-        return -1;
-    }
 
     for (int i = 0; i < cpus; i++) {
         char buffer_cpu[ITOA_MAX];

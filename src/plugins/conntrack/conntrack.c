@@ -84,6 +84,23 @@ static int conntrack_read(void)
     return 0;
 }
 
+static int conntrack_shutdown(void)
+{
+    free(conntrack_file);
+    conntrack_file = NULL;
+    free(conntrack_old_file);
+    conntrack_old_file = NULL;
+    conntrack_path = NULL;
+
+    free(conntrack_max_file);
+    conntrack_max_file = NULL;
+    free(conntrack_max_old_file);
+    conntrack_max_old_file = NULL;
+    conntrack_max_path = NULL;
+
+    return 0;
+}
+
 static int conntrack_init(void)
 {
     conntrack_file = plugin_procpath("sys/net/netfilter/nf_conntrack_count");
@@ -95,30 +112,24 @@ static int conntrack_init(void)
     conntrack_old_file = plugin_procpath("sys/net/ipv4/netfilter/ip_conntrack_count");
     if (conntrack_old_file == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        conntrack_shutdown();
         return -1;
     }
 
     conntrack_max_file = plugin_procpath("sys/net/netfilter/nf_conntrack_max");
     if (conntrack_max_file == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        conntrack_shutdown();
         return -1;
     }
 
     conntrack_max_old_file = plugin_procpath("sys/net/ipv4/netfilter/ip_conntrack_max");
     if (conntrack_max_old_file == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        conntrack_shutdown();
         return -1;
     }
 
-    return 0;
-}
-
-static int conntrack_shutdown(void)
-{
-    free(conntrack_file);
-    free(conntrack_old_file);
-    free(conntrack_max_file);
-    free(conntrack_max_old_file);
     return 0;
 }
 

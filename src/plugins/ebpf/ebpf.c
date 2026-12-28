@@ -12,6 +12,10 @@
 #include "libutils/avltree.h"
 #include "libutils/strbuf.h"
 
+#ifndef KERNEL_LINUX
+#error "No applicable input method."
+#endif
+
 #include <sys/resource.h>
 #include <sys/utsname.h>
 
@@ -323,7 +327,7 @@ static histogram_t *ebpf_histogram(struct type *t, const void *data)
     /* signed argument => last bucket holds count of negative values */
     if (!type_base(arg_type)->scalar.unsignd) {
         alen--;
-        h->buckets[len - 1].maximum = 0;
+        h->buckets[len - 1].maximum = -1.0 * scale;
         h->buckets[len - 1].counter = bucket[alen];
     }
 
@@ -416,19 +420,18 @@ static struct sym *ebpf_find_map(struct ply *ply, const char *name)
     return NULL;
 }
 
-static void ebpf_label_addr(ebpf_ctx_t *ctx, uintptr_t addr, strbuf_t *buf)
+static int ebpf_label_addr(ebpf_ctx_t *ctx, uintptr_t addr, strbuf_t *buf)
 {
     const struct ksym *sym = ksym_get(ctx->ply->ksyms, addr);
 
     if (sym == NULL)
-        strbuf_printf(buf, "0x%" PRIxPTR, addr);
-    else if (sym->addr == addr)
-        strbuf_print(buf, sym->sym);
-    else
-        strbuf_printf(buf, "%s+%" PRIuPTR, sym->sym, addr - sym->addr);
+        return strbuf_printf(buf, "0x%" PRIxPTR, addr);
+    if (sym->addr == addr)
+        return strbuf_print(buf, sym->sym);
+    return strbuf_printf(buf, "%s+%" PRIuPTR, sym->sym, addr - sym->addr);
 }
 
-static void ebpf_label_stack(ebpf_ctx_t *ctx, uint32_t stackid, strbuf_t *buf)
+static int ebpf_label_stack(ebpf_ctx_t *ctx, uint32_t stackid, strbuf_t *buf)
 {
     struct sym *map = ebpf_find_map(ctx->ply, ":stackmap");
     size_t depth = ctx->ply->stack_depth;
@@ -436,30 +439,30 @@ static void ebpf_label_stack(ebpf_ctx_t *ctx, uint32_t stackid, strbuf_t *buf)
     uint64_t *bt = calloc(depth, sizeof(*bt));
     if ((map == NULL) || (bt == NULL) || (bpf_map_lookup(map->mapfd, &stackid, bt) != 0)) {
         free(bt);
-        strbuf_printf(buf, "%" PRIu32, stackid);
-        return;
+        return strbuf_printf(buf, "%" PRIu32, stackid);
     }
 
+    int status = 0;
     for (size_t i = 0; (i < depth) && (bt[i] != 0); i++) {
         if (i > 0)
-            strbuf_putchar(buf, ';');
-        ebpf_label_addr(ctx, (uintptr_t)bt[i], buf);
+            status |= strbuf_putchar(buf, ';');
+        status |= ebpf_label_addr(ctx, (uintptr_t)bt[i], buf);
+        if (status != 0)
+            break;
     }
 
     free(bt);
+    return status;
 }
 
 /* Convert a field of a map key to a label value. */
 static int ebpf_key_label(ebpf_ctx_t *ctx, struct type *t, const char *data, strbuf_t *buf)
 {
     if ((t->ttype == T_TYPEDEF) && (t->tdef.name != NULL)) {
-        if (strcmp(t->tdef.name, "caller_t") == 0) {
-            ebpf_label_addr(ctx, *((const uintptr_t *)data), buf);
-            return 0;
-        } else if (strcmp(t->tdef.name, ":stackid") == 0) {
-            ebpf_label_stack(ctx, *((const uint32_t *)data), buf);
-            return 0;
-        }
+        if (strcmp(t->tdef.name, "caller_t") == 0)
+            return ebpf_label_addr(ctx, *((const uintptr_t *)data), buf);
+        if (strcmp(t->tdef.name, ":stackid") == 0)
+            return ebpf_label_stack(ctx, *((const uint32_t *)data), buf);
     }
 
     struct type *bt = type_base(t);
@@ -568,7 +571,7 @@ static int ebpf_dispatch_metric_family(ebpf_ctx_t *ctx, ebpf_metric_t *ebpf_metr
 
             strbuf_reset(&buf);
             if (ebpf_key_label(ctx, f->type, key + type_offsetof(kt, f->name), &buf) == 0)
-                label_set_add(&labels, true, pair->key, buf.ptr);
+                label_set_add(&labels, true, pair->key, buf.ptr != NULL ? buf.ptr : "");
         }
 
         if (ebpf_type_is_quantize(vt)) {
@@ -583,11 +586,27 @@ static int ebpf_dispatch_metric_family(ebpf_ctx_t *ctx, ebpf_metric_t *ebpf_metr
         } else if (type_base(vt)->ttype == T_SCALAR) {
             struct type *st = type_base(vt);
             if (fam.type == METRIC_TYPE_GAUGE) {
-                metric_family_append(&fam, VALUE_GAUGE_INT64(ebpf_scalar_signed(st, val)),
-                                     &labels, NULL);
+                if (st->scalar.unsignd) {
+                    uint64_t uval = ebpf_scalar_unsigned(st, val);
+                    if (uval <= (uint64_t)INT64_MAX)
+                        metric_family_append(&fam, VALUE_GAUGE_INT64((int64_t)uval),
+                                             &labels, NULL);
+                    else
+                        metric_family_append(&fam, VALUE_GAUGE_FLOAT64((double)uval),
+                                             &labels, NULL);
+                } else {
+                    metric_family_append(&fam, VALUE_GAUGE_INT64(ebpf_scalar_signed(st, val)),
+                                         &labels, NULL);
+                }
             } else if (fam.type == METRIC_TYPE_COUNTER) {
-                metric_family_append(&fam, VALUE_COUNTER_UINT64(ebpf_scalar_unsigned(st, val)),
-                                     &labels, NULL);
+                if (st->scalar.unsignd) {
+                    metric_family_append(&fam, VALUE_COUNTER_UINT64(ebpf_scalar_unsigned(st, val)),
+                                         &labels, NULL);
+                } else {
+                    int64_t sval = ebpf_scalar_signed(st, val);
+                    uint64_t uval = (sval > 0) ? (uint64_t)sval : 0;
+                    metric_family_append(&fam, VALUE_COUNTER_UINT64(uval), &labels, NULL);
+                }
             }
         }
 
@@ -629,7 +648,7 @@ static int ebpf_read(user_data_t *user_data)
     symtab_foreach(&ctx->ply->globals, symp) {
         sym = *symp;
 
-        if ((sym->type != NULL) && (sym->type->ttype == T_MAP) &&
+        if ((sym->name != NULL) && (sym->type != NULL) && (sym->type->ttype == T_MAP) &&
             (sym->type->map.mtype != BPF_MAP_TYPE_PERF_EVENT_ARRAY) &&
             (sym->type->map.mtype != BPF_MAP_TYPE_STACK_TRACE)) {
 
@@ -738,12 +757,11 @@ static int ebpf_ply_compile(ebpf_ctx_t *ctx)
     FILE *fh = NULL;
 
     if (ctx->filename != NULL) {
-        fh = fopen(ctx->filename, "r");     
+        fh = fopen(ctx->filename, "r");
         if (fh == NULL) {
-            PLUGIN_ERROR("Cannot open '%s' failed: %s", ctx->filename, STRERRNO);
+            PLUGIN_ERROR("Cannot open '%s': %s", ctx->filename, STRERRNO);
             return -1;
         }
-        
     } else {
         fh = fmemopen(ctx->script, strlen(ctx->script), "r");     
         if (fh == NULL) {
@@ -813,6 +831,13 @@ static int ebpf_config_append_label_from(config_item_t *ci, ebpf_label_from_t *l
         return -1;
     }
 
+    double num = ci->values[1].value.number;
+    if (!isfinite(num) || (num < 0.0) || (num > (double)INT_MAX) || (floor(num) != num)) {
+        PLUGIN_ERROR("The '%s' index in %s:%d must be a non-negative integer.",
+                     ci->key, cf_get_file(ci), cf_get_lineno(ci));
+        return -1;
+    }
+
     ebpf_label_from_pair_t *tmp = realloc(label_from->ptr, sizeof(*tmp) * (label_from->size + 1));
     if (tmp == NULL) {
         PLUGIN_ERROR("realloc failed.");
@@ -826,9 +851,9 @@ static int ebpf_config_append_label_from(config_item_t *ci, ebpf_label_from_t *l
         PLUGIN_ERROR("strdup failed.");
         return -1;
     }
-    
+
     label_from->ptr[label_from->size].key = str;
-    label_from->ptr[label_from->size].from = (int)ci->values[1].value.number;
+    label_from->ptr[label_from->size].from = (int)num;
     label_from->size++;
 
     return 0;
@@ -888,7 +913,7 @@ static int ebpf_config_metric(config_item_t *ci, ebpf_ctx_t *ctx)
     ebpf_metric_t *found = NULL;
     status = c_avl_get(ctx->metrics, ebpf_metric->map, (void *)&found);
     if (status == 0) {
-        PLUGIN_ERROR("Duplicate metric name: '%s'.", ebpf_metric->map);
+        PLUGIN_ERROR("Duplicate metric map: '%s'.", ebpf_metric->map);
         ebpf_metric_free(ebpf_metric);
         return -1;
     }

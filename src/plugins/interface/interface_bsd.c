@@ -13,6 +13,7 @@
 #ifdef HAVE_SYS_TYPES_H
 #include <sys/types.h>
 #endif
+#include <sys/socket.h>
 
 /* One cannot include both. This sucks. */
 #ifdef HAVE_LINUX_IF_H

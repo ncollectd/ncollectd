@@ -62,7 +62,7 @@ enum {
     FAM_RECURSOR_IPV6_QUESTIONS,
     FAM_RECURSOR_MAX_CACHE_ENTRIES,
     FAM_RECURSOR_MAX_PACKETCACHE_ENTRIES,
-    FAM_RECURSOR_MAX_MTHREAD_STACK,
+    FAM_RECURSOR_MAX_MTHREAD_STACK_BYTES,
     FAM_RECURSOR_NEGCACHE_ENTRIES,
     FAM_RECURSOR_NO_PACKET_ERROR,
     FAM_RECURSOR_NOD_LOOKUPS_DROPPED_OVERSIZE,
@@ -82,7 +82,7 @@ enum {
     FAM_RECURSOR_PACKETCACHE_MISSES,
     FAM_RECURSOR_POLICY_DROPS,
     FAM_RECURSOR_POLICY_RESULT,
-    FAM_RECURSOR_QA_LATENCY,
+    FAM_RECURSOR_QA_LATENCY_SECONDS,
     FAM_RECURSOR_QUERY_PIPE_FULL_DROPS,
     FAM_RECURSOR_QUESTIONS,
     FAM_RECURSOR_REBALANCED_QUERIES,
@@ -107,13 +107,13 @@ enum {
     FAM_RECURSOR_SOURCE_DISALLOWED_NOTIFY,
     FAM_RECURSOR_UNEXPECTED_PACKETS,
     FAM_RECURSOR_UNREACHABLES,
-    FAM_RECURSOR_UPTIME,
+    FAM_RECURSOR_UPTIME_SECONDS,
     FAM_RECURSOR_CPU_USER_SECONDS,
     FAM_RECURSOR_VARIABLE_RESPONSES,
-    FAM_RECURSOR_X_OUR_LATENCY,
+    FAM_RECURSOR_X_OUR_LATENCY_SECONDS,
     FAM_RECURSOR_X_OUR_TIME,
     FAM_RECURSOR_FD_USAGE,
-    FAM_RECURSOR_REAL_MEMORY_USAGE,
+    FAM_RECURSOR_REAL_MEMORY_USAGE_BYTES,
     FAM_RECURSOR_UDP_IN_ERRORS,
     FAM_RECURSOR_UDP_NOPORT_ERRORS,
     FAM_RECURSOR_UDP_RECVBUF_ERRORS,
@@ -124,8 +124,8 @@ enum {
     FAM_RECURSOR_UDP6_RECVBUF_ERRORS,
     FAM_RECURSOR_UDP6_SNDBUF_ERRORS,
     FAM_RECURSOR_UDP6_IN_CSUM_ERRORS,
-    FAM_RECURSOR_CPU_IOWAIT,
-    FAM_RECURSOR_CPU_STEAL,
+    FAM_RECURSOR_CPU_IOWAIT_SECONDS,
+    FAM_RECURSOR_CPU_STEAL_SECONDS,
     FAM_RECURSOR_PROXY_PROTOCOL_INVALID,
     FAM_RECURSOR_RECORD_CACHE_ACQUIRED,
     FAM_RECURSOR_RECORD_CACHE_CONTENDED,
@@ -150,7 +150,7 @@ enum {
     FAM_RECURSOR_NOD_EVENTS,
     FAM_RECURSOR_UDR_EVENTS,
     FAM_RECURSOR_MAX_CHAIN_LENGTH,
-    FAM_RECURSOR_MAX_CHAIN_WEIGTH,
+    FAM_RECURSOR_MAX_CHAIN_WEIGHT,
     FAM_RECURSOR_TCP_OVERFLOW,
     FAM_RECURSOR_MAX,
 };
@@ -205,7 +205,7 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
     [FAM_RECURSOR_CACHE_HITS] = {
         .name = "recursor_cache_hits",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of of cache hits since starting, "
+        .help = "Number of cache hits since starting, "
                 "this does **not** include hits that got answered from the packet-cache.",
     },
     [FAM_RECURSOR_CACHE_MISSES] = {
@@ -406,10 +406,10 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Currently configured maximum number of packet cache entries.",
     },
-    [FAM_RECURSOR_MAX_MTHREAD_STACK] = {
-        .name = "recursor_max_mthread_stack",
+    [FAM_RECURSOR_MAX_MTHREAD_STACK_BYTES] = {
+        .name = "recursor_max_mthread_stack_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Maximum amount of thread stack ever used.",
+        .help = "Maximum amount of thread stack ever used in bytes.",
     },
     [FAM_RECURSOR_NEGCACHE_ENTRIES] = {
         .name = "recursor_negcache_entries",
@@ -439,7 +439,7 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
     [FAM_RECURSOR_NOPING_OUTQUERIES] = {
         .name = "recursor_noping_outqueries",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of queries sent out without ENDS PING.",
+        .help = "Number of queries sent out without EDNS PING.",
     },
     [FAM_RECURSOR_NSSET_INVALIDATIONS] = {
         .name = "recursor_nsset_invalidations",
@@ -506,10 +506,10 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of packets by the result of the RPZ/filter engine.",
     },
-    [FAM_RECURSOR_QA_LATENCY] = {
-        .name = "recursor_qa_latency",
+    [FAM_RECURSOR_QA_LATENCY_SECONDS] = {
+        .name = "recursor_qa_latency_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Shows the current latency average, in microseconds, "
+        .help = "Shows the current latency average, in seconds, "
                 "exponentially weighted over past 'latency-statistic-size' packets.",
     },
     [FAM_RECURSOR_QUERY_PIPE_FULL_DROPS] = {
@@ -583,7 +583,7 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
     [FAM_RECURSOR_THROTTLE_ENTRIES] = {
         .name = "recursor_throttle_entries",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Number of of entries in the throttle map.",
+        .help = "Number of entries in the throttle map.",
     },
     [FAM_RECURSOR_THROTTLED_OUT] = {
         .name = "recursor_throttled_out",
@@ -635,8 +635,8 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of times nameservers were unreachable since starting.",
     },
-    [FAM_RECURSOR_UPTIME] = {
-        .name = "recursor_uptime",
+    [FAM_RECURSOR_UPTIME_SECONDS] = {
+        .name = "recursor_uptime_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of seconds process has been running.",
     },
@@ -650,10 +650,10 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of responses that were marked as 'variable'.",
     },
-    [FAM_RECURSOR_X_OUR_LATENCY] = {
-        .name = "recursor_x_our_latency",
+    [FAM_RECURSOR_X_OUR_LATENCY_SECONDS] = {
+        .name = "recursor_x_our_latency_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Shows the averaged time spent within PowerDNS, in microseconds, "
+        .help = "Shows the averaged time spent within PowerDNS, in seconds, "
                 "exponentially weighted over past 'latency-statistic-size' packets.",
     },
     [FAM_RECURSOR_X_OUR_TIME] = {
@@ -666,8 +666,8 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of open file descriptors.",
     },
-    [FAM_RECURSOR_REAL_MEMORY_USAGE] = {
-        .name = "recursor_real_memory_usage",
+    [FAM_RECURSOR_REAL_MEMORY_USAGE_BYTES] = {
+        .name = "recursor_real_memory_usage_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of bytes real process memory usage.",
     },
@@ -721,17 +721,17 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "From /proc/net/snmp6 InCsumErrors.",
     },
-    [FAM_RECURSOR_CPU_IOWAIT] = {
-        .name = "recursor_cpu_iowait",
+    [FAM_RECURSOR_CPU_IOWAIT_SECONDS] = {
+        .name = "recursor_cpu_iowait_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Time spent waiting for I/O to complete by the whole system, in units of USER_HZ.",
+        .help = "Time spent waiting for I/O to complete by the whole system, in seconds.",
     },
-    [FAM_RECURSOR_CPU_STEAL] = {
-        .name = "recursor_cpu_steal",
+    [FAM_RECURSOR_CPU_STEAL_SECONDS] = {
+        .name = "recursor_cpu_steal_seconds",
         .type = METRIC_TYPE_COUNTER,
         .help = "Stolen time, which is the time spent by the whole system "
                 "in other operating systems when running in a virtualized environment, "
-                "in units of USER_HZ.",
+                "in seconds.",
     },
     [FAM_RECURSOR_PROXY_PROTOCOL_INVALID] = {
         .name = "recursor_proxy_protocol_invalid",
@@ -853,7 +853,7 @@ static metric_family_t fams_recursor[FAM_RECURSOR_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Maximum chain length.",
     },
-    [FAM_RECURSOR_MAX_CHAIN_WEIGTH] = {
+    [FAM_RECURSOR_MAX_CHAIN_WEIGHT] = {
         .name = "recursor_max_chain_weight",
         .type = METRIC_TYPE_GAUGE,
         .help = "Maximum chain weight.",
@@ -977,6 +977,8 @@ static char *recursor_cmd(recursor_t *recursor, char *buffer, size_t size)
             return NULL;
         }
 
+        uint32_t retcode = 0;
+        memcpy(&retcode, header, sizeof(uint32_t));
         size_t response_size = 0;
         memcpy(&response_size, header + sizeof(uint32_t), sizeof(size_t));
         if (response_size > (size - 1)) {
@@ -993,6 +995,13 @@ static char *recursor_cmd(recursor_t *recursor, char *buffer, size_t size)
 
         close(sd);
         buffer[response_size] = '\0';
+
+        if (retcode != 0) {
+            PLUGIN_ERROR("Socket '%s' returned status %" PRIu32 ": %s",
+                         recursor->sockpath, retcode, buffer);
+            return NULL;
+        }
+
         return buffer;
     }
 
@@ -1009,25 +1018,27 @@ static char *recursor_cmd(recursor_t *recursor, char *buffer, size_t size)
     }
 
     if (recursor->version == RECURSOR_PROTOCOL_V2) {
-        uint32_t response = 0;
-        if (status == sizeof(response)) {
-            memcpy(&response, buffer, sizeof(response));
-            if (response == 0) {
-                status = recv(sd, buffer, size - 1, /* flags = */ 0);
-                if (status < 0) {
-                    PLUGIN_ERROR("Socket '%s' recv failed: %s", recursor->sockpath, STRERRNO);
-                    close(sd);
-                    return NULL;
-                }
-                if (status == 0) {
-                    PLUGIN_ERROR("Socket '%s': empty response.", recursor->sockpath);
-                    close(sd);
-                    return NULL;
-                }
+        uint32_t retcode = 0;
+        if ((size_t)status == sizeof(retcode)) {
+            memcpy(&retcode, buffer, sizeof(retcode));
+            status = recv(sd, buffer, size - 1, /* flags = */ 0);
+            if (status < 0) {
+                PLUGIN_ERROR("Socket '%s' recv failed: %s", recursor->sockpath, STRERRNO);
                 close(sd);
-                buffer[status] = '\0';
-                return buffer;
+                return NULL;
             }
+            close(sd);
+            buffer[status] = '\0';
+            if (retcode != 0) {
+                PLUGIN_ERROR("Socket '%s' returned status %" PRIu32 ": %s",
+                             recursor->sockpath, retcode, buffer);
+                return NULL;
+            }
+            if (status == 0) {
+                PLUGIN_ERROR("Socket '%s': empty response.", recursor->sockpath);
+                return NULL;
+            }
+            return buffer;
         }
     }
 
@@ -1040,13 +1051,24 @@ static char *recursor_cmd(recursor_t *recursor, char *buffer, size_t size)
     case RECURSOR_PROTOCOL_V1:
         return buffer;
         break;
-    case RECURSOR_PROTOCOL_V2:
-        if (buffer_size <= 4) {
+    case RECURSOR_PROTOCOL_V2: {
+        uint32_t retcode = 0;
+        if (buffer_size < sizeof(retcode)) {
             PLUGIN_ERROR("Response too small.");
             return NULL;
         }
-        return buffer + 4;
-        break;
+        memcpy(&retcode, buffer, sizeof(retcode));
+        if (retcode != 0) {
+            PLUGIN_ERROR("Socket '%s' returned status %" PRIu32 ": %s",
+                         recursor->sockpath, retcode, buffer + sizeof(retcode));
+            return NULL;
+        }
+        if (buffer_size == sizeof(retcode)) {
+            PLUGIN_ERROR("Response too small.");
+            return NULL;
+        }
+        return buffer + sizeof(retcode);
+    }   break;
     case RECURSOR_PROTOCOL_V3:
         /* Already handled. */
         break;
@@ -1064,7 +1086,9 @@ static int recursor_read(user_data_t *user_data)
 
     char buffer[65536];
     char *response = recursor_cmd(recursor, buffer, sizeof(buffer));
-    if ((recursor->version == RECURSOR_PROTOCOL_V1) || (recursor->version == RECURSOR_PROTOCOL_V2))
+    if (((recursor->version == RECURSOR_PROTOCOL_V1) ||
+         (recursor->version == RECURSOR_PROTOCOL_V2)) &&
+        (recursor->local_sockpath[0] != '@'))
         unlink(recursor->local_sockpath);
     if (response == NULL) {
         metric_family_append(&recursor->fams[FAM_RECURSOR_UP], VALUE_GAUGE(0),
@@ -1075,6 +1099,9 @@ static int recursor_read(user_data_t *user_data)
     }
 
     metric_family_append(&recursor->fams[FAM_RECURSOR_UP], VALUE_GAUGE(1), &recursor->labels, NULL);
+
+    long ticks = sysconf(_SC_CLK_TCK);
+    double clk_tck_scale = (ticks > 0) ? (1.0 / (double)ticks) : 0.01;
 
     char *saveptr = NULL;
     char *line;
@@ -1147,29 +1174,34 @@ static int recursor_read(user_data_t *user_data)
 
         metric_family_t *fam = &recursor->fams[m->fam];
 
+        double scale = m->scale;
+        if ((m->fam == FAM_RECURSOR_CPU_IOWAIT_SECONDS) ||
+            (m->fam == FAM_RECURSOR_CPU_STEAL_SECONDS))
+            scale = clk_tck_scale;
+
         value_t mvalue = {0};
 
         if (fam->type == METRIC_TYPE_COUNTER) {
             uint64_t num = 0;
             if (parse_uinteger(value, &num) != 0) {
                 PLUGIN_DEBUG("Failed to parse number for '%s': '%s'.", key, value);
-               continue;
+                continue;
             }
-            if (m->scale == 0) {
+            if (scale == 0) {
                 mvalue = VALUE_COUNTER(num);
             } else {
-                mvalue = VALUE_COUNTER_FLOAT64((double)num * m->scale);
+                mvalue = VALUE_COUNTER_FLOAT64((double)num * scale);
             }
         } else if (fam->type == METRIC_TYPE_GAUGE) {
             double num = 0;
             if (parse_double(value, &num) != 0) {
                 PLUGIN_DEBUG("Failed to parse number for '%s': '%s'.", key, value);
-               continue;
+                continue;
             }
-            if (m->scale == 0) {
+            if (scale == 0) {
                 mvalue = VALUE_GAUGE(num);
             } else {
-                mvalue = VALUE_GAUGE(num * m->scale);
+                mvalue = VALUE_GAUGE(num * scale);
             }
         } else {
             continue;

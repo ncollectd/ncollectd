@@ -145,6 +145,7 @@ static void notify_snmp_free_target(notify_snmp_target_t *target)
     if (target->sess_handle != NULL)
         snmp_sess_close(target->sess_handle);
 
+    pthread_mutex_destroy(&target->session_lock);
     free(target);
 }
 
@@ -606,8 +607,10 @@ static int notify_snmp_sendsnmp(notify_snmp_target_t *target, const notification
     }
 
     netsnmp_pdu *pdu = notify_snmp_create_pdu(target);
-    if (pdu == NULL)
+    if (pdu == NULL) {
+        notify_snmp_exit_session(target);
         return -1;
+    }
 
     notify_snmp_oid_t *oids_list = target->oids->list;
     int oids_len = target->oids->len;
@@ -639,19 +642,30 @@ static int notify_snmp_sendsnmp(notify_snmp_target_t *target, const notification
             }
             break;
         case NOTIFY_SNMP_TIMESTAMP_OID:
-            status = ssnprintf(buffer, sizeof(buffer), "%zu", (size_t)CDTIME_T_TO_TIME_T(n->time));
+            status = ssnprintf(buffer, sizeof(buffer), "%" PRIu64,
+                               (uint64_t)CDTIME_T_TO_TIME_T(n->time));
             if ((status < 0) || ((size_t)status >= sizeof(buffer)))
                 PLUGIN_WARNING("truncate notification time.");
             value = buffer;
             break;
         case NOTIFY_SNMP_LABELS_OID:
-            if (label_set_marshal(&buf, n->label) != 0)
-                PLUGIN_WARNING("Failed to format notification labels.");
+            if (label_set_marshal(&buf, n->label) != 0) {
+                PLUGIN_ERROR("Failed to format notification labels.");
+                strbuf_destroy(&buf);
+                snmp_free_pdu(pdu);
+                notify_snmp_exit_session(target);
+                return -1;
+            }
             value = buf.ptr;
             break;
         case NOTIFY_SNMP_ANNOTATIONS_OID:
-            if (label_set_marshal(&buf, n->annotation) != 0)
-                PLUGIN_WARNING("Failed to format notification annotations.");
+            if (label_set_marshal(&buf, n->annotation) != 0) {
+                PLUGIN_ERROR("Failed to format notification annotations.");
+                strbuf_destroy(&buf);
+                snmp_free_pdu(pdu);
+                notify_snmp_exit_session(target);
+                return -1;
+            }
             value = buf.ptr;
             break;
         default:
@@ -659,24 +673,25 @@ static int notify_snmp_sendsnmp(notify_snmp_target_t *target, const notification
             break;
         }
 
+        status = 0;
         if (add_value) {
             status = snmp_add_var(pdu, oids_list[i].objid, oids_list[i].len, 's',
-                                                        value == NULL ? "" : value);
-            strbuf_destroy(&buf);
+                                  value == NULL ? "" : value);
+        }
+        strbuf_destroy(&buf);
 
-            if (status) {
-                char *errstr = NULL;
+        if (status) {
+            char *errstr = NULL;
 
-                snmp_sess_error(target->sess_handle, NULL, NULL, &errstr);
-                PLUGIN_ERROR("target %s: snmp_add_var for %s (%s) failed: %s",
-                             target->name, notify_snmp_oids_map_id2name(oids_list[i].id),
-                             oids_list[i].string,
-                             (errstr == NULL) ? "Unknown problem" : errstr);
-                free(errstr);
-                snmp_free_pdu(pdu);
-                notify_snmp_exit_session(target);
-                return -1;
-            }
+            snmp_sess_error(target->sess_handle, NULL, NULL, &errstr);
+            PLUGIN_ERROR("target %s: snmp_add_var for %s (%s) failed: %s",
+                         target->name, notify_snmp_oids_map_id2name(oids_list[i].id),
+                         oids_list[i].string,
+                         (errstr == NULL) ? "Unknown problem" : errstr);
+            free(errstr);
+            snmp_free_pdu(pdu);
+            notify_snmp_exit_session(target);
+            return -1;
         }
     }
 
@@ -746,7 +761,6 @@ static int notify_snmp_shutdown(void)
         next = target->next;
         pthread_mutex_lock(&target->session_lock);
         pthread_mutex_unlock(&target->session_lock);
-        pthread_mutex_destroy(&target->session_lock);
         notify_snmp_free_target(target);
         target = next;
     }

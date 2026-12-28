@@ -46,7 +46,7 @@ static metric_family_t fams[FAM_AVC_CACHE_MAX] = {
     [FAM_AVC_CACHE_FREES] = {
         .name = "system_avc_cache_frees",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of free AVC entries.",
+        .help = "Number of freed AVC entries.",
     },
 };
 
@@ -121,6 +121,7 @@ static int avccache_init(void)
 static int avccache_shutdown(void)
 {
     free(path_sys_avc_cache_stats);
+    path_sys_avc_cache_stats = NULL;
     return 0;
 }
 

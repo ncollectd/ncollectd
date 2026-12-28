@@ -122,14 +122,14 @@ static metric_family_t fams[FAM_MAX] = {
     },
 };
 
-static c_complain_t complain_udp6;
+static complain_t complain_udp6;
 
 static int netstat_udp_read(void)
 {
     uint64_t udpstat[UDP_NSTATS];
     size_t size = sizeof(udpstat);
     if (sysctlbyname("net.inet.udp.stats", udpstat, &size, NULL, 0) == -1) {
-        PLUGIN_ERROR("could not get udp stats");
+        PLUGIN_ERROR("could not get udp stats: %s", STRERRNO);
     } else {
         metric_family_append(&fams[FAM_UDP_RECEIVED],
                              VALUE_COUNTER(udpstat[UDP_STAT_IPACKETS]), NULL, NULL);
@@ -160,6 +160,7 @@ static int netstat_udp_read(void)
         PLUGIN_ONCE_ERROR(&complain_udp6, "sysctlbyname(\"net.inet6.udp6.stats\") fail: %s.",
                           STRERRNO);
     } else {
+        PLUGIN_RELEASE_INFO(&complain_udp6, "sysctlbyname(\"net.inet6.udp6.stats\") succeeded.");
         metric_family_append(&fams[FAM_UDP6_RECEIVED],
                              VALUE_COUNTER(udp6stat[UDP6_STAT_IPACKETS]), NULL, NULL);
         metric_family_append(&fams[FAM_UDP6_BAD_HEADER],

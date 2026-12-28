@@ -136,7 +136,9 @@ static unsigned int db2_version(db2_database_t *db)
         return 0;
     }
 
-    if (len > (SQLSMALLINT)(sizeof(buffer) - 1))
+    if (len < 0)
+        len = 0;
+    else if (len > (SQLSMALLINT)(sizeof(buffer) - 1))
         len = sizeof(buffer) - 1;
 
     buffer[len] = '\0';
@@ -487,6 +489,7 @@ static int db2_connect(db2_database_t *db)
     rc = SQLAllocHandle(SQL_HANDLE_ENV, SQL_NULL_HANDLE, &(db->henv));
     if (!SQL_SUCCEEDED(rc)) {
         PLUGIN_ERROR("db2_connect(%s): Unable to allocate environment handle", db->name);
+        db->henv = SQL_NULL_HENV;
         return -1;
     }
 
@@ -494,12 +497,14 @@ static int db2_connect(db2_database_t *db)
     rc = SQLSetEnvAttr(db->henv, SQL_ATTR_ODBC_VERSION, (void *)SQL_OV_ODBC3, 0);
     if (!SQL_SUCCEEDED(rc)) {
         PLUGIN_ERROR("db2_connect(%s): Unable to set ODBC3 attribute", db->name);
+        db2_disconnect(db);
         return -1;
     }
 
     rc = SQLAllocHandle(SQL_HANDLE_DBC, db->henv, &db->hdbc);
     if (!SQL_SUCCEEDED(rc)) {
         PLUGIN_ERROR("db2_connect(%s): Unable to allocate connection handle", db->name);
+        db2_disconnect(db);
         return -1;
     }
 
@@ -561,13 +566,13 @@ static int db2_read_database(user_data_t *ud)
     int status = db2_connect(db);
     if (status != 0) {
         metric_family_append(&fam_up, VALUE_GAUGE(0), &db->labels, NULL);
-        plugin_dispatch_metric_family(&fam_up, 0);
-        return status;
+        plugin_dispatch_metric_family_filtered(&fam_up, db->filter, 0);
+        return 0;
     }
     assert(db->alias != NULL || db->conn != NULL);
 
     metric_family_append(&fam_up, VALUE_GAUGE(1), &db->labels, NULL);
-    plugin_dispatch_metric_family(&fam_up, 0);
+    plugin_dispatch_metric_family_filtered(&fam_up, db->filter, 0);
 
     if (db->version == 0)
         db->version = db2_version(db);

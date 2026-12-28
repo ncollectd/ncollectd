@@ -774,7 +774,7 @@ XS_INTERNAL(cpl_xs_register)
         cpl_callback_append(&cpl_shutdown_callbacks, c);
         break;
     case CPL_CALLBACK_READ:
-        if ((interval < 0) || isnan(interval))
+        if (!(isfinite(interval) && (interval >= 0.0)))
             interval = 0;
         c->next = cpl_daemon_callbacks;
         cpl_daemon_callbacks = c;
@@ -800,9 +800,12 @@ XS_INTERNAL(cpl_xs_register)
         break;
     }
 
-    if (status != 0)
+    if (status != 0) {
+        if (cpl_daemon_callback_registered(c))
+            cpl_daemon_callback_free(aTHX_ c);
         croak("Unable to register the %s callback '%s'.", cpl_callback_type_name(type),
               SvPV_nolen(identifier));
+    }
 
     ST(0) = identifier;
     XSRETURN(1);
@@ -1144,7 +1147,9 @@ static void cpl_xs_init(pTHX)
     cpl_string_cv = newXS(NULL, cpl_xs_string, file);
 
     /* The module is built in: "use NCollectd" must not look for it in @INC. */
-    (void)hv_stores(GvHVn(PL_incgv), CPL_PACKAGE ".pm", newSVpv(file, 0));
+    SV *inc_val = newSVpv(file, 0);
+    if (hv_stores(GvHVn(PL_incgv), CPL_PACKAGE ".pm", inc_val) == NULL)
+        SvREFCNT_dec(inc_val);
 
     cpl_class_boot(aTHX_ &cpl_error_class);
     cpl_config_boot(aTHX);
@@ -1203,8 +1208,10 @@ static int cpl_interpreter_create(void)
 
     if (perl_parse(perl, cpl_xs_init, cpl_argc, cpl_argv, NULL) != 0) {
         PLUGIN_ERROR("Unable to bootstrap the perl interpreter: %s", SvPV_nolen(ERRSV));
+        PL_perl_destruct_level = 1;
         perl_destruct(perl);
         perl_free(perl);
+        cpl_string_cv = NULL;
         free(cpl_argv);
         cpl_argv = NULL;
         cpl_argc = 0;
@@ -1216,8 +1223,10 @@ static int cpl_interpreter_create(void)
 
     if (perl_run(perl) != 0) {
         PLUGIN_ERROR("Unable to run the perl interpreter: %s", SvPV_nolen(ERRSV));
+        PL_perl_destruct_level = 1;
         perl_destruct(perl);
         perl_free(perl);
+        cpl_string_cv = NULL;
         free(cpl_argv);
         cpl_argv = NULL;
         cpl_argc = 0;
@@ -1268,7 +1277,9 @@ static int cpl_config_include_dir(config_item_t *ci)
             /* prepend the directory to @INC */
             AV *inc = GvAVn(PL_incgv);
             av_unshift(inc, 1);
-            av_store(inc, 0, newSVpv(dir, 0));
+            SV *dir_sv = newSVpv(dir, 0);
+            if (av_store(inc, 0, dir_sv) == NULL)
+                SvREFCNT_dec(dir_sv);
             cpl_release();
         }
     }

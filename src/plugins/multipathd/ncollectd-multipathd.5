@@ -1,6 +1,6 @@
 .\" SPDX-License-Identifier: GPL-2.0-only
 .Dd @NCOLLECTD_DATE@
-.DT NCOLLECTD-MULTIPATHD 5
+.Dt NCOLLECTD-MULTIPATHD 5
 .Os ncollectd @NCOLLECTD_VERSION@
 .Sh NAME
 .Nm ncollectd-multipathd
@@ -13,11 +13,12 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBmultipathd\fP plugin collect statistics related to multipath devices from multipathd.
+The \fBmultipathd\fP plugin collects statistics related to multipath devices from multipathd.
+.Bl -tag -width Ds
 .It \fBtimeout\fP \fIseconds\fP
-The \fBtimeout\fP option sets the timeout for request to the multipathd daemon to show the paths.
-\fBURL\fP, in seconds.
-By default, the configured \fBinterval\fP is used to set the timeout.
+The \fBtimeout\fP option sets the timeout, in seconds, for requests to the multipathd daemon.
+By default, half of the configured \fBinterval\fP is used as the timeout.
+.El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,
 .Xr ncollectd.conf 5

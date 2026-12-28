@@ -6,6 +6,8 @@
 #include "libutils/common.h"
 #include "plugins/intel_rdt/config_cores.h"
 
+#include <ctype.h>
+
 #define MAX_SOCKETS 8
 #define MAX_SOCKET_CORES 64
 #define MAX_CORES (MAX_SOCKET_CORES * MAX_SOCKETS)
@@ -70,7 +72,7 @@ static size_t str_list_to_nums(char *s, unsigned *nums, size_t nums_len)
         unsigned start, end = 0;
         s = NULL;
 
-        while (isspace(*token))
+        while (isspace((unsigned char)*token))
             token++;
         if (*token == '\0')
             continue;
@@ -141,7 +143,7 @@ static int check_core_grouping(char *out, const char *in, size_t out_size, bool 
 {
     const char *start = in;
     char *end;
-    while (isspace(*start))
+    while (isspace((unsigned char)*start))
         ++start;
 
     if (start[0] == '[') {
@@ -246,7 +248,13 @@ int config_cores_parse(const config_item_t *ci, core_groups_list_t *cgl)
             cgroups[cg_idx].num_cores = n;
             cg_idx++;
         } else {
-            for (size_t j = 0; j < n && cg_idx < STATIC_ARRAY_SIZE(cgroups); j++) {
+            for (size_t j = 0; j < n; j++) {
+                if (cg_idx >= STATIC_ARRAY_SIZE(cgroups)) {
+                    PLUGIN_ERROR("Configuration exceeds maximum number of cores: %" PRIsz,
+                                 STATIC_ARRAY_SIZE(cgroups));
+                    ret = -EINVAL;
+                    goto parse_error;
+                }
                 char desc[DATA_MAX_NAME_LEN];
                 ssnprintf(desc, sizeof(desc), "%u", cores[j]);
 

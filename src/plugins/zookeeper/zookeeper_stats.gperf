@@ -36,7 +36,7 @@ zk_auth_failed_count,                            FAM_ZOOKEEPER_AUTH_FAILED
 zk_min_latency,                                  FAM_ZOOKEEPER_LATENCY_MIN_SECONDS
 zk_max_file_descriptor_count,                    FAM_ZOOKEEPER_MAX_FILE_DESCRIPTORS
 zk_approximate_data_size,                        FAM_ZOOKEEPER_APPROXIMATE_DATA_SIZE_BYTES
-zk_open_file_descriptor_count,                   FAM_ZOOKEEPER_OPEN_FILE_DESCRIPTOR
+zk_open_file_descriptor_count,                   FAM_ZOOKEEPER_OPEN_FILE_DESCRIPTORS
 zk_local_sessions,                               FAM_ZOOKEEPER_LOCAL_SESSIONS
 zk_uptime,                                       FAM_ZOOKEEPER_UPTIME_SECONDS
 zk_max_latency,                                  FAM_ZOOKEEPER_LATENCY_MAX_SECONDS
@@ -61,7 +61,7 @@ zk_digest_mismatches_count,                      FAM_ZOOKEEPER_DIGEST_MISMATCHES
 zk_dead_watchers_cleared,                        FAM_ZOOKEEPER_DEAD_WATCHERS_CLEARED
 zk_response_packet_cache_hits,                   FAM_ZOOKEEPER_RESPONSE_PACKET_CACHE_HITS
 zk_bytes_received_count,                         FAM_ZOOKEEPER_RECEIVED_BYTES
-zk_add_dead_watcher_stall_time,                  FAM_ZOOKEEPER_ADD_DEAD_WATCHER_STALL_TIME
+zk_add_dead_watcher_stall_time,                  FAM_ZOOKEEPER_ADD_DEAD_WATCHER_STALL_TIME_SECONDS
 zk_request_throttle_wait_count,                  FAM_ZOOKEEPER_REQUEST_THROTTLE_WAIT
 zk_requests_not_forwarded_to_commit_processor,   FAM_ZOOKEEPER_REQUESTS_NOT_FORWARDED_TO_COMMIT_PROCESSOR
 zk_response_packet_cache_misses,                 FAM_ZOOKEEPER_RESPONSE_PACKET_CACHE_MISSES

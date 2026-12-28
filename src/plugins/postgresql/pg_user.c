@@ -157,11 +157,18 @@ int pg_stat_user_table(PGconn *conn, int version, metric_family_t *fams, label_s
             int field = pg_fields[n].field;
             if (!PQgetisnull(res, i, field)) {
                 metric_family_t *fam = &fams[pg_fields[n].fam];
+                char *raw = PQgetvalue(res, i, field);
                 value_t value = {0};
                 if (fam->type == METRIC_TYPE_GAUGE) {
-                    value = VALUE_GAUGE(atof(PQgetvalue(res, i, field)));
+                    double d = 0;
+                    if (strtodouble(raw, &d) != 0)
+                        continue;
+                    value = VALUE_GAUGE(d);
                 } else if (fam->type == METRIC_TYPE_COUNTER) {
-                    value = VALUE_COUNTER(atoll(PQgetvalue(res, i, field)));
+                    uint64_t u = 0;
+                    if (strtouint(raw, &u) != 0)
+                        continue;
+                    value = VALUE_COUNTER(u);
                 } else {
                     continue;
                 }
@@ -280,11 +287,18 @@ int pg_statio_user_tables(PGconn *conn, int version, metric_family_t *fams, labe
             int field = pg_fields[n].field;
             if (!PQgetisnull(res, i, field)) {
                 metric_family_t *fam = &fams[pg_fields[n].fam];
+                char *raw = PQgetvalue(res, i, field);
                 value_t value = {0};
                 if (fam->type == METRIC_TYPE_GAUGE) {
-                    value = VALUE_GAUGE(atof(PQgetvalue(res, i, field)));
+                    double d = 0;
+                    if (strtodouble(raw, &d) != 0)
+                        continue;
+                    value = VALUE_GAUGE(d);
                 } else if (fam->type == METRIC_TYPE_COUNTER) {
-                    value = VALUE_COUNTER(atoll(PQgetvalue(res, i, field)));
+                    uint64_t u = 0;
+                    if (strtouint(raw, &u) != 0)
+                        continue;
+                    value = VALUE_COUNTER(u);
                 } else {
                     continue;
                 }
@@ -312,7 +326,7 @@ int pg_table_size(PGconn *conn, int version, metric_family_t *fams, label_set_t 
     char buffer[512];
     strbuf_t buf = STRBUF_CREATE_STATIC(buffer);
     int status = strbuf_putstr(&buf, "SELECT current_database() dbname, table_schema, table_name, "
-                     "       pg_total_relation_size(quote_ident(table_schema)||'.'||quote_ident(table_name)) total_relation_size,"
+                     "       pg_table_size(quote_ident(table_schema)||'.'||quote_ident(table_name)) table_size,"
                      "       pg_indexes_size(quote_ident(table_schema)||'.'||quote_ident(table_name)) indexes_size"
                      "  FROM information_schema.tables "
                      " WHERE table_type = 'BASE TABLE' ");
@@ -383,21 +397,27 @@ int pg_table_size(PGconn *conn, int version, metric_family_t *fams, label_set_t 
             continue;
         char *col_table = PQgetvalue(res, i, 2);
 
-        if (!PQgetisnull(res, i, 3))
-            metric_family_append(&fams[FAM_PG_TABLE_SIZE_BYTES],
-                                 VALUE_GAUGE(atof(PQgetvalue(res, i, 3))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("table", col_table),
-                                 NULL);
+        if (!PQgetisnull(res, i, 3)) {
+            double val = 0;
+            if (strtodouble(PQgetvalue(res, i, 3), &val) == 0)
+                metric_family_append(&fams[FAM_PG_TABLE_SIZE_BYTES],
+                                     VALUE_GAUGE(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("table", col_table),
+                                     NULL);
+        }
 
-        if (!PQgetisnull(res, i, 4))
-            metric_family_append(&fams[FAM_PG_TABLE_INDEXES_SIZE_BYTES],
-                                 VALUE_GAUGE(atof(PQgetvalue(res, i, 4))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("table", col_table),
-                                 NULL);
+        if (!PQgetisnull(res, i, 4)) {
+            double val = 0;
+            if (strtodouble(PQgetvalue(res, i, 4), &val) == 0)
+                metric_family_append(&fams[FAM_PG_TABLE_INDEXES_SIZE_BYTES],
+                                     VALUE_GAUGE(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("table", col_table),
+                                     NULL);
+        }
     }
 
     PQclear(res);
@@ -490,31 +510,50 @@ int pg_stat_user_functions(PGconn *conn, int version, metric_family_t *fams, lab
             continue;
         char *col_function = PQgetvalue(res, i, 2);
 
-        if (!PQgetisnull(res, i, 3))
-            metric_family_append(&fams[FAM_PG_FUNCTION_CALLS],
-                                 VALUE_COUNTER(atoll(PQgetvalue(res, i, 3))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("function", col_function),
-                                 NULL);
+        if (!PQgetisnull(res, i, 3)) {
+            char *raw = PQgetvalue(res, i, 3);
+            uint64_t u = 0;
+            double d = 0;
+            if ((strpbrk(raw, ".eE") == NULL) && (strtouint(raw, &u) == 0)) {
+                metric_family_append(&fams[FAM_PG_FUNCTION_CALLS],
+                                     VALUE_COUNTER(u), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("function", col_function),
+                                     NULL);
+            } else if ((strtodouble(raw, &d) == 0) && isfinite(d) && (d >= 0.0)) {
+                metric_family_append(&fams[FAM_PG_FUNCTION_CALLS],
+                                     VALUE_COUNTER_FLOAT64(d), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("function", col_function),
+                                     NULL);
+            }
+        }
 
-        if (!PQgetisnull(res, i, 4))
-            metric_family_append(&fams[FAM_PG_FUNCTION_TOTAL_TIME_SECONDS],
-                                 VALUE_COUNTER_FLOAT64(atof(PQgetvalue(res, i, 4))/1000.0),
-                                 labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("function", col_function),
-                                 NULL);
+        if (!PQgetisnull(res, i, 4)) {
+            double val = 0;
+            if ((strtodouble(PQgetvalue(res, i, 4), &val) == 0) && isfinite(val) && (val >= 0.0))
+                metric_family_append(&fams[FAM_PG_FUNCTION_TOTAL_TIME_SECONDS],
+                                     VALUE_COUNTER_FLOAT64(val / 1000.0),
+                                     labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("function", col_function),
+                                     NULL);
+        }
 
-        if (!PQgetisnull(res, i, 5))
-            metric_family_append(&fams[FAM_PG_FUNCTION_SELF_TIME_SECONDS],
-                                 VALUE_COUNTER_FLOAT64(atof(PQgetvalue(res, i, 5))/1000.0),
-                                 labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("function", col_function),
-                                 NULL);
+        if (!PQgetisnull(res, i, 5)) {
+            double val = 0;
+            if ((strtodouble(PQgetvalue(res, i, 5), &val) == 0) && isfinite(val) && (val >= 0.0))
+                metric_family_append(&fams[FAM_PG_FUNCTION_SELF_TIME_SECONDS],
+                                     VALUE_COUNTER_FLOAT64(val / 1000.0),
+                                     labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("function", col_function),
+                                     NULL);
+        }
     }
 
     PQclear(res);
@@ -613,32 +652,41 @@ int pg_stat_user_indexes(PGconn *conn, int version, metric_family_t *fams, label
             continue;
         char *col_index = PQgetvalue(res, i, 3);
 
-        if (!PQgetisnull(res, i, 4))
-            metric_family_append(&fams[FAM_PG_INDEX_IDX_SCAN],
-                                 VALUE_COUNTER(atoll(PQgetvalue(res, i, 4))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("table", col_table),
-                                 &LABEL_PAIR_CONST("index", col_index),
-                                 NULL);
+        if (!PQgetisnull(res, i, 4)) {
+            uint64_t val = 0;
+            if (strtouint(PQgetvalue(res, i, 4), &val) == 0)
+                metric_family_append(&fams[FAM_PG_INDEX_IDX_SCAN],
+                                     VALUE_COUNTER(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("table", col_table),
+                                     &LABEL_PAIR_CONST("index", col_index),
+                                     NULL);
+        }
 
-        if (!PQgetisnull(res, i, 5))
-            metric_family_append(&fams[FAM_PG_INDEX_IDX_READ_ROWS],
-                                 VALUE_COUNTER(atol(PQgetvalue(res, i, 5))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("table", col_table),
-                                 &LABEL_PAIR_CONST("index", col_index),
-                                 NULL);
+        if (!PQgetisnull(res, i, 5)) {
+            uint64_t val = 0;
+            if (strtouint(PQgetvalue(res, i, 5), &val) == 0)
+                metric_family_append(&fams[FAM_PG_INDEX_IDX_READ_ROWS],
+                                     VALUE_COUNTER(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("table", col_table),
+                                     &LABEL_PAIR_CONST("index", col_index),
+                                     NULL);
+        }
 
-        if (!PQgetisnull(res, i, 6))
-            metric_family_append(&fams[FAM_PG_INDEX_IDX_FETCH_ROWS],
-                                 VALUE_COUNTER(atol(PQgetvalue(res, i, 6))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("table", col_table),
-                                 &LABEL_PAIR_CONST("index", col_index),
-                                 NULL);
+        if (!PQgetisnull(res, i, 6)) {
+            uint64_t val = 0;
+            if (strtouint(PQgetvalue(res, i, 6), &val) == 0)
+                metric_family_append(&fams[FAM_PG_INDEX_IDX_FETCH_ROWS],
+                                     VALUE_COUNTER(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("table", col_table),
+                                     &LABEL_PAIR_CONST("index", col_index),
+                                     NULL);
+        }
     }
 
     PQclear(res);
@@ -737,23 +785,29 @@ int pg_statio_user_indexes(PGconn *conn, int version, metric_family_t *fams, lab
             continue;
         char *col_index = PQgetvalue(res, i, 3);
 
-        if (!PQgetisnull(res, i, 4))
-            metric_family_append(&fams[FAM_PG_INDEX_IDX_READ_BLOCKS],
-                                 VALUE_COUNTER(atoll(PQgetvalue(res, i, 4))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("table", col_table),
-                                 &LABEL_PAIR_CONST("index", col_index),
-                                 NULL);
+        if (!PQgetisnull(res, i, 4)) {
+            uint64_t val = 0;
+            if (strtouint(PQgetvalue(res, i, 4), &val) == 0)
+                metric_family_append(&fams[FAM_PG_INDEX_IDX_READ_BLOCKS],
+                                     VALUE_COUNTER(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("table", col_table),
+                                     &LABEL_PAIR_CONST("index", col_index),
+                                     NULL);
+        }
 
-        if (!PQgetisnull(res, i, 5))
-            metric_family_append(&fams[FAM_PG_INDEX_IDX_HIT_BLOCKS],
-                                 VALUE_COUNTER(atoll(PQgetvalue(res, i, 5))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("table", col_table),
-                                 &LABEL_PAIR_CONST("index", col_index),
-                                 NULL);
+        if (!PQgetisnull(res, i, 5)) {
+            uint64_t val = 0;
+            if (strtouint(PQgetvalue(res, i, 5), &val) == 0)
+                metric_family_append(&fams[FAM_PG_INDEX_IDX_HIT_BLOCKS],
+                                     VALUE_COUNTER(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("table", col_table),
+                                     &LABEL_PAIR_CONST("index", col_index),
+                                     NULL);
+        }
     }
 
     PQclear(res);
@@ -839,21 +893,27 @@ int pg_statio_user_sequences(PGconn *conn, int version, metric_family_t *fams, l
             continue;
         char *col_sequence = PQgetvalue(res, i, 2);
 
-        if (!PQgetisnull(res, i, 3))
-            metric_family_append(&fams[FAM_PG_SEQUENCES_READ_BLOCKS],
-                                 VALUE_COUNTER(atoll(PQgetvalue(res, i, 3))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("sequence", col_sequence),
-                                 NULL);
+        if (!PQgetisnull(res, i, 3)) {
+            uint64_t val = 0;
+            if (strtouint(PQgetvalue(res, i, 3), &val) == 0)
+                metric_family_append(&fams[FAM_PG_SEQUENCES_READ_BLOCKS],
+                                     VALUE_COUNTER(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("sequence", col_sequence),
+                                     NULL);
+        }
 
-        if (!PQgetisnull(res, i, 4))
-            metric_family_append(&fams[FAM_PG_SEQUENCES_HIT_BLOCKS],
-                                 VALUE_COUNTER(atoll(PQgetvalue(res, i, 4))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("schema", col_schema),
-                                 &LABEL_PAIR_CONST("sequence", col_sequence),
-                                 NULL);
+        if (!PQgetisnull(res, i, 4)) {
+            uint64_t val = 0;
+            if (strtouint(PQgetvalue(res, i, 4), &val) == 0)
+                metric_family_append(&fams[FAM_PG_SEQUENCES_HIT_BLOCKS],
+                                     VALUE_COUNTER(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("schema", col_schema),
+                                     &LABEL_PAIR_CONST("sequence", col_sequence),
+                                     NULL);
+        }
     }
 
     PQclear(res);

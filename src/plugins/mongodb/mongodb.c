@@ -12,6 +12,8 @@
 #include "plugin.h"
 #include "libutils/common.h"
 
+#include <math.h>
+
 #pragma GCC diagnostic ignored "-Wcast-qual"
 
 #ifdef HAVE_MONGOC_H
@@ -69,7 +71,7 @@ static int mongodb_cmd_ping(mongodb_inst_t *ctx)
     bson_t *cmd = BCON_NEW ("ping", BCON_INT32 (1));
 
     bson_t reply = BSON_INITIALIZER;
-    bson_error_t error;
+    bson_error_t error = {0};
     if (!mongoc_client_command_simple(ctx->client, "admin", cmd, ctx->read_prefs,
                                       &reply, &error)) {
         PLUGIN_ERROR("%s", error.message);
@@ -179,6 +181,8 @@ static int mongodb_connect(mongodb_inst_t *ctx)
             ctx->read_prefs = mongoc_read_prefs_new(MONGOC_READ_SECONDARY_PREFERRED);
             if (ctx->read_prefs == NULL) {
                 PLUGIN_ERROR("Cannot create read preferences object.");
+                mongoc_client_destroy(ctx->client);
+                ctx->client = NULL;
                 return -1;
             }
         }
@@ -187,8 +191,10 @@ static int mongodb_connect(mongodb_inst_t *ctx)
     }
 
     if (mongodb_cmd_ping(ctx) == 0)
-       return 0;
+        return 0;
 
+    mongoc_client_destroy(ctx->client);
+    ctx->client = NULL;
     return -1;
 }
 
@@ -212,10 +218,16 @@ static int mongodb_metric_append(mongodb_inst_t *ctx, bson_iter_t *iter, strbuf_
         int64_t num = bson_iter_type(iter) == BSON_TYPE_INT32 ?
                       bson_iter_int32(iter) : bson_iter_int64(iter);
         if (fam->type == METRIC_TYPE_COUNTER) {
-            if (scale != 0.0)
-                value = VALUE_COUNTER_FLOAT64(num * scale);
-            else
-                value = VALUE_COUNTER(num);
+            if (num < 0)
+                return -1;
+            if (scale != 0.0) {
+                double val = (double)num * scale;
+                if (!isfinite(val) || (val < 0.0))
+                    return -1;
+                value = VALUE_COUNTER_FLOAT64(val);
+            } else {
+                value = VALUE_COUNTER((uint64_t)num);
+            }
         } else if (fam->type == METRIC_TYPE_GAUGE) {
             if (scale != 0.0)
                 value = VALUE_GAUGE(num * scale);
@@ -228,10 +240,10 @@ static int mongodb_metric_append(mongodb_inst_t *ctx, bson_iter_t *iter, strbuf_
     case BSON_TYPE_DOUBLE: {
         double num = bson_iter_double(iter);
         if (fam->type == METRIC_TYPE_COUNTER) {
-            if (scale != 0.0)
-                value = VALUE_COUNTER_FLOAT64(num * scale);
-            else
-                value = VALUE_COUNTER_FLOAT64(num);
+            double val = (scale != 0.0) ? (num * scale) : num;
+            if (!isfinite(val) || (val < 0.0))
+                return -1;
+            value = VALUE_COUNTER_FLOAT64(val);
         } else if (fam->type == METRIC_TYPE_GAUGE) {
             if (scale != 0.0)
                 value = VALUE_GAUGE(num * scale);
@@ -258,7 +270,7 @@ static int mongodb_metric_append(mongodb_inst_t *ctx, bson_iter_t *iter, strbuf_
 static int mongodb_process_database(mongodb_inst_t *ctx, char *db_name)
 {
     bson_t reply = BSON_INITIALIZER;
-    bson_error_t error;
+    bson_error_t error = {0};
     int result = -1;
 
     bson_t *request = BCON_NEW("dbStats", BCON_INT32(1),
@@ -323,7 +335,10 @@ static char ** mongodb_get_database_names (mongoc_client_t *client, bson_error_t
             }
      }
 
-     if (!ret && !mongoc_cursor_error (cursor, error)) {
+     if (mongoc_cursor_error (cursor, error)) {
+            bson_strfreev (ret);
+            ret = NULL;
+     } else if (ret == NULL) {
             ret = (char **)bson_malloc0 (sizeof (void*));
      }
 
@@ -375,7 +390,7 @@ static int mongodb_server_status(mongodb_inst_t *ctx)
     BSON_APPEND_INT32 (&cmd, "serverStatus", 1);
 
     bson_t reply = BSON_INITIALIZER;
-    bson_error_t error;
+    bson_error_t error = {0};
     if (!mongoc_client_command_simple(ctx->client, "admin", &cmd, ctx->read_prefs,
                                       &reply, &error)) {
         PLUGIN_ERROR("serverStatus failed: %s.", error.message);
@@ -430,7 +445,7 @@ static int mongodb_read(user_data_t *user_data)
 
     mongodb_server_status(ctx);
 
-    bson_error_t error;
+    bson_error_t error = {0};
     // Get the list of databases, then process each database.
     char **databases = mongodb_get_database_names(ctx->client, &error);
     if (databases != NULL) {
@@ -568,15 +583,21 @@ static int mongodb_config(config_item_t *ci)
     return 0;
 }
 
+static bool mongodb_initialized;
+
 static int mongodb_init(void)
 {
     mongoc_init();
+    mongodb_initialized = true;
     return 0;
 }
 
 static int mongodb_shutdown(void)
 {
-    mongoc_cleanup();
+    if (mongodb_initialized) {
+        mongoc_cleanup();
+        mongodb_initialized = false;
+    }
     return 0;
 }
 

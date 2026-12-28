@@ -14,6 +14,7 @@
 #include "libutils/socket.h"
 #include "libutils/strbuf.h"
 
+#include <math.h>
 #ifdef HAVE_POLL_H
 #include <poll.h>
 #endif
@@ -118,9 +119,9 @@ enum {
     FAM_NTPD_UP,
     FAM_NTPD_LEAP_STATUS,
     FAM_NTPD_STRATUM,
-    FAM_NPTD_ROOT_DELAY,
-    FAM_NPTD_ROOT_DISPERSION,
-    FAM_NPTD_ROOT_DISTANCE,
+    FAM_NTPD_ROOT_DELAY,
+    FAM_NTPD_ROOT_DISPERSION,
+    FAM_NTPD_ROOT_DISTANCE,
     FAM_NTPD_SYSTEM_JITTER,
     FAM_NTPD_CLOCK_JITTER,
     FAM_NTPD_CLOCK_FREQUENCY_WANDER,
@@ -141,10 +142,10 @@ enum {
     FAM_NTPD_IO_PACKETS_DROPPED,
     FAM_NTPD_IO_PACKETS_IGNORED,
     FAM_NTPD_IO_PACKETS_RECEIVED,
-    FAM_NTPD_IO_PACKETS_SEND,
+    FAM_NTPD_IO_PACKETS_SENT,
     FAM_NTPD_IO_PACKETS_SEND_FAILURES,
     FAM_NTPD_IO_WAKEUPS,
-    FAM_NTPD_IO_GOOOD_WAKEUPS,
+    FAM_NTPD_IO_GOOD_WAKEUPS,
     FAM_NTPD_AUTH_KEYS,
     FAM_NTPD_AUTH_KEYS_FREE,
     FAM_NTPD_AUTH_KEYS_LOOKUPS,
@@ -169,7 +170,7 @@ enum {
     FAM_NTPD_KERNEL_PPS_CALIBRATION_INTERVAL,
     FAM_NTPD_KERNEL_PPS_STABILITY,
     FAM_NTPD_KERNEL_PPS_JITTER_LIMIT,
-    FAM_NTPD_KERNEL_PPS_CALIBRATION_CICLES,
+    FAM_NTPD_KERNEL_PPS_CALIBRATION_CYCLES,
     FAM_NTPD_KERNEL_PPS_CALIBRATION_ERROR,
     FAM_NTPD_KERNEL_PPS_STABILITY_EXCEEDED,
     FAM_NTPD_NTS_CLIENT_SENDS,
@@ -219,17 +220,17 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "The distance from the reference clock."
     },
-    [FAM_NPTD_ROOT_DELAY] = {
+    [FAM_NTPD_ROOT_DELAY] = {
         .name = "ntpd_root_delay_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = "Roundtrip delay to the primary reference clock in seconds."
     },
-    [FAM_NPTD_ROOT_DISPERSION] = {
+    [FAM_NTPD_ROOT_DISPERSION] = {
         .name = "ntpd_root_dispersion_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = "Dispersion to the primary reference clock in seconds."
     },
-    [FAM_NPTD_ROOT_DISTANCE] = {
+    [FAM_NTPD_ROOT_DISTANCE] = {
         .name = "ntpd_root_distance_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = "Distance to the primary reference clock in seconds."
@@ -237,12 +238,12 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_SYSTEM_JITTER] = {
         .name = "ntpd_system_jitter_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "System jitter in seconds.",
     },
     [FAM_NTPD_CLOCK_JITTER] = {
         .name = "ntpd_clock_jitter_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Clock jitter in seconds.",
     },
     [FAM_NTPD_CLOCK_FREQUENCY_WANDER] = {
         .name = "ntpd_clock_frequency_wander_ppm",
@@ -252,27 +253,27 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_PEER_STRATUM] = {
         .name = "ntpd_peer_stratum",
         .type = METRIC_TYPE_GAUGE,
-        .help = "NTPD peer stratum",
+        .help = "NTPD peer stratum.",
     },
     [FAM_NTPD_PEER_DISPERSION_SECONDS] = {
         .name = "ntpd_peer_dispersion_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "NTPD peer dispersion",
+        .help = "NTPD peer dispersion in seconds.",
     },
     [FAM_NTPD_PEER_JITTER_SECONDS] = {
         .name = "ntpd_peer_jitter_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "NTPD peer jitter",
+        .help = "NTPD peer jitter in seconds.",
     },
     [FAM_NTPD_PEER_OFFSET_SECONDS] = {
         .name = "ntpd_peer_offset_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "ClockOffset between NTP and local clock",
+        .help = "Clock offset between NTP peer and local clock in seconds.",
     },
     [FAM_NTPD_PEER_DELAY_SECONDS] = {
         .name = "ntpd_peer_delay_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "NTPD peer delay",
+        .help = "NTPD peer delay in seconds.",
     },
     [FAM_NTPD_PEER_STATUS] = {
         .name = "ntpd_peer_status",
@@ -288,14 +289,14 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
                 "7 PPS peer (when the prefer peer is valid)."
     },
     [FAM_NTPD_UPTIME] = {
-        .name = "ntpd_uptime",
+        .name = "ntpd_uptime_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Uptime in seconds of NTP Daemon.",
+        .help = "Uptime in seconds of NTP daemon.",
     },
     [FAM_NTPD_REQUESTS_CONTROL] = {
         .name = "ntpd_requests_control",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of control request.",
+        .help = "Total number of control requests.",
     },
     [FAM_NTPD_PACKETS_RECEIVED] = {
         .name = "ntpd_packets_received",
@@ -316,7 +317,7 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_REQUESTS_BAD] = {
         .name = "ntpd_requests_bad",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total request with bad length or format.",
+        .help = "Total requests with bad length or format.",
     },
     [FAM_NTPD_AUTHENTICATION_FAILED] = {
         .name = "ntpd_authentication_failed",
@@ -336,7 +337,7 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_REQUESTS_RATE_LIMITED] = {
         .name = "ntpd_requests_rate_limited",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of rate limeted requests."
+        .help = "Total number of rate limited requests."
     },
     [FAM_NTPD_RESPONSES_KODS] = {
         .name = "ntpd_responses_kod",
@@ -346,7 +347,7 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_PACKETS_PROCESSED] = {
         .name = "ntpd_packets_processed",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of packets packets for this host.",
+        .help = "Total number of packets processed for this host.",
     },
     [FAM_NTPD_RECEIVE_BUFFERS] = {
         .name = "ntpd_receive_buffers",
@@ -361,22 +362,22 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_IO_PACKETS_DROPPED] = {
         .name = "ntpd_io_packets_dropped",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of packets droped on reception.",
+        .help = "Total number of packets dropped on reception.",
     },
     [FAM_NTPD_IO_PACKETS_IGNORED] = {
         .name = "ntpd_io_packets_ignored",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of packets received on wild card interface ",
+        .help = "Total number of packets received on wildcard interface.",
     },
     [FAM_NTPD_IO_PACKETS_RECEIVED] = {
         .name = "ntpd_io_packets_received",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of packets received.",
     },
-    [FAM_NTPD_IO_PACKETS_SEND] = {
-        .name = "ntpd_io_packets_send",
+    [FAM_NTPD_IO_PACKETS_SENT] = {
+        .name = "ntpd_io_packets_sent",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of packets send.",
+        .help = "Total number of packets sent.",
     },
     [FAM_NTPD_IO_PACKETS_SEND_FAILURES] = {
         .name = "ntpd_io_packets_send_failures",
@@ -388,7 +389,7 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of io wakeups.",
     },
-    [FAM_NTPD_IO_GOOOD_WAKEUPS] = {
+    [FAM_NTPD_IO_GOOD_WAKEUPS] = {
         .name = "ntpd_io_good_wakeups",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of input packets.",
@@ -401,7 +402,7 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_AUTH_KEYS_FREE] = {
         .name = "ntpd_auth_keys_free",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Number of free ketys.",
+        .help = "Number of free keys.",
     },
     [FAM_NTPD_AUTH_KEYS_LOOKUPS] = {
         .name = "ntpd_auth_keys_lookups",
@@ -411,7 +412,7 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_AUTH_KEYS_NOTFOUND] = {
         .name = "ntpd_auth_keys_notfound",
         .type = METRIC_TYPE_COUNTER,
-        .help = "otal number of keys not found.",
+        .help = "Total number of keys not found.",
     },
     [FAM_NTPD_AUTH_ENCRYPTS] = {
         .name = "ntpd_auth_encrypts",
@@ -456,7 +457,7 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_KERNEL_PLL_OFFSET] = {
         .name = "ntpd_kernel_pll_offset_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Kernel phase-locked loop offset  between local system "
+        .help = "Kernel phase-locked loop offset between local system "
                 "and reference clock in seconds.",
     },
     [FAM_NTPD_KERNEL_PLL_FREQUENCY] = {
@@ -514,8 +515,8 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Pulse per second (PPS) count of jitter limit exceeded events.",
     },
-    [FAM_NTPD_KERNEL_PPS_CALIBRATION_CICLES] = {
-        .name = "ntpd_kernel_pps_calibration_cicles",
+    [FAM_NTPD_KERNEL_PPS_CALIBRATION_CYCLES] = {
+        .name = "ntpd_kernel_pps_calibration_cycles",
         .type = METRIC_TYPE_COUNTER,
         .help = "Pulse per second (PPS) count of calibration intervals.",
     },
@@ -542,7 +543,7 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
     [FAM_NTPD_NTS_CLIENT_RECVS_BAD] = {
         .name = "ntpd_nts_client_recvs_bad",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of NTS client recvs w error.",
+        .help = "Total number of NTS client recvs with error.",
     },
     [FAM_NTPD_NTS_SERVER_RECVS_GOOD] = {
         .name = "ntpd_nts_server_recvs_good",
@@ -585,14 +586,14 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
         .help = "Total number of NTS KE serves good.",
     },
     [FAM_NTPD_NTS_KE_SERVES_GOOD_WALL] = {
-        .name = "ntpd_nts_ke_serves_good_wall",
+        .name = "ntpd_nts_ke_serves_good_wall_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of NTS KE serves good wall.",
+        .help = "Total wall time in seconds for good NTS KE serves.",
     },
     [FAM_NTPD_NTS_KE_SERVES_GOOD_CPU] = {
-        .name = "ntpd_nts_ke_serves_good_cpu",
+        .name = "ntpd_nts_ke_serves_good_cpu_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of NTS KE serves good CPU.",
+        .help = "Total CPU time in seconds for good NTS KE serves.",
     },
     [FAM_NTPD_NTS_KE_SERVES_NO_TLS] = {
         .name = "ntpd_nts_ke_serves_no_tls",
@@ -600,14 +601,14 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
         .help = "Total number of NTS KE serves no-TLS.",
     },
     [FAM_NTPD_NTS_KE_SERVES_NO_TLS_WALL] = {
-        .name = "ntpd_nts_ke_serves_no_tls_wall",
+        .name = "ntpd_nts_ke_serves_no_tls_wall_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of NTS KE serves no-TLS wall.",
+        .help = "Total wall time in seconds for no-TLS NTS KE serves.",
     },
     [FAM_NTPD_NTS_KE_SERVES_NO_TLS_CPU] = {
-        .name = "ntpd_nts_ke_serves_no_tls_cpu",
+        .name = "ntpd_nts_ke_serves_no_tls_cpu_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of NTS KE serves no-TLS CPU.",
+        .help = "Total CPU time in seconds for no-TLS NTS KE serves.",
     },
     [FAM_NTPD_NTS_KE_SERVES_BAD] = {
         .name = "ntpd_nts_ke_serves_bad",
@@ -615,14 +616,14 @@ static metric_family_t fams[FAM_NTPD_MAX] = {
         .help = "Total number of NTS KE serves bad.",
     },
     [FAM_NTPD_NTS_KE_SERVES_BAD_WALL] = {
-        .name = "ntpd_nts_ke_serves_bad_wall",
+        .name = "ntpd_nts_ke_serves_bad_wall_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of NTS KE serves bad wall.",
+        .help = "Total wall time in seconds for bad NTS KE serves.",
     },
     [FAM_NTPD_NTS_KE_SERVES_BAD_CPU] = {
-        .name = "ntpd_nts_ke_serves_bad_cpu",
+        .name = "ntpd_nts_ke_serves_bad_cpu_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of NTS KE serves bad CPU.",
+        .help = "Total CPU time in seconds for bad NTS KE serves.",
     },
     [FAM_NTPD_NTS_KE_PROBES_GOOD] = {
         .name = "ntpd_nts_ke_probes_good",
@@ -916,7 +917,7 @@ static int ntp_get_response(ntpd_ctx_t *ctx, int opcode, int associd,
         if (CTL_ISERROR(rpkt.r_m_e_op)) {
             int errcode = (ntohs(rpkt.status) >> 8) & 0xff;
             if (CTL_ISMORE(rpkt.r_m_e_op))
-                PLUGIN_ERROR("Error code %d received on not-final packet\n", errcode);
+                PLUGIN_ERROR("Error code %d received on not-final packet", errcode);
             return -1;
         }
         if (ntohs(rpkt.associd) != associd) {
@@ -929,38 +930,38 @@ static int ntp_get_response(ntpd_ctx_t *ctx, int opcode, int associd,
         uint16_t count = ntohs(rpkt.count);
 
         if (recvsize & 0x3) {
-            PLUGIN_ERROR("Response packet not padded, size = %zd\n", recvsize);
+            PLUGIN_ERROR("Response packet not padded, size = %zd", recvsize);
             continue;
         }
 
         int shouldbesize = (CTL_HEADER_LEN + count + 3) & ~3;
 
         if (recvsize < shouldbesize) {
-            PLUGIN_ERROR("Response packet claims %u octets payload, above %zu received\n",
+            PLUGIN_ERROR("Response packet claims %u octets payload, above %zu received",
                          count, recvsize - CTL_HEADER_LEN);
             return -1;
         }
 
         if (count > (recvsize - CTL_HEADER_LEN)) {
-            PLUGIN_ERROR("Received count of %u octets, data in packet is %zu\n",
+            PLUGIN_ERROR("Received count of %u octets, data in packet is %zu",
                           count, recvsize - CTL_HEADER_LEN);
             continue;
         }
         if (count == 0 && CTL_ISMORE(rpkt.r_m_e_op)) {
-            PLUGIN_ERROR("Received count of 0 in non-final fragment\n");
+            PLUGIN_ERROR("Received count of 0 in non-final fragment");
             continue;
         }
         /* Reserve one byte for the NUL terminator added by the callers. */
         if (offset + count >= DATASIZE) {
-            PLUGIN_ERROR("Offset %u, count %u, too big for buffer\n", offset, count);
+            PLUGIN_ERROR("Offset %u, count %u, too big for buffer", offset, count);
             return -1;
         }
         if (seenlastfrag && !CTL_ISMORE(rpkt.r_m_e_op)) {
-            PLUGIN_ERROR("Received second last fragment packet\n");
+            PLUGIN_ERROR("Received second last fragment packet");
             continue;
         }
         if (numfrags > (MAXFRAGS - 1)) {
-            PLUGIN_ERROR("Number of fragments exceeds maximum %d\n", MAXFRAGS - 1);
+            PLUGIN_ERROR("Number of fragments exceeds maximum %d", MAXFRAGS - 1);
             return -1;
         }
 
@@ -972,19 +973,19 @@ static int ntp_get_response(ntpd_ctx_t *ctx, int opcode, int associd,
         for (f = 0; f < numfrags && offsets[f] < offset; f++);
 
         if (f < numfrags && offset == offsets[f]) {
-            PLUGIN_DEBUG("duplicate %u octets at %u ignored, prior %u at %u\n",
+            PLUGIN_DEBUG("duplicate %u octets at %u ignored, prior %u at %u",
                           count, offset, counts[f], offsets[f]);
             continue;
         }
 
         if (f > 0 && (offsets[f-1] + counts[f-1]) > offset) {
-            PLUGIN_DEBUG("received frag at %u overlaps with %u octet frag at %u\n",
+            PLUGIN_DEBUG("received frag at %u overlaps with %u octet frag at %u",
                           offset, counts[f-1], offsets[f-1]);
             continue;
         }
 
         if (f < numfrags && (offset + count) > offsets[f]) {
-            PLUGIN_DEBUG("received %u octet frag at %u overlaps with frag at %u\n",
+            PLUGIN_DEBUG("received %u octet frag at %u overlaps with frag at %u",
                           count, offset, offsets[f]);
             continue;
         }
@@ -1022,7 +1023,7 @@ static int ntp_get_response(ntpd_ctx_t *ctx, int opcode, int associd,
             }
             if (f == numfrags) {
                 *rsize = offsets[f-1] + counts[f-1];
-                PLUGIN_DEBUG("%lu packets reassembled into response\n", (u_long)numfrags);
+                PLUGIN_DEBUG("%lu packets reassembled into response", (u_long)numfrags);
                 return 0;
             }
         }
@@ -1061,8 +1062,16 @@ static ssize_t ntpd_send_request(ntpd_ctx_t *ctx, int opcode, associd_t associd,
     }
 
     ssize_t size = send(ctx->sd, &qpkt, pktsize, 0);
-    if (size != (ssize_t)pktsize)
+    if (size != (ssize_t)pktsize) {
+        if (size < 0)
+            PLUGIN_INFO("send(2) failed: %s", STRERRNO);
+        else
+            PLUGIN_INFO("send(2) short write: %zd != %zu", size, pktsize);
+        PLUGIN_DEBUG("Closing socket #%i", ctx->sd);
+        close(ctx->sd);
+        ctx->sd = -1;
         return -1;
+    }
 
     return 0;
 }
@@ -1084,6 +1093,9 @@ static int ntpd_query(ntpd_ctx_t *ctx, int opcode, associd_t associd,
                       const char *qdata, size_t qsize,
                       uint16_t *rstatus, char **rdata , size_t *rsize)
 {
+    if (ctx->sd < 0)
+        return -1;
+
     ntpd_drain_socket(ctx);
 
     ctx->sequence++;
@@ -1227,8 +1239,18 @@ static int ntpd_read_sys_vars(ntpd_ctx_t *ctx)
                                        kv[i].key, kv[i].value);
                         continue;
                     }
+                    if (!isfinite(raw) || (raw < 0.0)) {
+                        PLUGIN_WARNING("Invalid counter value for var '%s': '%s'.",
+                                       kv[i].key, kv[i].value);
+                        continue;
+                    }
                     if (ntpd_var->scale != 0.0)
                         raw = raw * ntpd_var->scale;
+                    if (!isfinite(raw) || (raw < 0.0)) {
+                        PLUGIN_WARNING("Invalid counter value for var '%s': '%s'.",
+                                       kv[i].key, kv[i].value);
+                        continue;
+                    }
 
                     value = VALUE_COUNTER_FLOAT64(raw);
                 } else {
@@ -1239,15 +1261,25 @@ static int ntpd_read_sys_vars(ntpd_ctx_t *ctx)
                                            kv[i].key, kv[i].value);
                             continue;
                         }
+                        if (!isfinite(raw) || (raw < 0.0)) {
+                            PLUGIN_WARNING("Invalid counter value for var '%s': '%s'.",
+                                           kv[i].key, kv[i].value);
+                            continue;
+                        }
                         if (ntpd_var->scale != 0.0)
                             raw = raw * ntpd_var->scale;
+                        if (!isfinite(raw) || (raw < 0.0)) {
+                            PLUGIN_WARNING("Invalid counter value for var '%s': '%s'.",
+                                           kv[i].key, kv[i].value);
+                            continue;
+                        }
 
-                        uint64_t raw_int = raw;
-
-                        if ((double)raw_int != raw)
-                            value = VALUE_COUNTER_FLOAT64(raw);
-                        else
+                        if ((raw < 0x1p64) && (floor(raw) == raw)) {
+                            uint64_t raw_int = (uint64_t)raw;
                             value = VALUE_COUNTER(raw_int);
+                        } else {
+                            value = VALUE_COUNTER_FLOAT64(raw);
+                        }
                     } else {
                         uint64_t raw = 0;
                         if (parse_uinteger(kv[i].value, &raw) != 0) {
@@ -1285,12 +1317,12 @@ static int ntpd_read_peer_vars(ntpd_ctx_t *ctx)
         return -1;
 
     if (dsize == 0) {
-        PLUGIN_DEBUG("No association ID's returned\n");
+        PLUGIN_DEBUG("No association ID's returned");
         return 0;
     }
 
     if (dsize & 0x3) {
-        PLUGIN_ERROR("Server returned %zu octets, should be multiple of 4\n", dsize);
+        PLUGIN_ERROR("Server returned %zu octets, should be multiple of 4", dsize);
         return 0;
     }
 
@@ -1427,6 +1459,11 @@ static int ntpd_read(user_data_t *user_data)
 
     int status = ntpd_read_sys_vars(ctx);
     if (status != 0) {
+        if (ctx->sd >= 0) {
+            PLUGIN_DEBUG("Closing socket #%i", ctx->sd);
+            close(ctx->sd);
+            ctx->sd = -1;
+        }
         /* Discard the metrics appended before the failure. */
         for (size_t i = 0; i < FAM_NTPD_MAX; i++) {
             metric_family_metric_reset(&ctx->fams[i]);

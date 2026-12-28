@@ -85,7 +85,7 @@ static int resctrl_read_mon_data(int dir_fd, __attribute__((unused)) const char 
         return 0;
 
     const char *domain = entry + strlen("mon_L3_");
-    if ((domain[0] == '0') && (domain[1] != '\0'))
+    while ((domain[0] == '0') && (domain[1] != '\0'))
         domain++;
 
     rl->domain = domain;
@@ -137,6 +137,8 @@ static int resctrl_init(void)
     path_sys_resctrl_mon_groups = plugin_syspath("fs/resctrl/mon_groups");
     if (path_sys_resctrl_mon_groups == NULL) {
         PLUGIN_ERROR("Cannot get sys path.");
+        free(path_sys_resctrl_mon_data);
+        path_sys_resctrl_mon_data = NULL;
         return -1;
     }
 
@@ -146,7 +148,9 @@ static int resctrl_init(void)
 static int resctrl_shutdown(void)
 {
     free(path_sys_resctrl_mon_data);
+    path_sys_resctrl_mon_data = NULL;
     free(path_sys_resctrl_mon_groups);
+    path_sys_resctrl_mon_groups = NULL;
     return 0;
 }
 

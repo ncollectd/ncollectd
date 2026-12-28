@@ -464,7 +464,7 @@ static int camqp_write_locked(camqp_config_t *conf, strbuf_t *buf,
 
 static int camqp_notify(notification_t const *n, user_data_t *user_data)
 {
-    if ((n == NULL) || (user_data == NULL))
+    if ((n == NULL) || (user_data == NULL) || (user_data->data == NULL))
         return -1;
 
     camqp_config_t *conf = user_data->data;
@@ -474,6 +474,11 @@ static int camqp_notify(notification_t const *n, user_data_t *user_data)
     int status = format_notification(conf->format_notification, &buf, n);
     if (status != 0) {
         PLUGIN_ERROR("Failed to format notification.");
+        strbuf_destroy(&buf);
+        return -1;
+    }
+
+    if (strbuf_len(&buf) == 0) {
         strbuf_destroy(&buf);
         return 0;
     }
@@ -491,6 +496,12 @@ static int camqp_notify(notification_t const *n, user_data_t *user_data)
 
 static int camqp_write(metric_family_t const *fam, user_data_t *user_data)
 {
+    if ((fam == NULL) || (user_data == NULL) || (user_data->data == NULL))
+        return -1;
+
+    if (fam->metric.num == 0)
+        return 0;
+
     camqp_config_t *conf = user_data->data;
 
     strbuf_t buf = STRBUF_CREATE;
@@ -501,6 +512,11 @@ static int camqp_write(metric_family_t const *fam, user_data_t *user_data)
     status |= format_stream_metric_end(&ctx);
     if (status != 0) {
         PLUGIN_ERROR("Failed to format metric.");
+        strbuf_destroy(&buf);
+        return -1;
+    }
+
+    if (strbuf_len(&buf) == 0) {
         strbuf_destroy(&buf);
         return 0;
     }

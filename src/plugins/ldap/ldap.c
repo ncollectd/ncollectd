@@ -255,32 +255,41 @@ static int ldap_submit(ldap_t *ldap, ldap_query_t *query, ldap_metric_t *metric,
     fam.type = metric->type;
 
     strbuf_t buf = STRBUF_CREATE;
+    int buf_status = 0;
 
     if (ldap->metric_prefix != NULL)
-        strbuf_putstr(&buf, ldap->metric_prefix);
+        buf_status |= strbuf_putstr(&buf, ldap->metric_prefix);
     if (query->metric_prefix != NULL)
-        strbuf_putstr(&buf, query->metric_prefix);
+        buf_status |= strbuf_putstr(&buf, query->metric_prefix);
     if (metric->metric_prefix != NULL)
-        strbuf_putstr(&buf, metric->metric_prefix);
+        buf_status |= strbuf_putstr(&buf, metric->metric_prefix);
 
     if (metric->metric_from != NULL) {
         struct berval **list = ldap_get_values_len(ldap->ld, e, metric->metric_from);
-        if (list == NULL) {
+        if ((list == NULL) || (list[0] == NULL)) {
             /* The entry does not apply to this metric. */
             PLUGIN_DEBUG("Cannot find attribute '%s'.", metric->metric_from);
+            if (list != NULL)
+                ldap_value_free_len(list);
             goto error;
         }
-        strbuf_putstrn(&buf, list[0]->bv_val, list[0]->bv_len);
+        buf_status |= strbuf_putstrn(&buf, list[0]->bv_val, list[0]->bv_len);
         ldap_value_free_len(list);
-    } else {
-        strbuf_putstr(&buf, metric->metric);
+    } else if (metric->metric != NULL) {
+        buf_status |= strbuf_putstr(&buf, metric->metric);
+    }
+
+    if ((buf_status != 0) || (strbuf_len(&buf) == 0)) {
+        PLUGIN_ERROR("Failed to build metric name.");
+        status = -1;
+        goto error;
     }
 
     fam.name = buf.ptr;
 
     if (metric->help_from != NULL) {
         help_list = ldap_get_values_len(ldap->ld, e, metric->help_from);
-        if (help_list == NULL) {
+        if ((help_list == NULL) || (help_list[0] == NULL)) {
             /* The entry does not apply to this metric. */
             PLUGIN_DEBUG("Cannot find attribute '%s'.", metric->help_from);
             goto error;
@@ -300,9 +309,11 @@ static int ldap_submit(ldap_t *ldap, ldap_query_t *query, ldap_metric_t *metric,
 
     for (size_t i = 0; i < query->labels_from.num; i++) {
         struct berval **list = ldap_get_values_len(ldap->ld, e, query->labels_from.ptr[i].value);
-        if (list == NULL) {
+        if ((list == NULL) || (list[0] == NULL)) {
             /* The entry does not apply to this metric. */
             PLUGIN_DEBUG("Cannot find attribute '%s'.", query->labels_from.ptr[i].value);
+            if (list != NULL)
+                ldap_value_free_len(list);
             goto error;
         }
         metric_label_set(&m, query->labels_from.ptr[i].name, list[0]->bv_val);
@@ -315,9 +326,11 @@ static int ldap_submit(ldap_t *ldap, ldap_query_t *query, ldap_metric_t *metric,
 
     for (size_t i = 0; i < metric->labels_from.num; i++) {
         struct berval **list = ldap_get_values_len(ldap->ld, e, metric->labels_from.ptr[i].value);
-        if (list == NULL) {
+        if ((list == NULL) || (list[0] == NULL)) {
             /* The entry does not apply to this metric. */
             PLUGIN_DEBUG("Cannot find attribute '%s'.", metric->labels_from.ptr[i].value);
+            if (list != NULL)
+                ldap_value_free_len(list);
             goto error;
         }
         metric_label_set(&m, metric->labels_from.ptr[i].name, list[0]->bv_val);
@@ -325,7 +338,7 @@ static int ldap_submit(ldap_t *ldap, ldap_query_t *query, ldap_metric_t *metric,
     }
 
     value_list = ldap_get_values_len(ldap->ld, e, metric->value_from);
-    if (value_list == NULL) {
+    if ((value_list == NULL) || (value_list[0] == NULL)) {
         /* The entry does not apply to this metric. */
         PLUGIN_DEBUG("Cannot find attribute '%s'.", metric->value_from);
         goto error;
@@ -339,7 +352,7 @@ static int ldap_submit(ldap_t *ldap, ldap_query_t *query, ldap_metric_t *metric,
             status = -1;
             goto error;
         }
-        m.value.gauge.float64 = value;
+        m.value = VALUE_GAUGE(value);
     } else if (fam.type == METRIC_TYPE_COUNTER) {
         uint64_t value;
         if (0 != parse_uinteger(value_str, &value)) {
@@ -347,7 +360,7 @@ static int ldap_submit(ldap_t *ldap, ldap_query_t *query, ldap_metric_t *metric,
             status = -1;
             goto error;
         }
-        m.value.counter.uint64 = value;
+        m.value = VALUE_COUNTER(value);
     }
 
     metric_family_metric_append(&fam, m);
@@ -423,19 +436,30 @@ static int ldap_read_host(user_data_t *ud)
             for (size_t j = 0; j < query->metrics_size; j++) {
                 ldap_metric_t *metric = query->metrics[j];
 
-                if ((dn != NULL) && (metric->dn != NULL) && (strcmp(dn, metric->dn) != 0))
+                if ((metric->dn != NULL) && ((dn == NULL) || (strcmp(dn, metric->dn) != 0)))
                     continue;
 
-                if ((metric->cn != NULL) &&
-                    ((cn_list == NULL) || (strcmp((*cn_list[0]).bv_val, metric->cn) != 0)))
-                    continue;
+                if (metric->cn != NULL) {
+                    bool cn_match = false;
+                    if (cn_list != NULL) {
+                        for (size_t k = 0; cn_list[k] != NULL; k++) {
+                            if ((cn_list[k]->bv_val != NULL) &&
+                                (strcmp(cn_list[k]->bv_val, metric->cn) == 0)) {
+                                cn_match = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!cn_match)
+                        continue;
+                }
 
                 ldap_submit(ldap, query, metric, e);
             }
 
             if (dn != NULL)
                 ldap_memfree(dn);
-            if (cn_list !=NULL)
+            if (cn_list != NULL)
                 ldap_value_free_len(cn_list);
         }
 

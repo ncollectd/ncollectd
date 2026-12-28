@@ -26,7 +26,7 @@ enum {
     FAM_TIMEX_PPS_STABILITY_PPM,
     FAM_TIMEX_PPS_JITTER_LIMIT,
     FAM_TIMEX_PPS_CALIBRATION_CYCLES,
-    FAM_TIMEX_PPS_CALIBRATION_ERROR,
+    FAM_TIMEX_PPS_CALIBRATION_ERRORS,
     FAM_TIMEX_PPS_STABILITY_EXCEEDED,
     FAM_TIMEX_TAI_OFFSET_SECONDS,
     FAM_TIMEX_MAX,
@@ -104,8 +104,8 @@ static metric_family_t fams[FAM_TIMEX_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Pulse per second count of calibration intervals.",
     },
-    [FAM_TIMEX_PPS_CALIBRATION_ERROR] = {
-        .name = "system_timex_pps_calibration_error",
+    [FAM_TIMEX_PPS_CALIBRATION_ERRORS] = {
+        .name = "system_timex_pps_calibration_errors",
         .type = METRIC_TYPE_COUNTER,
         .help = "Pulse per second count of calibration errors.",
     },
@@ -156,17 +156,21 @@ static int timex_read(void)
                                      (timex.status & STA_NANO ? 1000000000L : 1000000L)),
                          NULL, NULL);
     metric_family_append(&fams[FAM_TIMEX_PPS_CALIBRATION_INTERVAL],
-                         VALUE_GAUGE((double)(1L << timex.shift)), NULL, NULL);
+                         VALUE_GAUGE(ldexp(1.0, timex.shift)), NULL, NULL);
     metric_family_append(&fams[FAM_TIMEX_PPS_STABILITY_PPM],
                          VALUE_GAUGE(ldexp((double)timex.stabil, -16)), NULL, NULL);
-    metric_family_append(&fams[FAM_TIMEX_PPS_JITTER_LIMIT],
-                         VALUE_COUNTER(timex.jitcnt), NULL, NULL);
-    metric_family_append(&fams[FAM_TIMEX_PPS_CALIBRATION_CYCLES],
-                         VALUE_COUNTER(timex.calcnt), NULL, NULL);
-    metric_family_append(&fams[FAM_TIMEX_PPS_CALIBRATION_ERROR],
-                         VALUE_COUNTER(timex.errcnt), NULL, NULL);
-    metric_family_append(&fams[FAM_TIMEX_PPS_STABILITY_EXCEEDED],
-                         VALUE_COUNTER(timex.stbcnt), NULL, NULL);
+    if (timex.jitcnt >= 0)
+        metric_family_append(&fams[FAM_TIMEX_PPS_JITTER_LIMIT],
+                             VALUE_COUNTER((uint64_t)timex.jitcnt), NULL, NULL);
+    if (timex.calcnt >= 0)
+        metric_family_append(&fams[FAM_TIMEX_PPS_CALIBRATION_CYCLES],
+                             VALUE_COUNTER((uint64_t)timex.calcnt), NULL, NULL);
+    if (timex.errcnt >= 0)
+        metric_family_append(&fams[FAM_TIMEX_PPS_CALIBRATION_ERRORS],
+                             VALUE_COUNTER((uint64_t)timex.errcnt), NULL, NULL);
+    if (timex.stbcnt >= 0)
+        metric_family_append(&fams[FAM_TIMEX_PPS_STABILITY_EXCEEDED],
+                             VALUE_COUNTER((uint64_t)timex.stbcnt), NULL, NULL);
     metric_family_append(&fams[FAM_TIMEX_TAI_OFFSET_SECONDS],
                          VALUE_GAUGE(timex.tai), NULL, NULL);
 

@@ -6,6 +6,7 @@
 
 #include "plugin.h"
 #include "libutils/common.h"
+#include <math.h>
 #include <jni.h>
 
 #pragma GCC diagnostic ignored "-Wpedantic"
@@ -88,8 +89,8 @@ int jtoc_notification(JNIEnv *jvm_env, notification_t *n, jobject object_ptr)
 {
     char *name = NULL;
     int status = jtoc_string(jvm_env, &name, object_ptr, gref.notification.get_name);
-    if (status != 0) {
-        PLUGIN_ERROR("jtoc_string (getName) failed.");
+    if ((status != 0) || (name == NULL)) {
+        PLUGIN_ERROR("jtoc_string (getName) failed or name is null.");
         return -1;
     }
     n->name = name;
@@ -97,7 +98,11 @@ int jtoc_notification(JNIEnv *jvm_env, notification_t *n, jobject object_ptr)
     jdouble tmp_double = (*jvm_env)->CallDoubleMethod(jvm_env, object_ptr, gref.notification.get_time);
     if ((*jvm_env)->ExceptionCheck(jvm_env))
         return -1;
-    /* Java measures time in milliseconds. */
+    if (!isfinite(tmp_double) || (tmp_double < 0.0)) {
+        PLUGIN_ERROR("Invalid notification time: %g", (double)tmp_double);
+        return -1;
+    }
+    /* Java measures time in seconds. */
     n->time = DOUBLE_TO_CDTIME_T(tmp_double);
 
     jint tmp_int = (*jvm_env)->CallIntMethod(jvm_env, object_ptr, gref.notification.get_severity);

@@ -46,7 +46,7 @@ static int wlm_read (void)
     int wlmcnt = 0;
     int status = wlm_get_info(&wlmargs, NULL, &wlmcnt);
     if (status != 0) {
-        PLUGIN_WARNING("wlm_get_info: %s", STRERRNO);
+        PLUGIN_WARNING("wlm_get_info: %s", STRERROR(status));
         return -1;
     }
 
@@ -74,7 +74,7 @@ static int wlm_read (void)
             break;
 
         if ((wlmcnt <= prev_wlmcnt) || (retry >= 3)) {
-            PLUGIN_WARNING ("wlm_get_info: %s", STRERRNO);
+            PLUGIN_WARNING("wlm_get_info: %s", STRERROR(status));
             return -1;
         }
     }
@@ -144,6 +144,8 @@ static int wlm_shutdown(void)
     exclist_reset(&excl_class);
 
     free(wlminfo);
+    wlminfo = NULL;
+    prev_wlmcnt = 0;
 
     return 0;
 }

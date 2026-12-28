@@ -35,7 +35,7 @@ by the \fInginx daemon\fP, a HTTP and mail server/proxy.
 It queries the page provided by the \f(CBngx_http_stub_status_module\fP module,
 which isn't compiled by default.
 .Pp
-You can use the following snipped to base your Ningx config upon:
+You can use the following snippet to base your Nginx config upon:
 .Bd -literal
 location = /nginx_status {
     stub_status;
@@ -82,7 +82,7 @@ Optional password needed for authentication.
 .It \fBpassword-env\fP \fIenv-name\fP
 Get the password needed for authentication from the environment variable
 \fIenv-name\fP.
-.It \fBverify\-peer\fP \fBtrue|false\fP
+.It \fBverify-peer\fP \fItrue|false\fP
 Enable or disable peer SSL certificate verification.
 See
 .Lk http://curl.haxx.se/docs/sslcerts.html
@@ -91,10 +91,10 @@ Enabled by default.
 .It \fBverify-host\fP \fItrue|false\fP
 Enable or disable peer host name verification.
 If enabled, the plugin checks if the \fICommon Name\fP or a
-\fISubject Alternate Name\fP field of the SSL certificate matches the host
-name provided by the \fBURL\fP option.
+\fISubject Alternative Name\fP field of the SSL certificate matches the host
+name provided by the \fBurl\fP option.
 If this identity check fails, the connection is aborted.
-Obviously, only works when connecting to a SSL enabled server.
+Obviously, only works when connecting to an SSL enabled server.
 Enabled by default.
 .It \fBca-cert\fP \fIfile\fP
 File that holds one or more SSL certificates.
@@ -109,10 +109,10 @@ See
 for details.
 .It \fBtimeout\fP \fIseconds\fP
 The \fBtimeout\fP option sets the overall timeout for HTTP requests to
-\fBURL\fP, in seconds.
+\fBurl\fP, in seconds.
 By default, the configured \fBinterval\fP is used to set the timeout.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected from this
 URL.

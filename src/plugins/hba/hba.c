@@ -25,20 +25,20 @@ static exclist_t excl_hba = {0};
 enum {
     FAM_HBA_RX_FRAMES,
     FAM_HBA_TX_FRAMES,
-    FAM_HBA_INPUT_REQUEST,
-    FAM_HBA_OUTPUT_REQUEST,
-    FAM_HBA_CONTROL_REQUEST,
+    FAM_HBA_INPUT_REQUESTS,
+    FAM_HBA_OUTPUT_REQUESTS,
+    FAM_HBA_CONTROL_REQUESTS,
     FAM_HBA_INPUT_BYTES,
     FAM_HBA_OUTPUT_BYTES,
-    FAM_HBA_LIP,
-    FAM_HBA_NOS,
+    FAM_HBA_LIPS,
+    FAM_HBA_NOS_EVENTS,
     FAM_HBA_ERROR_FRAMES,
     FAM_HBA_DUMPED_FRAMES,
-    FAM_HBA_LINK_FAILURE,
-    FAM_HBA_LOST_OF_SYNC,
-    FAM_HBA_LOST_OF_SIGNAL,
-    FAM_HBA_INVALID_TX_WORD,
-    FAM_HBA_INVALID_CRC,
+    FAM_HBA_LINK_FAILURES,
+    FAM_HBA_LOSS_OF_SYNC,
+    FAM_HBA_LOSS_OF_SIGNAL,
+    FAM_HBA_INVALID_TX_WORDS,
+    FAM_HBA_INVALID_CRCS,
     FAM_HBA_MAX
 };
 
@@ -53,18 +53,18 @@ static metric_family_t fams[FAM_HBA_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of frames transmitted.",
     },
-    [FAM_HBA_INPUT_REQUEST] = {
-        .name = "system_hba_input_request",
+    [FAM_HBA_INPUT_REQUESTS] = {
+        .name = "system_hba_input_requests",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of input requests.",
     },
-    [FAM_HBA_OUTPUT_REQUEST] = {
-        .name = "system_hba_output_request",
+    [FAM_HBA_OUTPUT_REQUESTS] = {
+        .name = "system_hba_output_requests",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of output requests.",
     },
-    [FAM_HBA_CONTROL_REQUEST] = {
-        .name = "system_hba_control_request",
+    [FAM_HBA_CONTROL_REQUESTS] = {
+        .name = "system_hba_control_requests",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of control requests.",
     },
@@ -78,13 +78,13 @@ static metric_family_t fams[FAM_HBA_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of output bytes.",
     },
-    [FAM_HBA_LIP] = {
-        .name = "system_hba_lip",
+    [FAM_HBA_LIPS] = {
+        .name = "system_hba_lips",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of LIP events on FC-AL.",
     },
-    [FAM_HBA_NOS] = {
-        .name = "system_hba_nos",
+    [FAM_HBA_NOS_EVENTS] = {
+        .name = "system_hba_nos_events",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of NOS events.",
     },
@@ -98,30 +98,30 @@ static metric_family_t fams[FAM_HBA_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of lost frames.",
     },
-    [FAM_HBA_LINK_FAILURE] = {
-        .name = "system_hba_link_failure",
+    [FAM_HBA_LINK_FAILURES] = {
+        .name = "system_hba_link_failures",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of link failures.",
     },
-    [FAM_HBA_LOST_OF_SYNC] = {
-        .name = "system_hba_lost_of_sync",
+    [FAM_HBA_LOSS_OF_SYNC] = {
+        .name = "system_hba_loss_of_sync",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of loss of sync.",
+        .help = "Total number of loss of sync events.",
     },
-    [FAM_HBA_LOST_OF_SIGNAL] = {
-        .name = "system_hba_lost_of_signal",
+    [FAM_HBA_LOSS_OF_SIGNAL] = {
+        .name = "system_hba_loss_of_signal",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of loss of signal."
+        .help = "Total number of loss of signal events.",
     },
-    [FAM_HBA_INVALID_TX_WORD] = {
-        .name = "system_hba_invalid_tx_word",
+    [FAM_HBA_INVALID_TX_WORDS] = {
+        .name = "system_hba_invalid_tx_words",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total number of invalid transmission words received.",
     },
-    [FAM_HBA_INVALID_CRC] = {
-        .name = "system_hba_invalid_crc",
+    [FAM_HBA_INVALID_CRCS] = {
+        .name = "system_hba_invalid_crcs",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of CRC errors in a received frame.",
+        .help = "Total number of CRC errors in received frames.",
     },
 };
 
@@ -130,7 +130,7 @@ static void hba_list_free(void)
     if (hba_list == NULL)
         return;
 
-    for (int i=0; hba_list[i].adapter!=NULL; i++) {
+    for (size_t i = 0; (hba_list[i].adapter != NULL) || (hba_list[i].device != NULL); i++) {
         free(hba_list[i].adapter);
         free(hba_list[i].device);
     }
@@ -145,12 +145,13 @@ static void hba_odm_list(char *criteria)
 
     int status = odm_initialize();
     if (status < 0) {
-        char *errmsg;
-        status = odm_err_msg (odmerrno, &errmsg);
-        if (status < 0)
+        char *errmsg = NULL;
+        status = odm_err_msg(odmerrno, &errmsg);
+        if (status < 0) {
             PLUGIN_ERROR("Could not initialize the ODM database: %d", odmerrno);
-        else
+        } else {
             PLUGIN_ERROR("Could not initialize the ODM database: %s", errmsg);
+        }
 
         return;
     }
@@ -172,12 +173,13 @@ static void hba_odm_list(char *criteria)
        if (ret == NULL)
            break;
        if (ret == (void *)-1) {
-            char *errmsg;
-            status = odm_err_msg (odmerrno, &errmsg);
-            if (status < 0)
+            char *errmsg = NULL;
+            status = odm_err_msg(odmerrno, &errmsg);
+            if (status < 0) {
                 PLUGIN_ERROR("Could not get object: %d", odmerrno);
-            else
+            } else {
                 PLUGIN_ERROR("Could not get object: %s", errmsg);
+            }
 
            break;
        }
@@ -190,12 +192,12 @@ static void hba_odm_list(char *criteria)
        }
 
        hba_list = tmp;
-       hba_list[hba_list_size+1].adapter = NULL;
-       hba_list[hba_list_size+1].device = NULL;
+       hba_list[hba_list_size + 1].adapter = NULL;
+       hba_list[hba_list_size + 1].device = NULL;
 
        hba_list[hba_list_size].adapter = sstrdup(cudv.parent);
        hba_list[hba_list_size].device = sstrdup(cudv.name);
-       if((hba_list[hba_list_size].adapter == NULL) || (hba_list[hba_list_size].device == NULL)) {
+       if ((hba_list[hba_list_size].adapter == NULL) || (hba_list[hba_list_size].device == NULL)) {
            PLUGIN_ERROR("strdup failed");
            hba_list_free();
            break;
@@ -209,12 +211,13 @@ static void hba_odm_list(char *criteria)
     odm_close_class(cudv_class);
 
     if (odm_terminate() < 0) {
-        char *errmsg;
+        char *errmsg = NULL;
 
-        if (odm_err_msg (odmerrno, &errmsg)  < 0)
+        if (odm_err_msg(odmerrno, &errmsg) < 0) {
             PLUGIN_WARNING("Could not terminate using the ODM database: %d", odmerrno);
-        else
+        } else {
             PLUGIN_WARNING("Could not terminate using the ODM database: %s", errmsg);
+        }
     }
 
     return;
@@ -248,10 +251,10 @@ static int hba_get_stats (char *adapter, char *device)
     metric_family_append(&fams[FAM_HBA_TX_FRAMES],
                          VALUE_COUNTER(scsi_chba.un.adap_stat.TxFrames), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
-    metric_family_append(&fams[FAM_HBA_LIP],
+    metric_family_append(&fams[FAM_HBA_LIPS],
                          VALUE_COUNTER(scsi_chba.un.adap_stat.LIPCount), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
-    metric_family_append(&fams[FAM_HBA_NOS],
+    metric_family_append(&fams[FAM_HBA_NOS_EVENTS],
                          VALUE_COUNTER(scsi_chba.un.adap_stat.NOSCount), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
     metric_family_append(&fams[FAM_HBA_ERROR_FRAMES],
@@ -260,19 +263,19 @@ static int hba_get_stats (char *adapter, char *device)
     metric_family_append(&fams[FAM_HBA_DUMPED_FRAMES],
                          VALUE_COUNTER(scsi_chba.un.adap_stat.DumpedFrames), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
-    metric_family_append(&fams[FAM_HBA_LINK_FAILURE],
+    metric_family_append(&fams[FAM_HBA_LINK_FAILURES],
                          VALUE_COUNTER(scsi_chba.un.adap_stat.LinkFailureCount), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
-    metric_family_append(&fams[FAM_HBA_LOST_OF_SYNC],
+    metric_family_append(&fams[FAM_HBA_LOSS_OF_SYNC],
                          VALUE_COUNTER(scsi_chba.un.adap_stat.LossOfSyncCount), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
-    metric_family_append(&fams[FAM_HBA_LOST_OF_SIGNAL],
+    metric_family_append(&fams[FAM_HBA_LOSS_OF_SIGNAL],
                          VALUE_COUNTER(scsi_chba.un.adap_stat.LossOfSignalCount), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
-    metric_family_append(&fams[FAM_HBA_INVALID_TX_WORD],
+    metric_family_append(&fams[FAM_HBA_INVALID_TX_WORDS],
                          VALUE_COUNTER(scsi_chba.un.adap_stat.InvalidTxWordCount), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
-    metric_family_append(&fams[FAM_HBA_INVALID_CRC],
+    metric_family_append(&fams[FAM_HBA_INVALID_CRCS],
                          VALUE_COUNTER(scsi_chba.un.adap_stat.InvalidCRCCount), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
 
@@ -289,13 +292,13 @@ static int hba_get_stats (char *adapter, char *device)
         return -1;
     }
 
-    metric_family_append(&fams[FAM_HBA_INPUT_REQUEST],
+    metric_family_append(&fams[FAM_HBA_INPUT_REQUESTS],
                          VALUE_COUNTER(scsi_chba.un.traffic_info.traffic_stat.inp_reqs), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
-    metric_family_append(&fams[FAM_HBA_OUTPUT_REQUEST],
+    metric_family_append(&fams[FAM_HBA_OUTPUT_REQUESTS],
                          VALUE_COUNTER(scsi_chba.un.traffic_info.traffic_stat.out_reqs), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
-    metric_family_append(&fams[FAM_HBA_CONTROL_REQUEST],
+    metric_family_append(&fams[FAM_HBA_CONTROL_REQUESTS],
                          VALUE_COUNTER(scsi_chba.un.traffic_info.traffic_stat.ctrl_reqs), NULL,
                          &LABEL_PAIR_CONST("adapter", adapter), NULL);
     metric_family_append(&fams[FAM_HBA_INPUT_BYTES],

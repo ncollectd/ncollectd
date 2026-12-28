@@ -24,7 +24,6 @@
 #include <sys/capability.h>
 #endif
 
-#define SOCKET_BUFFER_SIZE 8192
 #define WG_KEY_LEN 32
 #define WG_KEY_LEN_BASE64 ((((WG_KEY_LEN) + 2) / 3) * 4 + 1)
 #define WG_MAX_RETRIES 3
@@ -72,6 +71,7 @@ struct timespec64 {
 struct mnlg_socket {
     struct mnl_socket *nl;
     char *buf;
+    size_t buf_size;
     uint16_t id;
     uint8_t version;
     unsigned int seq;
@@ -203,7 +203,7 @@ static int mnlg_socket_recv_run(struct mnlg_socket *nlg, mnl_cb_t data_cb, void 
     int err;
 
     do {
-        err = mnl_socket_recvfrom(nlg->nl, nlg->buf, SOCKET_BUFFER_SIZE);
+        err = mnl_socket_recvfrom(nlg->nl, nlg->buf, nlg->buf_size);
         if (err <= 0)
             break;
         err = mnl_cb_run2(nlg->buf, err, nlg->seq, nlg->portid,
@@ -238,7 +238,9 @@ static int get_family_id_cb(const struct nlmsghdr *nlh, void *data)
     uint16_t *p_id = data;
     struct nlattr *tb[CTRL_ATTR_MAX + 1] = { 0 };
 
-    mnl_attr_parse(nlh, sizeof(struct genlmsghdr), get_family_id_attr_cb, tb);
+    int ret = mnl_attr_parse(nlh, sizeof(struct genlmsghdr), get_family_id_attr_cb, tb);
+    if (ret <= MNL_CB_STOP)
+        return ret;
     if (!tb[CTRL_ATTR_FAMILY_ID])
         return MNL_CB_ERROR;
     *p_id = mnl_attr_get_u16(tb[CTRL_ATTR_FAMILY_ID]);
@@ -302,13 +304,14 @@ static int parse_peer(const struct nlattr *attr, void *data)
             break;
         addr = mnl_attr_get_payload(attr);
         if ((addr->sa_family == AF_INET) &&
-            (mnl_attr_get_payload_len(attr) == sizeof(peer->endpoint.addr4)))
+            (mnl_attr_get_payload_len(attr) == sizeof(peer->endpoint.addr4))) {
             memcpy(&peer->endpoint.addr4, addr, sizeof(peer->endpoint.addr4));
-        else if ((addr->sa_family == AF_INET6) &&
-                 (mnl_attr_get_payload_len(attr) == sizeof(peer->endpoint.addr6)))
-             memcpy(&peer->endpoint.addr6, addr, sizeof(peer->endpoint.addr6));
-
-        peer->flags |= WGPEER_HAS_ENDPOINT;
+            peer->flags |= WGPEER_HAS_ENDPOINT;
+        } else if ((addr->sa_family == AF_INET6) &&
+                   (mnl_attr_get_payload_len(attr) == sizeof(peer->endpoint.addr6))) {
+            memcpy(&peer->endpoint.addr6, addr, sizeof(peer->endpoint.addr6));
+            peer->flags |= WGPEER_HAS_ENDPOINT;
+        }
         break;
     }
     case WGPEER_A_LAST_HANDSHAKE_TIME:
@@ -343,7 +346,7 @@ static int parse_peers(const struct nlattr *attr, void *data)
     struct wgpeer peer = {0};
 
     int ret = mnl_attr_parse_nested(attr, parse_peer, &peer);
-    if (!ret)
+    if (ret <= MNL_CB_STOP)
         return ret;
 
     /* Skip the peer without public key, but continue with the next ones. */
@@ -356,7 +359,8 @@ static int parse_peers(const struct nlattr *attr, void *data)
     metric_t m = {0};
     metric_label_set(&m, "interface", device->name);
 
-    if ((peer.endpoint.addr.sa_family == AF_INET) || (peer.endpoint.addr.sa_family == AF_INET6)) {
+    if ((peer.flags & WGPEER_HAS_ENDPOINT) &&
+        ((peer.endpoint.addr.sa_family == AF_INET) || (peer.endpoint.addr.sa_family == AF_INET6))) {
         char buffer[64];
 
         const char *name = NULL;
@@ -434,9 +438,10 @@ static int read_device_cb(const struct nlmsghdr *nlh, void *data)
 static int kernel_get_device(const char *iface)
 {
     struct wgdevice device = {0};
-    char mnlg_buffer[SOCKET_BUFFER_SIZE];
+    char mnlg_buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
     struct mnlg_socket nlg = {0};
     nlg.buf = mnlg_buffer;
+    nlg.buf_size = sizeof(mnlg_buffer);
     int retries = 0;
     size_t fams_num[FAM_WIREGUARD_MAX];
 
@@ -537,7 +542,7 @@ static int read_devices_cb(const struct nlmsghdr *nlh, __attribute__((unused)) v
 
 static int wireguard_read(void)
 {
-    char rtnl_buffer[SOCKET_BUFFER_SIZE] __attribute__((aligned(8)));
+    char rtnl_buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
 
     struct mnl_socket *nl = mnl_socket_open(NETLINK_ROUTE);
     if (!nl) {
@@ -567,7 +572,7 @@ static int wireguard_read(void)
         return -1;
     }
     while (true) {
-        ssize_t len = mnl_socket_recvfrom(nl, rtnl_buffer, SOCKET_BUFFER_SIZE);
+        ssize_t len = mnl_socket_recvfrom(nl, rtnl_buffer, sizeof(rtnl_buffer));
         if (len < 0) {
             PLUGIN_ERROR("mnl_socket_recvfrom failed: %s", STRERRNO);
             break;

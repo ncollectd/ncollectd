@@ -96,6 +96,13 @@ static void monitor_cb(const char *buf, int buflen, int writing,
 
 static int notify_email_init(void)
 {
+    if (recipients_len == 0)
+        PLUGIN_WARNING("No recipients configured; notifications will not be delivered.");
+
+    if ((smtp_user != NULL) != (smtp_password != NULL))
+        PLUGIN_WARNING("Both 'smtp-user' and 'smtp-password' must be configured "
+                       "for SMTP authentication; authentication disabled.");
+
     pthread_mutex_lock(&session_lock);
 
     auth_client_init();
@@ -121,8 +128,12 @@ static smtp_session_t notify_email_session_create(void)
 {
     char server[MAXSTRING];
 
-    ssnprintf(server, sizeof(server), "%s:%i",
-                      (smtp_host == NULL) ? DEFAULT_SMTP_HOST : smtp_host, smtp_port);
+    int status = ssnprintf(server, sizeof(server), "%s:%i",
+                           (smtp_host == NULL) ? DEFAULT_SMTP_HOST : smtp_host, smtp_port);
+    if ((status < 0) || ((size_t)status >= sizeof(server))) {
+        PLUGIN_ERROR("SMTP server address truncated.");
+        return NULL;
+    }
 
     smtp_session_t session = smtp_create_session();
     if (session == NULL) {
@@ -195,12 +206,41 @@ static int notify_email_shutdown(void)
 /* Append a string to a header replacing CR and LF to avoid header injection. */
 static int notify_email_putheader(strbuf_t *buf, const char *str)
 {
+    if (str == NULL)
+        return 0;
+
     static char rset[256] = {
         ['\r'] = ' ',
         ['\n'] = ' ',
     };
 
     return strbuf_putnreplace_set(buf, str, strlen(str), rset, ' ');
+}
+
+/* Append body text normalizing bare LF (and CR) to CRLF per RFC 5322. */
+static int notify_email_putbody(strbuf_t *buf, const char *str)
+{
+    if (str == NULL)
+        return 0;
+
+    int status = 0;
+    const char *p = str;
+    while (*p != '\0') {
+        const char *eol = strpbrk(p, "\r\n");
+        if (eol == NULL) {
+            status |= strbuf_putstr(buf, p);
+            break;
+        }
+        if (eol > p)
+            status |= strbuf_putstrn(buf, p, (size_t)(eol - p));
+        status |= strbuf_putstr(buf, "\r\n");
+        if ((*eol == '\r') && (eol[1] == '\n'))
+            p = eol + 2;
+        else
+            p = eol + 1;
+    }
+
+    return status;
 }
 
 static int notify_email_notification(const notification_t *n,
@@ -224,13 +264,16 @@ static int notify_email_notification(const notification_t *n,
 
     struct tm timestamp_tm;
     char timestamp_str[64];
-    localtime_r(&CDTIME_T_TO_TIME_T(n->time), &timestamp_tm);
-    strftime(timestamp_str, sizeof(timestamp_str), "%Y-%m-%d %H:%M:%S", &timestamp_tm);
-    timestamp_str[sizeof(timestamp_str) - 1] = '\0';
+    time_t tt = CDTIME_T_TO_TIME_T(n->time);
+    if ((localtime_r(&tt, &timestamp_tm) == NULL) ||
+        (strftime(timestamp_str, sizeof(timestamp_str), "%Y-%m-%d %H:%M:%S", &timestamp_tm) == 0)) {
+        PLUGIN_WARNING("Failed to format notification timestamp.");
+        sstrncpy(timestamp_str, "unknown", sizeof(timestamp_str));
+    }
 
     strbuf_t buf = STRBUF_CREATE;
 
-    /* Let's make RFC822 message text with \r\n EOLs */
+    /* Let's make RFC 5322 message text with \r\n EOLs */
     int status = strbuf_putstr(&buf, "MIME-Version: 1.0\r\n"
                                      "Content-Type: text/plain; charset=\"UTF-8\"\r\n"
                                      "Content-Transfer-Encoding: 8bit\r\n"
@@ -240,10 +283,9 @@ static int notify_email_notification(const notification_t *n,
     status |= notify_email_putheader(&buf, n->name);
     status |= strbuf_putstr(&buf, " - ");
     status |= strbuf_putstr(&buf, severity);
-    status |= strbuf_putstr(&buf, "\r\n");
     status |= strbuf_putstr(&buf, "\r\n\r\n");
 
-    status |= strbuf_putstr(&buf, n->name);
+    status |= notify_email_putbody(&buf, n->name);
     status |= strbuf_putstr(&buf, " - ");
     status |= strbuf_putstr(&buf, severity);
     status |= strbuf_putstr(&buf, " at ");
@@ -251,17 +293,17 @@ static int notify_email_notification(const notification_t *n,
     status |= strbuf_putstr(&buf, "\r\n");
 
     status |= strbuf_putstr(&buf, "Labels:\r\n");
-    for (size_t i=0; i < n->label.num ; i++) {
-        status |= strbuf_putstr(&buf,  n->label.ptr[i].name);
+    for (size_t i = 0; i < n->label.num; i++) {
+        status |= notify_email_putbody(&buf, n->label.ptr[i].name);
         status |= strbuf_putstr(&buf, " = ");
-        status |= strbuf_putstr(&buf,  n->label.ptr[i].value);
+        status |= notify_email_putbody(&buf, n->label.ptr[i].value);
         status |= strbuf_putstr(&buf, "\r\n");
     }
     status |= strbuf_putstr(&buf, "\r\nAnnotations:\r\n");
-    for (size_t i=0; i < n->annotation.num ; i++) {
-        status |= strbuf_putstr(&buf,  n->annotation.ptr[i].name);
+    for (size_t i = 0; i < n->annotation.num; i++) {
+        status |= notify_email_putbody(&buf, n->annotation.ptr[i].name);
         status |= strbuf_putstr(&buf, " = ");
-        status |= strbuf_putstr(&buf,  n->annotation.ptr[i].value);
+        status |= notify_email_putbody(&buf, n->annotation.ptr[i].value);
         status |= strbuf_putstr(&buf, "\r\n");
     }
 
@@ -313,11 +355,11 @@ static int notify_email_notification(const notification_t *n,
         return -1;
     } else {
 #ifdef NCOLLECTD_DEBUG
-        const smtp_status_t *smtp_status;
         /* Report on the success or otherwise of the mail transfer. */
-        smtp_status = smtp_message_transfer_status(message);
-        PLUGIN_DEBUG("SMTP server report: %d %s", smtp_status->code,
-                    (smtp_status->text != NULL) ? smtp_status->text : "\n");
+        const smtp_status_t *smtp_status = smtp_message_transfer_status(message);
+        if (smtp_status != NULL)
+            PLUGIN_DEBUG("SMTP server report: %d %s", smtp_status->code,
+                         (smtp_status->text != NULL) ? smtp_status->text : "\n");
 #endif
         smtp_enumerate_recipients(message, print_recipient_status, NULL);
     }

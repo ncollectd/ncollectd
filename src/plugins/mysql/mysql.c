@@ -17,6 +17,8 @@
 #include "libutils/complain.h"
 #include "libdbquery/dbquery.h"
 
+#include <math.h>
+
 #ifdef HAVE_MYSQL_H
 #include <mysql.h>
 #elif defined(HAVE_MYSQL_MYSQL_H)
@@ -371,7 +373,8 @@ static int cmysql_strtogauge(const char *str, double *ret_value)
     return -1;
 }
 
-/* A fractional part is truncated, as some counters are reported as decimals. */
+/* A fractional part is truncated, as some counters are reported as decimals
+ * or in scientific notation. */
 static int cmysql_strtocounter(const char *str, uint64_t *ret_value)
 {
     if (str == NULL)
@@ -385,11 +388,33 @@ static int cmysql_strtocounter(const char *str, uint64_t *ret_value)
 
     errno = 0;
     char *endptr = NULL;
-    uint64_t value = (uint64_t)strtoull(str, &endptr, 10);
-    if ((errno != 0) || ((*endptr != '\0') && (*endptr != '.')))
+    unsigned long long value = strtoull(str, &endptr, 10);
+    if (errno == 0) {
+        if (*endptr == '\0') {
+            *ret_value = (uint64_t)value;
+            return 0;
+        }
+        if (*endptr == '.') {
+            const char *p = endptr + 1;
+            while (isdigit((unsigned char)*p))
+                p++;
+            if (*p == '\0') {
+                *ret_value = (uint64_t)value;
+                return 0;
+            }
+        }
+    }
+
+    if ((*endptr != '.') && (*endptr != 'e') && (*endptr != 'E'))
         return -1;
 
-    *ret_value = value;
+    errno = 0;
+    double dval = strtod(str, &endptr);
+    if ((errno != 0) || (*endptr != '\0') || !isfinite(dval) ||
+        (dval < 0.0) || (dval >= 0x1p64))
+        return -1;
+
+    *ret_value = (uint64_t)dval;
     return 0;
 }
 
@@ -417,7 +442,7 @@ static int cmysql_read_primary_stats(cmysql_database_t *db, MYSQL *con)
     char *query = "SHOW MASTER STATUS";
 
     if (((db->mysql_server == SERVER_MYSQL) || (db->mysql_server == SERVER_PERCONA)) &&
-        (db->mysql_version >= 84000)) {
+        (db->mysql_version >= 80400)) {
         query = "SHOW BINARY LOG STATUS";
     }
 
@@ -1181,7 +1206,7 @@ static int cmysql_read_innodb_metrics(cmysql_database_t *db, MYSQL *con)
 
     const char *query;
 
-    if (db->mysql_version >= 100500)
+    if ((db->mysql_server == SERVER_MARIADB) && (db->mysql_version >= 100500))
         query = "SELECT name, count, type FROM information_schema.innodb_metrics"
                 " WHERE enabled";
     else
@@ -1204,6 +1229,10 @@ static int cmysql_read_innodb_metrics(cmysql_database_t *db, MYSQL *con)
         if (minnodb == NULL)
             continue;
 
+        if ((minnodb->fam == FAM_MYSQL_INNODB_PAGE_SIZE) &&
+            (db->fams[FAM_MYSQL_INNODB_PAGE_SIZE_BYTES].metric.num > 0))
+            continue;
+
         metric_family_t *fam = &db->fams[minnodb->fam];
 
         value_t value = {0};
@@ -1212,7 +1241,8 @@ static int cmysql_read_innodb_metrics(cmysql_database_t *db, MYSQL *con)
             if (cmysql_strtogauge(val, &gauge) != 0)
                 continue;
             if ((minnodb->fam == FAM_MYSQL_INNODB_LOCK_ROW_LOCK_TIME_MAX_SECONDS) ||
-                (minnodb->fam == FAM_MYSQL_INNODB_LOCK_ROW_LOCK_TIME_AVG_SECONDS)) {
+                (minnodb->fam == FAM_MYSQL_INNODB_LOCK_ROW_LOCK_TIME_AVG_SECONDS) ||
+                (minnodb->fam == FAM_MYSQL_INNODB_BUFFER_FLUSH_ADAPTIVE_AVG_TIME)) {
                 value = VALUE_GAUGE(gauge * 1e-3);
             } else if (minnodb->fam == FAM_MYSQL_INNODB_PURGE_DML_DELAY_SECONDS) {
                 value = VALUE_GAUGE(gauge * 1e-6);
@@ -1432,6 +1462,7 @@ static int cmysql_read(user_data_t *ud)
     if (con == NULL) {
         metric_family_append(&db->fams[FAM_MYSQL_UP], VALUE_GAUGE(0), &db->labels, NULL);
         plugin_dispatch_metric_family_filtered(&db->fams[FAM_MYSQL_UP], db->filter, 0);
+        mysql_thread_end();
         return 0;
     }
 
@@ -1467,8 +1498,10 @@ static int cmysql_read(user_data_t *ud)
 
     if (db->flags & COLLECT_RESPONSE_TIME) {
         cmysql_read_query_response_time_all(db, con);
-        cmysql_read_query_response_time_read(db, con);
-        cmysql_read_query_response_time_write(db, con);
+        if (db->mysql_server == SERVER_PERCONA) {
+            cmysql_read_query_response_time_read(db, con);
+            cmysql_read_query_response_time_write(db, con);
+        }
     }
 
     if (db->flags & COLLECT_HEARTBEAT)
@@ -1493,6 +1526,7 @@ static int cmysql_read(user_data_t *ud)
     }
 
 
+    mysql_thread_end();
     return 0;
 }
 
@@ -1705,6 +1739,8 @@ static int cmysql_config(config_item_t *ci)
     return 0;
 }
 
+static bool cmysql_initialized;
+
 static int cmysql_init(void)
 {
     if (mysql_library_init(0, NULL, NULL) != 0) {
@@ -1712,6 +1748,7 @@ static int cmysql_init(void)
         return -1;
     }
 
+    cmysql_initialized = true;
     return 0;
 }
 
@@ -1720,7 +1757,11 @@ static int cmysql_shutdown(void)
     db_query_free(queries, queries_num);
     queries = NULL;
     queries_num = 0;
-    mysql_library_end();
+
+    if (cmysql_initialized) {
+        mysql_library_end();
+        cmysql_initialized = false;
+    }
     return 0;
 }
 

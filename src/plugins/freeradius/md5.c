@@ -83,11 +83,13 @@ MD5Update(MD5_CTX *ctx, uint8_t const *input, size_t len)
 
 	/* Update bitcount */
 /*	ctx->count += (uint64_t)len << 3;*/
-	if ((ctx->count[0] += ((uint32_t)len << 3)) < (uint32_t)len) {
-	/* Overflowed ctx->count[0] */
+	uint32_t low = (uint32_t)len << 3;
+	ctx->count[0] += low;
+	if (ctx->count[0] < low) {
+		/* Overflowed ctx->count[0] */
 		ctx->count[1]++;
 	}
-	ctx->count[1] += ((uint32_t)len >> 29);
+	ctx->count[1] += (uint32_t)((uint64_t)len >> 29);
 
 
 

@@ -50,7 +50,7 @@ static int rt_reply_to_system_resource (const ros_reply_t *r, ros_system_resourc
 
     ret->write_sect_since_reboot = ros_sstrtoui64 (ros_reply_param_val_by_key (r, "write-sect-since-reboot"));
     ret->write_sect_total = ros_sstrtoui64 (ros_reply_param_val_by_key (r, "write-sect-total"));
-    ret->bad_blocks = ros_sstrtoui64 (ros_reply_param_val_by_key (r, "bad-blocks"));
+    ret->bad_blocks = ros_sstrtod (ros_reply_param_val_by_key (r, "bad-blocks"));
 
     return (0);
 }

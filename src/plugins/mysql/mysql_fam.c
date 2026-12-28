@@ -251,7 +251,7 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
                 "transaction coordinator log.",
     },
     [FAM_MYSQL_TC_LOG_PAGE_SIZE] = {
-        .name = "mysql_tc_log_page_size",
+        .name = "mysql_tc_log_page_size_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Page size of the memory-mapped file-based transaction coordinator log.",
     },
@@ -465,12 +465,12 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     [FAM_MYSQL_BINLOG_GROUP_COMMIT_TRIGGER_TIMEOUT] = {
         .name = "mysql_binlog_group_commit_trigger_timeout",
         .type = METRIC_TYPE_COUNTER,
-        .help = "",
+        .help = NULL,
     },
     [FAM_MYSQL_BINLOG_SNAPSHOT_POSITION] = {
         .name = "mysql_binlog_snapshot_position",
         .type = METRIC_TYPE_GAUGE,
-        .help = "",
+        .help = NULL,
     },
     [FAM_MYSQL_BINLOG_WRITTEN_BYTES] = {
         .name = "mysql_binlog_written_bytes",
@@ -492,12 +492,12 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     [FAM_MYSQL_BINLOG_STMT_CACHE_DISK_USE] = {
         .name = "mysql_binlog_stmt_cache_disk_use",
         .type = METRIC_TYPE_COUNTER,
-        .help = "",
+        .help = NULL,
     },
     [FAM_MYSQL_BINLOG_STMT_CACHE_USE] = {
         .name = "mysql_binlog_stmt_cache_use",
         .type = METRIC_TYPE_COUNTER,
-        .help = "",
+        .help = NULL,
     },
     [FAM_MYSQL_COMMANDS] = {
         .name = "mysql_commands",
@@ -691,12 +691,12 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
         .help = "Next free transaction id number."
     },
     [FAM_MYSQL_INNODB_MEM_ADAPTIVE_HASH] = {
-        .name = "mysql_innodb_mem_adaptive_hash",
+        .name = "mysql_innodb_mem_adaptive_hash_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
     [FAM_MYSQL_INNODB_MEM_DICTIONARY] = {
-        .name = "mysql_innodb_mem_dictionary",
+        .name = "mysql_innodb_mem_dictionary_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
@@ -912,7 +912,7 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_INNODB_METADATA_TABLE_REFERENCE_COUNT] = {
         .name = "mysql_innodb_metadata_table_reference_count",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Table reference counter",
     },
     [FAM_MYSQL_INNODB_LOCK_DEADLOCKS] = {
@@ -996,7 +996,7 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
         .help = "The average time to acquire a row lock, in seconds (innodb_row_lock_time_avg)",
     },
     [FAM_MYSQL_INNODB_BUFFER_POOL_SIZE] = {
-        .name = "mysql_innodb_buffer_pool_size",
+        .name = "mysql_innodb_buffer_pool_size_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Server buffer pool size (all buffer pools) in bytes",
     },
@@ -1127,7 +1127,7 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_BATCH_PAGES] = {
         .name = "mysql_innodb_buffer_flush_batch_pages",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Pages queued as a flush batch",
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_NEIGHBOR_TOTAL_PAGES] = {
@@ -1142,23 +1142,23 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_NEIGHBOR_PAGES] = {
         .name = "mysql_innodb_buffer_flush_neighbor_pages",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Pages queued as a neighbor batch",
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_N_TO_FLUSH_REQUESTED] = {
         .name = "mysql_innodb_buffer_flush_n_to_flush_requested",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of pages requested for flushing.",
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_N_TO_FLUSH_BY_AGE] = {
         .name = "mysql_innodb_buffer_flush_n_to_flush_by_age",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Number of pages target by LSN Age for flushing.",
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_ADAPTIVE_AVG_TIME] = {
-        .name = "mysql_innodb_buffer_flush_adaptive_avg_time",
+        .name = "mysql_innodb_buffer_flush_adaptive_avg_time_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Avg time (ms) spent for adaptive flushing recently.",
+        .help = "Avg time (s) spent for adaptive flushing recently.",
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_ADAPTIVE_AVG_PASS] = {
         .name = "mysql_innodb_buffer_flush_adaptive_avg_pass",
@@ -1166,12 +1166,12 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
         .help = "Number of adaptive flushes passed during the recent Avg period.",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_GET_FREE_LOOPS] = {
-        .name = "mysql_innodb_buffer_LRU_get_free_loops",
+        .name = "mysql_innodb_buffer_lru_get_free_loops",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total loops in LRU get free.",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_GET_FREE_WAITS] = {
-        .name = "mysql_innodb_buffer_LRU_get_free_waits",
+        .name = "mysql_innodb_buffer_lru_get_free_waits",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total sleep waits in LRU get free.",
     },
@@ -1212,7 +1212,7 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_ADAPTIVE_PAGES] = {
         .name = "mysql_innodb_buffer_flush_adaptive_pages",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Pages queued as an adaptive batch",
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_SYNC_TOTAL_PAGES] = {
@@ -1227,7 +1227,7 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_SYNC_PAGES] = {
         .name = "mysql_innodb_buffer_flush_sync_pages",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Pages queued as a sync batch",
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_BACKGROUND_TOTAL_PAGES] = {
@@ -1242,91 +1242,91 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_INNODB_BUFFER_FLUSH_BACKGROUND_PAGES] = {
         .name = "mysql_innodb_buffer_flush_background_pages",
-        .type = METRIC_TYPE_COUNTER,
+        .type = METRIC_TYPE_GAUGE,
         .help = "Pages queued as a background batch",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_BATCH_SCANNED] = {
-        .name = "mysql_innodb_buffer_LRU_batch_scanned",
+        .name = "mysql_innodb_buffer_lru_batch_scanned",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total pages scanned as part of LRU batch",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_BATCH_NUM_SCAN] = {
-        .name = "mysql_innodb_buffer_LRU_batch_num_scan",
+        .name = "mysql_innodb_buffer_lru_batch_num_scan",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of times LRU batch is called",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_BATCH_SCANNED_PER_CALL] = {
-        .name = "mysql_innodb_buffer_LRU_batch_scanned_per_call",
+        .name = "mysql_innodb_buffer_lru_batch_scanned_per_call",
         .type = METRIC_TYPE_GAUGE,
         .help = "Pages scanned per LRU batch call",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_BATCH_FLUSH_TOTAL_PAGES] = {
-        .name = "mysql_innodb_buffer_LRU_batch_flush_total_pages",
+        .name = "mysql_innodb_buffer_lru_batch_flush_total_pages",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total pages flushed as part of LRU batches",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_BATCHES_FLUSH] = {
-        .name = "mysql_innodb_buffer_LRU_batches_flush",
+        .name = "mysql_innodb_buffer_lru_batches_flush",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of LRU batches",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_BATCH_FLUSH_PAGES] = {
-        .name = "mysql_innodb_buffer_LRU_batch_flush_pages",
-        .type = METRIC_TYPE_COUNTER,
+        .name = "mysql_innodb_buffer_lru_batch_flush_pages",
+        .type = METRIC_TYPE_GAUGE,
         .help = "Pages queued as an LRU batch",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_BATCH_EVICT_TOTAL_PAGES] = {
-        .name = "mysql_innodb_buffer_LRU_batch_evict_total_pages",
+        .name = "mysql_innodb_buffer_lru_batch_evict_total_pages",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total pages evicted as part of LRU batches",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_BATCHES_EVICT] = {
-        .name = "mysql_innodb_buffer_LRU_batches_evict",
+        .name = "mysql_innodb_buffer_lru_batches_evict",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of LRU batches",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_BATCH_EVICT_PAGES] = {
-        .name = "mysql_innodb_buffer_LRU_batch_evict_pages",
-        .type = METRIC_TYPE_COUNTER,
+        .name = "mysql_innodb_buffer_lru_batch_evict_pages",
+        .type = METRIC_TYPE_GAUGE,
         .help = "Pages queued as an LRU batch",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_SINGLE_FLUSH_FAILURE_COUNT] = {
-        .name = "mysql_innodb_buffer_LRU_single_flush_failure_count",
+        .name = "mysql_innodb_buffer_lru_single_flush_failure_count",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of times attempt to flush a single page from LRU failed",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_GET_FREE_SEARCH] = {
-        .name = "mysql_innodb_buffer_LRU_get_free_search",
+        .name = "mysql_innodb_buffer_lru_get_free_search",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of searches performed for a clean page",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_SEARCH_SCANNED] = {
-        .name = "mysql_innodb_buffer_LRU_search_scanned",
+        .name = "mysql_innodb_buffer_lru_search_scanned",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total pages scanned as part of LRU search",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_SEARCH_NUM_SCAN] = {
-        .name = "mysql_innodb_buffer_LRU_search_num_scan",
+        .name = "mysql_innodb_buffer_lru_search_num_scan",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of times LRU search is performed",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_SEARCH_SCANNED_PER_CALL] = {
-        .name = "mysql_innodb_buffer_LRU_search_scanned_per_call",
+        .name = "mysql_innodb_buffer_lru_search_scanned_per_call",
         .type = METRIC_TYPE_GAUGE,
         .help = "Page scanned per single LRU search",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_UNZIP_SEARCH_SCANNED] = {
-        .name = "mysql_innodb_buffer_LRU_unzip_search_scanned",
+        .name = "mysql_innodb_buffer_lru_unzip_search_scanned",
         .type = METRIC_TYPE_COUNTER,
         .help = "Total pages scanned as part of LRU unzip search",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_UNZIP_SEARCH_NUM_SCAN] = {
-        .name = "mysql_innodb_buffer_LRU_unzip_search_num_scan",
+        .name = "mysql_innodb_buffer_lru_unzip_search_num_scan",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of times LRU unzip search is performed",
     },
     [FAM_MYSQL_INNODB_BUFFER_LRU_UNZIP_SEARCH_SCANNED_PER_CALL] = {
-        .name = "mysql_innodb_buffer_LRU_unzip_search_scanned_per_call",
+        .name = "mysql_innodb_buffer_lru_unzip_search_scanned_per_call",
         .type = METRIC_TYPE_GAUGE,
         .help = "Page scanned per single LRU unzip search",
     },
@@ -1523,7 +1523,7 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
     },
     [FAM_MYSQL_INNODB_LOG_NUM_LOG_IO] = {
         .name = "mysql_innodb_log_num_log_io",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_COUNTER,
         .help = "Number of log I/Os",
     },
     [FAM_MYSQL_INNODB_LOG_WAITS] = {
@@ -1773,7 +1773,7 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
         .help = "Number of pages that have been written for doublewrite operations (innodb_dblwr_pages_written)",
     },
     [FAM_MYSQL_INNODB_PAGE_SIZE] = {
-        .name = "mysql_innodb_page_size",
+        .name = "mysql_innodb_page_size_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "InnoDB page size in bytes (innodb_page_size)",
     },
@@ -2133,7 +2133,7 @@ metric_family_t fam_mysql_status[FAM_MYSQL_STATUS_MAX] = {
         .help = "The SSL context verification depth (how many certificates in the chain are tested).",
     },
     [FAM_MYSQL_SSL_DEFAULT_TIMEOUT] = {
-        .name = "mysql_ssl_default_timeout",
+        .name = "mysql_ssl_default_timeout_seconds",
         .type = METRIC_TYPE_GAUGE,
         .help = "The default SSL timeout.",
     },

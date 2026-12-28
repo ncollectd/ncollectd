@@ -87,6 +87,7 @@ static int sssd_active_server(sd_bus *bus, char *domain, char *decode_domain, ch
         SSSD_COMPLAIN("Call to org.freedesktop.sssd.infopipe.Domains.Domain.ActiveServer "
                       "failed: %s.", BUS_ERROR_MSG(&error, status));
         sd_bus_error_free(&error);
+        sd_bus_message_unref(reply);
         sd_bus_message_unref(m);
         return -1;
     }
@@ -99,6 +100,7 @@ static int sssd_active_server(sd_bus *bus, char *domain, char *decode_domain, ch
     if (status <= 0) {
         PLUGIN_ERROR("Failed to read active server from "
                      "org.freedesktop.sssd.infopipe.Domains.Domain.ActiveServer.");
+        sssd_read_failed = true;
         sd_bus_message_unref(reply);
         return -1;
     }
@@ -136,6 +138,7 @@ static int sssd_list_services(sd_bus *bus, char *domain, char *decode_domain)
         SSSD_COMPLAIN("Call to org.freedesktop.sssd.infopipe.Domains.Domain.ListServices "
                       "failed: %s.", BUS_ERROR_MSG(&error, status));
         sd_bus_error_free(&error);
+        sd_bus_message_unref(reply);
         return -1;
     }
 
@@ -145,6 +148,7 @@ static int sssd_list_services(sd_bus *bus, char *domain, char *decode_domain)
     if (status < 0) {
         PLUGIN_ERROR("Failed to enter container from response "
                      "of org.freedesktop.sssd.infopipe.Domains.Domain.ListServices.");
+        sssd_read_failed = true;
         sd_bus_message_unref(reply);
         return -1;
     }
@@ -153,8 +157,17 @@ static int sssd_list_services(sd_bus *bus, char *domain, char *decode_domain)
         char *service = NULL;
 
         status = sd_bus_message_read(reply, "s", &service);
-        if (status <= 0)
+        if (status < 0) {
+            PLUGIN_ERROR("Failed to read service from response of "
+                         "org.freedesktop.sssd.infopipe.Domains.Domain.ListServices: %s.",
+                         STRERROR(-status));
+            sssd_read_failed = true;
             break;
+        }
+        if (status == 0)
+            break;
+        if (service == NULL)
+            continue;
 
         sssd_active_server(bus, domain, decode_domain, service);
     }
@@ -178,6 +191,7 @@ static int sssd_is_online(sd_bus *bus, char *domain)
         SSSD_COMPLAIN("Call to org.freedesktop.sssd.infopipe.Domains.Domain.IsOnline failed: %s.",
                       BUS_ERROR_MSG(&error, status));
         sd_bus_error_free(&error);
+        sd_bus_message_unref(reply);
         return -1;
     }
 
@@ -188,6 +202,7 @@ static int sssd_is_online(sd_bus *bus, char *domain)
     if (status <= 0) {
         PLUGIN_ERROR("Failed to read response from "
                      "org.freedesktop.sssd.infopipe.Domains.Domain.IsOnline.");
+        sssd_read_failed = true;
         sd_bus_message_unref(reply);
         return -1;
     }
@@ -206,10 +221,11 @@ static int sssd_list_domains(sd_bus *bus)
                                          "org.freedesktop.sssd.infopipe",
                                          "ListDomains", &error, &reply, NULL);
     if (status < 0) {
-       SSSD_COMPLAIN("Call to org.freedesktop.sssd.infopipe.ListDomains failed: %s.",
+        SSSD_COMPLAIN("Call to org.freedesktop.sssd.infopipe.ListDomains failed: %s.",
                       BUS_ERROR_MSG(&error, status));
-       sd_bus_error_free(&error);
-       return -1;
+        sd_bus_error_free(&error);
+        sd_bus_message_unref(reply);
+        return -1;
     }
 
     sd_bus_error_free(&error);
@@ -218,6 +234,7 @@ static int sssd_list_domains(sd_bus *bus)
     if (status < 0) {
         PLUGIN_ERROR("Failed to enter container from response "
                      "of org.freedesktop.sssd.infopipe.ListDomains.");
+        sssd_read_failed = true;
         sd_bus_message_unref(reply);
         return -1;
     }
@@ -226,7 +243,14 @@ static int sssd_list_domains(sd_bus *bus)
         char *domain = NULL;
 
         status = sd_bus_message_read(reply, "o", &domain);
-        if (status <= 0)
+        if (status < 0) {
+            PLUGIN_ERROR("Failed to read domain from response "
+                         "of org.freedesktop.sssd.infopipe.ListDomains: %s.",
+                         STRERROR(-status));
+            sssd_read_failed = true;
+            break;
+        }
+        if (status == 0)
             break;
         if (domain == NULL)
             break;
@@ -236,20 +260,21 @@ static int sssd_list_domains(sd_bus *bus)
                                     &decode_domain);
         if (status < 0) {
             PLUGIN_ERROR("Failed to decode domain from org.freedesktop.sssd.infopipe.ListDomains.");
+            sssd_read_failed = true;
             continue;
         }
         if (decode_domain == NULL) {
             PLUGIN_ERROR("Missing decode domain from org.freedesktop.sssd.infopipe.ListDomains.");
+            sssd_read_failed = true;
             continue;
         }
 
-        value_t online = VALUE_GAUGE(0);
         status = sssd_is_online(bus, domain);
-        if (status > 0)
-            online = VALUE_GAUGE(1);
-
-        metric_family_append(&fams[FAM_SSSD_DOMAIN_ONLINE], online, NULL,
-                             &LABEL_PAIR_CONST("domain", decode_domain), NULL);
+        if (status >= 0) {
+            metric_family_append(&fams[FAM_SSSD_DOMAIN_ONLINE],
+                                 VALUE_GAUGE(status > 0 ? 1 : 0), NULL,
+                                 &LABEL_PAIR_CONST("domain", decode_domain), NULL);
+        }
 
         sssd_list_services(bus, domain, decode_domain);
 
@@ -289,6 +314,7 @@ static int sssd_ping(sd_bus *bus)
         SSSD_COMPLAIN("Call to org.freedesktop.sssd.infopipe.Ping failed: %s.",
                       BUS_ERROR_MSG(&error, status));
         sd_bus_error_free(&error);
+        sd_bus_message_unref(reply);
         sd_bus_message_unref(m);
         return -1;
     }
@@ -300,6 +326,7 @@ static int sssd_ping(sd_bus *bus)
     status = sd_bus_message_read(reply, "s", &pong);
     if (status <= 0) {
         PLUGIN_ERROR("Failed to read reply from org.freedesktop.sssd.infopipe.Ping.");
+        sssd_read_failed = true;
         sd_bus_message_unref(reply);
         return -1;
     }
@@ -309,6 +336,7 @@ static int sssd_ping(sd_bus *bus)
         return 0;
     }
 
+    sssd_read_failed = true;
     sd_bus_message_unref(reply);
     return -1;
 }

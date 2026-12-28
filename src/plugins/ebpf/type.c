@@ -335,7 +335,7 @@ static void __hexdump_line(FILE *fp, size_t offset, const unsigned char *data, s
         if (i == 8)
             fputc(' ', fp);
 
-        fputc(isprint(data[i]) ? data[i] : '.', fp);
+        fputc(isprint((unsigned char)data[i]) ? data[i] : '.', fp);
     }
 }
 

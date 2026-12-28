@@ -22,6 +22,7 @@
 #include "lnotification.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 
 typedef enum {
     LUA_CB_INIT,
@@ -42,6 +43,7 @@ struct clua_cb_data_s {
     lua_State *lua_state;
     int callback_id;
     int data_id;
+    int thread_id;
     char *name;
     char *plugin_name;
     char *source;
@@ -77,6 +79,7 @@ static char base_path[PATH_MAX];
 static clua_script_t *scripts;
 
 static config_item_t *config_block;
+static atomic_bool clua_in_config;
 
 static clua_script_t *clua_get_context(lua_State *L)
 {
@@ -90,6 +93,13 @@ static void clua_cb_data_free(clua_cb_data_t *cb)
 {
     if (cb == NULL)
         return;
+
+    if ((cb->script != NULL) && (cb->script->lua_state != NULL)) {
+        lua_State *L = cb->script->lua_state;
+        luaL_unref(L, LUA_REGISTRYINDEX, cb->callback_id);
+        luaL_unref(L, LUA_REGISTRYINDEX, cb->data_id);
+        luaL_unref(L, LUA_REGISTRYINDEX, cb->thread_id);
+    }
 
     free(cb->name);
     free(cb->plugin_name);
@@ -151,12 +161,10 @@ static int clua_store_callback(lua_State *L, int idx)
 static int clua_store_thread(lua_State *L, int idx)
 {
     if (!lua_isthread(L, idx))
-        return -1;
+        return LUA_NOREF;
 
     lua_pushvalue(L, idx);
-    luaL_ref(L, LUA_REGISTRYINDEX);
-
-    return 0;
+    return luaL_ref(L, LUA_REGISTRYINDEX);
 }
 
 static int clua_call_protected(lua_State *L)
@@ -190,13 +198,9 @@ static int clua_call_protected(lua_State *L)
     return 0;
 }
 
-static int clua_cb_invoke(clua_cb_data_t *cb, const char *type, clua_push_arg_t push,
-                          const void *arg)
+static int clua_cb_invoke_unlocked(clua_cb_data_t *cb, const char *type, clua_push_arg_t push,
+                                   const void *arg)
 {
-    clua_script_t *script = cb->script;
-
-    pthread_mutex_lock(&script->lock);
-
     lua_State *L = cb->lua_state;
 
     int top = lua_gettop(L);
@@ -226,7 +230,18 @@ static int clua_cb_invoke(clua_cb_data_t *cb, const char *type, clua_push_arg_t 
 
     lua_settop(L, top);
 
+    return status;
+}
+
+static int clua_cb_invoke(clua_cb_data_t *cb, const char *type, clua_push_arg_t push,
+                          const void *arg)
+{
+    clua_script_t *script = cb->script;
+
+    pthread_mutex_lock(&script->lock);
+    int status = clua_cb_invoke_unlocked(cb, type, push, arg);
     pthread_mutex_unlock(&script->lock);
+
     return status;
 }
 
@@ -247,12 +262,12 @@ static int clua_push_notification(lua_State *L, const void *arg)
 
 static int clua_cb_config(clua_cb_data_t *cb, const config_item_t *ci)
 {
-    return clua_cb_invoke(cb, "config", clua_push_config_item, ci);
+    return clua_cb_invoke_unlocked(cb, "config", clua_push_config_item, ci);
 }
 
 static int clua_cb_call(clua_cb_data_t *cb, const char *type)
 {
-    return clua_cb_invoke(cb, type, NULL, NULL);
+    return clua_cb_invoke_unlocked(cb, type, NULL, NULL);
 }
 
 static int clua_read(user_data_t *ud)
@@ -312,7 +327,17 @@ static int clua_cb_log_warning(lua_State *L)
 
 static void clua_cb_free(void *data)
 {
-    clua_cb_data_free(data);
+    clua_cb_data_t *cb = data;
+    if (cb == NULL)
+        return;
+
+    if (cb->script != NULL) {
+        pthread_mutex_lock(&cb->script->lock);
+        clua_cb_data_free(cb);
+        pthread_mutex_unlock(&cb->script->lock);
+    } else {
+        clua_cb_data_free(cb);
+    }
 }
 
 static int clua_cb_register_generic(lua_State *L, clua_cb_type_t type)
@@ -321,20 +346,39 @@ static int clua_cb_register_generic(lua_State *L, clua_cb_type_t type)
     if (script == NULL)
         return luaL_error(L, "Missing script context.");
 
-    int data_id = -1;
+    if (((type == LUA_CB_WRITE) || (type == LUA_CB_NOTIFICATION)) &&
+        !atomic_load(&clua_in_config)) {
+        return luaL_error(L, "register_%s can only be called during configuration.",
+                          type == LUA_CB_WRITE ? "write" : "notification");
+    }
+
+    int data_id = LUA_NOREF;
+    int callback_id = LUA_NOREF;
+    int thread_id = LUA_NOREF;
     cdtime_t interval = 0;
     const char *lname = NULL;
-    int callback_id = -1;
 
     int nargs = lua_gettop(L);
     if (nargs < 1)
         return luaL_error(L, "A callback function is required.");
 
+    if (type == LUA_CB_READ) {
+        if ((nargs > 1) && !lua_isnil(L, 2))
+            interval = luac_checkcdtime(L, 2);
+        if ((nargs > 3) && !lua_isnil(L, 4))
+            lname = luaL_checkstring(L, 4);
+    } else {
+        if ((nargs > 2) && !lua_isnil(L, 3))
+            lname = luaL_checkstring(L, 3);
+    }
+
     if (!lua_isfunction(L, 1) && lua_isstring(L, 1)) {
         const char *fname = lua_tostring(L, 1);
         lua_getglobal(L, fname); // Push function into stack
-        if (!lua_isfunction(L, -1))
+        if (!lua_isfunction(L, -1)) {
+            lua_pop(L, 1);
             return luaL_error(L, "Unable to find function '%s'", fname);
+        }
         callback_id = clua_store_callback(L, -1);
         lua_pop(L, 1);
     } else {
@@ -349,37 +393,50 @@ static int clua_cb_register_generic(lua_State *L, clua_cb_type_t type)
     lua_rawgeti(L, LUA_REGISTRYINDEX, callback_id);
     lua_getinfo(L, ">S", &ar);
 
-    if (type == LUA_CB_READ) {
-        if ((nargs > 1) && !lua_isnil(L, 2))
-            interval = luac_checkcdtime(L, 2);
-        if ((nargs > 2) && !lua_isnil(L, 3)) {
-            lua_pushvalue(L, 3);
-            data_id = luaL_ref(L, LUA_REGISTRYINDEX);
+    int data_idx = (type == LUA_CB_READ) ? 3 : 2;
+    if ((nargs >= data_idx) && !lua_isnil(L, data_idx)) {
+        lua_pushvalue(L, data_idx);
+        data_id = luaL_ref(L, LUA_REGISTRYINDEX);
+        if (data_id < 0) {
+            luaL_unref(L, LUA_REGISTRYINDEX, callback_id);
+            return luaL_error(L, "%s", "Storing callback data failed");
         }
-        if ((nargs > 3) && !lua_isnil(L, 4))
-            lname = luaL_checkstring(L, 4);
-    } else {
-        if ((nargs > 1) && !lua_isnil(L, 2)) {
-            lua_pushvalue(L, 2);
-            data_id = luaL_ref(L, LUA_REGISTRYINDEX);
-        }
-        if ((nargs > 2) && !lua_isnil(L, 3))
-            lname = luaL_checkstring(L, 3);
     }
 
     lua_State *thread = lua_newthread(L);
-    if (thread == NULL)
+    if (thread == NULL) {
+        luaL_unref(L, LUA_REGISTRYINDEX, callback_id);
+        luaL_unref(L, LUA_REGISTRYINDEX, data_id);
         return luaL_error(L, "%s", "lua_newthread failed");
-    clua_store_thread(L, -1);
+    }
+    thread_id = clua_store_thread(L, -1);
     lua_pop(L, 1);
+    if (thread_id < 0) {
+        luaL_unref(L, LUA_REGISTRYINDEX, callback_id);
+        luaL_unref(L, LUA_REGISTRYINDEX, data_id);
+        return luaL_error(L, "%s", "Storing callback thread failed");
+    }
 
-    clua_cb_data_t *cb = calloc(1, sizeof(*cb));
-    if (cb == NULL)
-        return luaL_error(L, "%s", "calloc failed");
-
-    char full_plugin_name[PATH_MAX];
     lua_getfield(L, LUA_REGISTRYINDEX, "ncollectd:script_path");
     const char *script_path = lua_tostring(L, -1);
+
+    clua_cb_data_t *cb = calloc(1, sizeof(*cb));
+    if (cb == NULL) {
+        lua_pop(L, 1);
+        luaL_unref(L, LUA_REGISTRYINDEX, callback_id);
+        luaL_unref(L, LUA_REGISTRYINDEX, data_id);
+        luaL_unref(L, LUA_REGISTRYINDEX, thread_id);
+        return luaL_error(L, "%s", "calloc failed");
+    }
+
+    cb->lua_state = thread;
+    cb->callback_id = callback_id;
+    cb->data_id = data_id;
+    cb->thread_id = thread_id;
+    cb->script = script;
+    cb->line = ar.linedefined;
+
+    char full_plugin_name[PATH_MAX];
     if (lname != NULL)
         ssnprintf(full_plugin_name, sizeof(full_plugin_name), "lua/%s/%s", script_path, lname);
     else
@@ -389,18 +446,23 @@ static int clua_cb_register_generic(lua_State *L, clua_cb_type_t type)
 
     cb->plugin_name = strdup(full_plugin_name);
     if (cb->plugin_name == NULL) {
-        free(cb);
+        clua_cb_data_free(cb);
         return luaL_error(L, "%s", "strdup failed");
     }
 
-    cb->lua_state = thread;
-    cb->callback_id = callback_id;
-    cb->script = script;
-    if (lname != NULL)
+    if (lname != NULL) {
         cb->name = strdup(lname);
-    cb->data_id = data_id;
+        if (cb->name == NULL) {
+            clua_cb_data_free(cb);
+            return luaL_error(L, "%s", "strdup failed");
+        }
+    }
+
     cb->source = strdup(ar.short_src);
-    cb->line = ar.linedefined;
+    if (cb->source == NULL) {
+        clua_cb_data_free(cb);
+        return luaL_error(L, "%s", "strdup failed");
+    }
 
     switch(type) {
     case LUA_CB_INIT:
@@ -410,18 +472,22 @@ static int clua_cb_register_generic(lua_State *L, clua_cb_type_t type)
         return 1;
         break;
     case LUA_CB_READ: {
+        pthread_mutex_unlock(&script->lock);
         int status = plugin_register_complex_read("lua", plugin_name, clua_read,
                                                   &(plugin_interval_t){ .interval = interval },
                                                   &(user_data_t){ .data = cb,
                                                                   .free_func = clua_cb_free });
+        pthread_mutex_lock(&script->lock);
         if (status != 0)
             return luaL_error(L, "%s", "plugin_register_complex_read failed");
         lua_pushstring(L, full_plugin_name);
         return 1;
     }   break;
     case LUA_CB_WRITE: {
+        pthread_mutex_unlock(&script->lock);
         int status = plugin_register_write("lua", plugin_name, clua_write, NULL, 0, 0,
                                            &(user_data_t){ .data = cb, .free_func = clua_cb_free });
+        pthread_mutex_lock(&script->lock);
         if (status != 0)
             return luaL_error(L, "%s", "plugin_register_write failed");
         lua_pushstring(L, full_plugin_name);
@@ -440,8 +506,10 @@ static int clua_cb_register_generic(lua_State *L, clua_cb_type_t type)
         return 1;
         break;
     case LUA_CB_NOTIFICATION: {
+        pthread_mutex_unlock(&script->lock);
         int status = plugin_register_notification("lua", plugin_name, clua_notification,
                                             &(user_data_t){ .data = cb, .free_func = clua_cb_free });
+        pthread_mutex_lock(&script->lock);
         if (status != 0)
             return luaL_error(L, "plugin_register_notification failed");
         lua_pushstring(L, full_plugin_name);
@@ -449,6 +517,7 @@ static int clua_cb_register_generic(lua_State *L, clua_cb_type_t type)
     }   break;
     }
 
+    clua_cb_data_free(cb);
     return luaL_error(L, "lua_cb_register_generic unsupported type");
 }
 
@@ -937,6 +1006,8 @@ static int clua_config(config_item_t *ci)
 {
     int status = 0;
 
+    atomic_store(&clua_in_config, true);
+
     for (int i = 0; i < ci->children_num; i++) {
         config_item_t *child = ci->children + i;
 
@@ -952,21 +1023,27 @@ static int clua_config(config_item_t *ci)
             status = -1;
         }
 
-        if (status != 0)
+        if (status != 0) {
+            atomic_store(&clua_in_config, false);
             return -1;
+        }
     }
 
+    atomic_store(&clua_in_config, false);
     return 0;
 }
 
 static int clua_init(void)
 {
+    int ret = 0;
     clua_script_t *script = scripts;
 
     while (script != NULL) {
         clua_script_t *next = script->next;
 
         clua_cb_data_t *cb = NULL;
+
+        pthread_mutex_lock(&script->lock);
 
         /* The callbacks can unregister themselves or other callbacks:
          * nothing is freed until the walk ends. */
@@ -979,8 +1056,8 @@ static int clua_init(void)
                     config_item_t *child = config_block->children + i;
                     if (cb->name != NULL) {
                         if (strcmp(cb->name, child->values[0].value.string) == 0) {
-                            clua_cb_config(cb, child);
-                            break;
+                            if (clua_cb_config(cb, child) != 0)
+                                ret = -1;
                         }
                     }
                 }
@@ -990,33 +1067,42 @@ static int clua_init(void)
 
         cb = script->init_callbacks;
         while (cb != NULL) {
-            if (!cb->removed)
-                clua_cb_call(cb, "init");
+            if (!cb->removed) {
+                if (clua_cb_call(cb, "init") != 0)
+                    ret = -1;
+            }
             cb = cb->next;
         }
 
         clua_script_walk_end(script);
+        pthread_mutex_unlock(&script->lock);
 
         script = next;
     }
 
-    return 0;
+    return ret;
 }
 
 static int clua_shutdown(void)
 {
+    int ret = 0;
     clua_script_t *script = scripts;
 
     while (script != NULL) {
         clua_script_t *next = script->next;
+        pthread_mutex_lock(&script->lock);
         clua_script_walk_begin(script);
         clua_cb_data_t *cb = script->shutdown_callbacks;
         while (cb != NULL) {
-            if (!cb->removed)
-                clua_cb_call(cb, "shutdown");
+            if (!cb->removed) {
+                if (clua_cb_call(cb, "shutdown") != 0)
+                    ret = -1;
+                break;
+            }
             cb = cb->next;
         }
         clua_script_walk_end(script);
+        pthread_mutex_unlock(&script->lock);
         clua_script_free(script);
         script = next;
     }
@@ -1027,7 +1113,7 @@ static int clua_shutdown(void)
         config_block = NULL;
     }
 
-    return 0;
+    return ret;
 }
 
 void module_register(void)

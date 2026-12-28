@@ -41,7 +41,7 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBmodbus\fP connects to a Modbus "slave" via Modbus/TCP or Modbus/RTU and
+The \fBmodbus\fP plugin connects to a Modbus "slave" via Modbus/TCP or Modbus/RTU and
 reads register values.
 It supports reading single registers (unsigned 16 bit values), large integer
 values (unsigned 32 bit and 64 bit values) and floating point values
@@ -63,19 +63,19 @@ Specifies what kind of data is returned by the device.
 This defaults to \fBuint16\fP.
 If the type is \fBint32\fP, \fBint32le\fP, \fBuint32\fP, \fBuint32le\fP,
 \fBfloat\fP or \fBfloatle\fP, two 16 bit registers
-at \fBregister-base\fP and \fBregister-rase+1\fP will be read and the data is
-combined into one 32 value.
+at \fBregister-base\fP and \fBregister-base+1\fP will be read and the data is
+combined into one 32 bit value.
 For \fBint32\fP, \fBuint32\fP and \fBfloat\fP the
 most significant 16 bits are in the register at \fBregister-base\fP and
 the least significant 16 bits are in the register at \fBregister-base+1\fP.
-For \fBint32le\fP, \fBuint32le\fP, or \fBfloat32le\fP, the high and low order
+For \fBint32le\fP, \fBuint32le\fP, or \fBfloatle\fP, the high and low order
 registers are swapped with the most significant 16 bits in
 the \fBregister-base+1\fP and the least significant 16 bits in
 \fBregister-base\fP.
 If the type is \fBint64\fP or \fBuint64\fP, four 16 bit
 registers at \fBregister-base\fP, \fBregister-base+1\fP, \fBregister-base+2\fP
 and \fBregister-base+3\fP will be read and the data combined into one
-64 value.
+64 bit value.
 .It \fBregister-cmd\fP \fIread-holding|read-input\fP
 Specifies register type to be collected from device.
 Works only with libmodbus 2.9.2 or higher.
@@ -100,7 +100,7 @@ The field is optional and the default is \fB1.0\fP.
 \fBscale\fP value.
 The field is optional and the default value is \fB0.0\fP.
 .El
-.It \fBhost\fP \fIname\fB
+.It \fBhost\fP \fIname\fP
 Host blocks are used to specify to which hosts to connect and what data to read
 from their "slaves".
 The string argument \fIname\fP is used as hostname when dispatching the values
@@ -153,7 +153,7 @@ Prepends \fIprefix\fP to the metric name in the \fBdata\fP.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 Can appear multiple times in the \fBhost\fP block.
-.It \fBslave\fP \fIsalve\fP
+.It \fBslave\fP \fIslave\fP
 Over each connection, multiple Modbus devices may be reached.
 The slave ID is used to specify which device should be addressed.
 For each device you want to query, one \fBslave\fP block must be given.

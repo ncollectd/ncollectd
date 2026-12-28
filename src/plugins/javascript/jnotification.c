@@ -189,10 +189,19 @@ static JSValue qjs_notification_add_label(JSContext *ctx, JSValueConst this_val,
         return JS_EXCEPTION;
     }
 
-    notification_label_set(n, name, value);
+    int status = notification_label_set(n, name, value);
+    if (status != 0) {
+        if (status == ENOMEM)
+            JS_ThrowOutOfMemory(ctx);
+        else
+            JS_ThrowTypeError(ctx, "invalid label '%s'", name);
+    }
 
     JS_FreeCString(ctx, name);
     JS_FreeCString(ctx, value);
+
+    if (status != 0)
+        return JS_EXCEPTION;
 
     return JS_UNDEFINED;
 }
@@ -214,10 +223,19 @@ static JSValue qjs_notification_add_annotation(JSContext *ctx, JSValueConst this
         return JS_EXCEPTION;
     }
 
-    notification_annotation_set(n, name, value);
+    int status = notification_annotation_set(n, name, value);
+    if (status != 0) {
+        if (status == ENOMEM)
+            JS_ThrowOutOfMemory(ctx);
+        else
+            JS_ThrowTypeError(ctx, "invalid annotation '%s'", name);
+    }
 
     JS_FreeCString(ctx, name);
     JS_FreeCString(ctx, value);
+
+    if (status != 0)
+        return JS_EXCEPTION;
 
     return JS_UNDEFINED;
 }

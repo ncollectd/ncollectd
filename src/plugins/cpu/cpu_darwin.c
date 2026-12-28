@@ -63,6 +63,7 @@ int cpu_read(void)
     uint64_t cpu_all_idle = 0;
 
     cdtime_t now = cdtime();
+    size_t valid_cpus = 0;
 
     for (mach_msg_type_number_t cpu = 0; cpu < cpu_list_len; cpu++) {
         cpu_host = 0;
@@ -80,6 +81,8 @@ int cpu_read(void)
             PLUGIN_ERROR("processor_info returned only %i elements..", cpu_info_len);
             continue;
         }
+
+        valid_cpus++;
 
         char buffer_cpu[ITOA_MAX];
         itoa(cpu, buffer_cpu);
@@ -110,6 +113,9 @@ int cpu_read(void)
                              &LABEL_PAIR_CONST("cpu", buffer_cpu), NULL);
     }
 
+    if (valid_cpus == 0)
+        return -1;
+
     metric_family_append(&fams[FAM_CPU_ALL_USAGE],
                          VALUE_COUNTER_FLOAT64((double)cpu_all_user/tick_hz), NULL,
                          &LABEL_PAIR_CONST("state", "user"), NULL);
@@ -123,7 +129,7 @@ int cpu_read(void)
                          VALUE_COUNTER_FLOAT64((double)cpu_all_idle/tick_hz), NULL,
                          &LABEL_PAIR_CONST("state", "idle"), NULL);
 
-    metric_family_append(&fams[FAM_CPU_COUNT], VALUE_GAUGE(cpu_list_len), NULL, NULL);
+    metric_family_append(&fams[FAM_CPU_COUNT], VALUE_GAUGE(valid_cpus), NULL, NULL);
 
     plugin_dispatch_metric_family_array(fams, FAM_CPU_MAX, now);
 
@@ -148,11 +154,15 @@ int cpu_init(void)
                      "that ncollectd is running without root "
                      "privileges, which are required to read CPU "
                      "load information.");
+        mach_port_deallocate(mach_task_self(), port_host);
+        port_host = 0;
         cpu_list_len = 0;
         return -1;
     }
     if (status != KERN_SUCCESS) {
         PLUGIN_ERROR("host_processors() failed with status %d.", (int)status);
+        mach_port_deallocate(mach_task_self(), port_host);
+        port_host = 0;
         cpu_list_len = 0;
         return -1;
     }
@@ -172,6 +182,11 @@ int cpu_shutdown(void)
         cpu_list = NULL;
     }
     cpu_list_len = 0;
+
+    if (port_host != 0) {
+        mach_port_deallocate(mach_task_self(), port_host);
+        port_host = 0;
+    }
 
     return 0;
 }

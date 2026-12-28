@@ -26,7 +26,7 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBnsd\fP plugin collect metrics from the NSD authoritative DNS Name Server.
+The \fBnsd\fP plugin collects metrics from the NSD authoritative DNS Name Server.
 .Pp
 The configuration consists of one or more \fBinstance\fP blocks:
 .Bl -tag -width Ds
@@ -52,7 +52,7 @@ TLS is used when the \fBhost\fP is not a local address or when any of
 Timeout for the send and receive operations with the server.
 By default half of the \fBinterval\fP is used.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected
 from this instance.

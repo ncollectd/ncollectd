@@ -89,12 +89,18 @@
 #    define PPP_CONTROL_VAL 0x03 /* The control byte value */
 #endif
 
+#ifndef IP_OFFMASK
+#    define IP_OFFMASK 0x1fff
+#endif
+
 #if defined(HAVE_STRUCT_UDPHDR_UH_DPORT) && defined(HAVE_STRUCT_UDPHDR_UH_SPORT)
 #    define UDP_DEST uh_dport
 #    define UDP_SRC uh_sport
+#    define UDP_LEN uh_ulen
 #elif defined(HAVE_STRUCT_UDPHDR_DEST) && defined(HAVE_STRUCT_UDPHDR_SOURCE)
 #    define UDP_DEST dest
 #    define UDP_SRC source
+#    define UDP_LEN len
 #else
 #    error "'struct udphdr' is unusable."
 #endif
@@ -251,7 +257,7 @@ static void ignore_list_add_name(ip_list_t **list, const char *name)
             memcpy(addr.s6_addr + 12, &((struct sockaddr_in *)ai_ptr->ai_addr)->sin_addr, 4);
 
             ignore_list_add(list, &addr);
-        } else {
+        } else if (ai_ptr->ai_family == AF_INET6) {
             ignore_list_add(list, &((struct sockaddr_in6 *)ai_ptr->ai_addr)->sin6_addr);
         }
     }
@@ -271,11 +277,18 @@ static void ignore_list_free(ip_list_t *list)
 static int handle_udp(nc_pcap_ctx_t *ctx, const struct udphdr *udp, size_t len)
 {
     char buf[PCAP_SNAPLEN];
-    if ((len < sizeof(*udp)) || ((len - sizeof(*udp)) > sizeof(buf)))
+    if (len < sizeof(*udp))
         return 0;
     if ((ntohs(udp->UDP_DEST) != 53) && (ntohs(udp->UDP_SRC) != 53))
         return 0;
+    uint16_t udp_len = ntohs(udp->UDP_LEN);
+    if (udp_len < sizeof(*udp))
+        return 0;
+    if (udp_len < len)
+        len = udp_len;
     len -= sizeof(*udp);
+    if (len > sizeof(buf))
+        return 0;
     memcpy(buf, udp + 1, len);
     if (handle_dns(&ctx->dns, buf, len) == 0)
         return 0;
@@ -385,9 +398,21 @@ static int handle_ip(nc_pcap_ctx_t *ctx, const struct ip *ip, size_t len)
     if (ip->ip_v == 6)
         return handle_ipv6(ctx, (const void *)ip, len);
 
+    if (ip->ip_v != 4)
+        return 0;
+
+    if ((ntohs(ip->ip_off) & IP_OFFMASK) != 0)
+        return 0;
+
     offset = ip->ip_hl << 2;
     if ((ip->ip_hl < 5) || (offset > len))
         return 0;
+
+    uint16_t ip_len = ntohs(ip->ip_len);
+    if (ip_len < offset)
+        return 0;
+    if (ip_len < len)
+        len = ip_len;
 
     in6_addr_from_buffer(&c_src_addr, &ip->ip_src.s_addr, sizeof(ip->ip_src.s_addr), AF_INET);
     in6_addr_from_buffer(&c_dst_addr, &ip->ip_dst.s_addr, sizeof(ip->ip_dst.s_addr), AF_INET);
@@ -484,7 +509,9 @@ static int handle_ether(nc_pcap_ctx_t *ctx, const u_char *pkt, size_t len)
     if (ETHERTYPE_8021Q == etype) {
         if (len < 4)
             return 0;
-        etype = ntohs(*(const unsigned short *)(pkt + 2));
+        uint16_t vlan_etype;
+        memcpy(&vlan_etype, pkt + 2, sizeof(vlan_etype));
+        etype = ntohs(vlan_etype);
         pkt += 4;
         len -= 4;
     }
@@ -589,6 +616,14 @@ static bool nc_pcap_thread_stopping(nc_pcap_ctx_t *ctx)
     return stop;
 }
 
+static cdtime_t nc_pcap_get_interval(const nc_pcap_ctx_t *ctx)
+{
+    cdtime_t interval = ctx->interval.interval != 0 ? ctx->interval.interval : plugin_get_interval();
+    if (interval == 0)
+        interval = TIME_T_TO_CDTIME_T(10);
+    return interval;
+}
+
 static int nc_pcap_loop(nc_pcap_ctx_t *ctx)
 {
     /* Don't block any signals */
@@ -599,10 +634,12 @@ static int nc_pcap_loop(nc_pcap_ctx_t *ctx)
     /* Passing `pcap_device == NULL' is okay and the same as passign "any" */
     PLUGIN_DEBUG("Creating PCAP object..");
     char pcap_error[PCAP_ERRBUF_SIZE];
+    int to_ms = (int)CDTIME_T_TO_MS(nc_pcap_get_interval(ctx) / 2);
+    if (to_ms <= 0)
+        to_ms = PCAP_POLL_TIMEOUT_MS;
     ctx->pcap_obj = pcap_open_live(ctx->interface,
-                                      PCAP_SNAPLEN, ctx->promiscuous ? 1 : 0,
-                                      (int)CDTIME_T_TO_MS(ctx->interval.interval / 2),
-                                      pcap_error);
+                                   PCAP_SNAPLEN, ctx->promiscuous ? 1 : 0,
+                                   to_ms, pcap_error);
     if (ctx->pcap_obj == NULL) {
         PLUGIN_ERROR("Opening interface `%s' failed: %s", ctx->interface, pcap_error);
         return PCAP_ERROR_IFACE_NOT_UP;
@@ -612,7 +649,7 @@ static int nc_pcap_loop(nc_pcap_ctx_t *ctx)
     int status = pcap_compile(ctx->pcap_obj, &fp,
                               ctx->filter != NULL ? ctx->filter : PCAP_DNS_FILTER, 1, 0);
     if (status < 0) {
-        PLUGIN_ERROR("pcap_compile failed: %s", get_pcap_error(ctx->pcap_obj, status));
+        PLUGIN_ERROR("pcap_compile failed: %s", pcap_geterr(ctx->pcap_obj));
         pcap_close(ctx->pcap_obj);
         ctx->pcap_obj = NULL;
         return status;
@@ -621,7 +658,7 @@ static int nc_pcap_loop(nc_pcap_ctx_t *ctx)
     status = pcap_setfilter(ctx->pcap_obj, &fp);
     pcap_freecode(&fp);
     if (status < 0) {
-        PLUGIN_ERROR("pcap_setfilter failed: %s", get_pcap_error(ctx->pcap_obj, status));
+        PLUGIN_ERROR("pcap_setfilter failed: %s", pcap_geterr(ctx->pcap_obj));
         pcap_close(ctx->pcap_obj);
         ctx->pcap_obj = NULL;
         return status;
@@ -660,6 +697,12 @@ static int nc_pcap_loop(nc_pcap_ctx_t *ctx)
         status = pcap_dispatch(ctx->pcap_obj, -1, handle_pcap, (void *)ctx);
         if (status < 0)
             break;
+    }
+
+    if (status == PCAP_ERROR) {
+        PLUGIN_ERROR("pcap_dispatch failed: %s", pcap_geterr(ctx->pcap_obj));
+    } else if ((status < 0) && (status != PCAP_ERROR_BREAK)) {
+        PLUGIN_ERROR("pcap_dispatch failed: %s", get_pcap_error(ctx->pcap_obj, status));
     }
 
     PLUGIN_INFO("pcap_loop exited with status %i.", status);
@@ -701,7 +744,7 @@ static void *child_loop(__attribute__((unused)) void *dummy)
         if (status != PCAP_ERROR_IFACE_NOT_UP)
             break;
 
-        if (nc_pcap_thread_wait(ctx, ctx->interval.interval)) {
+        if (nc_pcap_thread_wait(ctx, nc_pcap_get_interval(ctx))) {
             status = PCAP_ERROR_BREAK;
             break;
         }
@@ -858,7 +901,12 @@ static int nc_pcap_config_instance(config_item_t *ci)
 
 // (pcap_device != NULL) ? pcap_device : "any"
 
-    label_set_add(&ctx->labels, true, "instance", ctx->name);
+    status = label_set_add(&ctx->labels, true, "instance", ctx->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
+        nc_pcap_free(ctx);
+        return -1;
+    }
 
     status = plugin_register_complex_read("pcap", ctx->name, nc_pcap_read, &ctx->interval,
                                           &(user_data_t){.data = ctx, .free_func = nc_pcap_free});

@@ -11,6 +11,9 @@
 #include "plugin.h"
 #include "libutils/common.h"
 
+#include <limits.h>
+#include <math.h>
+
 #include <libiptc/libip6tc.h>
 #include <libiptc/libiptc.h>
 
@@ -85,19 +88,26 @@ static int submit6_match(const struct ip6t_entry_match *match,
                          metric_family_t *fam_ip6t_bytes,
                          metric_family_t *fam_ip6t_packets)
 {
+    char comment[XT_MAX_COMMENT_LEN];
+
     /* Select the rules to collect */
     if (chain->rule_type == RTYPE_NUM) {
         if (chain->rule.num != rule_num)
             return 0;
     } else {
-        if (strcmp(match->u.user.name, "comment") != 0)
+        if ((match == NULL) || (match->u.match_size <= sizeof(*match)))
             return 0;
-        if (chain->rule_type == RTYPE_COMMENT) {
-            char comment[XT_MAX_COMMENT_LEN];
-            sstrncpy(comment, (const char *)match->data, XT_MAX_COMMENT_LEN);
-            if (strcmp(chain->rule.comment, comment) != 0)
-                return 0;
-        }
+        if (strncmp(match->u.user.name, "comment", sizeof(match->u.user.name)) != 0)
+            return 0;
+        size_t data_len = match->u.match_size - sizeof(*match);
+        size_t comment_len = strnlen((const char *)match->data, data_len);
+        if (comment_len >= sizeof(comment))
+            comment_len = sizeof(comment) - 1;
+        memcpy(comment, match->data, comment_len);
+        comment[comment_len] = '\0';
+        if ((chain->rule_type == RTYPE_COMMENT) &&
+            (strcmp(chain->rule.comment, comment) != 0))
+            return 0;
     }
 
     char brule[21];
@@ -108,7 +118,7 @@ static int submit6_match(const struct ip6t_entry_match *match,
         ssnprintf(brule, sizeof(brule), "%i", chain->rule.num);
         rule = brule;
     } else {
-        rule = (const char *)match->data;
+        rule = comment;
     }
 
     metric_family_append(fam_ip6t_bytes, VALUE_COUNTER(entry->counters.bcnt), NULL,
@@ -131,15 +141,25 @@ static int submit_match(const struct ipt_entry_match *match,
                         int rule_num, metric_family_t *fam_ipt_bytes,
                         metric_family_t *fam_ipt_packets)
 {
+    char comment[XT_MAX_COMMENT_LEN];
+
     /* Select the rules to collect */
     if (chain->rule_type == RTYPE_NUM) {
         if (chain->rule.num != rule_num)
             return 0;
     } else {
-        if (strcmp(match->u.user.name, "comment") != 0)
+        if ((match == NULL) || (match->u.match_size <= sizeof(*match)))
             return 0;
+        if (strncmp(match->u.user.name, "comment", sizeof(match->u.user.name)) != 0)
+            return 0;
+        size_t data_len = match->u.match_size - sizeof(*match);
+        size_t comment_len = strnlen((const char *)match->data, data_len);
+        if (comment_len >= sizeof(comment))
+            comment_len = sizeof(comment) - 1;
+        memcpy(comment, match->data, comment_len);
+        comment[comment_len] = '\0';
         if ((chain->rule_type == RTYPE_COMMENT) &&
-                (strcmp(chain->rule.comment, (const char *)match->data) != 0))
+            (strcmp(chain->rule.comment, comment) != 0))
             return 0;
     }
 
@@ -151,7 +171,7 @@ static int submit_match(const struct ipt_entry_match *match,
         ssnprintf(brule, sizeof(brule), "%i", chain->rule.num);
         rule = brule;
     } else {
-        rule = (const char *)match->data;
+        rule = comment;
     }
 
     metric_family_append(fam_ipt_bytes, VALUE_COUNTER((uint64_t)entry->counters.bcnt), NULL,
@@ -297,19 +317,19 @@ static int iptables_config_rule(const config_item_t *ci, protocol_version_t ip_v
     sstrncpy(temp.chain, ci->values[1].value.string, sizeof(temp.chain));
 
     if (ci->values_num >= 3) {
-        char *comment = NULL;
-        int rule = 0;
         if (ci->values[2].type == CONFIG_TYPE_STRING) {
-            comment = ci->values[2].value.string;
-            temp.rule.comment = strdup(comment);
+            temp.rule.comment = strdup(ci->values[2].value.string);
             if (temp.rule.comment == NULL)
                 return -1;
             temp.rule_type = RTYPE_COMMENT;
         } else if (ci->values[2].type == CONFIG_TYPE_NUMBER) {
-            rule = (int)ci->values[2].value.number;
-            if (rule < 0)
+            double d = ci->values[2].value.number;
+            if (!isfinite(d) || (d < 1) || (d > INT_MAX)) {
+                PLUGIN_ERROR("Invalid rule number '%g' in %s:%d.",
+                             d, cf_get_file(ci), cf_get_lineno(ci));
                 return -1;
-            temp.rule.num = rule;
+            }
+            temp.rule.num = (int)d;
             temp.rule_type = RTYPE_NUM;
         } else {
             return -1;
@@ -385,6 +405,8 @@ static int iptables_shutdown(void)
         free(chain_list[i]);
     }
     free(chain_list);
+    chain_list = NULL;
+    chain_num = 0;
 
     return 0;
 }

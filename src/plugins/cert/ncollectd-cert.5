@@ -23,20 +23,20 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBcert\fP plugin obtain the date of certification expiration.
+The \fBcert\fP plugin obtains the expiration date of TLS certificates.
 .Pp
 The configuration to obtain the certificate expiration data is put
-in a \fBinstance\fP block:
+in an \fBinstance\fP block:
 .Bl -tag -width Ds
 .It \fBhost\fP \fIhost\fP
-Hostname to connect.
+Hostname to connect to.
 .It \fBport\fP \fIport\fP
-Port to connect.
+Port to connect to.
 .It \fBserver-name\fP \fIservername\fP
 Set the server name at the start of the handshaking process in the
 TLS connection.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+Append the label \fIkey\fP=\fIvalue\fP to the submitted metrics.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected
 from this instance.
@@ -49,7 +49,7 @@ By default, the configured \fBinterval\fP is used to set the timeout.
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in
-.Xr ncollectd.conf 5
+.Xr ncollectd.conf 5 .
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

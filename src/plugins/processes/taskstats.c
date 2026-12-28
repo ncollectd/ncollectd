@@ -154,7 +154,7 @@ static int get_family_id_attr_cb(const struct nlattr *attr, void *data)
         return MNL_CB_OK;
 
     if (mnl_attr_validate(attr, MNL_TYPE_U16) < 0) {
-        ERROR("mnl_attr_validate() = %s", STRERRNO);
+        PLUGIN_ERROR("mnl_attr_validate() = %s", STRERRNO);
         return MNL_CB_ERROR;
     }
 
@@ -193,7 +193,6 @@ static int get_family_id(ts_t *ts)
     mnl_attr_put_strz(nlh, CTRL_ATTR_FAMILY_NAME, TASKSTATS_GENL_NAME);
 
     assert(genh->cmd == CTRL_CMD_GETFAMILY);
-    assert(genh->version == TASKSTATS_GENL_VERSION);
 
     if (mnl_socket_sendto(ts->nl, nlh, nlh->nlmsg_len) < 0) {
         int status = errno;

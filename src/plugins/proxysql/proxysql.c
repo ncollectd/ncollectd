@@ -92,11 +92,11 @@ enum {
     FAM_PROXYSQL_ACCESS_DENIED_MAX_CONNECTIONS,
     FAM_PROXYSQL_ACCESS_DENIED_MAX_USER_CONNECTIONS,
     FAM_PROXYSQL_ACCESS_DENIED_WRONG_PASSWORD,
-    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_GET,
-    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_GET_OK,
-    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_PUSH,
-    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_DESTROY,
-    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_RESET,
+    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_GET,
+    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_GET_OK,
+    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_PUSH,
+    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_DESTROY,
+    FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_RESET,
     FAM_PROXYSQL_CONNECTION_POOL_MEMORY_BYTES,
     FAM_PROXYSQL_STMT_CLIENT_ACTIVE,
     FAM_PROXYSQL_STMT_CLIENT_ACTIVE_UNIQUE,
@@ -292,7 +292,7 @@ static metric_family_t proxysql_fams[FAM_PROXYSQL_MAX] = {
     [FAM_PROXYSQL_MAX_CONNECT_TIMEOUTS] = {
         .name = "proxysql_max_connect_timeouts",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Maximum connection timeout reached when trying to connect to backend sever.",
+        .help = "Maximum connection timeout reached when trying to connect to backend server.",
     },
     [FAM_PROXYSQL_AUTOMATIC_DETECTED_SQL_INJECTION] = {
         .name = "proxysql_automatic_detected_sql_injection",
@@ -473,29 +473,29 @@ static metric_family_t proxysql_fams[FAM_PROXYSQL_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
-    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_GET] = {
-        .name = "proxysql_mysql_hostgroups_manager_connection_poll_get",
+    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_GET] = {
+        .name = "proxysql_mysql_hostgroups_manager_connection_pool_get",
         .type = METRIC_TYPE_COUNTER,
         .help = "The number of requests made to the connection pool.",
     },
-    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_GET_OK] = {
-        .name = "proxysql_mysql_hostgroups_manager_connection_poll_get_ok",
+    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_GET_OK] = {
+        .name = "proxysql_mysql_hostgroups_manager_connection_pool_get_ok",
         .type = METRIC_TYPE_COUNTER,
         .help = "The number of successful requests to the connection pool "
                 "(i.e. where a connection was available).",
     },
-    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_PUSH] = {
-        .name = "proxysql_mysql_hostgroups_manager_connection_poll_push",
+    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_PUSH] = {
+        .name = "proxysql_mysql_hostgroups_manager_connection_pool_push",
         .type = METRIC_TYPE_COUNTER,
         .help = "The number of connections returned to the connection pool.",
     },
-    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_DESTROY] = {
-        .name = "proxysql_mysql_hostgroups_manager_connection_poll_destroy",
+    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_DESTROY] = {
+        .name = "proxysql_mysql_hostgroups_manager_connection_pool_destroy",
         .type = METRIC_TYPE_COUNTER,
         .help = "The number of connections considered unhealthy and therefore closed.",
     },
-    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POLL_RESET] = {
-        .name = "proxysql_mysql_hostgroups_manager_connection_poll_reset",
+    [FAM_PROXYSQL_MYSQL_HOSTGROUPS_MANAGER_CONNECTION_POOL_RESET] = {
+        .name = "proxysql_mysql_hostgroups_manager_connection_pool_reset",
         .type = METRIC_TYPE_COUNTER,
         .help = "The number of connections that have been reset / re-initialized "
                 "using “COM_CHANGE_USER”.",
@@ -507,7 +507,7 @@ static metric_family_t proxysql_fams[FAM_PROXYSQL_MAX] = {
     },
     [FAM_PROXYSQL_STMT_CLIENT_ACTIVE] = {
         .name = "proxysql_stmt_client_active",
-        .type = METRIC_TYPE_GAUGE, // FIXME ¿METRIC_TYPE_COUNTER?
+        .type = METRIC_TYPE_GAUGE,
         .help = "The number of prepared statements that are in use by clients.",
     },
     [FAM_PROXYSQL_STMT_CLIENT_ACTIVE_UNIQUE] = {
@@ -746,7 +746,7 @@ typedef struct {
     char *user;
     char *pass;
 
-    /* proxysql_ssl_set params */
+    /* mysql_ssl_set params */
     char *key;
     char *cert;
     char *ca;
@@ -909,13 +909,15 @@ static MYSQL *proxysql_get_connection(proxysql_t *db)
     return db->con;
 }
 
-static MYSQL_RES *exec_query(MYSQL *con, const char *query)
+static MYSQL_RES *exec_query(proxysql_t *db, MYSQL *con, const char *query)
 {
     size_t query_len = strlen(query);
 
     if (mysql_real_query(con, query, query_len)) {
         PLUGIN_ERROR("Failed to execute query: %s", mysql_error(con));
         PLUGIN_INFO("SQL query was: %s", query);
+        if (mysql_ping(con) != 0)
+            db->is_connected = false;
         return NULL;
     }
 
@@ -923,6 +925,8 @@ static MYSQL_RES *exec_query(MYSQL *con, const char *query)
     if (res == NULL) {
         PLUGIN_ERROR("Failed to store query result: %s", mysql_error(con));
         PLUGIN_INFO("SQL query was: %s", query);
+        if (mysql_ping(con) != 0)
+            db->is_connected = false;
         return NULL;
     }
 
@@ -959,9 +963,14 @@ static int proxysql_stats_mysql_global(proxysql_t *db, MYSQL *con)
 {
     const char *query = "SELECT Variable_Name, Variable_Value FROM stats_mysql_global;";
 
-    MYSQL_RES *res = exec_query(con, query);
+    MYSQL_RES *res = exec_query(db, con, query);
     if (res == NULL)
         return -1;
+
+    if (mysql_num_fields(res) < 2) {
+        mysql_free_result(res);
+        return -1;
+    }
 
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(res))) {
@@ -997,13 +1006,18 @@ static int proxysql_stats_mysql_global(proxysql_t *db, MYSQL *con)
     return 0;
 }
 
-static int proxysql_stats_memory_metricsl(proxysql_t *db, MYSQL *con)
+static int proxysql_stats_memory_metrics(proxysql_t *db, MYSQL *con)
 {
     const char *query = "SELECT Variable_Name, Variable_Value FROM stats_memory_metrics;";
 
-    MYSQL_RES *res = exec_query(con, query);
+    MYSQL_RES *res = exec_query(db, con, query);
     if (res == NULL)
         return -1;
+
+    if (mysql_num_fields(res) < 2) {
+        mysql_free_result(res);
+        return -1;
+    }
 
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(res))) {
@@ -1050,23 +1064,29 @@ static int proxysql_stats_mysql_commands_counters(proxysql_t *db, MYSQL *con)
     if (histogram == NULL)
         return -1;
 
-    MYSQL_RES *res = exec_query(con, query);
+    MYSQL_RES *res = exec_query(db, con, query);
     if (res == NULL) {
         histogram_destroy(histogram);
         return -1;
     }
 
+    if (mysql_num_fields(res) < 15) {
+        histogram_destroy(histogram);
+        mysql_free_result(res);
+        return -1;
+    }
+
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(res))) {
-        bool do_historgram = true;
+        bool do_histogram = true;
         for (size_t i = 0; i < 15; i++) {
             if (row[i] == NULL) {
-                do_historgram = false;
+                do_histogram = false;
                 break;
             }
         }
 
-        if (!do_historgram)
+        if (!do_histogram)
             continue;
 
         double total_time_us = 0;
@@ -1076,12 +1096,12 @@ static int proxysql_stats_mysql_commands_counters(proxysql_t *db, MYSQL *con)
         uint64_t cnt[12] = {0}; // cnt_100us, ..., cnt_10s, cnt_INFs
         for (size_t i = 0; i < STATIC_ARRAY_SIZE(cnt); i++) {
             if (strtouint(row[3 + i], &cnt[i]) != 0) {
-                do_historgram = false;
+                do_histogram = false;
                 break;
             }
         }
 
-        if (!do_historgram)
+        if (!do_histogram)
             continue;
 
         histogram->sum = total_time_us * 1e-6;
@@ -1120,9 +1140,14 @@ static int proxysql_stats_mysql_users(proxysql_t *db, MYSQL *con)
     const char *query = "SELECT username, frontend_connections, frontend_max_connections "
                         "  FROM stats_mysql_users;";
 
-    MYSQL_RES *res = exec_query(con, query);
+    MYSQL_RES *res = exec_query(db, con, query);
     if (res == NULL)
         return -1;
+
+    if (mysql_num_fields(res) < 3) {
+        mysql_free_result(res);
+        return -1;
+    }
 
     MYSQL_ROW row;
     while ((row = mysql_fetch_row(res))) {
@@ -1157,7 +1182,7 @@ static int proxysql_stats_mysql_connection_pool(proxysql_t *db, MYSQL *con)
                         "       Bytes_data_recv, Latency_us "
                         "  FROM stats_mysql_connection_pool;";
 
-    MYSQL_RES *res = exec_query(con, query);
+    MYSQL_RES *res = exec_query(db, con, query);
     if (res == NULL)
         return -1;
 
@@ -1255,13 +1280,20 @@ static int proxysql_read(user_data_t *ud)
         return 0;
     }
 
-    metric_family_append(&db->fams[FAM_PROXYSQL_UP], VALUE_GAUGE(1), &db->labels, NULL);
+    int failed = 0;
+    if (db->is_connected && (proxysql_stats_mysql_global(db, con) != 0))
+        failed++;
+    if (db->is_connected && (proxysql_stats_memory_metrics(db, con) != 0))
+        failed++;
+    if (db->is_connected && (proxysql_stats_mysql_commands_counters(db, con) != 0))
+        failed++;
+    if (db->is_connected && (proxysql_stats_mysql_users(db, con) != 0))
+        failed++;
+    if (db->is_connected && (proxysql_stats_mysql_connection_pool(db, con) != 0))
+        failed++;
 
-    proxysql_stats_mysql_global(db, con);
-    proxysql_stats_memory_metricsl(db, con);
-    proxysql_stats_mysql_commands_counters(db, con);
-    proxysql_stats_mysql_users(db, con);
-    proxysql_stats_mysql_connection_pool(db, con);
+    bool up = db->is_connected && (failed < 5);
+    metric_family_append(&db->fams[FAM_PROXYSQL_UP], VALUE_GAUGE(up ? 1 : 0), &db->labels, NULL);
 
     plugin_dispatch_metric_family_array_filtered(db->fams, FAM_PROXYSQL_MAX, db->filter, 0);
 

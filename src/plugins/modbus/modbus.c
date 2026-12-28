@@ -7,6 +7,7 @@
 #include "plugin.h"
 #include "libutils/common.h"
 
+#include <math.h>
 #include <modbus.h>
 #include <netdb.h>
 #include <sys/socket.h>
@@ -248,6 +249,26 @@ static float mb_register_to_float(uint16_t hi, uint16_t lo)
     return conv.f;
 }
 
+static void mb_close_connection(mb_host_t *host)
+{
+    if (host == NULL)
+        return;
+
+#ifdef LEGACY_LIBMODBUS
+    if (host->is_connected) {
+        modbus_close(&host->connection);
+        host->is_connected = false;
+    }
+#else
+    if (host->connection != NULL) {
+        modbus_close(host->connection);
+        modbus_free(host->connection);
+        host->connection = NULL;
+    }
+    host->is_connected = false;
+#endif
+}
+
 #ifdef LEGACY_LIBMODBUS
 /* Version 2.0.3 */
 static int mb_init_connection(mb_host_t *host)
@@ -256,6 +277,9 @@ static int mb_init_connection(mb_host_t *host)
 
     if (host == NULL)
         return EINVAL;
+
+    if (host->is_connected)
+        return 0;
 
 #ifdef NCOLLECTD_DEBUG
     modbus_set_debug(&host->connection, 1);
@@ -357,17 +381,59 @@ static int mb_init_connection(mb_host_t *host)
     }
 #endif
 
+    host->is_connected = true;
     return 0;
 }
 #endif
 
-#define CAST_TO_VALUE_T(d, vt, raw, scale, shift)                  \
-    do {                                                           \
-        if ((d)->type == METRIC_TYPE_COUNTER)                      \
-            (vt) = VALUE_COUNTER((uint64_t)(((double)(raw)*scale) + shift)); \
-        else                                                       \
-            (vt) = VALUE_GAUGE(((double)(raw)*scale) + shift);     \
-    } while (0)
+static int mb_value_from_double(const mb_data_t *data, double raw, bool is_float, value_t *vt)
+{
+    double val = (raw * data->scale) + data->shift;
+
+    if (data->type == METRIC_TYPE_COUNTER) {
+        if (!isfinite(val) || (val < 0.0)) {
+            PLUGIN_WARNING("Data '%s': invalid counter value %g.", data->name, val);
+            return -1;
+        }
+
+        if (is_float || (trunc(data->scale) != data->scale) ||
+            (trunc(data->shift) != data->shift) ||
+            (val >= 0x1p64) || (trunc(val) != val)) {
+            *vt = VALUE_COUNTER_FLOAT64(val);
+        } else {
+            *vt = VALUE_COUNTER_UINT64((uint64_t)val);
+        }
+    } else {
+        *vt = VALUE_GAUGE(val);
+    }
+
+    return 0;
+}
+
+static int mb_value_from_uint64(const mb_data_t *data, uint64_t raw, value_t *vt)
+{
+    if ((data->type == METRIC_TYPE_COUNTER) && (data->scale == 1.0) && (data->shift == 0.0)) {
+        *vt = VALUE_COUNTER_UINT64(raw);
+        return 0;
+    }
+
+    return mb_value_from_double(data, (double)raw, false, vt);
+}
+
+static int mb_value_from_int64(const mb_data_t *data, int64_t raw, value_t *vt)
+{
+    if ((data->type == METRIC_TYPE_COUNTER) && (data->scale == 1.0) && (data->shift == 0.0)) {
+        if (raw < 0) {
+            PLUGIN_WARNING("Data '%s': negative value %" PRIi64 " cannot be submitted as counter.",
+                           data->name, raw);
+            return -1;
+        }
+        *vt = VALUE_COUNTER_UINT64((uint64_t)raw);
+        return 0;
+    }
+
+    return mb_value_from_double(data, (double)raw, false, vt);
+}
 
 static int mb_read_data(mb_host_t *host, mb_slave_t *slave, mb_data_t *data)
 {
@@ -390,6 +456,18 @@ static int mb_read_data(mb_host_t *host, mb_slave_t *slave, mb_data_t *data)
     else
         values_num = 1;
 
+#ifdef LEGACY_LIBMODBUS
+    if (!host->is_connected) {
+        status = EBADF;
+    } else if (host->conntype == MBCONN_TCP) {
+        /* getpeername() is used only to determine if the socket is connected, not
+         * because we're really interested in the peer's IP address. */
+        if (getpeername(host->connection.fd,
+                        (void *)&(struct sockaddr_storage){0},
+                        &(socklen_t){sizeof(struct sockaddr_storage)}) != 0)
+            status = errno;
+    }
+#else
     if (host->connection == NULL) {
         status = EBADF;
     } else if (host->conntype == MBCONN_TCP) {
@@ -400,25 +478,17 @@ static int mb_read_data(mb_host_t *host, mb_slave_t *slave, mb_data_t *data)
                                          &(socklen_t){sizeof(struct sockaddr_storage)}) != 0)
             status = errno;
     }
+#endif
 
     if (status != 0) {
         /* The connection is not usable anymore: drop the old context (if any)
          * so mb_init_connection() really creates a new connection. */
-        if (host->connection != NULL) {
-#ifdef LEGACY_LIBMODBUS
-            modbus_close(&host->connection);
-#else
-            modbus_close(host->connection);
-            modbus_free(host->connection);
-#endif
-            host->connection = NULL;
-        }
+        mb_close_connection(host);
 
         status = mb_init_connection(host);
         if (status != 0) {
             PLUGIN_ERROR("mb_init_connection (%s/%s) failed. ", host->host, host->node);
-            host->is_connected = false;
-            host->connection = NULL;
+            mb_close_connection(host);
             return -1;
         }
     }
@@ -451,121 +521,106 @@ static int mb_read_data(mb_host_t *host, mb_slave_t *slave, mb_data_t *data)
         PLUGIN_ERROR("modbus read function (%s/%s) failed. "
                       " status = %i, start_addr = %i, values_num = %i. Giving up.",
                       host->host, host->node, status, data->register_base, values_num);
-#ifdef LEGACY_LIBMODBUS
-        modbus_close(&host->connection);
-#else
-        modbus_close(host->connection);
-        modbus_free(host->connection);
-#endif
-        host->connection = NULL;
+        mb_close_connection(host);
         return -1;
     }
 
     PLUGIN_DEBUG("mb_read_data: Success! modbus_read_registers returned with status %i.", status);
 
-    if (data->register_type == REG_TYPE_FLOAT) {
-        float float_value;
-        value_t vt = {0};
+    value_t vt = {0};
 
-        float_value = mb_register_to_float(values[0], values[1]);
+    if (data->register_type == REG_TYPE_FLOAT) {
+        float float_value = mb_register_to_float(values[0], values[1]);
         PLUGIN_DEBUG("Returned float value is %g", (double)float_value);
 
-        CAST_TO_VALUE_T(data, vt, float_value, data->scale, data->shift);
+        if (mb_value_from_double(data, (double)float_value, true, &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     } else if (data->register_type == REG_TYPE_FLOAT_CDAB) {
-        float float_value;
-        value_t vt = {0};
-
-        float_value = mb_register_to_float(values[1], values[0]);
+        float float_value = mb_register_to_float(values[1], values[0]);
         PLUGIN_DEBUG("Returned float value is %g", (double)float_value);
 
-        CAST_TO_VALUE_T(data, vt, float_value, data->scale, data->shift);
+        if (mb_value_from_double(data, (double)float_value, true, &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     } else if (data->register_type == REG_TYPE_INT32) {
         union {
             uint32_t u32;
             int32_t i32;
         } v;
-        value_t vt = {0};
 
         v.u32 = (((uint32_t)values[0]) << 16) | ((uint32_t)values[1]);
         PLUGIN_DEBUG("mb_read_data: Returned int32 value is %" PRIi32, v.i32);
 
-        CAST_TO_VALUE_T(data, vt, v.i32, data->scale, data->shift);
+        if (mb_value_from_int64(data, v.i32, &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     } else if (data->register_type == REG_TYPE_INT32_CDAB) {
         union {
             uint32_t u32;
             int32_t i32;
         } v;
-        value_t vt = {0};
 
         v.u32 = (((uint32_t)values[1]) << 16) | ((uint32_t)values[0]);
         PLUGIN_DEBUG("mb_read_data: Returned int32 value is %" PRIi32, v.i32);
 
-        CAST_TO_VALUE_T(data, vt, v.i32, data->scale, data->shift);
+        if (mb_value_from_int64(data, v.i32, &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     } else if (data->register_type == REG_TYPE_INT16) {
         union {
             uint16_t u16;
             int16_t i16;
         } v;
-        value_t vt = {0};
 
         v.u16 = values[0];
 
         PLUGIN_DEBUG("mb_read_data: Returned int16 value is %" PRIi16, v.i16);
 
-        CAST_TO_VALUE_T(data, vt, v.i16, data->scale, data->shift);
+        if (mb_value_from_int64(data, v.i16, &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     } else if (data->register_type == REG_TYPE_UINT32) {
-        uint32_t v32;
-        value_t vt = {0};
-
-        v32 = (((uint32_t)values[0]) << 16) | ((uint32_t)values[1]);
+        uint32_t v32 = (((uint32_t)values[0]) << 16) | ((uint32_t)values[1]);
         PLUGIN_DEBUG("mb_read_data: Returned uint32 value is %" PRIu32, v32);
 
-        CAST_TO_VALUE_T(data, vt, v32, data->scale, data->shift);
+        if (mb_value_from_uint64(data, v32, &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     } else if (data->register_type == REG_TYPE_UINT32_CDAB) {
-        uint32_t v32;
-        value_t vt = {0};
-
-        v32 = (((uint32_t)values[1]) << 16) | ((uint32_t)values[0]);
+        uint32_t v32 = (((uint32_t)values[1]) << 16) | ((uint32_t)values[0]);
         PLUGIN_DEBUG("mb_read_data:  Returned uint32 value is %" PRIu32, v32);
 
-        CAST_TO_VALUE_T(data, vt, v32, data->scale, data->shift);
+        if (mb_value_from_uint64(data, v32, &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     } else if (data->register_type == REG_TYPE_UINT64) {
-        uint64_t v64;
-        value_t vt = {0};
-
-        v64 = (((uint64_t)values[0]) << 48) | (((uint64_t)values[1]) << 32) |
-                    (((uint64_t)values[2]) << 16) | (((uint64_t)values[3]));
+        uint64_t v64 = (((uint64_t)values[0]) << 48) | (((uint64_t)values[1]) << 32) |
+                       (((uint64_t)values[2]) << 16) | (((uint64_t)values[3]));
         PLUGIN_DEBUG("mb_read_data: Returned uint64 value is %" PRIu64, v64);
 
-        CAST_TO_VALUE_T(data, vt, v64, data->scale, data->shift);
+        if (mb_value_from_uint64(data, v64, &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     } else if (data->register_type == REG_TYPE_INT64) {
         union {
             uint64_t u64;
             int64_t i64;
         } v;
-        value_t vt = {0};
 
         v.u64 = (((uint64_t)values[0]) << 48) | (((uint64_t)values[1]) << 32) |
-                        (((uint64_t)values[2]) << 16) | ((uint64_t)values[3]);
-        PLUGIN_DEBUG("mb_read_data: Returned uint64 value is %" PRIi64, v.i64);
+                (((uint64_t)values[2]) << 16) | ((uint64_t)values[3]);
+        PLUGIN_DEBUG("mb_read_data: Returned int64 value is %" PRIi64, v.i64);
 
-        CAST_TO_VALUE_T(data, vt, v.i64, data->scale, data->shift);
+        if (mb_value_from_int64(data, v.i64, &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     } else /* if (data->register_type == REG_TYPE_UINT16) */
     {
-        value_t vt = {0};
-
         PLUGIN_DEBUG("mb_read_data: Returned uint16 value is %" PRIu16, values[0]);
 
-        CAST_TO_VALUE_T(data, vt, values[0], data->scale, data->shift);
+        if (mb_value_from_uint64(data, values[0], &vt) != 0)
+            return -1;
         mb_submit(host, slave, data, vt);
     }
 
@@ -667,14 +722,7 @@ static void host_free(void *void_host)
         slave_free(&host->slaves[i]);
     }
     free(host->slaves);
-    if (host->connection != NULL) {
-#ifdef LEGACY_LIBMODBUS
-        modbus_close(&host->connection);
-#else
-        modbus_close(host->connection);
-        modbus_free(host->connection);
-#endif
-    }
+    mb_close_connection(host);
 
     free(host);
 }
@@ -751,6 +799,7 @@ static int mb_config_add_data(config_item_t *ci)
         } else if (strcasecmp("register-cmd", child->key) == 0) {
 #ifdef LEGACY_LIBMODBUS
             PLUGIN_ERROR("RegisterCmd parameter can not be used with your libmodbus version");
+            status = -1;
 #else
             char tmp[16];
             status = cf_util_get_string_buffer(child, tmp, sizeof(tmp));
@@ -860,9 +909,17 @@ static int mb_config_add_slave(mb_host_t *host, config_item_t *ci)
         } else if (strcasecmp("collect", child->key) == 0) {
             char buffer[1024];
             status = cf_util_get_string_buffer(child, buffer, sizeof(buffer));
-            if (status == 0)
-                slave_append_data(slave, data_definitions, buffer);
-            status = 0; /* continue after failure. */
+            if (status == 0) {
+                status = slave_append_data(slave, data_definitions, buffer);
+                if (status == ENOENT) {
+                    PLUGIN_ERROR("Host '%s' slave %i: data block '%s' not found in %s:%d.",
+                                 host->host, slave->id, buffer,
+                                 cf_get_file(child), cf_get_lineno(child));
+                } else if (status != 0) {
+                    PLUGIN_ERROR("Host '%s' slave %i: failed to add data block '%s' (%s).",
+                                 host->host, slave->id, buffer, STRERROR(status));
+                }
+            }
         } else {
             PLUGIN_ERROR("Unknown configuration option: %s", child->key);
             status = -1;
@@ -872,11 +929,17 @@ static int mb_config_add_slave(mb_host_t *host, config_item_t *ci)
             break;
     }
 
-    if ((status == 0) && (slave->collect == NULL))
+    if ((status == 0) && (slave->collect == NULL)) {
+        PLUGIN_ERROR("Host '%s' slave %i: no 'collect' option specified in %s:%d.",
+                     host->host, slave->id, cf_get_file(ci), cf_get_lineno(ci));
         status = EINVAL;
+    }
 
-    if (slave->id < 0)
+    if ((status == 0) && (slave->id < 0)) {
+        PLUGIN_ERROR("Host '%s': invalid slave ID %i in %s:%d.",
+                     host->host, slave->id, cf_get_file(ci), cf_get_lineno(ci));
         status = EINVAL;
+    }
 
     if (status == 0)
         host->slaves_num++;
@@ -957,6 +1020,8 @@ static int mb_config_add_host(config_item_t *ci)
     plugin_interval_t interval = {0};
     mb_host_t *host;
     int status;
+    bool have_address = false;
+    bool have_device = false;
 
     host = calloc(1, sizeof(*host));
     if (host == NULL)
@@ -989,8 +1054,10 @@ static int mb_config_add_host(config_item_t *ci)
             status = cf_util_get_string_buffer(child, buffer, sizeof(buffer));
             if (status == 0)
                 status = mb_config_set_host_address(host, buffer);
-            if (status == 0)
+            if (status == 0) {
                 host->conntype = MBCONN_TCP;
+                have_address = true;
+            }
         } else if (strcasecmp("port", child->key) == 0) {
             status = cf_util_get_port_number(child, &host->port);
         } else if (strcasecmp("device", child->key) == 0) {
@@ -998,6 +1065,7 @@ static int mb_config_add_host(config_item_t *ci)
             if (status == 0) {
                 host->conntype = MBCONN_RTU;
                 host->uarttype = UARTTYPE_RS232;
+                have_device = true;
             }
         } else if (strcasecmp("baud-rate", child->key) == 0) {
             status = cf_util_get_int(child, &host->baudrate);
@@ -1032,8 +1100,7 @@ static int mb_config_add_host(config_item_t *ci)
         } else if (strcasecmp("interval", child->key) == 0) {
             status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("slave", child->key) == 0) {
-            /* Don't set status: Gracefully continue if a slave fails. */
-            mb_config_add_slave(host, child);
+            status = mb_config_add_slave(host, child);
         } else {
             PLUGIN_ERROR("Unknown configuration option: %s", child->key);
             status = -1;
@@ -1044,18 +1111,29 @@ static int mb_config_add_host(config_item_t *ci)
     }
 
     assert(host->host[0] != 0);
-    if (host->node[0] == 0) {
-        PLUGIN_ERROR("Data block '%s': No address or device has been specified.", host->host);
-        status = -1;
-    }
-    if (host->conntype == MBCONN_RTU && !host->baudrate) {
-        PLUGIN_ERROR("Data block '%s': No serial baudrate has been specified.", host->host);
-        status = -1;
-    }
-    if ((host->conntype == MBCONN_TCP && host->baudrate) ||
-        (host->conntype == MBCONN_RTU && host->port)) {
-        PLUGIN_ERROR("Data block '%s': You've mixed up RTU and TCP options.", host->host);
-        status = -1;
+    if (status == 0) {
+        if (have_address && have_device) {
+            PLUGIN_ERROR("Host block '%s': 'address' and 'device' options are mutually exclusive.",
+                         host->host);
+            status = -1;
+        }
+        if (host->node[0] == 0) {
+            PLUGIN_ERROR("Host block '%s': No address or device has been specified.", host->host);
+            status = -1;
+        }
+        if (host->conntype == MBCONN_RTU && !host->baudrate) {
+            PLUGIN_ERROR("Host block '%s': No serial baudrate has been specified.", host->host);
+            status = -1;
+        }
+        if ((host->conntype == MBCONN_TCP && host->baudrate) ||
+            (host->conntype == MBCONN_RTU && host->port)) {
+            PLUGIN_ERROR("Host block '%s': You've mixed up RTU and TCP options.", host->host);
+            status = -1;
+        }
+        if (host->slaves_num == 0) {
+            PLUGIN_ERROR("Host block '%s': No slave has been specified.", host->host);
+            status = -1;
+        }
     }
 
     if (status != 0) {

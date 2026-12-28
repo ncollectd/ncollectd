@@ -52,6 +52,7 @@
 #endif
 
 #define NETLINK_VF_DEFAULT_BUF_SIZE_KB 16
+#define NETLINK_VF_MAX_BUF_SIZE_KB (32 * 1024)
 
 struct ir_link_stats_storage_s {
     uint64_t rx_packets;
@@ -273,12 +274,12 @@ static void vf_info_submit(const char *dev, vf_stats_t *vf_stats)
                          VALUE_GAUGE(vf_stats->spoofcheck), &labels, &dev_label, NULL);
     metric_family_append(&fams[FAM_INTERFACE_VF_LINK_STATE],
                          VALUE_GAUGE(vf_stats->link_state), &labels, &dev_label, NULL);
-    metric_family_append(&fams[FAM_INTERFACE_VF_LINK_TXRATE],
-                         VALUE_GAUGE(vf_stats->txrate), &labels, &dev_label, NULL);
-    metric_family_append(&fams[FAM_INTERFACE_VF_LINK_MIN_TXRATE],
-                         VALUE_GAUGE(vf_stats->min_txrate), &labels, &dev_label, NULL);
-    metric_family_append(&fams[FAM_INTERFACE_VF_LINK_MAX_TXRATE],
-                         VALUE_GAUGE(vf_stats->max_txrate), &labels, &dev_label, NULL);
+    metric_family_append(&fams[FAM_INTERFACE_VF_LINK_TXRATE_BITS_PER_SECOND],
+                         VALUE_GAUGE((double)vf_stats->txrate * 1e6), &labels, &dev_label, NULL);
+    metric_family_append(&fams[FAM_INTERFACE_VF_LINK_MIN_TXRATE_BITS_PER_SECOND],
+                         VALUE_GAUGE((double)vf_stats->min_txrate * 1e6), &labels, &dev_label, NULL);
+    metric_family_append(&fams[FAM_INTERFACE_VF_LINK_MAX_TXRATE_BITS_PER_SECOND],
+                         VALUE_GAUGE((double)vf_stats->max_txrate * 1e6), &labels, &dev_label, NULL);
     metric_family_append(&fams[FAM_INTERFACE_VF_LINK_RSS_QUERY_EN],
                          VALUE_GAUGE(vf_stats->rss_query_en), &labels, &dev_label, NULL);
     metric_family_append(&fams[FAM_INTERFACE_VF_LINK_TRUST],
@@ -733,8 +734,8 @@ static int interface_read_proc(void)
         if (numfields < 16)
             continue;
 
-        uint64_t rx = (uint64_t)atoll(fields[1]);
-        uint64_t tx = (uint64_t)atoll(fields[9]);
+        uint64_t rx = atoull(fields[1]);
+        uint64_t tx = atoull(fields[9]);
 
         if (!report_inactive && (rx == 0) && (tx == 0))
             continue;
@@ -742,37 +743,37 @@ static int interface_read_proc(void)
         label_pair_const_t interface_label = LABEL_PAIR_CONST("interface", interface);
 
         metric_family_append(&fams[FAM_INTERFACE_RX_BYTES],
-                             VALUE_COUNTER(atoll(fields[0])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[0])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_RX_PACKETS],
-                             VALUE_COUNTER(atoll(fields[1])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(rx), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_RX_ERRORS],
-                             VALUE_COUNTER(atoll(fields[2])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[2])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_RX_DROPPED],
-                             VALUE_COUNTER(atoll(fields[3])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[3])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_RX_FIFO_ERRORS],
-                             VALUE_COUNTER(atoll(fields[4])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[4])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_RX_FRAME_ERRORS],
-                             VALUE_COUNTER(atoll(fields[5])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[5])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_RX_COMPRESSED],
-                             VALUE_COUNTER(atoll(fields[6])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[6])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_MULTICAST],
-                             VALUE_COUNTER(atoll(fields[7])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[7])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_TX_BYTES],
-                             VALUE_COUNTER(atoll(fields[8])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[8])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_TX_PACKETS],
-                             VALUE_COUNTER(atoll(fields[9])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(tx), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_TX_ERRORS],
-                             VALUE_COUNTER(atoll(fields[10])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[10])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_TX_DROPPED],
-                             VALUE_COUNTER(atoll(fields[11])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[11])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_TX_FIFO_ERRORS],
-                             VALUE_COUNTER(atoll(fields[12])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[12])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_COLLISIONS],
-                             VALUE_COUNTER(atoll(fields[13])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[13])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_TX_CARRIER_ERRORS],
-                             VALUE_COUNTER(atoll(fields[14])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[14])), NULL, &interface_label, NULL);
         metric_family_append(&fams[FAM_INTERFACE_TX_COMPRESSED],
-                             VALUE_COUNTER(atoll(fields[15])), NULL, &interface_label, NULL);
+                             VALUE_COUNTER(atoull(fields[15])), NULL, &interface_label, NULL);
     }
 
     fclose(fh);
@@ -782,14 +783,15 @@ static int interface_read_proc(void)
 
 int interface_read(void)
 {
+    int status;
     if (nl != NULL)
-        interface_read_netlink();
+        status = interface_read_netlink();
     else
-        interface_read_proc();
+        status = interface_read_proc();
 
     plugin_dispatch_metric_family_array(fams, FAM_INTERFACE_MAX, 0);
 
-    return 0;
+    return status;
 }
 
 static size_t interface_get_buffer_size(void)
@@ -801,7 +803,7 @@ static size_t interface_get_buffer_size(void)
     ssnprintf(path, sizeof(path), "%s/*/device/sriov_totalvfs", path_sys_class_net);
 
     glob_t g;
-    unsigned int max_num = 0;
+    size_t max_num = 0;
     if (glob(path, GLOB_NOSORT, NULL, &g)) {
         PLUGIN_ERROR("glob failed");
         /* using default value */
@@ -831,17 +833,17 @@ static size_t interface_get_buffer_size(void)
             continue;
         }
 
-        if (num > (int)max_num)
-            max_num = num;
+        if ((num > 0) && ((size_t)num > max_num))
+            max_num = (size_t)num;
 
         close(fd);
     }
     globfree(&g);
-    PLUGIN_DEBUG("max sriov_totalvfs = %u", max_num);
+    PLUGIN_DEBUG("max sriov_totalvfs = %zu", max_num);
 
-    unsigned int mp = NETLINK_VF_DEFAULT_BUF_SIZE_KB;
+    size_t mp = NETLINK_VF_DEFAULT_BUF_SIZE_KB;
     /* align to power of two, buffer size should be at least totalvfs/2 kb */
-    while (mp < max_num / 2)
+    while ((mp < (max_num / 2)) && (mp < NETLINK_VF_MAX_BUF_SIZE_KB))
         mp *= 2;
 
     return mp * 1024;
@@ -857,6 +859,8 @@ int interface_init(void)
 
     path_sys_class_net = plugin_syspath("class/net");
     if (path_sys_class_net == NULL) {
+        free(path_proc_dev);
+        path_proc_dev = NULL;
         PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
@@ -883,7 +887,9 @@ int interface_init(void)
 int interface_shutdown(void)
 {
     free(path_proc_dev);
+    path_proc_dev = NULL;
     free(path_sys_class_net);
+    path_sys_class_net = NULL;
 
     exclist_reset(&excl_interface);
 

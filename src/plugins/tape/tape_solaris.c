@@ -58,7 +58,7 @@ int tape_read(void)
         return -1;
 
     if (numtape <= 0)
-        return -1;
+        return 0;
 
     for (int i = 0; i < numtape; i++) {
         if (kstat_read(kc, ksp[i], &kio) == -1)
@@ -127,6 +127,7 @@ int tape_shutdown(void)
 {
     exclist_reset(&excl_tape);
     plugin_filter_free(tape_filter);
+    tape_filter = NULL;
 
     numtape = 0;
     if (kc != NULL) {

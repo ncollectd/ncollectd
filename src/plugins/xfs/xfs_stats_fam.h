@@ -770,7 +770,7 @@ static  metric_family_t fams[FAM_XFS_MAX] = {
     [FAM_XFS_XSTRAT_SPLIT] = {
         .name = "system_xfs_xstrat_split",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total number f buffers flushed out by the XFS flushing daemons "
+        .help = "Total number of buffers flushed out by the XFS flushing daemons "
                 "which are written to non-contiguous space on disk.",
     },
     [FAM_XFS_WRITE_CALLS] = {

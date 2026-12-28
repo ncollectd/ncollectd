@@ -149,18 +149,18 @@ enum {
 static metric_family_t fams[FAM_FSCACHE_MAX] = {
     [FAM_FSCACHE_COOKIE_INDEX] = {
         .name = "system_fscache_cookie_index",
-        .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of index cookies allocated.",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "Number of index cookies currently allocated.",
     },
     [FAM_FSCACHE_COOKIE_DATA] = {
         .name = "system_fscache_cookie_data",
-        .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of data storage cookies allocated.",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "Number of data storage cookies currently allocated.",
     },
     [FAM_FSCACHE_COOKIE_SPECIAL] = {
         .name = "system_fscache_cookie_special",
-        .type = METRIC_TYPE_COUNTER,
-        .help = "Total number of special cookies allocated.",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "Number of special cookies currently allocated.",
     },
     [FAM_FSCACHE_OBJECT_ALLOC] = {
         .name = "system_fscache_object_alloc",
@@ -690,7 +690,7 @@ static metric_family_t fams[FAM_FSCACHE_MAX] = {
     [FAM_FSCACHE_COOKIES_LRU_DROPPED] = {
         .name = "system_fscache_cookies_lru_dropped",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of LRU’d cookies relinquished/withdrawn",
+        .help = "Number of LRU'd cookies relinquished/withdrawn",
     },
     [FAM_FSCACHE_COOKIES_LRU_AT] = {
         .name = "system_fscache_cookies_lru_at",
@@ -740,7 +740,7 @@ static metric_family_t fams[FAM_FSCACHE_MAX] = {
     [FAM_FSCACHE_DIO_MISFIT] = {
         .name = "system_fscache_dio_misfit",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Number of unaligned direct I/O requests.",
     },
 };
 
@@ -816,7 +816,7 @@ static int fscache_read(void)
         /* Copy and clean up the section name */
         sstrncpy(section, linebuffer, sizeof(section));
         size_t section_len = strlen(section);
-        while ((section_len > 0) && isspace((int)section[section_len - 1])) {
+        while ((section_len > 0) && isspace((unsigned char)section[section_len - 1])) {
             section_len--;
             section[section_len] = '\0';
         }
@@ -857,24 +857,27 @@ static int fscache_read(void)
             const struct fscache_metric *fsm = fscache_get_key(section,
                                                                section_len + field_name_len);
             if (fsm != NULL) {
-                uint64_t rvalue;
-                status = strtouint(field_value_str, &rvalue);
-                if (status != 0)
-                    continue;
-
                 metric_family_t *fam = &fams[fsm->fam];
 
                 value_t value = {0};
                 if (fam->type == METRIC_TYPE_COUNTER) {
+                    uint64_t rvalue = 0;
+                    status = strtouint(field_value_str, &rvalue);
+                    if (status != 0)
+                        continue;
                     value = VALUE_COUNTER(rvalue);
                 } else if (fam->type == METRIC_TYPE_GAUGE) {
-                    value = VALUE_GAUGE(rvalue);
+                    errno = 0;
+                    char *endptr = NULL;
+                    int64_t rvalue = (int64_t)strtoll(field_value_str, &endptr, 0);
+                    if ((endptr == field_value_str) || (errno != 0) || (*endptr != '\0'))
+                        continue;
+                    value = VALUE_GAUGE_INT64(rvalue);
                 } else {
                     continue;
                 }
 
                 metric_family_append(fam, value, NULL, NULL);
-
             }
         }
     }
@@ -924,7 +927,9 @@ static int fscache_init(void)
 static int fscache_shutdown(void)
 {
     free(path_proc_fscache);
+    path_proc_fscache = NULL;
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

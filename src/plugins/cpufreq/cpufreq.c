@@ -28,7 +28,7 @@ static metric_family_t fams[FAM_CPU_FREQUENCY_MAX] = {
     [FAM_CPU_FREQUENCY_STATE_RATIO] = {
         .name = "system_cpu_frequency_state_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "The amount of time spent in each of the frequencies supported by this CPU",
+        .help = "The amount of time spent in each of the frequencies supported by this CPU.",
     },
     [FAM_CPU_FREQUENCY_TRANSITIONS] = {
         .name = "system_cpu_frequency_transitions",
@@ -39,84 +39,129 @@ static metric_family_t fams[FAM_CPU_FREQUENCY_MAX] = {
 
 #ifdef KERNEL_LINUX
 
-static char *path_sys;
+typedef struct {
+    unsigned int frequency;
+    counter_to_rate_state_t rate;
+} freq_state_t;
 
-#define MAX_AVAIL_FREQS 20
+typedef struct {
+    int cpu_id;
+    freq_state_t *time_state;
+    size_t time_state_num;
+    size_t time_state_alloc;
+} cpu_data_t;
 
-static int num_cpu;
-
-struct cpu_data_t {
-    counter_to_rate_state_t time_state[MAX_AVAIL_FREQS];
-} * cpu_data;
+static char *path_sys_cpu;
+static cpu_data_t *cpu_data;
+static size_t cpu_data_num;
+static size_t cpu_data_alloc;
+static double clock_ticks = 100.0;
 
 /* Flags denoting capability of reporting CPU frequency statistics. */
 static bool report_p_stats = false;
 
-static void cpufreq_stats_init(void)
+static bool parse_cpu_dir_name(const char *name, int *ret_cpu)
 {
-    cpu_data = calloc(num_cpu, sizeof(*cpu_data));
-    if (cpu_data == NULL)
-        return;
+    if (strncmp(name, "cpu", 3) != 0)
+        return false;
 
-    report_p_stats = true;
+    const char *p = name + 3;
+    if (!isdigit((unsigned char)*p))
+        return false;
 
-    /* Check for stats module and disable if not present. */
-    for (int i = 0; i < num_cpu; i++) {
-        char filename[PATH_MAX];
+    uint64_t val = 0;
+    if ((strtouint(p, &val) != 0) || (val > 65536))
+        return false;
 
-        snprintf(filename, sizeof(filename),
-                           "%s/devices/system/cpu/cpu%d/cpufreq/stats/time_in_state", path_sys, i);
-        if (access(filename, R_OK)) {
-            PLUGIN_NOTICE("File %s not exists or no access. P-State "
-                          "statistics will not be reported. Check if `cpufreq-stats' kernel "
-                          "module is loaded.", filename);
-            report_p_stats = false;
-            break;
-        }
-
-        snprintf(filename, sizeof(filename),
-                           "%s/devices/system/cpu/cpu%d/cpufreq/stats/total_trans", path_sys, i);
-        if (access(filename, R_OK)) {
-            PLUGIN_NOTICE("File %s not exists or no access. P-State "
-                          "statistics will not be reported. Check if `cpufreq-stats' kernel "
-                          "module is loaded.", filename);
-            report_p_stats = false;
-            break;
-        }
-    }
-    return;
+    *ret_cpu = (int)val;
+    return true;
 }
-#endif
 
-#ifdef KERNEL_LINUX
-static void cpufreq_read_stats(int cpu, char *cpunum)
+static int cmp_int(const void *a, const void *b)
+{
+    int ia = *(const int *)a;
+    int ib = *(const int *)b;
+    return (ia > ib) - (ia < ib);
+}
+
+static cpu_data_t *get_cpu_data(int cpu_id)
+{
+    for (size_t i = 0; i < cpu_data_num; i++) {
+        if (cpu_data[i].cpu_id == cpu_id)
+            return &cpu_data[i];
+    }
+
+    if (cpu_data_num >= cpu_data_alloc) {
+        size_t new_alloc = (cpu_data_alloc == 0) ? 16 : (cpu_data_alloc * 2);
+        cpu_data_t *tmp = realloc(cpu_data, new_alloc * sizeof(*cpu_data));
+        if (tmp == NULL) {
+            PLUGIN_ERROR("realloc failed.");
+            return NULL;
+        }
+        cpu_data = tmp;
+        cpu_data_alloc = new_alloc;
+    }
+
+    cpu_data_t *cd = &cpu_data[cpu_data_num++];
+    memset(cd, 0, sizeof(*cd));
+    cd->cpu_id = cpu_id;
+    return cd;
+}
+
+static counter_to_rate_state_t *get_freq_rate_state(cpu_data_t *cd, unsigned int frequency)
+{
+    for (size_t i = 0; i < cd->time_state_num; i++) {
+        if (cd->time_state[i].frequency == frequency)
+            return &cd->time_state[i].rate;
+    }
+
+    if (cd->time_state_num >= cd->time_state_alloc) {
+        size_t new_alloc = (cd->time_state_alloc == 0) ? 32 : (cd->time_state_alloc * 2);
+        freq_state_t *tmp = realloc(cd->time_state, new_alloc * sizeof(*cd->time_state));
+        if (tmp == NULL) {
+            PLUGIN_ERROR("realloc failed.");
+            return NULL;
+        }
+        cd->time_state = tmp;
+        cd->time_state_alloc = new_alloc;
+    }
+
+    freq_state_t *fs = &cd->time_state[cd->time_state_num++];
+    memset(fs, 0, sizeof(*fs));
+    fs->frequency = frequency;
+    return &fs->rate;
+}
+
+static void cpufreq_read_stats(int cpu, const char *cpunum)
 {
     char filename[PATH_MAX];
     /* Read total transitions for cpu frequency */
-    snprintf(filename, sizeof(filename),
-                       "%s/devices/system/cpu/cpu%d/cpufreq/stats/total_trans", path_sys, cpu);
+    snprintf(filename, sizeof(filename), "%s/cpu%d/cpufreq/stats/total_trans", path_sys_cpu, cpu);
 
     uint64_t v;
     if (filetouint(filename, &v) != 0) {
-        PLUGIN_ERROR("Reading '%s' failed.", filename);
+        if ((errno != ENOENT) && (errno != ENODEV))
+            PLUGIN_ERROR("Reading '%s' failed: %s", filename, STRERRNO);
         return;
     }
 
     metric_family_append(&fams[FAM_CPU_FREQUENCY_TRANSITIONS], VALUE_COUNTER(v), NULL,
                          &LABEL_PAIR_CONST("cpu", cpunum), NULL);
 
-    /* Determine percentage time in each state for cpu during previous
-     * interval. */
-    snprintf(filename, sizeof(filename),
-                       "%s/devices/system/cpu/cpu%d/cpufreq/stats/time_in_state", path_sys, cpu);
+    cpu_data_t *cd = get_cpu_data(cpu);
+    if (cd == NULL)
+        return;
+
+    /* Determine ratio of time in each state for cpu during previous interval. */
+    snprintf(filename, sizeof(filename), "%s/cpu%d/cpufreq/stats/time_in_state", path_sys_cpu, cpu);
 
     FILE *fh = fopen(filename, "r");
     if (fh == NULL) {
-        PLUGIN_ERROR("Reading '%s' failed.", filename);
+        if ((errno != ENOENT) && (errno != ENODEV))
+            PLUGIN_ERROR("Reading '%s' failed: %s", filename, STRERRNO);
         return;
     }
 
-    int state_index = 0;
     cdtime_t now = cdtime();
     char buffer[DATA_MAX_NAME_LEN];
 
@@ -125,28 +170,25 @@ static void cpufreq_read_stats(int cpu, char *cpunum)
         unsigned long long time;
 
         /*
-         * State time units is 10ms. To get the rate of seconds per second,
-         * the ratio of time spent in the state, the rate has to be divided
-         * by 100.
+         * State time units is USER_HZ (_SC_CLK_TCK). To get the rate of
+         * seconds per second (the ratio of time spent in the state), the rate
+         * is divided by clock_ticks.
          */
         if (sscanf(buffer, "%u%llu", &frequency, &time) != 2) {
             PLUGIN_ERROR("Reading \"%s\" failed.", filename);
             break;
         }
 
+        counter_to_rate_state_t *rate_state = get_freq_rate_state(cd, frequency);
+        if (rate_state == NULL)
+            break;
+
         char state[DATA_MAX_NAME_LEN];
         snprintf(state, sizeof(state), "%u", frequency);
 
-        if (state_index >= MAX_AVAIL_FREQS) {
-            PLUGIN_NOTICE("Found too many frequency states (%d > %d). "
-                           "Plugin needs to be recompiled. Please open a bug report for "
-                           "this.", (state_index + 1), MAX_AVAIL_FREQS);
-            break;
-        }
-
         double g;
-        if (counter_to_rate(&g, time, now, &(cpu_data[cpu].time_state[state_index])) == 0) {
-            g /= 100.0;
+        if (counter_to_rate(&g, time, now, rate_state) == 0) {
+            g /= clock_ticks;
             /*
              * Due to some inaccuracy the reported value can be a bit
              * greater than 1. That produces gaps on charts.
@@ -158,7 +200,6 @@ static void cpufreq_read_stats(int cpu, char *cpunum)
                                  &LABEL_PAIR_CONST("cpu", cpunum),
                                  &LABEL_PAIR_CONST("state", state), NULL);
         }
-        state_index++;
     }
     fclose(fh);
 }
@@ -167,15 +208,52 @@ static void cpufreq_read_stats(int cpu, char *cpunum)
 static int cpufreq_read(void)
 {
 #ifdef KERNEL_LINUX
-    for (int cpu = 0; cpu < num_cpu; cpu++) {
+    DIR *dir = opendir(path_sys_cpu);
+    if (dir == NULL) {
+        PLUGIN_ERROR("Cannot open '%s': %s", path_sys_cpu, STRERRNO);
+        return -1;
+    }
+
+    int *cpus = NULL;
+    size_t cpus_num = 0;
+    size_t cpus_alloc = 0;
+
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        int cpu = 0;
+        if (!parse_cpu_dir_name(entry->d_name, &cpu))
+            continue;
+
+        if (cpus_num >= cpus_alloc) {
+            size_t new_alloc = (cpus_alloc == 0) ? 16 : (cpus_alloc * 2);
+            int *tmp = realloc(cpus, new_alloc * sizeof(*cpus));
+            if (tmp == NULL) {
+                PLUGIN_ERROR("realloc failed.");
+                free(cpus);
+                closedir(dir);
+                return -1;
+            }
+            cpus = tmp;
+            cpus_alloc = new_alloc;
+        }
+        cpus[cpus_num++] = cpu;
+    }
+    closedir(dir);
+
+    if (cpus_num > 1)
+        qsort(cpus, cpus_num, sizeof(*cpus), cmp_int);
+
+    for (size_t i = 0; i < cpus_num; i++) {
+        int cpu = cpus[i];
         char filename[PATH_MAX];
         /* Read cpu frequency */
-        snprintf(filename, sizeof(filename),
-                           "%s/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", path_sys, cpu);
+        snprintf(filename, sizeof(filename), "%s/cpu%d/cpufreq/scaling_cur_freq",
+                           path_sys_cpu, cpu);
 
         double v;
         if (filetodouble(filename, &v) != 0) {
-            PLUGIN_WARNING("Reading '%s' failed.", filename);
+            if ((errno != ENOENT) && (errno != ENODEV))
+                PLUGIN_WARNING("Reading '%s' failed: %s", filename, STRERRNO);
             continue;
         }
 
@@ -190,6 +268,8 @@ static int cpufreq_read(void)
         if (report_p_stats)
             cpufreq_read_stats(cpu, cpunum);
     }
+
+    free(cpus);
 #elif defined(KERNEL_FREEBSD)
     /* FreeBSD currently only has 1 freq setting.  See BUGS in cpufreq(4) */
     char mib[] = "dev.cpu.0.freq";
@@ -215,34 +295,65 @@ static int cpufreq_read(void)
 static int cpufreq_init(void)
 {
 #ifdef KERNEL_LINUX
-    path_sys = plugin_syspath(NULL);
-    if (path_sys == NULL) {
+    long ticks = sysconf(_SC_CLK_TCK);
+    if (ticks > 0)
+        clock_ticks = (double)ticks;
+
+    path_sys_cpu = plugin_syspath("devices/system/cpu");
+    if (path_sys_cpu == NULL) {
         PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
 
-    char filename[PATH_MAX];
-
-    num_cpu = 0;
-
-    while (1) {
-        int status = snprintf(filename, sizeof(filename),
-                              "%s/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq",
-                              path_sys, num_cpu);
-        if ((status < 1) || ((unsigned int)status >= sizeof(filename)))
-            break;
-
-        if (access(filename, R_OK))
-            break;
-
-        num_cpu++;
+    DIR *dir = opendir(path_sys_cpu);
+    if (dir == NULL) {
+        PLUGIN_ERROR("Cannot open '%s': %s", path_sys_cpu, STRERRNO);
+        free(path_sys_cpu);
+        path_sys_cpu = NULL;
+        return -1;
     }
 
-    PLUGIN_INFO("Found %d CPU%s", num_cpu, (num_cpu == 1) ? "" : "s");
-    cpufreq_stats_init();
+    size_t num_cpu = 0;
+    bool has_p_stats = false;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL) {
+        int cpu = 0;
+        if (!parse_cpu_dir_name(entry->d_name, &cpu))
+            continue;
 
-    if (num_cpu == 0)
+        char filename[PATH_MAX];
+        int status = snprintf(filename, sizeof(filename), "%s/%s/cpufreq/scaling_cur_freq",
+                              path_sys_cpu, entry->d_name);
+        if ((status < 1) || ((size_t)status >= sizeof(filename)))
+            continue;
+
+        if (access(filename, R_OK) != 0)
+            continue;
+
+        num_cpu++;
+
+        if (!has_p_stats) {
+            char stats_time[PATH_MAX];
+            char stats_trans[PATH_MAX];
+            snprintf(stats_time, sizeof(stats_time), "%s/%s/cpufreq/stats/time_in_state",
+                     path_sys_cpu, entry->d_name);
+            snprintf(stats_trans, sizeof(stats_trans), "%s/%s/cpufreq/stats/total_trans",
+                     path_sys_cpu, entry->d_name);
+            if ((access(stats_time, R_OK) == 0) && (access(stats_trans, R_OK) == 0))
+                has_p_stats = true;
+        }
+    }
+    closedir(dir);
+
+    PLUGIN_INFO("Found %zu CPU%s", num_cpu, (num_cpu == 1) ? "" : "s");
+    report_p_stats = has_p_stats;
+
+    if (num_cpu == 0) {
         plugin_unregister_read("cpufreq");
+    } else if (!report_p_stats) {
+        PLUGIN_NOTICE("cpufreq stats not available. P-State statistics will not be reported. "
+                      "Check if 'cpufreq-stats' kernel module is loaded.");
+    }
 #elif defined(KERNEL_FREEBSD)
     char mib[] = "dev.cpu.0.freq";
     int cpufreq;
@@ -260,8 +371,17 @@ static int cpufreq_init(void)
 #ifdef KERNEL_LINUX
 static int cpufreq_shutdown(void)
 {
-    free(path_sys);
+    free(path_sys_cpu);
+    path_sys_cpu = NULL;
+
+    for (size_t i = 0; i < cpu_data_num; i++) {
+        free(cpu_data[i].time_state);
+    }
     free(cpu_data);
+    cpu_data = NULL;
+    cpu_data_num = 0;
+    cpu_data_alloc = 0;
+    report_p_stats = false;
 
     return 0;
 }

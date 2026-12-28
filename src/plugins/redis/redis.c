@@ -184,12 +184,23 @@ static int redis_handle_query(redis_node_t *rn, redis_query_t *rq)
     switch (rr->type) {
     case REDIS_REPLY_INTEGER:
         if (rq->type == METRIC_TYPE_COUNTER) {
-            value = VALUE_COUNTER(rr->integer);
+            if (rr->integer < 0) {
+                PLUGIN_WARNING("Query '%s': Negative integer %" PRId64 " for counter metric.",
+                               rq->query, (int64_t)rr->integer);
+                freeReplyObject(rr);
+                return -1;
+            }
+            value = VALUE_COUNTER((uint64_t)rr->integer);
         } else {
-            value = VALUE_GAUGE(rr->integer);
+            value = VALUE_GAUGE((double)rr->integer);
         }
         break;
     case REDIS_REPLY_STRING:
+        if (rr->str == NULL) {
+            PLUGIN_WARNING("Query '%s': Empty string reply.", rq->query);
+            freeReplyObject(rr);
+            return -1;
+        }
         if (rq->type == METRIC_TYPE_GAUGE) {
             double ret_value = 0;
             if (parse_double(rr->str, &ret_value) != 0) {
@@ -199,13 +210,19 @@ static int redis_handle_query(redis_node_t *rn, redis_query_t *rq)
             }
             value = VALUE_GAUGE(ret_value);
         } else if (rq->type == METRIC_TYPE_COUNTER) {
-            uint64_t ret_value = 0;
-            if (parse_uinteger(rr->str, &ret_value) != 0) {
-                PLUGIN_WARNING("Query '%s': Unable to parse value.", rq->query);
-                freeReplyObject(rr);
-                return -1;
+            uint64_t ret_uint = 0;
+            if (parse_uinteger(rr->str, &ret_uint) == 0) {
+                value = VALUE_COUNTER(ret_uint);
+            } else {
+                double ret_double = 0;
+                if ((parse_double(rr->str, &ret_double) != 0) ||
+                    !isfinite(ret_double) || (ret_double < 0)) {
+                    PLUGIN_WARNING("Query '%s': Unable to parse counter value.", rq->query);
+                    freeReplyObject(rr);
+                    return -1;
+                }
+                value = VALUE_COUNTER_FLOAT64(ret_double);
             }
-            value = VALUE_COUNTER(ret_value);
         }
         break;
     case REDIS_REPLY_ERROR:
@@ -297,7 +314,11 @@ static int redis_read_info_errorstat(redis_node_t *rn, char *key, char *value)
         return -1;
     char *counts = value + strlen("count=");
 
-    metric_family_append(&rn->fams[FAM_REDIS_ERRORS], VALUE_COUNTER(atoll(counts)), &rn->labels,
+    uint64_t count = 0;
+    if (parse_uinteger(counts, &count) != 0)
+        return -1;
+
+    metric_family_append(&rn->fams[FAM_REDIS_ERRORS], VALUE_COUNTER(count), &rn->labels,
                          &LABEL_PAIR_CONST("error", error), NULL);
 
     return 0;
@@ -361,17 +382,21 @@ static int redis_read_info_master(redis_node_t *rn, char *value)
                          &LABEL_PAIR_CONST("master_name", master_name),
                          NULL);
 
-    metric_family_append(&rn->fams[FAM_REDIS_SENTINEL_MASTER_SLAVES],
-                         VALUE_GAUGE(atoll(master_slaves)), &rn->labels,
-                         &LABEL_PAIR_CONST("master_address", master_address),
-                         &LABEL_PAIR_CONST("master_name", master_name),
-                         NULL);
+    double slaves = 0;
+    if (parse_double(master_slaves, &slaves) == 0)
+        metric_family_append(&rn->fams[FAM_REDIS_SENTINEL_MASTER_SLAVES],
+                             VALUE_GAUGE(slaves), &rn->labels,
+                             &LABEL_PAIR_CONST("master_address", master_address),
+                             &LABEL_PAIR_CONST("master_name", master_name),
+                             NULL);
 
-    metric_family_append(&rn->fams[FAM_REDIS_SENTINEL_MASTER_SENTINELS],
-                         VALUE_GAUGE(atoll(master_sentinels)), &rn->labels,
-                         &LABEL_PAIR_CONST("master_address", master_address),
-                         &LABEL_PAIR_CONST("master_name", master_name),
-                         NULL);
+    double sentinels = 0;
+    if (parse_double(master_sentinels, &sentinels) == 0)
+        metric_family_append(&rn->fams[FAM_REDIS_SENTINEL_MASTER_SENTINELS],
+                             VALUE_GAUGE(sentinels), &rn->labels,
+                             &LABEL_PAIR_CONST("master_address", master_address),
+                             &LABEL_PAIR_CONST("master_name", master_name),
+                             NULL);
 
     return 0;
 }
@@ -419,6 +444,10 @@ static int redis_read_info_slave(redis_node_t *rn, char *value)
         return -1;
     slave_lag += strlen("lag=");
 
+    char *end = strchr(slave_lag, ',');
+    if (end != NULL)
+        *end = '\0';
+
     char address[256];
     ssnprintf(address, sizeof(address), "%s:%s", slave_ip, slave_port);
 
@@ -433,13 +462,17 @@ static int redis_read_info_slave(redis_node_t *rn, char *value)
     metric_family_append(&rn->fams[FAM_REDIS_SLAVE_STATE], VALUE_STATE_SET(set), &rn->labels,
                          &LABEL_PAIR_CONST("slave_address", address), NULL);
 
-    metric_family_append(&rn->fams[FAM_REDIS_SLAVE_LAG],
-                         VALUE_GAUGE(atoll(slave_lag)), &rn->labels,
-                         &LABEL_PAIR_CONST("slave_address", address), NULL);
+    double lag = 0;
+    if (parse_double(slave_lag, &lag) == 0)
+        metric_family_append(&rn->fams[FAM_REDIS_SLAVE_LAG_SECONDS],
+                             VALUE_GAUGE(lag), &rn->labels,
+                             &LABEL_PAIR_CONST("slave_address", address), NULL);
 
-    metric_family_append(&rn->fams[FAM_REDIS_SLAVE_OFFSET],
-                         VALUE_GAUGE(atoll(slave_offset)), &rn->labels,
-                         &LABEL_PAIR_CONST("slave_address", address), NULL);
+    double offset = 0;
+    if (parse_double(slave_offset, &offset) == 0)
+        metric_family_append(&rn->fams[FAM_REDIS_SLAVE_OFFSET],
+                             VALUE_GAUGE(offset), &rn->labels,
+                             &LABEL_PAIR_CONST("slave_address", address), NULL);
     return 0;
 }
 
@@ -502,18 +535,21 @@ static int redis_read_info_db(redis_node_t *rn, char *key, char *value)
         return -1;
     db_expires += strlen("expires=");
 
-    char *end= strchr(db_expires, ',');
-    if (unlikely(end == NULL))
-        return -1;
-    *end = '\0';
+    char *end = strchr(db_expires, ',');
+    if (end != NULL)
+        *end = '\0';
 
-    metric_family_append(&rn->fams[FAM_REDIS_DB_KEYS],
-                         VALUE_GAUGE((double)atoll(db_keys)), &rn->labels,
-                         &LABEL_PAIR_CONST("db", db), NULL);
+    double keys = 0;
+    if (parse_double(db_keys, &keys) == 0)
+        metric_family_append(&rn->fams[FAM_REDIS_DB_KEYS],
+                             VALUE_GAUGE(keys), &rn->labels,
+                             &LABEL_PAIR_CONST("db", db), NULL);
 
-    metric_family_append(&rn->fams[FAM_REDIS_DB_KEYS_EXPIRING],
-                         VALUE_GAUGE((double)atoll(db_expires)), &rn->labels,
-                         &LABEL_PAIR_CONST("db", db), NULL);
+    double expires = 0;
+    if (parse_double(db_expires, &expires) == 0)
+        metric_family_append(&rn->fams[FAM_REDIS_DB_KEYS_EXPIRING],
+                             VALUE_GAUGE(expires), &rn->labels,
+                             &LABEL_PAIR_CONST("db", db), NULL);
 
     return 0;
 }
@@ -606,17 +642,18 @@ static void redis_read_info(redis_node_t *rn)
             }   break;
             case FAM_REDIS_MEMORY_USED_DATASET_RATIO:
             case FAM_REDIS_MEMORY_USED_PEAK_RATIO:
+            case FAM_REDIS_EXPIRED_STALE_RATIO:
             {
                 size_t val_len = strlen(val);
                 if (val_len > 0) {
-                    if (val[val_len-1] == '%')
-                        val[val_len-1] = '\0';
+                    if (val[val_len - 1] == '%')
+                        val[val_len - 1] = '\0';
                     double raw = 0;
                     if (parse_double(val, &raw) != 0) {
                         PLUGIN_WARNING("Unable to parse field '%s'.", key);
                         continue;
                     }
-                    value = VALUE_GAUGE(raw);
+                    value = VALUE_GAUGE(raw / 100.0);
                 } else {
                     continue;
                 }
@@ -643,7 +680,7 @@ static void redis_read_info(redis_node_t *rn)
                 }
                 value = VALUE_COUNTER_FLOAT64(raw);
             }   break;
-            case FAM_REDIS_VERSION_INFO: {
+            case FAM_REDIS_VERSION: {
                 label_set_t info = {
                     .num = 1,
                     .ptr = (label_pair_t[]){
@@ -719,6 +756,11 @@ static void redis_read_info(redis_node_t *rn)
 
 static int redis_read(user_data_t *user_data)
 {
+    if ((user_data == NULL) || (user_data->data == NULL)) {
+        PLUGIN_ERROR("user_data pointer is NULL.");
+        return -1;
+    }
+
     redis_node_t *rn = user_data->data;
 
 #ifdef NCOLLECTD_DEBUG
@@ -853,10 +895,18 @@ static int redis_config_instance(config_item_t *ci)
                 rn->queries = rq;
             }
         } else if (strcasecmp("timeout", option->key) == 0) {
-            cdtime_t timeout;
+            cdtime_t timeout = 0;
             status = cf_util_get_cdtime(option, &timeout);
-            if (status == 0)
-                rn->timeout = CDTIME_T_TO_TIMEVAL(timeout);
+            if (status == 0) {
+                struct timeval tv = CDTIME_T_TO_TIMEVAL(timeout);
+                if ((timeout == 0) || ((tv.tv_sec == 0) && (tv.tv_usec == 0))) {
+                    PLUGIN_ERROR("Option 'timeout' in %s:%d must be greater than zero.",
+                                 cf_get_file(option), cf_get_lineno(option));
+                    status = -1;
+                } else {
+                    rn->timeout = tv;
+                }
+            }
         } else if (strcasecmp("password", option->key) == 0) {
             status = cf_util_get_string(option, &rn->passwd);
         } else if (strcasecmp("password-env", option->key) == 0) {

@@ -39,7 +39,7 @@ static metric_family_t fams[FAM_DCPMM_MAX] = {
     [FAM_DCPMM_HEALTH_STATUS] = {
         .name = "system_dcpmm_health_status",
         .type = METRIC_TYPE_STATE_SET,
-        .help = "Overall health summary (0: normal | 1: non-critical | 2: critical | 3: fatal).",
+        .help = "Overall health summary (normal, non-critical, critical, fatal).",
     },
     [FAM_DCPMM_LIFESPAN_REMAINING_RATIO] = {
         .name = "system_dcpmm_lifespan_remaining_ratio",
@@ -53,7 +53,7 @@ static metric_family_t fams[FAM_DCPMM_MAX] = {
     },
     [FAM_DCPMM_POWER_ON_TIME_SECONDS] = {
         .name = "system_dcpmm_power_on_time_seconds",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_COUNTER,
         .help = "The lifetime the DIMM has been powered on in seconds.",
     },
     [FAM_DCPMM_UPTIME_SECONDS] = {
@@ -194,18 +194,24 @@ typedef struct {
     uint64_t host_reads;
     uint64_t host_writes;
 
+    bool health_status_valid;
+    uint64_t health_status;
+
+    bool percentage_valid;
+    uint64_t percentage_remaining;
+    uint64_t percentage_used;
+
     double media_temp;
     double controller_temp;
 
-    uint64_t vendor_data_size;
+    bool power_on_time_valid;
     uint64_t power_on_time;
+    bool uptime_valid;
     uint64_t uptime;
+    bool last_shutdown_time_valid;
     uint64_t last_shutdown_time;
     double max_media_temp;
     double max_controller_temp;
-    uint64_t health_status;
-    uint64_t percentage_remaining;
-    uint64_t percentage_used;
 } device_stats_t;
 
 typedef struct {
@@ -220,6 +226,7 @@ typedef struct {
     uint64_t poll_count;
 } device_io_stats_t;
 
+static bool initialized;
 static unsigned int devices_count;
 static struct device_discovery *devices;
 static device_io_stats_t *devices_io_stats;
@@ -312,57 +319,66 @@ static int dcpmm_device_stats(const NVM_UID device_uid, device_stats_t *stats)
 
     uint64_t validation_flags = a4toint(hip.validation_flags);
 
-    /* The temperatures are only reported if the validation flag is set */
-    uint64_t media_temp = a2toint(hip.media_temp);
+    /* Fields are only reported if the corresponding validation flag is set */
     stats->media_temp = NAN;
-    uint64_t controller_temp = a2toint(hip.controller_temp);
     stats->controller_temp = NAN;
-
-    stats->max_media_temp = temp_to_celsius(a2toint(hip.max_media_temp));
-    stats->max_controller_temp = temp_to_celsius(a2toint(hip.max_controller_temp));
-
-    stats->vendor_data_size = a4toint(hip.vendor_data_size);
-    stats->power_on_time = a8toint(hip.power_on_time);
-    stats->uptime = a8toint(hip.uptime);
-    stats->last_shutdown_time = a8toint(hip.last_shutdown_time);
-
-    /* health_status is a bitfield: bit 0 non-critical, bit 1 critical, bit 2 fatal */
-    int health = 0;
-    for (int n = 0; n <= HEALTH_STATUS_FATAL; n++) {
-        if ((hip.health_status >> n) & 0x1)
-            health = n + 1;
-    }
-    stats->health_status = health;
-    stats->percentage_remaining = hip.percentage_remaining;
-    stats->percentage_used = hip.percentage_used;
+    stats->max_media_temp = NAN;
+    stats->max_controller_temp = NAN;
 
     for (size_t i = 0; i <= HEALTH_INFO_VENDOR_SPECIFIC_DATA_SIZE; i++) {
         if (!((validation_flags >> i) & 0x1))
             continue;
 
         switch (i) {
-        case 1: // Percentage Remaining
-            stats->percentage_used = 100 - stats->percentage_remaining;
-            break;
-        case 3: {// Media Temperature
-            double tmp_media_temp = (media_temp & TEMP_VALUE_MASK) * CELCIUS_CONV_VAL;
-            if ((media_temp >> TEMP_SIGN_BIT_INDEX) & 0x1)
-                tmp_media_temp = -tmp_media_temp;
-            stats->media_temp = tmp_media_temp;
-        }   break;
-        case 4: {// Controller Temperature
-            double tmp_controller_temp = (controller_temp & TEMP_VALUE_MASK) * CELCIUS_CONV_VAL;
-            if ((controller_temp >> TEMP_SIGN_BIT_INDEX) & 0x1)
-                tmp_controller_temp = -tmp_controller_temp;
-            stats->controller_temp = tmp_controller_temp;
-        }   break;
-        case 11:
-            if (stats->vendor_data_size == 0) {
-                stats->power_on_time = 0;
-                stats->uptime = 0;
-                stats->last_shutdown_time = 0;
+        case 0: { // Health Status
+            /* health_status is a bitfield: bit 0 non-critical, bit 1 critical, bit 2 fatal */
+            int health = 0;
+            for (int n = 0; n <= HEALTH_STATUS_FATAL; n++) {
+                if ((hip.health_status >> n) & 0x1)
+                    health = n + 1;
             }
+            stats->health_status = health;
+            stats->health_status_valid = true;
+        }   break;
+        case 1: // Percentage Remaining
+            stats->percentage_remaining = hip.percentage_remaining > 100
+                                          ? 100 : hip.percentage_remaining;
+            stats->percentage_used = 100 - stats->percentage_remaining;
+            stats->percentage_valid = true;
             break;
+        case 3: // Media Temperature
+            stats->media_temp = temp_to_celsius(a2toint(hip.media_temp));
+            break;
+        case 4: // Controller Temperature
+            stats->controller_temp = temp_to_celsius(a2toint(hip.controller_temp));
+            break;
+        case 11: { // Vendor Specific Data
+            uint64_t vendor_data_size = a4toint(hip.vendor_data_size);
+            size_t vendor_base = offsetof(health_info_page_node_t, rsvd4);
+            if (vendor_data_size >= offsetof(health_info_page_node_t, power_on_time) +
+                                    sizeof(hip.power_on_time) - vendor_base) {
+                stats->power_on_time = a8toint(hip.power_on_time);
+                stats->power_on_time_valid = true;
+            }
+            if (vendor_data_size >= offsetof(health_info_page_node_t, uptime) +
+                                    sizeof(hip.uptime) - vendor_base) {
+                stats->uptime = a8toint(hip.uptime);
+                stats->uptime_valid = true;
+            }
+            if (vendor_data_size >= offsetof(health_info_page_node_t, last_shutdown_time) +
+                                    sizeof(hip.last_shutdown_time) - vendor_base) {
+                stats->last_shutdown_time = a8toint(hip.last_shutdown_time);
+                stats->last_shutdown_time_valid = true;
+            }
+            if (vendor_data_size >= offsetof(health_info_page_node_t, max_media_temp) +
+                                    sizeof(hip.max_media_temp) - vendor_base) {
+                stats->max_media_temp = temp_to_celsius(a2toint(hip.max_media_temp));
+            }
+            if (vendor_data_size >= offsetof(health_info_page_node_t, max_controller_temp) +
+                                    sizeof(hip.max_controller_temp) - vendor_base) {
+                stats->max_controller_temp = temp_to_celsius(a2toint(hip.max_controller_temp));
+            }
+        }   break;
         }
     }
 
@@ -391,34 +407,41 @@ static int dcpmm_read(void)
         if (num[0] == '\0')
             uitoa(i, num);
 
-        state_t states[] = {
-            { .name = "normal",       .enabled = false },
-            { .name = "non-critical", .enabled = false },
-            { .name = "critical",     .enabled = false },
-            { .name = "fatal",        .enabled = false },
-        };
-        state_set_t set = { .num = STATIC_ARRAY_SIZE(states), .ptr = states };
-        if (stats.health_status < 4)
-            states[stats.health_status].enabled = true;
+        if (stats.health_status_valid) {
+            state_t states[] = {
+                { .name = "normal",       .enabled = false },
+                { .name = "non-critical", .enabled = false },
+                { .name = "critical",     .enabled = false },
+                { .name = "fatal",        .enabled = false },
+            };
+            state_set_t set = { .num = STATIC_ARRAY_SIZE(states), .ptr = states };
+            if (stats.health_status < 4)
+                states[stats.health_status].enabled = true;
 
-        metric_family_append(&fams[FAM_DCPMM_HEALTH_STATUS], VALUE_STATE_SET(set), NULL,
-                             &LABEL_PAIR_CONST("dimm", num), NULL);
+            metric_family_append(&fams[FAM_DCPMM_HEALTH_STATUS], VALUE_STATE_SET(set), NULL,
+                                 &LABEL_PAIR_CONST("dimm", num), NULL);
+        }
 
-        metric_family_append(&fams[FAM_DCPMM_LIFESPAN_REMAINING_RATIO],
-                             VALUE_GAUGE((double)stats.percentage_remaining / 100.0), NULL,
-                             &LABEL_PAIR_CONST("dimm", num), NULL);
-        metric_family_append(&fams[FAM_DCPMM_LIFESPAN_USED_RATIO],
-                             VALUE_GAUGE((double)stats.percentage_used / 100.0), NULL,
-                             &LABEL_PAIR_CONST("dimm", num), NULL);
-        metric_family_append(&fams[FAM_DCPMM_POWER_ON_TIME_SECONDS],
-                             VALUE_GAUGE(stats.power_on_time), NULL,
-                             &LABEL_PAIR_CONST("dimm", num), NULL);
-        metric_family_append(&fams[FAM_DCPMM_UPTIME_SECONDS],
-                             VALUE_GAUGE(stats.uptime), NULL,
-                             &LABEL_PAIR_CONST("dimm", num), NULL);
-        metric_family_append(&fams[FAM_DCPMM_LAST_SHUTDOWN_TIME_SECONDS],
-                             VALUE_GAUGE(stats.last_shutdown_time), NULL,
-                             &LABEL_PAIR_CONST("dimm", num), NULL);
+        if (stats.percentage_valid) {
+            metric_family_append(&fams[FAM_DCPMM_LIFESPAN_REMAINING_RATIO],
+                                 VALUE_GAUGE((double)stats.percentage_remaining / 100.0), NULL,
+                                 &LABEL_PAIR_CONST("dimm", num), NULL);
+            metric_family_append(&fams[FAM_DCPMM_LIFESPAN_USED_RATIO],
+                                 VALUE_GAUGE((double)stats.percentage_used / 100.0), NULL,
+                                 &LABEL_PAIR_CONST("dimm", num), NULL);
+        }
+        if (stats.power_on_time_valid)
+            metric_family_append(&fams[FAM_DCPMM_POWER_ON_TIME_SECONDS],
+                                 VALUE_COUNTER(stats.power_on_time), NULL,
+                                 &LABEL_PAIR_CONST("dimm", num), NULL);
+        if (stats.uptime_valid)
+            metric_family_append(&fams[FAM_DCPMM_UPTIME_SECONDS],
+                                 VALUE_GAUGE(stats.uptime), NULL,
+                                 &LABEL_PAIR_CONST("dimm", num), NULL);
+        if (stats.last_shutdown_time_valid)
+            metric_family_append(&fams[FAM_DCPMM_LAST_SHUTDOWN_TIME_SECONDS],
+                                 VALUE_GAUGE(stats.last_shutdown_time), NULL,
+                                 &LABEL_PAIR_CONST("dimm", num), NULL);
         if (!isnan(stats.media_temp))
             metric_family_append(&fams[FAM_DCPMM_MEDIA_TEMPERATURE_CELSIUS],
                                  VALUE_GAUGE(stats.media_temp), NULL,
@@ -427,12 +450,14 @@ static int dcpmm_read(void)
             metric_family_append(&fams[FAM_DCPMM_CONTROLLER_TEMPERATURE_CELSIUS],
                                  VALUE_GAUGE(stats.controller_temp), NULL,
                                  &LABEL_PAIR_CONST("dimm", num), NULL);
-        metric_family_append(&fams[FAM_DCPMM_MEDIA_MAX_TEMPERATURE_CELSIUS],
-                             VALUE_GAUGE(stats.max_media_temp), NULL,
-                             &LABEL_PAIR_CONST("dimm", num), NULL);
-        metric_family_append(&fams[FAM_DCPMM_CONTROLLER_MAX_TEMPERATURE_CELSIUS],
-                             VALUE_GAUGE(stats.max_controller_temp), NULL,
-                             &LABEL_PAIR_CONST("dimm", num), NULL);
+        if (!isnan(stats.max_media_temp))
+            metric_family_append(&fams[FAM_DCPMM_MEDIA_MAX_TEMPERATURE_CELSIUS],
+                                 VALUE_GAUGE(stats.max_media_temp), NULL,
+                                 &LABEL_PAIR_CONST("dimm", num), NULL);
+        if (!isnan(stats.max_controller_temp))
+            metric_family_append(&fams[FAM_DCPMM_CONTROLLER_MAX_TEMPERATURE_CELSIUS],
+                                 VALUE_GAUGE(stats.max_controller_temp), NULL,
+                                 &LABEL_PAIR_CONST("dimm", num), NULL);
 
 
 
@@ -521,20 +546,35 @@ static int dcpmm_read(void)
 
 static int dcpmm_init(void)
 {
+    if (!initialized) {
+        int status = nvm_init();
+        if (status != NVM_SUCCESS) {
+            PLUGIN_ERROR("nvm_init failed.");
+            return -1;
+        }
+        initialized = true;
+    }
+
     int status = nvm_get_number_of_devices(&devices_count);
     if (status != NVM_SUCCESS) {
         PLUGIN_ERROR("Obtaining the number of Intel Optane DIMMs failed!");
+        nvm_uninit();
+        initialized = false;
         return -1;
     }
 
     if (devices_count == 0) {
         PLUGIN_INFO("Intel Optane DIMMS are not available on this system.");
+        nvm_uninit();
+        initialized = false;
         return 0;
     }
 
     devices_io_stats = calloc(devices_count, sizeof(*devices_io_stats));
     if (devices_io_stats == NULL) {
         PLUGIN_ERROR("calloc failed.");
+        nvm_uninit();
+        initialized = false;
         return -1;
     }
 
@@ -543,6 +583,8 @@ static int dcpmm_init(void)
         PLUGIN_ERROR("calloc failed.");
         free(devices_io_stats);
         devices_io_stats = NULL;
+        nvm_uninit();
+        initialized = false;
         return -1;
     }
 
@@ -553,6 +595,8 @@ static int dcpmm_init(void)
         devices_io_stats = NULL;
         free(devices);
         devices = NULL;
+        nvm_uninit();
+        initialized = false;
         return -1;
     }
 
@@ -570,7 +614,11 @@ static int dcpmm_shutdown(void)
     devices_io_stats = NULL;
     free(devices);
     devices = NULL;
-    nvm_uninit();
+    devices_count = 0;
+    if (initialized) {
+        nvm_uninit();
+        initialized = false;
+    }
     return 0;
 }
 

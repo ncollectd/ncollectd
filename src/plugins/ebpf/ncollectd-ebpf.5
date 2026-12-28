@@ -15,7 +15,7 @@
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
         \fBbuffer-pages\fP \fIpages\fP
-        \fBmetric\fP \fImap-name|agreggate-name\fP {
+        \fBmetric\fP \fImap-name|aggregate-name\fP {
             \fBname\fP \fImetric-name\fP
             \fBhelp\fP \fIhelp\fP
             \fBtype\fP \fIgauge|counter|histogram|gaugehistogram\fP
@@ -62,8 +62,8 @@ Number of memory pages per CPU of the buffer that carries the events of
 It must be a power of two, the default is 1.
 The buffer is read once per interval, the events that do not fit in it
 are lost.
-.It \fBmetric\fP \fImap-name|agreggate-name\fP
-Create a metric from the map or agreggate indicated.
+.It \fBmetric\fP \fImap-name|aggregate-name\fP
+Create a metric from the map or aggregate indicated.
 The map must be defined in the script and its values must match
 the metric \fBtype\fP, otherwise the instance fails to load.
 .Bl -tag -width Ds
@@ -78,11 +78,11 @@ Set the metric type. Can be one of \fIgauge\fP, \fIcounter\fP,
 aggregations, their buckets are powers of two: the upper bounds are
 1, 3, 7, 15, ..., 2^n-1 and +Inf (in seconds for \fItime\fP values),
 for signed values the negative values are counted in the bucket
-with upper bound 0.
+with upper bound -1 (-1e-9 for \fItime\fP values).
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 .It \fBlabel-from\fP \fIkey\fP \fIindex\fP
-Specifies the index of the map or aggregation expresion 
+Specifies the index of the map or aggregation expression
 whose values will be used to create the labels. 
 The first expression of the key has index 0.
 Strings are used as is, integers in decimal, pointers in hexadecimal,
@@ -193,7 +193,7 @@ aggregation functions:
 .Bl -tag -width Ds -offset indent
 .It \f(CW@agg[exprs] = count()\fP
 Bump a counter.
-.It \f(CW@agg[exprs] = sum(scalr-expr)\fP
+.It \f(CW@agg[exprs] = sum(scalar-expr)\fP
 Evaluates the argument and aggregates the result.
 .It \f(CW@agg[exprs] = quantize(scalar-expr)\fP
 Evaluates the argument and aggregates on the most significant bit
@@ -204,7 +204,7 @@ In other words, it stores the distribution of the expression.
 A \fIprovider\fP makes data available to the user by exporting functions
 and variables to the probe.
 Function calls use the same syntax as most languages that inherit from C.
-In addition to the provider-specific functions, all providers inherits a
+In addition to the provider-specific functions, all providers inherit a
 set of common functions and variables:
 .Bl -tag -width Ds -offset indent
 .It \f(CWchar[16] comm\fP, \f(CWchar[16] execname\fP
@@ -231,7 +231,7 @@ padded with further NUL bytes.
 If the string length is larger than size, just size-1 bytes are
 copied and the last byte is set to NUL.
 .It \f(CWs64 time\fP, \f(CWs64 walltime\fP
-Nanoseconds elaped since system boot.
+Nanoseconds elapsed since system boot.
 \fItime\fP is intended for time deltas and \fIwalltime\fP should be used
 for timestamps.
 They refer to the same data, but with different default output formats.
@@ -262,7 +262,7 @@ arbitrary instructions in the kernel.
 The \fIprobe-definition\fP may be either an address or a symbol name.
 When using a symbol name, glob expansion is performed allowing a single
 probe to be inserted at multiple locations.
-An offset relative to a symbol may also be specfied for kprobes.
+An offset relative to a symbol may also be specified for kprobes.
 .Pp
 Examples:
 .Bl -tag -width Ds -offset indent
@@ -281,7 +281,7 @@ Hardware register contents from when the probe was triggered.
 This matches the definition in <sys/ptrace.h> on your system.
 .It \f(CWu32 stack\fP
 \fIStack trace ID\fP of the current probe.
-This is just returns an index into a separate map containing the actual
+This just returns an index into a separate map containing the actual
 instruction pointers.
 As a user though, you can think of this function as returning a string
 containing the stack trace at the current location.
@@ -307,7 +307,7 @@ If your compiler decides to optimize out arguments or do other sneaky things,
 ply will be utterly oblivious to that.
 .It \f(CWvoid *caller\fP
 The program counter, as recorded in \f(CWregs\fP, at the time the probe
-was triggered.  was attached.
+was triggered.
 The default output format will resolve it to a symbolic name
 if one is available.
 .El
@@ -390,7 +390,7 @@ tracing session like awk and bpftrace.
 The names are case sensitive.
 Users can print some messages or fill maps to known info.
 .Ss interval
-The interval provider will be trigger at each given interval.
+The interval provider will be triggered at each given interval.
 Users can specify time and unit (optional).
 If unit is omitted, then second is used.
 The supported units are:
@@ -427,7 +427,7 @@ Profile on CPU C N times per second
 .El
 .Sh EXAMPLES
 .Ss Count number of coredumps
-Count the number of coredump that the systemd does.
+Count the number of coredumps on the system.
 .Bd -literal -offset indent
 plugin ebpf {
     instance core {
@@ -465,7 +465,7 @@ kprobe:SyS_* / !strcmp(execname, "dd") /
 .Ed
 .Ss Object Tracking
 Record the distribution of the time it takes an \fIskb\fP to go from
-\fPnetif_receive\fP to \fIip_rcv\fP:
+\fInetif_receive\fP to \fIip_rcv\fP:
 .Bd -literal -offset indent
 kprobe:__netif_receive_skb_core
 {

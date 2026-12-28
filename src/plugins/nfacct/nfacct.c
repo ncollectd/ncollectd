@@ -26,27 +26,27 @@ static metric_family_t fams[FAM_NFACCT_MAX] = {
     [FAM_NFACCT_BYTES] = {
         .name = "system_nfacct_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Number of bytes matched by the netfilter accounting object.",
     },
     [FAM_NFACCT_PACKETS] = {
         .name = "system_nfacct_packets",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Number of packets matched by the netfilter accounting object.",
     },
     [FAM_NFACCT_QUOTA_BYTES] = {
         .name = "system_nfacct_quota_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Byte quota configured for the netfilter accounting object.",
     },
     [FAM_NFACCT_QUOTA_PACKETS] = {
         .name = "system_nfacct_quota_packets",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Packet quota configured for the netfilter accounting object.",
     },
     [FAM_NFACCT_OVER_QUOTA] = {
         .name = "system_nfacct_over_quota",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Whether the netfilter accounting object has exceeded its quota.",
     },
 };
 
@@ -61,14 +61,21 @@ static int nfacct_nlmsg_parse_attr_cb(const struct nlattr *attr, void *data)
     switch(type) {
     case NFACCT_NAME:
         if (mnl_attr_validate(attr, MNL_TYPE_STRING) < 0) {
-            PLUGIN_ERROR("mnl_attr_validate");
+            PLUGIN_ERROR("mnl_attr_validate: %s", STRERRNO);
             return MNL_CB_ERROR;
         }
         break;
     case NFACCT_PKTS:
     case NFACCT_BYTES:
+    case NFACCT_QUOTA:
         if (mnl_attr_validate(attr, MNL_TYPE_U64) < 0) {
-            PLUGIN_ERROR("mnl_attr_validate");
+            PLUGIN_ERROR("mnl_attr_validate: %s", STRERRNO);
+            return MNL_CB_ERROR;
+        }
+        break;
+    case NFACCT_FLAGS:
+        if (mnl_attr_validate(attr, MNL_TYPE_U32) < 0) {
+            PLUGIN_ERROR("mnl_attr_validate: %s", STRERRNO);
             return MNL_CB_ERROR;
         }
         break;
@@ -84,7 +91,8 @@ static int nfacct_read_cb(const struct nlmsghdr *nlh, __attribute__((unused)) vo
     struct nlattr *tb[NFACCT_MAX+1] = {0};
 //  struct nfgenmsg *nfg = mnl_nlmsg_get_payload(nlh);
 
-    mnl_attr_parse(nlh, sizeof(struct nfgenmsg), nfacct_nlmsg_parse_attr_cb, tb);
+    if (mnl_attr_parse(nlh, sizeof(struct nfgenmsg), nfacct_nlmsg_parse_attr_cb, tb) != MNL_CB_OK)
+        return MNL_CB_ERROR;
     if (!tb[NFACCT_NAME] || !tb[NFACCT_PKTS] || !tb[NFACCT_BYTES])
         return MNL_CB_OK;
 
@@ -101,20 +109,20 @@ static int nfacct_read_cb(const struct nlmsghdr *nlh, __attribute__((unused)) vo
     if (tb[NFACCT_FLAGS] && tb[NFACCT_QUOTA]) {
         uint32_t flags = be32toh(mnl_attr_get_u32(tb[NFACCT_FLAGS]));
         uint64_t quota = be64toh(mnl_attr_get_u64(tb[NFACCT_QUOTA]));
+        value_t quota_val = (quota <= INT64_MAX) ? VALUE_GAUGE_INT64((int64_t)quota)
+                                                 : VALUE_GAUGE((double)quota);
 
         if (flags & NFACCT_F_QUOTA_BYTES) {
-            metric_family_append(&fams[FAM_NFACCT_QUOTA_BYTES], VALUE_GAUGE(quota), NULL,
+            metric_family_append(&fams[FAM_NFACCT_QUOTA_BYTES], quota_val, NULL,
                                  &LABEL_PAIR_CONST("name", name), NULL);
         } else if (flags & NFACCT_F_QUOTA_PKTS) {
-            metric_family_append(&fams[FAM_NFACCT_QUOTA_PACKETS], VALUE_GAUGE(quota), NULL,
+            metric_family_append(&fams[FAM_NFACCT_QUOTA_PACKETS], quota_val, NULL,
                                  &LABEL_PAIR_CONST("name", name), NULL);
         }
-
 
         metric_family_append(&fams[FAM_NFACCT_OVER_QUOTA],
                              VALUE_GAUGE(flags & NFACCT_F_OVERQUOTA ? 1 : 0),
                              NULL, &LABEL_PAIR_CONST("name", name), NULL);
-
     }
 
     return MNL_CB_OK;
@@ -145,12 +153,12 @@ static int nfacct_read(void)
 
     struct mnl_socket *nl = mnl_socket_open(NETLINK_NETFILTER);
     if (nl == NULL) {
-        PLUGIN_ERROR("mnl_socket_open");
+        PLUGIN_ERROR("mnl_socket_open: %s", STRERRNO);
         return -1;
     }
 
     if (mnl_socket_bind(nl, 0, MNL_SOCKET_AUTOPID) < 0) {
-        PLUGIN_ERROR("mnl_socket_bind");
+        PLUGIN_ERROR("mnl_socket_bind: %s", STRERRNO);
         mnl_socket_close(nl);
         return -1;
     }
@@ -158,20 +166,24 @@ static int nfacct_read(void)
     unsigned int portid = mnl_socket_get_portid(nl);
 
     if (mnl_socket_sendto(nl, nlh, nlh->nlmsg_len) < 0) {
-        PLUGIN_ERROR("mnl_socket_send");
+        PLUGIN_ERROR("mnl_socket_sendto: %s", STRERRNO);
         mnl_socket_close(nl);
         return -1;
     }
 
-    int ret = mnl_socket_recvfrom(nl, buf, sizeof(buf));
+    ssize_t ret = mnl_socket_recvfrom(nl, buf, sizeof(buf));
     while (ret > 0) {
         ret = mnl_cb_run(buf, ret, seq, portid, nfacct_read_cb, NULL);
         if (ret <= 0)
             break;
         ret = mnl_socket_recvfrom(nl, buf, sizeof(buf));
     }
-    if (ret == -1) {
-        PLUGIN_ERROR("error");
+    if (ret < 0) {
+        PLUGIN_ERROR("mnl_socket_recvfrom/mnl_cb_run: %s", STRERRNO);
+        for (size_t i = 0; i < FAM_NFACCT_MAX; i++)
+            metric_family_metric_reset(&fams[i]);
+        mnl_socket_close(nl);
+        return -1;
     }
 
     mnl_socket_close(nl);

@@ -98,12 +98,12 @@ static metric_family_t fams[FAM_SENDMAIL_MAX] = {
     [FAM_SENDMAIL_FROM_CONNECTIONS] = {
         .name = "sendmail_from_connections",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number from connections.",
+        .help = "Total number of incoming connections.",
     },
     [FAM_SENDMAIL_TO_CONNECTIONS] = {
         .name = "sendmail_to_connections",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number to connections.",
+        .help = "Total number of outgoing connections.",
     },
     [FAM_SENDMAIL_REJECT_CONNECTIONS] = {
         .name = "sendmail_reject_connections",
@@ -380,24 +380,30 @@ static int sendmail_read_mailstats_v2(sendmail_ctx_t *ctx, mailstats_v2_t *stats
         if (!(stats->nf[i] || stats->nt[i] || stats->nr[i] || stats->nd[i]))
             continue;
 
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_MESSAGES],
-                             VALUE_COUNTER(stats->nf[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_BYTES],
-                             VALUE_COUNTER(stats->bf[i]*1024), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_MESSAGES],
-                             VALUE_COUNTER(stats->nt[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_BYTES],
-                             VALUE_COUNTER(stats->bt[i]*1024), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_REJECT_MESSAGES],
-                             VALUE_COUNTER(stats->nr[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_DISCARDED_MESSAGES],
-                             VALUE_COUNTER(stats->nd[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nf[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nf[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->bf[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_BYTES],
+                                 VALUE_COUNTER((uint64_t)stats->bf[i] * 1024ULL), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nt[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nt[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->bt[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_BYTES],
+                                 VALUE_COUNTER((uint64_t)stats->bt[i] * 1024ULL), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nr[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_REJECT_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nr[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nd[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_DISCARDED_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nd[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
     }
 
     return 0;
@@ -405,12 +411,15 @@ static int sendmail_read_mailstats_v2(sendmail_ctx_t *ctx, mailstats_v2_t *stats
 
 static int sendmail_read_mailstats_v3(sendmail_ctx_t *ctx, mailstats_v3_t *stats)
 {
-    metric_family_append(&ctx->fams[FAM_SENDMAIL_FROM_CONNECTIONS],
-                         VALUE_COUNTER(stats->cf), &ctx->labels, NULL);
-    metric_family_append(&ctx->fams[FAM_SENDMAIL_TO_CONNECTIONS],
-                         VALUE_COUNTER(stats->ct), &ctx->labels, NULL);
-    metric_family_append(&ctx->fams[FAM_SENDMAIL_REJECT_CONNECTIONS],
-                         VALUE_COUNTER(stats->cr), &ctx->labels, NULL);
+    if (stats->cf >= 0)
+        metric_family_append(&ctx->fams[FAM_SENDMAIL_FROM_CONNECTIONS],
+                             VALUE_COUNTER((uint64_t)stats->cf), &ctx->labels, NULL);
+    if (stats->ct >= 0)
+        metric_family_append(&ctx->fams[FAM_SENDMAIL_TO_CONNECTIONS],
+                             VALUE_COUNTER((uint64_t)stats->ct), &ctx->labels, NULL);
+    if (stats->cr >= 0)
+        metric_family_append(&ctx->fams[FAM_SENDMAIL_REJECT_CONNECTIONS],
+                             VALUE_COUNTER((uint64_t)stats->cr), &ctx->labels, NULL);
 
     for (int i = 0; i < MAILERS_MAX; i++) {
         if (ctx->mailers[i][0] == '\0')
@@ -419,25 +428,30 @@ static int sendmail_read_mailstats_v3(sendmail_ctx_t *ctx, mailstats_v3_t *stats
         if (!(stats->nf[i] || stats->nt[i] || stats->nr[i] || stats->nd[i]))
             continue;
 
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_MESSAGES],
-                             VALUE_COUNTER(stats->nf[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_BYTES],
-                             VALUE_COUNTER(stats->bf[i]*1024), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_MESSAGES],
-                             VALUE_COUNTER(stats->nt[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_BYTES],
-                             VALUE_COUNTER(stats->bt[i]*1024), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_REJECT_MESSAGES],
-                             VALUE_COUNTER(stats->nr[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_DISCARDED_MESSAGES],
-                             VALUE_COUNTER(stats->nd[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-
+        if (stats->nf[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nf[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->bf[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_BYTES],
+                                 VALUE_COUNTER((uint64_t)stats->bf[i] * 1024ULL), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nt[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nt[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->bt[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_BYTES],
+                                 VALUE_COUNTER((uint64_t)stats->bt[i] * 1024ULL), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nr[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_REJECT_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nr[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nd[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_DISCARDED_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nd[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
     }
 
     return 0;
@@ -445,12 +459,15 @@ static int sendmail_read_mailstats_v3(sendmail_ctx_t *ctx, mailstats_v3_t *stats
 
 static int sendmail_read_mailstats_v4(sendmail_ctx_t *ctx, mailstats_v4_t *stats)
 {
-    metric_family_append(&ctx->fams[FAM_SENDMAIL_FROM_CONNECTIONS],
-                         VALUE_COUNTER(stats->cf), &ctx->labels, NULL);
-    metric_family_append(&ctx->fams[FAM_SENDMAIL_TO_CONNECTIONS],
-                         VALUE_COUNTER(stats->ct), &ctx->labels, NULL);
-    metric_family_append(&ctx->fams[FAM_SENDMAIL_REJECT_CONNECTIONS],
-                         VALUE_COUNTER(stats->cr), &ctx->labels, NULL);
+    if (stats->cf >= 0)
+        metric_family_append(&ctx->fams[FAM_SENDMAIL_FROM_CONNECTIONS],
+                             VALUE_COUNTER((uint64_t)stats->cf), &ctx->labels, NULL);
+    if (stats->ct >= 0)
+        metric_family_append(&ctx->fams[FAM_SENDMAIL_TO_CONNECTIONS],
+                             VALUE_COUNTER((uint64_t)stats->ct), &ctx->labels, NULL);
+    if (stats->cr >= 0)
+        metric_family_append(&ctx->fams[FAM_SENDMAIL_REJECT_CONNECTIONS],
+                             VALUE_COUNTER((uint64_t)stats->cr), &ctx->labels, NULL);
 
     for (int i = 0; i < MAILERS_MAX; i++) {
         if (ctx->mailers[i][0] == '\0')
@@ -459,27 +476,34 @@ static int sendmail_read_mailstats_v4(sendmail_ctx_t *ctx, mailstats_v4_t *stats
         if (!(stats->nf[i] || stats->nt[i] || stats->nq[i] || stats->nr[i] || stats->nd[i]))
             continue;
 
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_MESSAGES],
-                             VALUE_COUNTER(stats->nf[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_BYTES],
-                             VALUE_COUNTER(stats->bf[i]*1024), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_MESSAGES],
-                             VALUE_COUNTER(stats->nt[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_BYTES],
-                             VALUE_COUNTER(stats->bt[i]*1024), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_REJECT_MESSAGES],
-                             VALUE_COUNTER(stats->nr[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_DISCARDED_MESSAGES],
-                             VALUE_COUNTER(stats->nd[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
-        metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_QUARANTINED_MESSAGES],
-                             VALUE_COUNTER(stats->nq[i]), &ctx->labels,
-                             &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nf[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nf[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->bf[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_FROM_BYTES],
+                                 VALUE_COUNTER((uint64_t)stats->bf[i] * 1024ULL), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nt[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nt[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->bt[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_TO_BYTES],
+                                 VALUE_COUNTER((uint64_t)stats->bt[i] * 1024ULL), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nr[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_REJECT_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nr[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nd[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_DISCARDED_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nd[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
+        if (stats->nq[i] >= 0)
+            metric_family_append(&ctx->fams[FAM_SENDMAIL_MAILER_QUARANTINED_MESSAGES],
+                                 VALUE_COUNTER((uint64_t)stats->nq[i]), &ctx->labels,
+                                 &LABEL_PAIR_CONST("mailer", ctx->mailers[i]), NULL);
     }
 
     return 0;
@@ -539,7 +563,7 @@ static int sendmail_read_mailstats(sendmail_ctx_t *ctx)
         break;
     default:
         PLUGIN_ERROR("Incorrect stats version: '%s'.", status_path);
-        break;
+        return -1;
     }
 
     return 0;
@@ -547,15 +571,23 @@ static int sendmail_read_mailstats(sendmail_ctx_t *ctx)
 
 static int sendmail_read(user_data_t *user_data)
 {
+    if ((user_data == NULL) || (user_data->data == NULL)) {
+        PLUGIN_ERROR("Invalid user data.");
+        return -1;
+    }
+
     sendmail_ctx_t *ctx = user_data->data;
 
     cdtime_t submit = cdtime();
 
-    int status = sendmail_read_mailers(ctx);
-    if (status == 0)
-        sendmail_read_mailstats(ctx);
+    int stats_status = sendmail_read_mailers(ctx);
+    if (stats_status == 0)
+        stats_status = sendmail_read_mailstats(ctx);
 
-    sendmail_read_queue(ctx);
+    int queue_status = sendmail_read_queue(ctx);
+
+    if ((stats_status != 0) && (queue_status != 0))
+        return -1;
 
     plugin_dispatch_metric_family_array_filtered(ctx->fams, FAM_SENDMAIL_MAX, ctx->filter, submit);
 
@@ -703,7 +735,12 @@ static int sendmail_config_instance (config_item_t *ci)
     }
     histogram_destroy(h);
 
-    label_set_add(&ctx->labels, true, "instance", ctx->name);
+    status = label_set_add(&ctx->labels, true, "instance", ctx->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
+        sendmail_ctx_free(ctx);
+        return -1;
+    }
 
     return plugin_register_complex_read("sendmail", ctx->name, sendmail_read, &interval,
                                         &(user_data_t){.data = ctx, .free_func = sendmail_ctx_free});

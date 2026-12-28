@@ -8,6 +8,9 @@
 #include "libutils/common.h"
 #include "libmetric/metric_chars.h"
 
+#include <limits.h>
+#include <math.h>
+
 typedef struct {
     char *key;
     int value_from;
@@ -93,7 +96,7 @@ static int match_table_read_metric(match_table_t *tbl, match_table_metric_t *tbl
         status |= strbuf_print(&buf, tbl_metric->metric);
     }
 
-    if ((status != 0) || (buf.ptr == NULL)) {
+    if ((status != 0) || (strbuf_len(&buf) == 0)) {
         PLUGIN_ERROR("Failed to build metric name.");
         strbuf_destroy(&buf);
         return -1;
@@ -129,7 +132,7 @@ static int match_table_read_metric(match_table_t *tbl, match_table_metric_t *tbl
 static int match_table_match(match_metric_family_set_t *set, char *str, void *user_data)
 {
     match_table_t *tbl = user_data;
-    if (tbl == NULL)
+    if ((tbl == NULL) || (set == NULL) || (str == NULL))
         return -1;
 
     /* The same string is handed to all the matches of the list:
@@ -151,19 +154,7 @@ static int match_table_match(match_metric_family_set_t *set, char *str, void *us
         data = eol + 1;
     }
 
-    size_t buffer_size = strlen(data);
-
-    /* Remove newlines at the end of line. */
-    while (buffer_size > 0) {
-        if ((data[buffer_size - 1] == '\n') || (data[buffer_size - 1] == '\r')) {
-            data[buffer_size - 1] = '\0';
-            buffer_size--;
-        } else {
-            break;
-        }
-    }
-
-    if (buffer_size == 0) {
+    if (*data == '\0') {
         free(buffer);
         return 0;
     }
@@ -176,35 +167,72 @@ static int match_table_match(match_metric_family_set_t *set, char *str, void *us
         free(buffer);
         return -1;
     }
-    int i = 0;
 
-    char *ptr = data;
-    char *saveptr = NULL;
-    while ((fields[i] = strtok_r(ptr, tbl->sep, &saveptr)) != NULL) {
-        ptr = NULL;
-        i++;
+    /* If the separator contains a newline the whole data is a single row,
+     * otherwise every line is parsed as a row. */
+    bool split_lines = (strchr(tbl->sep, '\n') == NULL);
 
-        if ((size_t)i >= fields_size)
+    int status = 0;
+    char *line = data;
+    while (*line != '\0') {
+        char *next = NULL;
+        if (split_lines) {
+            char *eol = strchr(line, '\n');
+            if (eol != NULL) {
+                *eol = '\0';
+                next = eol + 1;
+            }
+        }
+
+        /* Remove newlines at the end of line. */
+        size_t line_len = strlen(line);
+        while (line_len > 0) {
+            if ((line[line_len - 1] == '\n') || (line[line_len - 1] == '\r')) {
+                line[line_len - 1] = '\0';
+                line_len--;
+            } else {
+                break;
+            }
+        }
+
+        if (line_len > 0) {
+            int i = 0;
+            char *ptr = line;
+            char *saveptr = NULL;
+            while ((fields[i] = strtok_r(ptr, tbl->sep, &saveptr)) != NULL) {
+                ptr = NULL;
+                i++;
+
+                if ((size_t)i >= fields_size)
+                    break;
+            }
+
+            if ((size_t)i < fields_size) {
+                if (split_lines) {
+                    PLUGIN_DEBUG("Skipping line with not enough columns "
+                                 "(expected at least %zu, got %d).", fields_size, i);
+                } else {
+                    PLUGIN_WARNING("Not enough columns in line (expected at least %zu, got %d).",
+                                   fields_size, i);
+                    status = -1;
+                }
+            } else {
+                match_table_metric_t *tbl_metric = tbl->metrics;
+                while (tbl_metric != NULL) {
+                    match_table_read_metric(tbl, tbl_metric, set, fields, i);
+                    tbl_metric = tbl_metric->next;
+                }
+            }
+        }
+
+        if (next == NULL)
             break;
-    }
-
-    if ((size_t)i < fields_size) {
-        PLUGIN_WARNING("Not enough columns in line (expected at least %zu, got %d).",
-                       fields_size, i);
-        free(fields);
-        free(buffer);
-        return -1;
-    }
-
-    match_table_metric_t *tbl_metric = tbl->metrics;
-    while (tbl_metric != NULL) {
-        match_table_read_metric(tbl, tbl_metric, set, fields, i);
-        tbl_metric = tbl_metric->next;
+        line = next;
     }
 
     free(fields);
     free(buffer);
-    return 0;
+    return status;
 }
 
 static int match_table_config_append_label(tbl_label_t **var, int *len, config_item_t *ci)
@@ -220,8 +248,14 @@ static int match_table_config_append_label(tbl_label_t **var, int *len, config_i
     }
 
     double column = ci->values[1].value.number;
-    if ((column < 0) || (column > INT_MAX) || (column != (double)(int)column)) {
+    if (!isfinite(column) || (column < 0) || (column > INT_MAX) ||
+        (column != (double)(int)column)) {
         PLUGIN_ERROR("'%s' expects a non-negative integer as column number.", ci->key);
+        return -1;
+    }
+
+    if (!label_check_name(ci->values[0].value.string, strlen(ci->values[0].value.string))) {
+        PLUGIN_ERROR("Invalid label name '%s' in '%s'.", ci->values[0].value.string, ci->key);
         return -1;
     }
 
@@ -247,7 +281,7 @@ static int match_table_config_append_label(tbl_label_t **var, int *len, config_i
 static int match_table_config_metric(match_table_t *tbl, config_item_t *ci)
 {
     if (ci->values_num != 0) {
-        PLUGIN_ERROR("'result' does not expect any arguments.");
+        PLUGIN_ERROR("'metric' does not expect any arguments.");
         return -1;
     }
 
@@ -300,7 +334,7 @@ static int match_table_config_metric(match_table_t *tbl, config_item_t *ci)
                 status = -1;
             }
         } else {
-            PLUGIN_WARNING("Ignoring unknown config key '%s' in 'result'.", child->key);
+            PLUGIN_WARNING("Ignoring unknown config key '%s' in 'metric'.", child->key);
             status = -1;
         }
 
@@ -316,6 +350,11 @@ static int match_table_config_metric(match_table_t *tbl, config_item_t *ci)
         status = -1;
     }
 
+    if ((tbl_metric->metric != NULL) && (tbl_metric->metric[0] == '\0')) {
+        PLUGIN_ERROR("Option 'metric' cannot be empty in match_table.");
+        status = -1;
+    }
+
     if (tbl_metric->metric != NULL && tbl_metric->metric_from >= 0) {
         PLUGIN_ERROR("Only one of 'metric' or 'metric-from' can be set in match_table.");
         status = -1;
@@ -323,11 +362,6 @@ static int match_table_config_metric(match_table_t *tbl, config_item_t *ci)
 
     if (tbl_metric->value_from < 0) {
         PLUGIN_ERROR("No 'value-from' option specified for 'metric' in match_table");
-        status = -1;
-    }
-
-    if (tbl_metric->type == 0) {
-        PLUGIN_ERROR("No 'type' option specified for 'metric' in match_table");
         status = -1;
     }
 
@@ -393,6 +427,10 @@ static int match_table_config(const config_item_t *ci, void **user_data)
         }
     } else {
         strunescape(tbl->sep, strlen(tbl->sep) + 1);
+        if (tbl->sep[0] == '\0') {
+            PLUGIN_ERROR("Option 'separator' cannot be empty in match_table.");
+            status = -1;
+        }
     }
 
     if (tbl->metrics == NULL) {

@@ -82,7 +82,7 @@ int pg_stat_replication(PGconn *conn, int version, metric_family_t *fams, label_
             };
             state_set_t set = { .num = STATIC_ARRAY_SIZE(states), .ptr = states };
             for (size_t j = 0; j < set.num ; j++) {
-                if (strncmp(set.ptr[j].name, col_state, strlen(set.ptr[j].name)) == 0) {
+                if (strcmp(set.ptr[j].name, col_state) == 0) {
                     set.ptr[j].enabled = true;
                     break;
                 }
@@ -103,7 +103,7 @@ int pg_stat_replication(PGconn *conn, int version, metric_family_t *fams, label_
             };
             state_set_t set = { .num = STATIC_ARRAY_SIZE(states), .ptr = states };
             for (size_t j = 0; j < set.num ; j++) {
-                if (strncmp(set.ptr[j].name, col_sync_state, strlen(set.ptr[j].name)) == 0) {
+                if (strcmp(set.ptr[j].name, col_sync_state) == 0) {
                     set.ptr[j].enabled = true;
                     break;
                 }
@@ -118,11 +118,18 @@ int pg_stat_replication(PGconn *conn, int version, metric_family_t *fams, label_
             int field = pg_fields[n].field;
             if (!PQgetisnull(res, i, field)) {
                 metric_family_t *fam = &fams[pg_fields[n].fam];
+                char *raw = PQgetvalue(res, i, field);
                 value_t value = {0};
                 if (fam->type == METRIC_TYPE_GAUGE) {
-                    value = VALUE_GAUGE(atof(PQgetvalue(res, i, field)));
+                    double d = 0;
+                    if (strtodouble(raw, &d) != 0)
+                        continue;
+                    value = VALUE_GAUGE(d);
                 } else if (fam->type == METRIC_TYPE_COUNTER) {
-                    value = VALUE_COUNTER(atol(PQgetvalue(res, i, field)));
+                    uint64_t u = 0;
+                    if (strtouint(raw, &u) != 0)
+                        continue;
+                    value = VALUE_COUNTER(u);
                 } else {
                     continue;
                 }
@@ -204,19 +211,25 @@ int pg_replication_slots(PGconn *conn, int version, metric_family_t *fams, label
         if (!PQgetisnull(res, i, 1))
             col_database = PQgetvalue(res, i, 1);
 
-        if (!PQgetisnull(res, i, 2))
-            metric_family_append(&fams[FAM_PG_REPLICATION_SLOT_ACTIVE],
-                                 VALUE_GAUGE(atof(PQgetvalue(res, i, 2))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("slot", col_slot_name),
-                                 NULL);
+        if (!PQgetisnull(res, i, 2)) {
+            double val = 0;
+            if (strtodouble(PQgetvalue(res, i, 2), &val) == 0)
+                metric_family_append(&fams[FAM_PG_REPLICATION_SLOT_ACTIVE],
+                                     VALUE_GAUGE(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("slot", col_slot_name),
+                                     NULL);
+        }
 
-        if (!PQgetisnull(res, i, 3))
-            metric_family_append(&fams[FAM_PG_REPLICATION_SLOT_WAL_LSN_DIFF_BYTES],
-                                 VALUE_GAUGE(atof(PQgetvalue(res, i, 3))), labels,
-                                 &LABEL_PAIR_CONST("database", col_database),
-                                 &LABEL_PAIR_CONST("slot", col_slot_name),
-                                 NULL);
+        if (!PQgetisnull(res, i, 3)) {
+            double val = 0;
+            if (strtodouble(PQgetvalue(res, i, 3), &val) == 0)
+                metric_family_append(&fams[FAM_PG_REPLICATION_SLOT_WAL_LSN_DIFF_BYTES],
+                                     VALUE_GAUGE(val), labels,
+                                     &LABEL_PAIR_CONST("database", col_database),
+                                     &LABEL_PAIR_CONST("slot", col_slot_name),
+                                     NULL);
+        }
     }
 
     PQclear(res);

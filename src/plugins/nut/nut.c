@@ -22,25 +22,25 @@ typedef UPSCONN ncollectd_upsconn_t;
 #endif
 
 enum {
-    FAM_UPS_POWER_VOLTS_AMPS,
+    FAM_UPS_POWER_VOLT_AMPERES,
     FAM_UPS_REALPOWER_WATTS,
     FAM_UPS_TEMPERATURE_CELSIUS,
     FAM_UPS_LOAD_RATIO,
     FAM_UPS_INPUT_VOLTAGE_VOLTS,
-    FAM_UPS_INPUT_CURRENT_AMPS,
+    FAM_UPS_INPUT_CURRENT_AMPERES,
     FAM_UPS_INPUT_FREQUENCY_HZ,
     FAM_UPS_INPUT_LOAD_RATIO,
     FAM_UPS_INPUT_REALPOWER_WATTS,
-    FAM_UPS_INPUT_POWER_VOLTS_AMPS,
+    FAM_UPS_INPUT_POWER_VOLT_AMPERES,
     FAM_UPS_OUTPUT_VOLTAGE_VOLTS,
-    FAM_UPS_OUTPUT_CURRENT_AMPS,
+    FAM_UPS_OUTPUT_CURRENT_AMPERES,
     FAM_UPS_OUTPUT_FREQUENCY_HZ,
     FAM_UPS_OUTPUT_REALPOWER_WATTS,
-    FAM_UPS_OUTPUT_POWER_VOLTS_AMPS,
+    FAM_UPS_OUTPUT_POWER_VOLT_AMPERES,
     FAM_UPS_BATTERY_CHARGE_RATIO,
     FAM_UPS_BATTERY_VOLTAGE_VOLTS,
-    FAM_UPS_BATTERY_CAPACITY_AMPS_HOUR,
-    FAM_UPS_BATTERY_CURRENT_AMPS,
+    FAM_UPS_BATTERY_CAPACITY_AMPERE_SECONDS,
+    FAM_UPS_BATTERY_CURRENT_AMPERES,
     FAM_UPS_BATTERY_TEMPERATURE_CELSIUS,
     FAM_UPS_BATTERY_RUNTIME_SECONDS,
     FAM_UPS_AMBIENT_TEMPERATURE_CELSIUS,
@@ -49,10 +49,10 @@ enum {
 };
 
 static metric_family_t fams[FAM_UPS_MAX] = {
-    [FAM_UPS_POWER_VOLTS_AMPS] = {
-        .name = "ups_power_volts_amps",
+    [FAM_UPS_POWER_VOLT_AMPERES] = {
+        .name = "ups_power_volt_amperes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Current value of apparent power (Volt-Amps)",
+        .help = "Current value of apparent power (Volt-Amperes)",
     },
     [FAM_UPS_REALPOWER_WATTS] = {
         .name = "ups_realpower_watts",
@@ -74,8 +74,8 @@ static metric_family_t fams[FAM_UPS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Input voltage (V)",
     },
-    [FAM_UPS_INPUT_CURRENT_AMPS] = {
-        .name = "ups_input_current_amps",
+    [FAM_UPS_INPUT_CURRENT_AMPERES] = {
+        .name = "ups_input_current_amperes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Input current (A)",
     },
@@ -94,8 +94,8 @@ static metric_family_t fams[FAM_UPS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Current sum value of all (ePDU) phases real power (W)",
     },
-    [FAM_UPS_INPUT_POWER_VOLTS_AMPS] = {
-        .name = "ups_input_power_volts_amps",
+    [FAM_UPS_INPUT_POWER_VOLT_AMPERES] = {
+        .name = "ups_input_power_volt_amperes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Current sum value of all (ePDU) phases apparent power (VA)",
     },
@@ -104,8 +104,8 @@ static metric_family_t fams[FAM_UPS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Output voltage (V)",
     },
-    [FAM_UPS_OUTPUT_CURRENT_AMPS] = {
-        .name = "ups_output_current_amps",
+    [FAM_UPS_OUTPUT_CURRENT_AMPERES] = {
+        .name = "ups_output_current_amperes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Output current (A)",
     },
@@ -119,10 +119,10 @@ static metric_family_t fams[FAM_UPS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Output real power (Watts)",
     },
-    [FAM_UPS_OUTPUT_POWER_VOLTS_AMPS] = {
-        .name = "ups_output_power_volts_amps",
+    [FAM_UPS_OUTPUT_POWER_VOLT_AMPERES] = {
+        .name = "ups_output_power_volt_amperes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Output apparent power (Volt-Amps)",
+        .help = "Output apparent power (Volt-Amperes)",
     },
     [FAM_UPS_BATTERY_CHARGE_RATIO] = {
         .name = "ups_battery_charge_ratio",
@@ -134,13 +134,13 @@ static metric_family_t fams[FAM_UPS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Battery voltage (V)",
     },
-    [FAM_UPS_BATTERY_CAPACITY_AMPS_HOUR] = {
-        .name = "ups_battery_capacity_amps_hour",
+    [FAM_UPS_BATTERY_CAPACITY_AMPERE_SECONDS] = {
+        .name = "ups_battery_capacity_ampere_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Battery capacity (Ah)",
+        .help = "Battery capacity (Ampere-seconds)",
     },
-    [FAM_UPS_BATTERY_CURRENT_AMPS] = {
-        .name = "ups_battery_current_amps",
+    [FAM_UPS_BATTERY_CURRENT_AMPERES] = {
+        .name = "ups_battery_current_amperes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Battery current (A)",
     },
@@ -340,9 +340,9 @@ static int nut_read(user_data_t *user_data)
             else if (strcmp("voltage", tokens[tokens_num-1]) == 0)
                 fam = &ups->fams[FAM_UPS_BATTERY_VOLTAGE_VOLTS];
             else if (strcmp("capacity", tokens[tokens_num-1]) == 0)
-                fam = &ups->fams[FAM_UPS_BATTERY_CAPACITY_AMPS_HOUR];
+                fam = &ups->fams[FAM_UPS_BATTERY_CAPACITY_AMPERE_SECONDS];
             else if (strcmp("current", tokens[tokens_num-1]) == 0)
-                fam = &ups->fams[FAM_UPS_BATTERY_CURRENT_AMPS];
+                fam = &ups->fams[FAM_UPS_BATTERY_CURRENT_AMPERES];
             else if (strcmp("temperature", tokens[tokens_num-1]) == 0)
                 fam = &ups->fams[FAM_UPS_BATTERY_TEMPERATURE_CELSIUS];
             else if (strcmp("runtime", tokens[tokens_num-1]) == 0)
@@ -351,7 +351,7 @@ static int nut_read(user_data_t *user_data)
             if (strcmp("voltage", tokens[tokens_num-1]) == 0)
                 fam = &ups->fams[FAM_UPS_INPUT_VOLTAGE_VOLTS];
             else if (strcmp("current", tokens[tokens_num-1]) == 0)
-                fam = &ups->fams[FAM_UPS_INPUT_CURRENT_AMPS];
+                fam = &ups->fams[FAM_UPS_INPUT_CURRENT_AMPERES];
             else if (strcmp("frequency", tokens[tokens_num-1]) == 0)
                 fam = &ups->fams[FAM_UPS_INPUT_FREQUENCY_HZ];
             else if (strcmp("load", tokens[tokens_num-1]) == 0)
@@ -359,21 +359,21 @@ static int nut_read(user_data_t *user_data)
             else if (strcmp("realpower", tokens[tokens_num-1]) == 0)
                 fam = &ups->fams[FAM_UPS_INPUT_REALPOWER_WATTS];
             else if (strcmp("power", tokens[tokens_num-1]) == 0)
-                fam = &ups->fams[FAM_UPS_INPUT_POWER_VOLTS_AMPS];
+                fam = &ups->fams[FAM_UPS_INPUT_POWER_VOLT_AMPERES];
         } else if (strcmp("output", tokens[0]) == 0) {
             if (strcmp("voltage", tokens[tokens_num-1]) == 0)
                 fam = &ups->fams[FAM_UPS_OUTPUT_VOLTAGE_VOLTS];
             else if (strcmp("current", tokens[tokens_num-1]) == 0)
-                fam = &ups->fams[FAM_UPS_OUTPUT_CURRENT_AMPS];
+                fam = &ups->fams[FAM_UPS_OUTPUT_CURRENT_AMPERES];
             else if (strcmp("frequency", tokens[tokens_num-1]) == 0)
                 fam = &ups->fams[FAM_UPS_OUTPUT_FREQUENCY_HZ];
             else if (strcmp("realpower", tokens[tokens_num-1]) == 0)
                 fam = &ups->fams[FAM_UPS_OUTPUT_REALPOWER_WATTS];
             else if (strcmp("power", tokens[tokens_num-1]) == 0)
-                fam = &ups->fams[FAM_UPS_OUTPUT_POWER_VOLTS_AMPS];
+                fam = &ups->fams[FAM_UPS_OUTPUT_POWER_VOLT_AMPERES];
         } else if (strcmp("ups", tokens[0]) == 0) {
             if (strcmp("power", tokens[tokens_num-1]) == 0)
-                fam = &ups->fams[FAM_UPS_POWER_VOLTS_AMPS];
+                fam = &ups->fams[FAM_UPS_POWER_VOLT_AMPERES];
             else if (strcmp("realpower", tokens[tokens_num-1]) == 0)
                 fam = &ups->fams[FAM_UPS_REALPOWER_WATTS];
             else if (strcmp("temperature", tokens[tokens_num-1]) == 0)
@@ -392,6 +392,8 @@ static int nut_read(user_data_t *user_data)
                 (fam == &ups->fams[FAM_UPS_BATTERY_CHARGE_RATIO]) ||
                 (fam == &ups->fams[FAM_UPS_AMBIENT_HUMIDITY_RATIO]))
                 value /= 100.0;
+            else if (fam == &ups->fams[FAM_UPS_BATTERY_CAPACITY_AMPERE_SECONDS])
+                value *= 3600.0;
             if (tokens_num > 2) {
                 /* Join all the middle tokens: 'input.bypass.L1.current' has
                  * the context 'bypass.L1', not only 'bypass'. */
@@ -407,11 +409,11 @@ static int nut_read(user_data_t *user_data)
                 context[context_len] = '\0';
                 metric_family_append(fam, VALUE_GAUGE(value), &ups->labels,
                                      &LABEL_PAIR_CONST("context", context),
-                                     &LABEL_PAIR_CONST("instance", ups->upsname),
+                                     &LABEL_PAIR_CONST("ups", ups->upsname),
                                      NULL);
             } else {
                 metric_family_append(fam, VALUE_GAUGE(value), &ups->labels,
-                                     &LABEL_PAIR_CONST("instance", ups->upsname),
+                                     &LABEL_PAIR_CONST("ups", ups->upsname),
                                      NULL);
             }
         }
@@ -493,6 +495,13 @@ static int nut_config_instance(config_item_t *ci)
     status = upscli_splitname(ups->name, &ups->upsname, &ups->hostname, &ups->port);
     if (status != 0) {
         PLUGIN_ERROR("nut_add_ups: upscli_splitname (%s) failed.", ups->name);
+        free_nut_ups(ups);
+        return -1;
+    }
+
+    status = label_set_add(&ups->labels, true, "instance", ups->instance);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add instance label.");
         free_nut_ups(ups);
         return -1;
     }

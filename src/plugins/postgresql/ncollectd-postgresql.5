@@ -41,6 +41,7 @@
         \fBkrb-srv-name\fP \fIname\fP
         \fBservice\fP \fIservice\fP
         \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+        \fBtimeout\fP \fIseconds\fP
         \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBmetric-prefix\fP \fIprefix\fP
         \fBcollect\fP \fIflags\fP ...
@@ -55,7 +56,7 @@
 The \fBpostgresql\fP plugin queries statistics from PostgreSQL databases.
 It keeps a persistent connection to all configured databases and tries to
 reconnect if the connection has been interrupted.
-A database is configured by specifying a \fBinstance\fP block as described
+A database is configured by specifying an \fBinstance\fP block as described
 below.
 .Pp
 By specifying custom database queries using a \fBquery\fP block as described
@@ -77,7 +78,7 @@ PostgreSQL will use default values as documented in the section
 .Xr psql 1
 manpage.
 However, be aware that those defaults may be influenced by
-the user collectd is run as and special environment variables.
+the user ncollectd is run as and special environment variables.
 See the manpage for details.
 .Bl -tag -width Ds
 .It \fBhost\fP \fIhost\fP
@@ -87,10 +88,10 @@ in which to look for the UNIX domain socket.
 .Pp
 This option is also used to determine the hostname that is associated with a
 collected data set.
-If it has been omitted or either begins with with a slash or equals
+If it has been omitted or either begins with a slash or equals
 \fBlocalhost\fP it will be replaced with the global hostname definition
 of ncollectd.
-Any other value will be passed literally to collectd when dispatching values.
+Any other value will be passed literally to ncollectd when dispatching values.
 Also see the global \fBhostname\fP and \fBfqdn-lookup\fP options.
 .It \fBdatabase\fP \fIdatabase\fP
 Database name to connect to.
@@ -145,9 +146,12 @@ Specify the interval with which the database should be queried.
 The default is to use the global \fBinterval\fP setting.
 What is not set is inherited, see the description of \fBinterval\fP in
 .Xr ncollectd.conf 5 .
+.It \fBtimeout\fP \fIseconds\fP
+Maximum time to wait while connecting to the server.
+The default is to use the \fBinterval\fP of the instance.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBdatabase\fP block.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBmetric-prefix\fP \fIprefix\fP
 Prepends \fIprefix\fP to the metrics in the queries.
 .It \fBcollect\fP \fIflags\fP ...
@@ -253,7 +257,7 @@ maximum versions fit the version of the database in use.
 Prepends \fIprefix\fP to the metrics name.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
-Can appear multiple time in the \fBquery\fP block.
+Can appear multiple times in the \fBquery\fP block.
 .It \fBlabel-from\fP \fIkey\fP \fIcolumn-name\fP
 Specifies the columns whose values will be used to create the labels.
 .It \fBresult\fP
@@ -261,15 +265,15 @@ Specifies the columns whose values will be used to create the labels.
 .It \fBtype\fP \fIgauge\fP|\fIcounter\fP
 The \fBtype\fP that's used for each line returned.
 Must be \fIgauge\fP or \fIcounter\fP.
-If not set is \fPunknown\fP.
-There must be exactly one \fBtype\fP option inside each \fBResult\fP block.
+If not set it is \fIunknown\fP.
+There must be exactly one \fBtype\fP option inside each \fBresult\fP block.
 .It \fBtype-from\fP \fIcolumn-name\fP
 Read the type from \fIcolumn\fP.
 The column value must be \fIgauge\fP or \fIcounter\fP.
 .It \fBhelp\fP \fIhelp\fP
 Set the \fBhelp\fP text for the metric.
 .It \fBhelp-from\fP \fIcolumn-name\fP
-Read the \fBhelp\fP text for the the metric from the named column.
+Read the \fBhelp\fP text for the metric from the named column.
 .It \fBmetric\fP \fImetric-name\fP
 Set the metric name.
 .It \fBmetric-prefix\fP \fI prefix\fP

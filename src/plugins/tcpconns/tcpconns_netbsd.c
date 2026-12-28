@@ -98,11 +98,15 @@ int conn_init(void)
     int status = kvm_nlist(kvmd, nl);
     if (status < 0) {
         PLUGIN_ERROR("kvm_nlist failed with status %i.", status);
+        kvm_close(kvmd);
+        kvmd = NULL;
         return -1;
     }
 
     if (nl[N_TCBTABLE].n_type == 0) {
         PLUGIN_ERROR("Error looking up kernel's namelist: N_TCBTABLE is invalid.");
+        kvm_close(kvmd);
+        kvmd = NULL;
         return -1;
     }
 
@@ -113,6 +117,10 @@ int conn_init(void)
 
 int conn_read(void)
 {
+    if (kvmd == NULL) {
+        PLUGIN_ERROR("kvmd is not initialized.");
+        return -1;
+    }
     /* Read the pcbtable from the kernel */
     struct inpcbtable table;
     int status = kvm_read(kvmd, inpcbtable_off, &table, sizeof(table));

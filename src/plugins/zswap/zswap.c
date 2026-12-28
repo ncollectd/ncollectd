@@ -62,7 +62,7 @@ static metric_family_t fams[FAM_ZSWAP_MAX] = {
     [FAM_ZSWAP_STORED_BYTES] = {
         .name = "system_zswap_stored_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Compressed bytes currently stored in zswap.",
+        .help = "Uncompressed bytes currently stored in zswap.",
     },
     [FAM_ZSWAP_POOL_TOTAL_BYTES] = {
         .name = "system_zswap_pool_total_bytes",
@@ -144,19 +144,26 @@ static int zswap_read(void)
 
 static int zswap_init(void)
 {
+    long ps = sysconf(_SC_PAGESIZE);
+    if (ps <= 0) {
+        PLUGIN_ERROR("Cannot determine page size.");
+        return -1;
+    }
+    pagesize = (uint64_t)ps;
+
     path_sys_zswap = plugin_syspath("kernel/debug/zswap");
     if (path_sys_zswap == NULL) {
         PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
 
-    pagesize = sysconf(_SC_PAGESIZE);
     return 0;
 }
 
 static int zswap_shutdown(void)
 {
     free(path_sys_zswap);
+    path_sys_zswap = NULL;
     return 0;
 }
 

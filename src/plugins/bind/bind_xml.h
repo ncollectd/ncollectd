@@ -56,6 +56,8 @@ typedef struct {
     void *ctxt;
     char value1[256];
     char value2[256];
+    char text[256];
+    size_t text_len;
     bool data;
     bind_xml_key_t stack[STACK_MAX_DEPTH];
     size_t depth;
@@ -69,3 +71,5 @@ int bind_xml_parse(bind_xml_ctx_t *ctx);
 int bind_xml_parse_chunk(bind_xml_ctx_t *ctx, const char *data, int size);
 
 int bind_xml_parse_end(bind_xml_ctx_t *ctx);
+
+void bind_xml_parse_free(bind_xml_ctx_t *ctx);

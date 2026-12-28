@@ -81,7 +81,7 @@ static metric_family_t fams[FAM_SLURM_MAX] = {
     [FAM_SLURM_AGENTS] = {
         .name = "slurm_agents",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Number of agent thread.",
+        .help = "Number of agent threads.",
     },
     [FAM_SLURM_AGENT_THREADS] = {
         .name = "slurm_agent_threads",
@@ -167,7 +167,7 @@ static metric_family_t fams[FAM_SLURM_MAX] = {
     [FAM_SLURM_BACKFILLED_LAST_JOBS] = {
         .name = "slurm_backfilled_last_jobs",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of jobs started thanks to backfilling since last time stats where reset.",
+        .help = "Number of jobs started thanks to backfilling since last time stats were reset.",
     },
     [FAM_SLURM_BACKFILLED_HETEROGENEOUS_JOBS] = {
         .name = "slurm_backfilled_heterogeneous_jobs",
@@ -183,7 +183,7 @@ static metric_family_t fams[FAM_SLURM_MAX] = {
     [FAM_SLURM_BACKFILL_CYCLE_SECONDS] = {
         .name = "slurm_backfill_cycle_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Time in seconds    of backfilling scheduling cycles since last reset.",
+        .help = "Time in seconds of backfilling scheduling cycles since last reset.",
     },
     [FAM_SLURM_BACKFILL_CYCLE_LAST_SECONDS] = {
         .name = "slurm_backfill_cycle_last_seconds",
@@ -245,10 +245,12 @@ static metric_family_t fams[FAM_SLURM_MAX] = {
     [FAM_SLURM_JOB_STATE] = {
         .name = "slurm_job_state",
         .type = METRIC_TYPE_GAUGE,
+        .help = "Number of jobs in each state per partition.",
     },
     [FAM_SLURM_NODE_STATE] = {
         .name = "slurm_node_state",
         .type = METRIC_TYPE_GAUGE,
+        .help = "Number of nodes in each state per partition.",
     },
 };
 
@@ -295,8 +297,10 @@ static partition_state_t *alloc_partition_states(uint32_t num_partitions,
         return NULL;
     }
 
-    for (uint32_t i = 0; i < num_partitions; i++)
-        sstrncpy(partition_states[i].name, partitions[i].name, PART_NAME_SIZE);
+    for (uint32_t i = 0; i < num_partitions; i++) {
+        if (partitions[i].name != NULL)
+            sstrncpy(partition_states[i].name, partitions[i].name, PART_NAME_SIZE);
+    }
 
     return partition_states;
 }
@@ -315,6 +319,9 @@ static partition_state_t *find_partition(partition_state_t *partitions, uint32_t
 
 static void slurm_submit_partition(partition_state_t *partition)
 {
+    if (partition->name[0] == '\0')
+        return;
+
     for (int i = 0; i < JOB_END; i++) {
         if (job_state_names[i] == NULL)
             continue;
@@ -443,10 +450,10 @@ static int slurm_read(void)
         return -1;
     }
 
-    stats_info_response_msg_t *stats_resp;
-    stats_info_request_msg_t stats_req;
+    stats_info_response_msg_t *stats_resp = NULL;
+    stats_info_request_msg_t stats_req = {0};
     stats_req.command_id = STAT_COMMAND_GET;
-    if (slurm_get_statistics(&stats_resp, &stats_req)) {
+    if (slurm_get_statistics(&stats_resp, &stats_req) || (stats_resp == NULL)) {
         PLUGIN_ONCE_ERROR(&slurm_complaint, "slurm_get_statistics failed: %s",
                           slurm_strerror(SLURM_GET_ERRNO));
         slurm_free_job_info_msg(job_buffer_ptr);
@@ -462,81 +469,86 @@ static int slurm_read(void)
      * two for loops fill this data structure. The data structure is an array
      * of partition_state_t that holds job and node states. */
     uint32_t num_partitions = part_buffer_ptr->record_count;
-    partition_state_t *partition_states = alloc_partition_states(num_partitions,
-                                                                 part_buffer_ptr->partition_array);
-    if (!partition_states) {
-        slurm_free_job_info_msg(job_buffer_ptr);
-        slurm_free_node_info_msg(node_buffer_ptr);
-        slurm_free_partition_info_msg(part_buffer_ptr);
-        slurm_free_stats_response_msg(stats_resp);
-        PLUGIN_ERROR("alloc_partition_states");
-        return -1;
-    }
+    partition_state_t *partition_states = NULL;
+    if (num_partitions > 0) {
+        partition_states = alloc_partition_states(num_partitions,
+                                                  part_buffer_ptr->partition_array);
+        if (partition_states == NULL) {
+            slurm_free_job_info_msg(job_buffer_ptr);
+            slurm_free_node_info_msg(node_buffer_ptr);
+            slurm_free_partition_info_msg(part_buffer_ptr);
+            slurm_free_stats_response_msg(stats_resp);
+            PLUGIN_ERROR("alloc_partition_states");
+            return -1;
+        }
 
-    /* fill partition_states array with per-partition job state information */
-    for (uint32_t i = 0; i < job_buffer_ptr->record_count; i++) {
-        job_info_t *job_ptr = &job_buffer_ptr->job_array[i];
-        if (job_ptr->partition == NULL)
-            continue;
+        /* fill partition_states array with per-partition job state information */
+        for (uint32_t i = 0; i < job_buffer_ptr->record_count; i++) {
+            job_info_t *job_ptr = &job_buffer_ptr->job_array[i];
+            if (job_ptr->partition == NULL)
+                continue;
 
-        uint32_t job_state = job_ptr->job_state & JOB_STATE_BASE;
-        if (job_state >= JOB_END)
-            continue;
+            uint32_t job_state = job_ptr->job_state & JOB_STATE_BASE;
+            if (job_state >= JOB_END)
+                continue;
 
-        /* Pending jobs can be submitted to a comma separated list of partitions,
-         * account the job in each partition. */
-        const char *name = job_ptr->partition;
-        while (true) {
-            size_t name_len = strcspn(name, ",");
-            if (name_len > 0) {
-                partition_state_t *partition_state = find_partition(partition_states,
-                                                                    num_partitions,
-                                                                    name, name_len);
-                if (partition_state != NULL) {
-                    partition_state->jobs_states_count[job_state]++;
-                } else {
-                    PLUGIN_DEBUG("cannot find partition %.*s from jobid %u "
-                                 "in partition list returned by slurm_load_partitions",
-                                 (int)name_len, name, job_ptr->job_id);
+            /* Pending jobs can be submitted to a comma separated list of partitions,
+             * account the job in each partition. */
+            const char *name = job_ptr->partition;
+            while (true) {
+                size_t name_len = strcspn(name, ",");
+                if (name_len > 0) {
+                    partition_state_t *partition_state = find_partition(partition_states,
+                                                                        num_partitions,
+                                                                        name, name_len);
+                    if (partition_state != NULL) {
+                        partition_state->jobs_states_count[job_state]++;
+                    } else {
+                        PLUGIN_DEBUG("cannot find partition %.*s from jobid %u "
+                                     "in partition list returned by slurm_load_partitions",
+                                     (int)name_len, name, job_ptr->job_id);
+                    }
+                }
+                if (name[name_len] == '\0')
+                    break;
+                name += name_len + 1;
+            }
+        }
+
+        /* fill partition_states array with per-partition node state information */
+        for (uint32_t i = 0; i < part_buffer_ptr->record_count; i++) {
+            partition_info_t *part_ptr = &part_buffer_ptr->partition_array[i];
+            if (part_ptr->name == NULL)
+                continue;
+
+            partition_state_t *partition_state = find_partition(partition_states, num_partitions,
+                                                                part_ptr->name,
+                                                                strlen(part_ptr->name));
+            if (!partition_state) {
+                PLUGIN_ERROR("slurm_read: cannot find partition %s"
+                             " in partition list returned by slurm_load_partitions", part_ptr->name);
+                continue;
+            }
+
+            if (part_ptr->node_inx == NULL)
+                continue;
+
+            for (int j = 0; (part_ptr->node_inx[j] != -1) && (part_ptr->node_inx[j + 1] != -1); j += 2) {
+                for (int k = part_ptr->node_inx[j]; k <= part_ptr->node_inx[j + 1]; k++) {
+                    /* The node table may have changed between the RPCs. */
+                    if ((k < 0) || ((uint32_t)k >= node_buffer_ptr->record_count))
+                        break;
+                    node_info_t *node_ptr = &node_buffer_ptr->node_array[k];
+                    /* some non-existant nodes (name is NULL) may show up as node_state FUTURE */
+                    uint8_t node_state = slurm_node_state(node_ptr->node_state);
+                    partition_state->nodes_states_count[node_state]++;
                 }
             }
-            if (name[name_len] == '\0')
-                break;
-            name += name_len + 1;
         }
+
+        for (uint32_t i = 0; i < num_partitions; i++)
+            slurm_submit_partition(&partition_states[i]);
     }
-
-    /* fill partition_states array with per-partition node state information */
-    for (uint32_t i = 0; i < part_buffer_ptr->record_count; i++) {
-        partition_info_t *part_ptr = &part_buffer_ptr->partition_array[i];
-
-        partition_state_t *partition_state = find_partition(partition_states, num_partitions,
-                                                            part_ptr->name,
-                                                            strlen(part_ptr->name));
-        if (!partition_state) {
-            PLUGIN_ERROR("slurm_read: cannot find partition %s"
-                         " in partition list returned by slurm_load_partitions", part_ptr->name);
-            continue;
-        }
-
-        if (part_ptr->node_inx == NULL)
-            continue;
-
-        for (int j = 0; (part_ptr->node_inx[j] != -1) && (part_ptr->node_inx[j + 1] != -1); j += 2) {
-            for (int k = part_ptr->node_inx[j]; k <= part_ptr->node_inx[j + 1]; k++) {
-                /* The node table may have changed between the RPCs. */
-                if ((k < 0) || ((uint32_t)k >= node_buffer_ptr->record_count))
-                    break;
-                node_info_t *node_ptr = &node_buffer_ptr->node_array[k];
-                /* some non-existant nodes (name is NULL) may show up as node_state FUTURE */
-                uint8_t node_state = slurm_node_state(node_ptr->node_state);
-                partition_state->nodes_states_count[node_state]++;
-            }
-        }
-    }
-
-    for (uint32_t i = 0; i < num_partitions; i++)
-        slurm_submit_partition(&partition_states[i]);
 
     slurm_submit_stats(stats_resp);
 

@@ -80,17 +80,33 @@ static field_fam_t field_fam[] = {
 };
 static size_t field_fam_size = STATIC_ARRAY_SIZE(field_fam);
 
+static int parse_hex_uint64(const char *str, uint64_t *out)
+{
+    if ((str == NULL) || (*str == '\0') || (*str == '-') || (*str == '+'))
+        return -1;
+
+    errno = 0;
+    char *endptr = NULL;
+    unsigned long long val = strtoull(str, &endptr, 16);
+    if ((errno != 0) || (endptr == str) || (*endptr != '\0'))
+        return -1;
+
+    *out = (uint64_t)val;
+    return 0;
+}
+
 static int softnet_read(void)
 {
     FILE *fh = fopen(path_proc_softnet, "r");
     if (fh == NULL) {
         PLUGIN_WARNING("Unable to open '%s': %s", path_proc_softnet, STRERRNO);
-        return EINVAL;
+        return -1;
     }
 
     char buffer[256];
     char *fields[16];
-    for (int ncpu = 0; fgets(buffer, sizeof(buffer), fh) != NULL ; ncpu++) {
+    uint64_t ncpu = 0;
+    while (fgets(buffer, sizeof(buffer), fh) != NULL) {
         int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));
 
         if (fields_num < 6)
@@ -99,18 +115,23 @@ static int softnet_read(void)
         char cpu[ITOA_MAX];
 
         if (fields_num >= 13) {
-            int fcpu =  (int)strtol(fields[12], NULL, 16);
+            uint64_t fcpu = 0;
+            if (parse_hex_uint64(fields[12], &fcpu) != 0)
+                continue;
             uitoa(fcpu, cpu);
         } else {
             uitoa(ncpu, cpu);
         }
+        ncpu++;
 
         for (size_t i = 0; i < field_fam_size; i++) {
             int field = field_fam[i].field;
             if (fields_num <= field)
                 continue;
 
-            unsigned long long val = strtoull(fields[field], NULL, 16);
+            uint64_t val = 0;
+            if (parse_hex_uint64(fields[field], &val) != 0)
+                continue;
 
             metric_family_t *fam = &fams[field_fam[i].fam];
 
@@ -122,7 +143,6 @@ static int softnet_read(void)
                                      &LABEL_PAIR_CONST("cpu", cpu), NULL);
             }
         }
-
     }
 
     fclose(fh);

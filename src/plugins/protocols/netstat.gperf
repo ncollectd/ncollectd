@@ -78,7 +78,7 @@ TcpExtTCPAbortOnTimeout,         COLLECT_TCP,   FAM_TCP_ABORT_ON_TIMEOUT
 TcpExtTCPAbortOnLinger,          COLLECT_TCP,   FAM_TCP_ABORT_ON_LINGER
 TcpExtTCPAbortFailed,            COLLECT_TCP,   FAM_TCP_ABORT_FAILED
 TcpExtTCPMemoryPressures,        COLLECT_TCP,   FAM_TCP_MEMORY_PRESSURES
-TcpExtTCPMemoryPressuresChrono,  COLLECT_TCP,   FAM_TCP_MEMORY_PRESSURES_MSECONDS
+TcpExtTCPMemoryPressuresChrono,  COLLECT_TCP,   FAM_TCP_MEMORY_PRESSURES_SECONDS
 TcpExtTCPSACKDiscard,            COLLECT_TCP,   FAM_TCP_SACK_DISCARD
 TcpExtTCPDSACKIgnoredOld,        COLLECT_TCP,   FAM_TCP_DSACK_IGNORED_OLD
 TcpExtTCPDSACKIgnoredNoUndo,     COLLECT_TCP,   FAM_TCP_DSACK_IGNORED_NO_UNDO
@@ -165,7 +165,7 @@ IpExtOutMcastOctets,             COLLECT_IP,    FAM_IP_OUT_MCAST_BYTES
 IpExtInBcastOctets,              COLLECT_IP,    FAM_IP_IN_BCAST_BYTES
 IpExtOutBcastOctets,             COLLECT_IP,    FAM_IP_OUT_BCAST_BYTES
 IpExtInCsumErrors,               COLLECT_IP,    FAM_IP_IN_CSUM_ERRORS
-IpExtInNoECTPkts,                COLLECT_IP,    FAM_IP_IN_NO_ECTP_PKTS
+IpExtInNoECTPkts,                COLLECT_IP,    FAM_IP_IN_NOECT_PKTS
 IpExtInECT1Pkts,                 COLLECT_IP,    FAM_IP_IN_ECT1_PKTS
 IpExtInECT0Pkts,                 COLLECT_IP,    FAM_IP_IN_ECT0_PKTS
 IpExtInCEPkts,                   COLLECT_IP,    FAM_IP_IN_CE_PKTS

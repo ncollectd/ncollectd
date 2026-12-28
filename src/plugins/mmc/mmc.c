@@ -83,7 +83,7 @@ enum {
     FAM_MMC_BLOCK_ERASES,
     FAM_MMC_SPARE_BLOCKS,
     FAM_MMC_POWER_CYCLES,
-    FAM_MMC_TEMPERATURE,
+    FAM_MMC_TEMPERATURE_CELSIUS,
     FAM_MMC_ERASES_SLC_MIN,
     FAM_MMC_ERASES_SLC_MAX,
     FAM_MMC_ERASES_SLC_AVG,
@@ -95,7 +95,7 @@ enum {
     FAM_MMC_ERASES_SYS_AVG,
     FAM_MMC_LIFE_TIME_EST_TYP_A,
     FAM_MMC_LIFE_TIME_EST_TYP_B,
-    FAM_MMC_PRE_EOL_INFO,
+    FAM_MMC_PRE_EOL_STATUS,
     FAM_MMC_MAX,
 };
 
@@ -107,7 +107,7 @@ static metric_family_t fams[FAM_MMC_MAX] = {
     },
     [FAM_MMC_BLOCK_ERASES] = {
         .name = "system_mmc_block_erases",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_COUNTER,
         .help = "Number of block erases.",
     },
     [FAM_MMC_SPARE_BLOCKS] = {
@@ -117,11 +117,11 @@ static metric_family_t fams[FAM_MMC_MAX] = {
     },
     [FAM_MMC_POWER_CYCLES] = {
         .name = "system_mmc_power_cycles",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_COUNTER,
         .help = "Number of power cycles.",
     },
-    [FAM_MMC_TEMPERATURE] = {
-        .name = "system_mmc_temperature",
+    [FAM_MMC_TEMPERATURE_CELSIUS] = {
+        .name = "system_mmc_temperature_celsius",
         .type = METRIC_TYPE_GAUGE,
         .help = "Current temperature of the device in degrees Celsius.",
     },
@@ -182,8 +182,8 @@ static metric_family_t fams[FAM_MMC_MAX] = {
         .help = "Estimated life time used of the type B memory, in steps of 10% "
                 "(eMMC 5.0 DEVICE_LIFE_TIME_EST_TYP_B).",
     },
-    [FAM_MMC_PRE_EOL_INFO] = {
-        .name = "system_mmc_pre_eol_info",
+    [FAM_MMC_PRE_EOL_STATUS] = {
+        .name = "system_mmc_pre_eol_status",
         .type = METRIC_TYPE_GAUGE,
         .help = "Pre end of life information: 1 normal, 2 warning, 3 urgent "
                 "(eMMC 5.0 PRE_EOL_INFO).",
@@ -291,7 +291,7 @@ static int mmc_read_emmc_generic(struct udev_device *mmc_dev)
     if (attr_pre_eol != NULL) {
         uint8_t pre_eol;
         if (sscanf(attr_pre_eol, "%hhx", &pre_eol) == 1) {
-            metric_family_append(&fams[FAM_MMC_PRE_EOL_INFO], VALUE_GAUGE((double)pre_eol), NULL,
+            metric_family_append(&fams[FAM_MMC_PRE_EOL_STATUS], VALUE_GAUGE((double)pre_eol), NULL,
                                  &LABEL_PAIR_CONST("device", dev_name), NULL);
             res = 0;
         }
@@ -511,21 +511,21 @@ static int mmc_read_sandisk(struct udev_device *mmc_dev, struct udev_device *blo
         return 1;
     }
 
-    double bb_total = le32toh(cmd_data[SANDISK_FIELDS_BB_INITIAL]) +
-                      le32toh(cmd_data[SANDISK_FIELDS_BB_RUNTIME_MLC]) +
-                      le32toh(cmd_data[SANDISK_FIELDS_BB_RUNTIME_SLC]) +
-                      le32toh(cmd_data[SANDISK_FIELDS_BB_RUNTIME_SYS]);
+    double bb_total = (double)le32toh(cmd_data[SANDISK_FIELDS_BB_INITIAL]) +
+                      (double)le32toh(cmd_data[SANDISK_FIELDS_BB_RUNTIME_MLC]) +
+                      (double)le32toh(cmd_data[SANDISK_FIELDS_BB_RUNTIME_SLC]) +
+                      (double)le32toh(cmd_data[SANDISK_FIELDS_BB_RUNTIME_SYS]);
 
     metric_family_append(&fams[FAM_MMC_BAD_BLOCKS], VALUE_GAUGE(bb_total), NULL,
                          &LABEL_PAIR_CONST("device", dev_name), NULL);
 
     metric_family_append(&fams[FAM_MMC_POWER_CYCLES],
-                         VALUE_GAUGE((double)le32toh(cmd_data[SANDISK_FIELDS_POWER_UPS])), NULL,
+                         VALUE_COUNTER((uint64_t)le32toh(cmd_data[SANDISK_FIELDS_POWER_UPS])), NULL,
                          &LABEL_PAIR_CONST("device", dev_name), NULL);
 
-    metric_family_append(&fams[FAM_MMC_TEMPERATURE],
-                         VALUE_GAUGE((double)le32toh(cmd_data[SANDISK_FIELDS_TEMP_CUR])), NULL,
-                         &LABEL_PAIR_CONST("device", dev_name), NULL);
+    metric_family_append(&fams[FAM_MMC_TEMPERATURE_CELSIUS],
+                         VALUE_GAUGE((double)(int32_t)le32toh(cmd_data[SANDISK_FIELDS_TEMP_CUR])),
+                         NULL, &LABEL_PAIR_CONST("device", dev_name), NULL);
 
     metric_family_append(&fams[FAM_MMC_ERASES_MLC_AVG],
                          VALUE_GAUGE((double)le32toh(cmd_data[SANDISK_FIELDS_ER_MLC_AVG])), NULL,
@@ -606,14 +606,14 @@ static int mmc_read_ssr_swissbit(struct udev_device *mmc_dev)
     sstrncpy(block_erases, &attr[SWISSBIT_SSR_START_BLOCK_ERASES], sizeof(block_erases));
     uint64_t erases = (uint64_t)strtoull(block_erases, NULL, 16);
     PLUGIN_DEBUG("(%s): [block_erases] str=%s int=%" PRIu64, dev_name, block_erases, erases);
-    metric_family_append(&fams[FAM_MMC_BLOCK_ERASES], VALUE_GAUGE((double)erases), NULL,
+    metric_family_append(&fams[FAM_MMC_BLOCK_ERASES], VALUE_COUNTER(erases), NULL,
                          &LABEL_PAIR_CONST("device", dev_name), NULL);
 
     char power_on[SWISSBIT_LENGTH_POWER_ON];
     sstrncpy(power_on, &attr[SWISSBIT_SSR_START_POWER_ON], sizeof(power_on));
     uint64_t power_cycles = (uint64_t)strtoull(power_on, NULL, 16);
     PLUGIN_DEBUG("(%s): [power_on] str=%s int=%" PRIu64, dev_name, power_on, power_cycles);
-    metric_family_append(&fams[FAM_MMC_POWER_CYCLES], VALUE_GAUGE((double)power_cycles), NULL,
+    metric_family_append(&fams[FAM_MMC_POWER_CYCLES], VALUE_COUNTER(power_cycles), NULL,
                          &LABEL_PAIR_CONST("device", dev_name), NULL);
 
     return 0;
@@ -655,6 +655,8 @@ static int mmc_read(void)
     udev_list_entry_foreach(dev_list_entry, devices) {
         const char *path = udev_list_entry_get_name(dev_list_entry);
         struct udev_device *block_dev = udev_device_new_from_syspath(handle_udev, path);
+        if (block_dev == NULL)
+            continue;
 
         // Get the parent of the block device.
         // Note that _get_parent() just gives us its reference to the parent device

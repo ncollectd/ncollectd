@@ -256,7 +256,7 @@ static void split_kv(char *line, char **rkey, char **rval, char sep)
 
     char *val = end+1;
 
-    while ((end > line) && (end[-1] == ' '))
+    while ((end > line) && ((end[-1] == ' ') || (end[-1] == '\t')))
         end--;
     *end = '\0';
 
@@ -267,12 +267,12 @@ static void split_kv(char *line, char **rkey, char **rval, char sep)
         val[val_len] = '\0';
     }
 
-    if (*val == '\0')
-      return;
-
-    while ((*val == ' ') || (*val == '\n')) {
+    while ((*val == ' ') || (*val == '\t') || (*val == '\r') || (*val == '\n')) {
         val++;
     }
+
+    if (*val == '\0')
+        return;
 
     *rval = val;
 }
@@ -346,8 +346,8 @@ static int read_keepalived_data(keepalived_t *kpd, int pid)
                                          &LABEL_PAIR_CONST("iname", iname ),
                                          NULL);
                 } else if (strcmp("Gratuitous ARP delay", key) == 0) {
-                    uint64_t value = 0;
-                    if (strtouint(val, &value) == 0)
+                    double value = 0;
+                    if (strtodouble(val, &value) == 0)
                         metric_family_append(&kpd->fams[FAM_KEEPALIVED_GRATUITOUS_ARP_DELAY],
                                              VALUE_GAUGE(value), &kpd->labels,
                                              &LABEL_PAIR_CONST("iname", iname ),
@@ -429,8 +429,8 @@ static int read_keepalived_stats(keepalived_t *kpd, int pid)
 
         if (key[0] != ' ') {
             section = KEEPALIVED_STATS_SECTION_NONE;
+            iname[0] = '\0';
             if (strcmp("VRRP Instance", key) == 0) {
-                iname[0] = '\0';
                 if (val != NULL)
                     sstrncpy(iname, val, sizeof(iname));
             }
@@ -496,7 +496,7 @@ static int read_keepalived_stats(keepalived_t *kpd, int pid)
             }
         }
 
-        if ((fam >= 0) && (val != NULL)) {
+        if ((fam >= 0) && (val != NULL) && (iname[0] != '\0')) {
             if (kpd->fams[fam].type == METRIC_TYPE_COUNTER) {
                 uint64_t value = 0;
                 if (strtouint(val, &value) == 0)
@@ -538,14 +538,21 @@ static pid_t keepalived_get_pid(keepalived_t *kpd)
 #ifdef KERNEL_LINUX
     /* Make sure the pid belongs to keepalived and was not reused by
      * another process after keepalived died. */
-    char path[64];
-    ssnprintf(path, sizeof(path), "/proc/%d/comm", (int)pid);
+    char relpath[64];
+    ssnprintf(relpath, sizeof(relpath), "%d/comm", (int)pid);
+    char *path = plugin_procpath(relpath);
+    if (path == NULL) {
+        PLUGIN_ERROR("Cannot allocate proc path.");
+        return -1;
+    }
     char comm[64] = "";
     ssize_t len = read_text_file_contents(path, comm, sizeof(comm));
     if (len <= 0) {
         PLUGIN_ERROR("Cannot read '%s'.", path);
+        free(path);
         return -1;
     }
+    free(path);
     strstripnewline(comm);
     if (strcmp(comm, "keepalived") != 0) {
         PLUGIN_ERROR("Process %d from '%s' is not keepalived ('%s').",

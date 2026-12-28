@@ -14,7 +14,6 @@
 #include "plugins/pcap/dns.h"
 
 #define DNS_MSG_HDR_SZ 12
-#define T_MAX 65536
 #define MAX_QNAME_SZ 512
 
 typedef struct {
@@ -41,29 +40,29 @@ typedef struct {
 
 static metric_family_t fams_dns[FAM_PCAP_DNS_MAX] = {
     [FAM_PCAP_DNS_QUERIES] = {
-        .name = "pcap_dns_queries",
+        .name = "pcap_dns_query_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total size of captured DNS query packets in bytes.",
     },
     [FAM_PCAP_DNS_RESPONSES] = {
-        .name = "pcap_dns_responses",
+        .name = "pcap_dns_response_bytes",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total size of captured DNS response packets in bytes.",
     },
     [FAM_PCAP_DNS_QUERY_TYPES] = {
         .name = "pcap_dns_query_types",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total number of captured DNS queries by query type.",
     },
     [FAM_PCAP_DNS_OPERATION_CODES] = {
         .name = "pcap_dns_operation_codes",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total number of captured DNS packets by operation code.",
     },
     [FAM_PCAP_DNS_RESPONSE_CODES] = {
         .name = "pcap_dns_response_codes",
         .type = METRIC_TYPE_COUNTER,
-        .help = NULL,
+        .help = "Total number of captured DNS responses by response code.",
     },
 };
 
@@ -89,7 +88,7 @@ static counter_list_t *counter_list_search(counter_list_t **list, unsigned int k
     return entry;
 }
 
-static counter_list_t *counter_list_create(counter_list_t **list, unsigned int key, unsigned int value)
+static counter_list_t *counter_list_create(counter_list_t **list, unsigned int key, uint64_t value)
 {
     counter_list_t *entry;
 
@@ -115,7 +114,7 @@ static counter_list_t *counter_list_create(counter_list_t **list, unsigned int k
     return entry;
 }
 
-static void counter_list_add(counter_list_t **list, unsigned int key, unsigned int increment)
+static void counter_list_add(counter_list_t **list, unsigned int key, uint64_t increment)
 {
     counter_list_t *entry;
 
@@ -198,14 +197,14 @@ static int rfc1035_name_unpack(const char *buf, size_t sz, off_t *off, char *nam
         if (c > 191) {
             /* blasted compression */
             int rc;
-            unsigned short s;
+            uint16_t s;
             off_t ptr;
+            /* Sanity check */
+            if ((*off) + 1 >= (off_t)sz)
+                return 1; /* message too short */
             memcpy(&s, buf + (*off), sizeof(s));
             s = ntohs(s);
             (*off) += sizeof(s);
-            /* Sanity check */
-            if ((*off) >= ((off_t)sz))
-                return 1; /* message too short */
             ptr = s & 0x3FFF;
             /* Make sure the pointer is inside this message */
             if (ptr >= ((off_t)sz))
@@ -285,6 +284,9 @@ int handle_dns(nc_dns_ctx_t *ctx, const char *buf, size_t len)
     memcpy(&us, buf + 10, 2);
     qh.arcount = ntohs(us);
 
+    if (qh.qdcount == 0)
+        return 0;
+
     offset = DNS_MSG_HDR_SZ;
     memset(qh.qname, '\0', MAX_QNAME_SZ);
     status = rfc1035_name_unpack(buf, len, &offset, qh.qname, MAX_QNAME_SZ);
@@ -299,7 +301,7 @@ int handle_dns(nc_dns_ctx_t *ctx, const char *buf, size_t len)
     while ((t = strchr(qh.qname, '\r')))
         *t = ' ';
     for (t = qh.qname; *t; t++)
-        *t = tolower((int)*t);
+        *t = (char)tolower((unsigned char)*t);
 
     /* The question must also hold the QTYPE and QCLASS fields */
     if ((offset < 0) || (((size_t)offset + 4) > len))
@@ -530,6 +532,8 @@ static char *rcode_str(int rcode, char *buf, size_t size)
     https://tools.ietf.org/html/rfc2845 declares 0..15 as DNS RCODE and 16 is BADSIG.
     */
     switch (rcode) {
+    case 0:
+        return "NOERROR";
     case 1:
         return "FORMERR";
     case 2:
@@ -550,8 +554,6 @@ static char *rcode_str(int rcode, char *buf, size_t size)
         return "NOTAUTH";
     case 10:
         return "NOTZONE";
-    case 11:
-        return "MAX";
     case 16:
         return "BADSIG";
     case 17:
@@ -564,16 +566,48 @@ static char *rcode_str(int rcode, char *buf, size_t size)
     }
 }
 
+typedef struct {
+    unsigned int key;
+    uint64_t value;
+} counter_entry_t;
+
+static size_t counter_list_snapshot(pthread_mutex_t *mutex, counter_list_t *list,
+                                    counter_entry_t **ret_entries)
+{
+    *ret_entries = NULL;
+
+    pthread_mutex_lock(mutex);
+    size_t count = 0;
+    for (counter_list_t *ptr = list; ptr != NULL; ptr = ptr->next)
+        count++;
+
+    if (count == 0) {
+        pthread_mutex_unlock(mutex);
+        return 0;
+    }
+
+    counter_entry_t *entries = calloc(count, sizeof(*entries));
+    if (entries == NULL) {
+        pthread_mutex_unlock(mutex);
+        PLUGIN_ERROR("calloc failed.");
+        return 0;
+    }
+
+    size_t i = 0;
+    for (counter_list_t *ptr = list; ptr != NULL; ptr = ptr->next, i++) {
+        entries[i].key = ptr->key;
+        entries[i].value = ptr->value;
+    }
+    pthread_mutex_unlock(mutex);
+
+    *ret_entries = entries;
+    return count;
+}
+
 int nc_dns_read(nc_dns_ctx_t *ctx, label_set_t *labels)
 {
-    unsigned int keys[T_MAX];
-    unsigned int values[T_MAX];
-    int len;
-
-    counter_list_t *ptr;
-
-    int64_t queries = 0;
-    int64_t responses = 0;
+    uint64_t queries = 0;
+    uint64_t responses = 0;
     pthread_mutex_lock(&ctx->traffic_mutex);
     queries = ctx->tr_queries;
     responses = ctx->tr_responses;
@@ -584,54 +618,39 @@ int nc_dns_read(nc_dns_ctx_t *ctx, label_set_t *labels)
     metric_family_append(&ctx->fams[FAM_PCAP_DNS_RESPONSES], VALUE_COUNTER(responses),
                          labels, NULL);
 
-
-    pthread_mutex_lock(&ctx->qtype_mutex);
-    for (ptr = ctx->qtype_list, len = 0; (ptr != NULL) && (len < T_MAX); ptr = ptr->next, len++) {
-        keys[len] = ptr->key;
-        values[len] = ptr->value;
-    }
-    pthread_mutex_unlock(&ctx->qtype_mutex);
-
-    for (int i = 0; i < len; i++) {
+    counter_entry_t *entries = NULL;
+    size_t len = counter_list_snapshot(&ctx->qtype_mutex, ctx->qtype_list, &entries);
+    for (size_t i = 0; i < len; i++) {
         char buf[32];
-        char *qtype = qtype_str(keys[i], buf, sizeof(buf));
-        metric_family_append(&ctx->fams[FAM_PCAP_DNS_QUERY_TYPES], VALUE_COUNTER(values[i]),
+        char *qtype = qtype_str((int)entries[i].key, buf, sizeof(buf));
+        metric_family_append(&ctx->fams[FAM_PCAP_DNS_QUERY_TYPES], VALUE_COUNTER(entries[i].value),
                              labels,
                              &LABEL_PAIR_CONST("qtype", qtype), NULL);
-        PLUGIN_DEBUG("qtype = %u; counter = %u;", keys[i], values[i]);
+        PLUGIN_DEBUG("qtype = %u; counter = %" PRIu64 ";", entries[i].key, entries[i].value);
     }
+    free(entries);
 
-    pthread_mutex_lock(&ctx->opcode_mutex);
-    for (ptr = ctx->opcode_list, len = 0; (ptr != NULL) && (len < T_MAX); ptr = ptr->next, len++) {
-        keys[len] = ptr->key;
-        values[len] = ptr->value;
-    }
-    pthread_mutex_unlock(&ctx->opcode_mutex);
-
-    for (int i = 0; i < len; i++) {
+    len = counter_list_snapshot(&ctx->opcode_mutex, ctx->opcode_list, &entries);
+    for (size_t i = 0; i < len; i++) {
         char buf[32];
-        char *opcode = opcode_str(keys[i], buf, sizeof(buf));
-        metric_family_append(&ctx->fams[FAM_PCAP_DNS_OPERATION_CODES], VALUE_COUNTER(values[i]),
+        char *opcode = opcode_str((int)entries[i].key, buf, sizeof(buf));
+        metric_family_append(&ctx->fams[FAM_PCAP_DNS_OPERATION_CODES], VALUE_COUNTER(entries[i].value),
                              labels,
                              &LABEL_PAIR_CONST("opcode", opcode), NULL);
-        PLUGIN_DEBUG("opcode = %u; counter = %u;", keys[i], values[i]);
+        PLUGIN_DEBUG("opcode = %u; counter = %" PRIu64 ";", entries[i].key, entries[i].value);
     }
+    free(entries);
 
-    pthread_mutex_lock(&ctx->rcode_mutex);
-    for (ptr = ctx->rcode_list, len = 0; (ptr != NULL) && (len < T_MAX); ptr = ptr->next, len++) {
-        keys[len] = ptr->key;
-        values[len] = ptr->value;
-    }
-    pthread_mutex_unlock(&ctx->rcode_mutex);
-
-    for (int i = 0; i < len; i++) {
+    len = counter_list_snapshot(&ctx->rcode_mutex, ctx->rcode_list, &entries);
+    for (size_t i = 0; i < len; i++) {
         char buf[32];
-        char *rcode = rcode_str(keys[i], buf, sizeof(buf));
-        metric_family_append(&ctx->fams[FAM_PCAP_DNS_RESPONSE_CODES], VALUE_COUNTER(values[i]),
+        char *rcode = rcode_str((int)entries[i].key, buf, sizeof(buf));
+        metric_family_append(&ctx->fams[FAM_PCAP_DNS_RESPONSE_CODES], VALUE_COUNTER(entries[i].value),
                              labels,
                              &LABEL_PAIR_CONST("rcode", rcode), NULL);
-        PLUGIN_DEBUG("rcode = %u; counter = %u;", keys[i], values[i]);
+        PLUGIN_DEBUG("rcode = %u; counter = %" PRIu64 ";", entries[i].key, entries[i].value);
     }
+    free(entries);
 
     plugin_dispatch_metric_family_array(ctx->fams, FAM_PCAP_DNS_MAX, 0);
 

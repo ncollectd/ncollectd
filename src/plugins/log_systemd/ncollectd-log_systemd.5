@@ -14,7 +14,7 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBlog_systemd\fP plugin receives log messages from the daemon and send them
+The \fBlog_systemd\fP plugin receives log messages from the daemon and sends them
 to the
 .Xr systemd 1
 journal.
@@ -27,7 +27,7 @@ If, for example, set to \fInotice\fP, then all events with severity
 \fInotice\fP, \fIwarning\fP, \fIerr\fP will be submitted to the
 systemd journal.
 .Pp
-Please note that \fIdebug\fP is only available if collectd has been compiled
+Please note that \fIdebug\fP is only available if ncollectd has been compiled
 with debugging support.
 .It \fBnotify-level\fP \fIok|warning|failure\fP
 Controls which notifications should be sent to the system journal.

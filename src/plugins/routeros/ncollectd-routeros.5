@@ -22,6 +22,7 @@
         \fBpassword-env\fP \fIenv-name\fP
         \fBtimeout\fP \fIseconds\fP
         \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
+        \fBlabel\fP \fIkey\fP \fIvalue\fP
         \fBfilter\fP {
             ...
         }
@@ -86,6 +87,9 @@ from this instance.
 By default the global \fBinterval\fP setting will be used.
 What is not set is inherited, see the description of \fBinterval\fP in
 .Xr ncollectd.conf 5 .
+.It \fBlabel\fP \fIkey\fP \fIvalue\fP
+Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in

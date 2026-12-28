@@ -66,7 +66,7 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fPsnmp\fP plugin queries other hosts using SNMP, the simple network
+The \fBsnmp\fP plugin queries other hosts using SNMP, the simple network
 management protocol, and translates the value it receives to ncollectd's
 internal format and dispatches them.
 Depending on the write plugins you have loaded they may be written to disk
@@ -104,8 +104,8 @@ number of entries that would have been dispatched.
 This is especially useful when combined with the filtering options (see below)
 to count the number of entries in a Table matching certain criteria.
 .Pp
-When \fBtable\fP is used, the OIDs given to \fBvalues\fP,
-\fBlabel-from\fP \fBfilter-ioid\fP (see below) are queried using the
+When \fBtable\fP is used, the OIDs given to \fBvalue\fP,
+\fBlabel-from\fP, and \fBfilter-oid\fP (see below) are queried using the
 \f(CWGETNEXT\fP SNMP command until the subtree is left.
 After all the lists (think: all columns of the table) have been read,
 either (\fBcount\fP set to \fIfalse\fP) \fBseveral\fP value sets will
@@ -114,19 +114,19 @@ be dispatched.
 .Pp
 For example, if you want to query the number of users on a system, you can use
 \f(CWHOST-RESOURCES-MIB::hrSystemNumUsers.0\fP.
-This is one value and belongs to one value list, therefore you  must use
+This is one value and belongs to one value list, therefore you must use a
 \fBdata\fP block.
 Please note that, in this case, you have to include the sequence number
 (zero in this case) in the OID.
 .Pp
 Counter example: If you want to query the interface table provided by the
 \f(CWIF-MIB\fP, e.g. the bytes transmitted.
-There are potentially many interfaces, so you will want to user is a \fBtable\fP
+There are potentially many interfaces, so you will want to use a \fBtable\fP
 block.
 .It \fBtype\fP \fIcounter\fP|\fIgauge\fP
 The \fBtype\fP that's used for each value read.
 Must be \fIgauge\fP or \fIcounter\fP.
-If not set is \fPgauge\fP.
+If not set, the default is \fIgauge\fP.
 .It \fBhelp\fP \fIhelp\fP
 Set the \fBhelp\fP text for the metric.
 .It \fBmetric\fP \fImetric\fP
@@ -142,8 +142,8 @@ An example would be the \f(CWIF-MIB::ifDescr\fP subtree.
 .Xr variables 5
 from the SNMP distribution describes the format of OIDs.
 .It \fBlabel-suffix\fP \fIkey\fP
-Append the label with \fIkey\fP and the \fIvalue\fP the suffix from
-the queried \fIOID\fP.
+Append the label with \fIkey\fP and the suffix from
+the queried \fIOID\fP as its value.
 .It \fBvalue\fP \fIOID\fP
 Configures the values to be queried from the SNMP host.
 .Xr variables 5
@@ -157,12 +157,12 @@ subtree is returned.
 \fIValue\fP is added to gauge-values returned by the SNMP-agent after they have
 been multiplied by any \fBscale\fP value.
 If, for example, a thermometer returns degrees Kelvin you could specify a shift
-of \fB273.15\fP here to store values in degrees Celsius.
+of \fB-273.15\fP here to store values in degrees Celsius.
 The default value is, of course, \fB0.0\fP.
 .Pp
 This value is not applied to counter-values.
 .It \fBscale\fP \fIvalue\fP
-The gauge-values returned by the SNMP-agent are multiplied by  \fIvalue\fP.
+The gauge-values returned by the SNMP-agent are multiplied by \fIvalue\fP.
 This is useful when values are transferred as a fixed point real number.
 For example, thermometers may transfer \fB243\fP but actually mean \fB24.3\fP,
 so you can specify a scale value of \fB0.1\fP to correct this.
@@ -171,11 +171,11 @@ The default value is, of course, \fB1.0\fP.
 This value is not applied to counter-values.
 .It \fBfilter-oid\fP \fIOID\fP
 .It \fBfilter-value\fP  [\fIincl|include|excl|exclude\fP] \fIvalue\fP
-When \fBtable\fP is set to \fItrue\fP, these options allow to configure
+In a \fBtable\fP block, these options allow configuring
 filtering based on MIB values.
 .Pp
 The \fBfilter-oid\fP declares \fIOID\fP to fill table column with values.
-The \fBfilter-value\fP declares values to do match.
+The \fBfilter-value\fP declares values to match.
 Whether table row will be collected or ignored depends on the
 \fBfilter-value\fP setting.
 As with other plugins that use the daemon's include/exclude functionality,
@@ -187,16 +187,16 @@ If no selection is configured at all, \fBall\fP table rows are selected.
 .It \fBdata\fP \fIdata\fP
 The \fBdata\fP block defines a list of values or a table of values that are
 to be queried.
-The OID given to \fBvalue\fP (see below) are queried using the \f(CWNGET\fP
+The OID given to \fBvalue\fP (see below) is queried using the \f(CWGET\fP
 SNMP command (see
 .Xr snmpget 1
-) and transmitted to mcollectd.
+) and transmitted to ncollectd.
 The following options can be set:
 .Bl -tag -width Ds
 .It \fBtype\fP \fIcounter\fP|\fIgauge\fP
 The \fBtype\fP that's used for each value read.
 Must be \fIgauge\fP or \fIcounter\fP.
-If not set is \fPgauge\fP.
+If not set, the default is \fIgauge\fP.
 .It \fBhelp\fP \fIhelp\fP
 Set the \fBhelp\fP text for the metric.
 .It \fBmetric\fP \fImetric\fP
@@ -217,12 +217,12 @@ The \fIOID\fP must be the OID of exactly one value, e.g.
 \fIValue\fP is added to gauge-values returned by the SNMP-agent after they have
 been multiplied by any \fBscale\fP value.
 If, for example, a thermometer returns degrees Kelvin you could specify a shift
-of \fB273.15\fP here to store values in degrees Celsius.
+of \fB-273.15\fP here to store values in degrees Celsius.
 The default value is, of course, \fB0.0\fP.
 .Pp
 This value is not applied to counter-values.
 .It \fBscale\fP \fIvalue\fP
-The gauge-values returned by the SNMP-agent are multiplied by  \fIvalue\fP.
+The gauge-values returned by the SNMP-agent are multiplied by \fIvalue\fP.
 This is useful when values are transferred as a fixed point real number.
 For example, thermometers may transfer \fB243\fP but actually mean \fB24.3\fP,
 so you can specify a scale value of \fB0.1\fP to correct this.
@@ -300,7 +300,7 @@ Prepends \fIprefix\fP to the metric name in the \fBdata\fP block.
 Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
 Can appear multiple times.
 .It \fBmetric-up\fP \fImetric-up\fP
-Metric to report if the host reponse to any of the request OIDs.
+Metric to report if the host responds to any of the requested OIDs.
 The metric will be 0 if the collection of all values fails.
 .Bl -tag -width Ds
 .It \fBhelp\fP \fIhelp\fP
@@ -312,10 +312,10 @@ Can appear multiple times.
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in
-.Xr ncollectd.conf 5
+.Xr ncollectd.conf 5 .
 .It \fBcollect\fP \fIdata\fP [\fIdata\fP ...]
 Defines which values to collect. \fIdata\fP refers to one of the
-\fBdata\fP block above.
+\fBdata\fP or \fBtable\fP blocks above.
 Since the config file is read top-down you need to define the data before
 using it here.
 .El

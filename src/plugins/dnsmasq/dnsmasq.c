@@ -45,7 +45,7 @@ static metric_family_t fams[FAM_DNSMASQ_MAX] = {
     [FAM_DNSMASQ_EVICTION] = {
         .name = "dnsmasq_evictions",
         .type = METRIC_TYPE_COUNTER,
-        .help = "DNS cache exictions: numbers of entries which replaced an unexpired cache entry.",
+        .help = "DNS cache evictions: number of entries which replaced an unexpired cache entry.",
     },
     [FAM_DNSMASQ_MISSES] = {
         .name = "dnsmasq_misses",
@@ -117,20 +117,21 @@ typedef struct {
 } __attribute__((packed)) dns_query_t;
 
 typedef struct {
-    uint16_t name;
     uint16_t type;
     uint16_t class;
     uint32_t ttl;
     uint16_t rdlength;
-} __attribute__((packed)) dns_answer_t;
+} __attribute__((packed)) dns_rr_hdr_t;
 
 /* Split the TXT rdata in buffer into NUL terminated strings.
  * The NUL terminator of the last string is written at buffer[size], so the
  * caller must provide a buffer of at least size + 1 bytes. */
-static int dns_split_txt (uint8_t *buffer, size_t size, char **fields, size_t nfields)
+static int dns_split_txt(uint8_t *buffer, size_t size, char **fields, size_t nfields)
 {
-    if (size <= 1)
+    if (size == 0)
         return -1;
+    if (nfields == 0)
+        return 0;
 
     size_t n = 0;
     uint8_t *ptr = buffer;
@@ -139,7 +140,7 @@ static int dns_split_txt (uint8_t *buffer, size_t size, char **fields, size_t nf
         if (len == 0)
             return n;
         if (((ptr - buffer) + len) > (long int)size)
-            return n;
+            return -1;
         fields[n++] = (char *)ptr;
         ptr += len;
         if ((ptr - buffer) >= (long int)size) {
@@ -175,37 +176,54 @@ static int dns_response(uint8_t *buffer, size_t size, uint16_t id,
     if (memcmp(buffer + sizeof(dns_header_t), question, question_size) != 0)
         return -1;
 
-    uint8_t *ptr = buffer + sizeof(dns_header_t);
+    uint8_t *ptr = buffer + sizeof(dns_header_t) + question_size;
+
+    /* Skip Answer RR owner name (labels and/or compression pointer) */
+    size_t name_bytes = 0;
     while (true) {
-        if (((ptr - buffer) + 1 ) > (long int)size)
+        if (((size_t)(ptr - buffer) + 1) > size)
             return -1;
         uint8_t len = *(ptr++);
-        if (((ptr - buffer) + len) > (long int)size)
+        name_bytes++;
+        if (name_bytes > DNS_NAME_MAX_SIZE)
             return -1;
-        if (len == 0)
+        if (len == 0) {
             break;
-        ptr += len;
+        } else if ((len & 0xc0) == 0xc0) {
+            if (((size_t)(ptr - buffer) + 1) > size)
+                return -1;
+            ptr++;
+            break;
+        } else if ((len & 0xc0) != 0) {
+            return -1;
+        } else {
+            if (((size_t)(ptr - buffer) + len) > size)
+                return -1;
+            ptr += len;
+            name_bytes += len;
+            if (name_bytes > DNS_NAME_MAX_SIZE)
+                return -1;
+        }
     }
 
-    if (((ptr - buffer) + sizeof(dns_query_t) + sizeof(dns_answer_t))  > size)
+    if (((size_t)(ptr - buffer) + sizeof(dns_rr_hdr_t)) > size)
         return -1;
-    ptr += sizeof(dns_query_t);
-    dns_answer_t *answer = (dns_answer_t *)ptr;
+    dns_rr_hdr_t *answer = (dns_rr_hdr_t *)ptr;
 
     if ((ntohs(answer->type) != DNS_TYPE_TXT) || (ntohs(answer->class) != DNS_CLASS_CHAOS))
         return -1;
 
-    ptr += sizeof(dns_answer_t);
-    int rdlength = ntohs(answer->rdlength);
+    ptr += sizeof(dns_rr_hdr_t);
+    size_t rdlength = ntohs(answer->rdlength);
     /* The answer may be followed by the OPT RR (EDNS0) in the additional section. */
-    if ((rdlength == 0) || ((ptr - buffer) + rdlength) > (long int)size)
+    if ((rdlength == 0) || (((size_t)(ptr - buffer) + rdlength) > size))
         return -1;
 
     memmove(buffer, ptr, rdlength);
-    return rdlength;
+    return (int)rdlength;
 }
 
-static int dns_bind_query(uint8_t *buffer, size_t size, uint64_t id, char *txt_query)
+static int dns_bind_query(uint8_t *buffer, size_t size, uint16_t id, char *txt_query)
 {
     size_t txt_len = strlen(txt_query);
     size_t bind_len = strlen("bind");
@@ -249,7 +267,7 @@ static int dns_bind_query(uint8_t *buffer, size_t size, uint64_t id, char *txt_q
     return hdr_size;
 }
 
-static int dns_query(dnsmasq_t *dns, char *buffer, size_t buffer_size, int16_t id,
+static int dns_query(dnsmasq_t *dns, char *buffer, size_t buffer_size, uint16_t id,
                      char *txt_query, char **fields, size_t nfields)
 {
     /* Discard late responses to previous queries that timed out. */
@@ -317,6 +335,28 @@ static dns_query_fam_t dns_query_fam[] = {
     { "auth"      , FAM_DNSMASQ_AUTH       },
 };
 
+static int dnsmasq_connect(dnsmasq_t *dns)
+{
+    if (dns->sd >= 0)
+        return 0;
+
+    int sd = socket_connect_udp(dns->host, dns->port, 0);
+    if (sd < 0) {
+        PLUGIN_ERROR("Failed to connect to '%s' port %d in instance '%s'.",
+                     dns->host, dns->port, dns->name);
+        return -1;
+    }
+
+    if (setsockopt(sd, SOL_SOCKET, SO_RCVTIMEO, &dns->timeout, sizeof(dns->timeout)) != 0) {
+        PLUGIN_ERROR("setsockopt(SO_RCVTIMEO) failed: %s", STRERRNO);
+        close(sd);
+        return -1;
+    }
+
+    dns->sd = sd;
+    return 0;
+}
+
 static int dnsmasq_read(user_data_t *user_data)
 {
     dnsmasq_t *dns = user_data->data;
@@ -326,6 +366,12 @@ static int dnsmasq_read(user_data_t *user_data)
         if (leases >= 0)
             metric_family_append(&dns->fams[FAM_DNSMASQ_DHCP_LEASES], VALUE_GAUGE(leases),
                                  &dns->labels, NULL);
+    }
+
+    if (dnsmasq_connect(dns) != 0) {
+        metric_family_append(&dns->fams[FAM_DNSMASQ_UP], VALUE_GAUGE(0), &dns->labels, NULL);
+        plugin_dispatch_metric_family_array_filtered(dns->fams, FAM_DNSMASQ_MAX, dns->filter, 0);
+        return 0;
     }
 
     char buffer[DNS_EDNS0_SIZE + 1];
@@ -395,6 +441,8 @@ static void dnsmasq_free(void *data)
     free(dnsi->leases);
     label_set_reset(&dnsi->labels);
     plugin_filter_free(dnsi->filter);
+    for (size_t i = 0; i < FAM_DNSMASQ_MAX; i++)
+        metric_family_metric_reset(&dnsi->fams[i]);
 
     if (dnsi->sd >= 0)
         close(dnsi->sd);
@@ -471,24 +519,15 @@ static int dnsmasq_config_instance(config_item_t *ci)
         }
     }
 
-    dnsi->sd = socket_connect_udp(dnsi->host, dnsi->port, 0);
-    if (dnsi->sd < 0) {
-        PLUGIN_ERROR("Failed to connect to '%s' port %d in instance '%s'.",
-                     dnsi->host, dnsi->port, dnsi->name);
-        dnsmasq_free(dnsi);
-        return -1;
-    }
-
     if ((dnsi->timeout.tv_sec == 0) && (dnsi->timeout.tv_usec == 0))
         dnsi->timeout.tv_sec = 1;
 
-    if (setsockopt(dnsi->sd, SOL_SOCKET, SO_RCVTIMEO, &dnsi->timeout, sizeof(dnsi->timeout)) != 0) {
-        PLUGIN_ERROR("setsockopt(SO_RCVTIMEO) failed: %s", STRERRNO);
+    status = label_set_add(&dnsi->labels, true, "instance", dnsi->name);
+    if (status != 0) {
+        PLUGIN_ERROR("label_set_add failed adding instance.");
         dnsmasq_free(dnsi);
         return -1;
     }
-
-    label_set_add(&dnsi->labels, true, "instance", dnsi->name);
 
     return plugin_register_complex_read("dnsmasq", dnsi->name, dnsmasq_read, &interval,
                                         &(user_data_t){.data = dnsi, .free_func = dnsmasq_free});

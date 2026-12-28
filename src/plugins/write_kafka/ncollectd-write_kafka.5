@@ -20,7 +20,7 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBwrite_kafka\fP plugin send metric and notifications to a \fIKafka\fP
+The \fBwrite_kafka\fP plugin sends metrics and notifications to a \fIKafka\fP
 topic, a distributed queue.
 .Pp
 The plugin's configuration consists of one or more \fBinstance\fP blocks.
@@ -41,7 +41,7 @@ The special (case insensitive) string \fBrandom\fP can be used to specify
 that an arbitrary partition should be used: a random key is generated once
 at configuration time and used for all messages of this instance.
 If \fBkey\fP is not set, a different random key is used for each message.
-.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|remote\fP
+.It \fBformat-metric\fP \fIinfluxdb|graphite|json|kairosdb|opentsdb|openmetrics|opentelemetry|remote\fP
 Selects the format in which metrics are written.
 .Bl -tag -width Ds
 .It \fBinfluxdb\fP [\fIsec|msec|usec|nsec\fP]
@@ -51,7 +51,7 @@ Format the metrics with the graphite plaintext format.
 .It \fBjson\fP
 Format the metrics as json message.
 .It \fBkairosdb\fP [\fItelnet [sec|msec]|json\fP]
-Format the metrics with the karirosdb text format or json format.
+Format the metrics with the kairosdb text format or json format.
 .It \fBopentsdb\fP [telnet|json]
 Format the metrics with the opentsdb text format or json format.
 .It \fBopenmetrics\fP [text|protob]

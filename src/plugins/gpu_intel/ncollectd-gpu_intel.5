@@ -101,10 +101,8 @@ whereas metrics supporting only single variant ignore this option.
 Base metric variant (e.g. HW energy usage as Joules counter) is
 preferred by Prometheus as doing rate calculations in Prometheus is
 more flexible.
-However, because collectd stores counters internally as integers instead
-of floating point, counter metrics are given in microjoules / microseconds
-instead of their (joule / second) SI base units
-(required by OpenMetrics spec), for better accuracy.
+Metrics are reported in OpenMetrics SI base units (such as joules, seconds,
+and hertz).
 .Pp
 Rate metric variant is directly human readable, and available for
 metrics where it makes sense (e.g. bytes per second, Watts and RPMs).
@@ -134,7 +132,7 @@ set Samples to 1 (default).
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in
-.Xr ncollectd.conf 5
+.Xr ncollectd.conf 5 .
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd  1 ,

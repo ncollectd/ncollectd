@@ -10,7 +10,10 @@
 \fBload-plugin\fP ping
 \fBplugin\fP ping {
     \fBinstance\fP \fIname\fP {
-        \fBhost\fP \fIip-address\fP
+        \fBhost\fP \fIip-address\fP {
+            \fBlabel\fP \fIkey\fP \fIvalue\fP
+            \fBhistogram-buckets\fP [\fIbucket\fP] ...
+        }
         \fBaddress-family\fP [\fIany|ipv4|ipv6\fP]
         \fBsource-address\fP \fIhost\fP
         \fBdevice\fP \fIname\fP
@@ -39,6 +42,14 @@ Available configuration options for a \fBinstance\fP block:
 .It \fBhost\fP \fIip-address\fP
 Host to ping periodically.
 This option may be repeated several times to ping multiple hosts.
+It may also be specified as a block containing per-host options:
+.Bl -tag -width Ds
+.It \fBlabel\fP \fIkey\fP \fIvalue\fP
+Append the label \fIkey\fP=\fIvalue\fP to metrics submitted for this host.
+.It \fBhistogram-buckets\fP [\fIbucket\fP] ...
+Define the list of buckets for the ICMP response time histogram of this host,
+overriding the instance-level \fBhistogram-buckets\fP setting.
+.El
 .It \fBaddress-family\fP [\fIany|ipv4|ipv6\fP]
 Sets the address family to use. \fBaddress-family\fP may be \fIany\fP,
 \fIipv4\fP or \fIipv6\fP.

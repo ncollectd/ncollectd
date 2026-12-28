@@ -133,32 +133,44 @@ XS_INTERNAL(cpl_xs_metric_family_dispatch)
     double time = 0;
     if ((items > 1) && SvOK(ST(1))) {
         time = cpl_sv_to_double(aTHX_ ST(1), "time");
-        if (time < 0)
-            croak("time must be greater than zero");
+        if (!(isfinite(time) && (time >= 0.0)))
+            croak("time must be a finite non-negative number");
     }
 
+    ENTER;
+    SAVETMPS;
+
+    metric_family_t fam = {0};
+    fam.type = cpl_metric_family_type(aTHX_ hv);
+
+    /* Copy into mortal SVs so Perl magic or overloading invoked while
+     * building metrics cannot invalidate fam.name, fam.help, or fam.unit. */
     SV *name = cpl_object_get(aTHX_ hv, "name");
     if (name == NULL)
         croak("name is required");
+    SV *name_sv = sv_2mortal(newSVpv(cpl_sv_to_string(aTHX_ name, "name"), 0));
+    fam.name = SvPVX(name_sv);
 
     SV *help = cpl_object_get(aTHX_ hv, "help");
-    SV *unit = cpl_object_get(aTHX_ hv, "unit");
+    if (help != NULL) {
+        SV *help_sv = sv_2mortal(newSVpv(cpl_sv_to_string(aTHX_ help, "help"), 0));
+        fam.help = SvPVX(help_sv);
+    }
 
-    /* The strings are not copied: plugin_dispatch_metric_family does it. */
-    metric_family_t fam = {0};
-    fam.type = cpl_metric_family_type(aTHX_ hv);
-    fam.name = discard_const(cpl_sv_to_string(aTHX_ name, "name"));
-    if (help != NULL)
-        fam.help = discard_const(cpl_sv_to_string(aTHX_ help, "help"));
-    if (unit != NULL)
-        fam.unit = discard_const(cpl_sv_to_string(aTHX_ unit, "unit"));
+    SV *unit = cpl_object_get(aTHX_ hv, "unit");
+    if (unit != NULL) {
+        SV *unit_sv = sv_2mortal(newSVpv(cpl_sv_to_string(aTHX_ unit, "unit"), 0));
+        fam.unit = SvPVX(unit_sv);
+    }
 
     AV *metrics = cpl_metric_family_metrics(aTHX_ hv, false);
     SSize_t num = (metrics == NULL) ? 0 : av_top_index(metrics) + 1;
-    if (num == 0)
+    if (num == 0) {
+        FREETMPS;
+        LEAVE;
         XSRETURN_EMPTY;
+    }
 
-    ENTER;
     /* Free the metrics if any conversion croaks. */
     SAVEDESTRUCTOR_X(cpl_metric_family_reset, &fam);
 
@@ -178,6 +190,7 @@ XS_INTERNAL(cpl_xs_metric_family_dispatch)
     /* Like in the python plugin the dispatched metrics are removed from the family. */
     cpl_object_set(aTHX_ hv, "metrics", newRV_noinc((SV *)newAV()));
 
+    FREETMPS;
     LEAVE;
 
     if (status != 0)

@@ -50,6 +50,7 @@ static void ncsensors_free_features(void)
         free(thisft);
     }
     first_feature = NULL;
+    last_feature = NULL;
 }
 
 static int ncsensors_load_conf(void)
@@ -201,11 +202,12 @@ int ncsensors_read(void)
 #endif
 #if SENSORS_API_VERSION >= 0x410
         } else if (fl->feature->type == SENSORS_FEATURE_CURR) {
-            fam = &sensors_fams[FAM_SENSOR_CURRENT_AMPS];
+            fam = &sensors_fams[FAM_SENSOR_CURRENT_AMPERES];
 #endif
 #if SENSORS_API_VERSION >= 0x431
         } else if (fl->feature->type == SENSORS_FEATURE_HUMIDITY) {
-            fam = &sensors_fams[FAM_SENSOR_HUMIDITY];
+            fam = &sensors_fams[FAM_SENSOR_HUMIDITY_RATIO];
+            value /= 100.0;
         } else if (fl->feature->type == SENSORS_FEATURE_INTRUSION) {
             fam = &sensors_fams[FAM_SENSOR_INTRUSION_ALARM];
 #endif

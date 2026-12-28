@@ -54,11 +54,11 @@ enum {
     FAM_GPU_INTEL_MEMORY_BW_RATIO,
     FAM_GPU_INTEL_MEMORY_BW_BYTES_PER_SECOND,
     FAM_GPU_INTEL_MEMORY_BW_BYTES,
-    FAM_GPU_INTEL_FREQUENCY_MHZ,
+    FAM_GPU_INTEL_FREQUENCY_HZ,
     FAM_GPU_INTEL_FREQUENCY_RATIO,
     FAM_GPU_INTEL_FREQUENCY_THROTTLE_REASON,
     FAM_GPU_INTEL_THROTTLED_RATIO,
-    FAM_GPU_INTEL_THROTTLED_USECS,
+    FAM_GPU_INTEL_THROTTLED_SECONDS,
     FAM_GPU_INTEL_TEMPERATURE_CELSIUS,
     FAM_GPU_INTEL_TEMPERATURE_RATIO,
     FAM_GPU_INTEL_FABRIC_PORT_RATIO,
@@ -69,9 +69,9 @@ enum {
     FAM_GPU_INTEL_FABRIC_PORT_CONFIG,
     FAM_GPU_INTEL_POWER_RATIO,
     FAM_GPU_INTEL_POWER_WATTS,
-    FAM_GPU_INTEL_ENERGY_UJOULES,
+    FAM_GPU_INTEL_ENERGY_JOULES,
     FAM_GPU_INTEL_ENGINE_RATIO,
-    FAM_GPU_INTEL_ENGINE_USE_USECS,
+    FAM_GPU_INTEL_ENGINE_USE_SECONDS,
     FAM_GPU_INTEL_RESETS,
     FAM_GPU_INTEL_PROGRAMMING_ERRORS,
     FAM_GPU_INTEL_DRIVER_ERRORS,
@@ -115,10 +115,10 @@ static metric_family_t fams[FAM_GPU_INTEL_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Memory bandwidth usage total (in bytes)",
     },
-    [FAM_GPU_INTEL_FREQUENCY_MHZ] = {
-        .name = "gpu_intel_frequency_mhz",
+    [FAM_GPU_INTEL_FREQUENCY_HZ] = {
+        .name = "gpu_intel_frequency_hz",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Sampled HW frequency (in MHz)",
+        .help = "Sampled HW frequency (in Hz)",
     },
     [FAM_GPU_INTEL_FREQUENCY_RATIO] = {
         .name = "gpu_intel_frequency_ratio",
@@ -135,10 +135,10 @@ static metric_family_t fams[FAM_GPU_INTEL_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Ratio (0-1) of HW frequency being throttled during query interval",
     },
-    [FAM_GPU_INTEL_THROTTLED_USECS] = {
-        .name = "gpu_intel_throttled_usecs",
+    [FAM_GPU_INTEL_THROTTLED_SECONDS] = {
+        .name = "gpu_intel_throttled_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total time HW frequency has been throttled (in microseconds)",
+        .help = "Total time HW frequency has been throttled (in seconds)",
     },
     [FAM_GPU_INTEL_TEMPERATURE_CELSIUS] = {
         .name = "gpu_intel_temperature_celsius",
@@ -190,20 +190,20 @@ static metric_family_t fams[FAM_GPU_INTEL_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Average power usage (in Watts) over query interval",
     },
-    [FAM_GPU_INTEL_ENERGY_UJOULES] = {
-        .name = "gpu_intel_energy_ujoules",
+    [FAM_GPU_INTEL_ENERGY_JOULES] = {
+        .name = "gpu_intel_energy_joules",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Total energy consumption since boot (in microjoules)",
+        .help = "Total energy consumption since boot (in joules)",
     },
     [FAM_GPU_INTEL_ENGINE_RATIO] = {
         .name = "gpu_intel_engine_ratio",
         .type = METRIC_TYPE_GAUGE,
         .help = "Average GPU engine / group utilization ratio (0-1) over query interval",
     },
-    [FAM_GPU_INTEL_ENGINE_USE_USECS] = {
-        .name = "gpu_intel_engine_use_usecs",
+    [FAM_GPU_INTEL_ENGINE_USE_SECONDS] = {
+        .name = "gpu_intel_engine_use_seconds",
         .type = METRIC_TYPE_COUNTER,
-        .help = "GPU engine / group execution time (activity) total (in microseconds)",
+        .help = "GPU engine / group execution time (activity) total (in seconds)",
     },
     [FAM_GPU_INTEL_RESETS] = {
         .name = "gpu_intel_resets",
@@ -425,6 +425,9 @@ static int gpu_config_free(void)
         gpus[i].member##_count = 0;                          \
         gpus[i].member = NULL;                               \
     }
+    plugin_filter_free(filter);
+    filter = NULL;
+
     if (!gpus) {
         /* gpu_init() should have failed with no GPUs, so no need for this */
         PLUGIN_WARNING("gpu_config_free() (shutdown) called with no GPUs initialized");
@@ -458,8 +461,6 @@ static int gpu_config_free(void)
     free(gpus);
     gpus = NULL;
     gpu_count = 0;
-
-    plugin_filter_free(filter);
 
     return RET_OK;
 }
@@ -651,7 +652,7 @@ static bool add_gpu_labels(gpu_device_t *gpu, zes_device_handle_t dev)
 #if ADD_DEV_FILE
 #define BDF_LINE "PCI_SLOT_NAME="
 #define DEVFS_GLOB "/dev/dri/card*"
-    glob_t devfs;
+    glob_t devfs = {0};
     if (glob(DEVFS_GLOB, 0, NULL, &devfs) != 0) {
         PLUGIN_INFO(" device <-> BDF mapping, no matches for: " DEVFS_GLOB);
         globfree(&devfs);
@@ -681,7 +682,7 @@ static bool add_gpu_labels(gpu_device_t *gpu, zes_device_handle_t dev)
             if (strncmp(line, BDF_LINE, prefix_size) != 0) {
                 continue;
             }
-            line[nread - 1] = '\0'; // remove newline
+            strstripnewline(line);
             if (strcmp(line + prefix_size, pci_bdf) == 0) {
                 PLUGIN_INFO(" %s <-> %s", dev_file, pci_bdf);
                 gpu->dev_file = sstrdup(dev_file);
@@ -1200,39 +1201,45 @@ static bool gpu_mems_bw(gpu_device_t *gpu)
                 (config.output & (OUTPUT_RATIO | OUTPUT_RATE))) {
             /* https://spec.oneapi.com/level-zero/latest/sysman/api.html#_CPPv419zes_mem_bandwidth_t
              */
-            uint64_t writes = bw.writeCounter - old->writeCounter;
-            uint64_t reads = bw.readCounter - old->readCounter;
+            bool valid_writes = bw.writeCounter >= old->writeCounter;
+            bool valid_reads = bw.readCounter >= old->readCounter;
+            uint64_t writes = valid_writes ? (bw.writeCounter - old->writeCounter) : 0;
+            uint64_t reads = valid_reads ? (bw.readCounter - old->readCounter) : 0;
             uint64_t timediff = bw.timestamp - old->timestamp;
 
             if (config.output & OUTPUT_RATE) {
-                double factor = 1.0e6 / timediff;
-                metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_BW_BYTES_PER_SECOND],
-                                     VALUE_GAUGE(factor * reads), &gpu->labels,
-                                     &LABEL_PAIR_CONST("type", type),
-                                     &LABEL_PAIR_CONST("location", location),
-                                     &LABEL_PAIR_CONST("sub_dev", sub_dev),
-                                     &LABEL_PAIR_CONST("direction", "read"), NULL);
-                metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_BW_BYTES_PER_SECOND],
-                                     VALUE_GAUGE(factor * writes), &gpu->labels,
-                                     &LABEL_PAIR_CONST("type", type),
-                                     &LABEL_PAIR_CONST("location", location),
-                                     &LABEL_PAIR_CONST("sub_dev", sub_dev),
-                                     &LABEL_PAIR_CONST("direction", "write"), NULL);
+                double factor = 1.0e6 / (double)timediff;
+                if (valid_reads)
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_BW_BYTES_PER_SECOND],
+                                         VALUE_GAUGE(factor * (double)reads), &gpu->labels,
+                                         &LABEL_PAIR_CONST("type", type),
+                                         &LABEL_PAIR_CONST("location", location),
+                                         &LABEL_PAIR_CONST("sub_dev", sub_dev),
+                                         &LABEL_PAIR_CONST("direction", "read"), NULL);
+                if (valid_writes)
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_BW_BYTES_PER_SECOND],
+                                         VALUE_GAUGE(factor * (double)writes), &gpu->labels,
+                                         &LABEL_PAIR_CONST("type", type),
+                                         &LABEL_PAIR_CONST("location", location),
+                                         &LABEL_PAIR_CONST("sub_dev", sub_dev),
+                                         &LABEL_PAIR_CONST("direction", "write"), NULL);
             }
             if ((config.output & OUTPUT_RATIO) && old->maxBandwidth) {
-                double factor = 1.0e6 / (old->maxBandwidth * timediff);
-                metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_BW_RATIO],
-                                     VALUE_GAUGE(factor * reads), &gpu->labels,
-                                     &LABEL_PAIR_CONST("type", type),
-                                     &LABEL_PAIR_CONST("location", location),
-                                     &LABEL_PAIR_CONST("sub_dev", sub_dev),
-                                     &LABEL_PAIR_CONST("direction", "read"), NULL);
-                metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_BW_RATIO],
-                                     VALUE_GAUGE(factor * writes), &gpu->labels,
-                                     &LABEL_PAIR_CONST("type", type),
-                                     &LABEL_PAIR_CONST("location", location),
-                                     &LABEL_PAIR_CONST("sub_dev", sub_dev),
-                                     &LABEL_PAIR_CONST("direction", "write"), NULL);
+                double factor = 1.0e6 / ((double)old->maxBandwidth * (double)timediff);
+                if (valid_reads)
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_BW_RATIO],
+                                         VALUE_GAUGE(factor * (double)reads), &gpu->labels,
+                                         &LABEL_PAIR_CONST("type", type),
+                                         &LABEL_PAIR_CONST("location", location),
+                                         &LABEL_PAIR_CONST("sub_dev", sub_dev),
+                                         &LABEL_PAIR_CONST("direction", "read"), NULL);
+                if (valid_writes)
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_MEMORY_BW_RATIO],
+                                         VALUE_GAUGE(factor * (double)writes), &gpu->labels,
+                                         &LABEL_PAIR_CONST("type", type),
+                                         &LABEL_PAIR_CONST("location", location),
+                                         &LABEL_PAIR_CONST("sub_dev", sub_dev),
+                                         &LABEL_PAIR_CONST("direction", "write"), NULL);
             }
         }
 
@@ -1383,7 +1390,6 @@ static bool gpu_freqs(gpu_device_t *gpu, unsigned int cache_idx)
 
         metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_THROTTLE_REASON],
                              VALUE_STATE_SET(set), &gpu->labels,
-                             &LABEL_PAIR_CONST("type", "request"),
                              &LABEL_PAIR_CONST("location", type),
                              &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
 
@@ -1394,8 +1400,8 @@ static bool gpu_freqs(gpu_device_t *gpu, unsigned int cache_idx)
             double value = gpu->frequency[0][i].request;
             if (value >= 0) {
                 if (config.output & OUTPUT_BASE)
-                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_MHZ],
-                                         VALUE_GAUGE(value), &gpu->labels,
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_HZ],
+                                         VALUE_GAUGE(value * 1.0e6), &gpu->labels,
                                          &LABEL_PAIR_CONST("type", "request"),
                                          &LABEL_PAIR_CONST("location", type),
                                          &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
@@ -1409,8 +1415,8 @@ static bool gpu_freqs(gpu_device_t *gpu, unsigned int cache_idx)
             value = gpu->frequency[0][i].actual;
             if (value >= 0) {
                 if (config.output & OUTPUT_BASE)
-                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_MHZ],
-                                         VALUE_GAUGE(value), &gpu->labels,
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_HZ],
+                                         VALUE_GAUGE(value * 1.0e6), &gpu->labels,
                                          &LABEL_PAIR_CONST("type", "actual"),
                                          &LABEL_PAIR_CONST("location", type),
                                          &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
@@ -1441,8 +1447,8 @@ static bool gpu_freqs(gpu_device_t *gpu, unsigned int cache_idx)
             }
             if (req_max >= 0.0) {
                 if (config.output & OUTPUT_BASE)
-                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_MHZ],
-                                         VALUE_GAUGE(req_min), &gpu->labels,
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_HZ],
+                                         VALUE_GAUGE(req_min * 1.0e6), &gpu->labels,
                                          &LABEL_PAIR_CONST("type", "request"),
                                          &LABEL_PAIR_CONST("function", "min"),
                                          &LABEL_PAIR_CONST("location", type),
@@ -1455,8 +1461,8 @@ static bool gpu_freqs(gpu_device_t *gpu, unsigned int cache_idx)
                                          &LABEL_PAIR_CONST("location", type),
                                          &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
                 if (config.output & OUTPUT_BASE)
-                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_MHZ],
-                                         VALUE_GAUGE(req_max), &gpu->labels,
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_HZ],
+                                         VALUE_GAUGE(req_max * 1.0e6), &gpu->labels,
                                          &LABEL_PAIR_CONST("type", "request"),
                                          &LABEL_PAIR_CONST("function", "max"),
                                          &LABEL_PAIR_CONST("location", type),
@@ -1471,8 +1477,8 @@ static bool gpu_freqs(gpu_device_t *gpu, unsigned int cache_idx)
             }
             if (act_max >= 0.0) {
                 if (config.output & OUTPUT_BASE)
-                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_MHZ],
-                                         VALUE_GAUGE(act_min), &gpu->labels,
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_HZ],
+                                         VALUE_GAUGE(act_min * 1.0e6), &gpu->labels,
                                          &LABEL_PAIR_CONST("type", "actual"),
                                          &LABEL_PAIR_CONST("function", "min"),
                                          &LABEL_PAIR_CONST("location", type),
@@ -1485,8 +1491,8 @@ static bool gpu_freqs(gpu_device_t *gpu, unsigned int cache_idx)
                                          &LABEL_PAIR_CONST("location", type),
                                          &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
                 if (config.output & OUTPUT_BASE)
-                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_MHZ],
-                                         VALUE_GAUGE(act_max), &gpu->labels,
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FREQUENCY_HZ],
+                                         VALUE_GAUGE(act_max * 1.0e6), &gpu->labels,
                                          &LABEL_PAIR_CONST("type", "actual"),
                                          &LABEL_PAIR_CONST("function", "max"),
                                          &LABEL_PAIR_CONST("location", type),
@@ -1567,15 +1573,17 @@ static bool gpu_freqs_throttle(gpu_device_t *gpu)
             break;
         }
         if (config.output & OUTPUT_BASE)
-            metric_family_append(&gpu->fams[FAM_GPU_INTEL_THROTTLED_USECS],
-                                 VALUE_COUNTER(throttle.throttleTime), &gpu->labels,
+            metric_family_append(&gpu->fams[FAM_GPU_INTEL_THROTTLED_SECONDS],
+                                 VALUE_COUNTER_FLOAT64((double)throttle.throttleTime * 1.0e-6),
+                                 &gpu->labels,
                                  &LABEL_PAIR_CONST("location", type),
                                  &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
         zes_freq_throttle_time_t *old = &gpu->throttle[i];
         if (old->timestamp && throttle.timestamp > old->timestamp &&
+            throttle.throttleTime >= old->throttleTime &&
             (config.output & OUTPUT_RATIO))
             metric_family_append(&gpu->fams[FAM_GPU_INTEL_THROTTLED_RATIO],
-                                 VALUE_GAUGE((throttle.throttleTime - old->throttleTime) /
+                                 VALUE_GAUGE((double)(throttle.throttleTime - old->throttleTime) /
                                               (double)(throttle.timestamp - old->timestamp)),
                                  &gpu->labels,
                                  &LABEL_PAIR_CONST("location", type),
@@ -1866,45 +1874,55 @@ static bool gpu_fabrics(gpu_device_t *gpu)
                 (config.output & (OUTPUT_RATIO | OUTPUT_RATE))) {
             /* https://spec.oneapi.io/level-zero/latest/sysman/api.html#zes-fabric-port-throughput-t
              */
-            uint64_t writes = bw.txCounter - old->txCounter;
-            uint64_t reads = bw.rxCounter - old->rxCounter;
+            bool valid_writes = bw.txCounter >= old->txCounter;
+            bool valid_reads = bw.rxCounter >= old->rxCounter;
+            uint64_t writes = valid_writes ? (bw.txCounter - old->txCounter) : 0;
+            uint64_t reads = valid_reads ? (bw.rxCounter - old->rxCounter) : 0;
             uint64_t timediff = bw.timestamp - old->timestamp;
 
             if (config.output & OUTPUT_RATE) {
-                double factor = 1.0e6 / timediff;
-                metric_family_append(&gpu->fams[FAM_GPU_INTEL_FABRIC_PORT_BYTES_PER_SECOND],
-                                     VALUE_GAUGE(factor * reads), &gpu->labels,
-                                     &LABEL_PAIR_CONST("direction", "read"),
-                                     &LABEL_PAIR_CONST("link", link.desc),
-                                     &LABEL_PAIR_CONST("model", props.model),
-                                     &LABEL_PAIR_CONST("port", port),
-                                     &LABEL_PAIR_CONST("remote", remote),
-                                     &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
-                metric_family_append(&gpu->fams[FAM_GPU_INTEL_FABRIC_PORT_BYTES_PER_SECOND],
-                                     VALUE_GAUGE(factor * writes), &gpu->labels,
-                                     &LABEL_PAIR_CONST("direction", "write"),
-                                     &LABEL_PAIR_CONST("link", link.desc),
-                                     &LABEL_PAIR_CONST("model", props.model),
-                                     &LABEL_PAIR_CONST("port", port),
-                                     &LABEL_PAIR_CONST("remote", remote),
-                                     &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
-            }
-            if (config.output & OUTPUT_RATIO) {
-                int64_t maxr = props.maxRxSpeed.bitRate * props.maxRxSpeed.width / 8;
-                int64_t maxw = props.maxTxSpeed.bitRate * props.maxTxSpeed.width / 8;
-                if (maxr > 0 && maxw > 0) {
-                    double rfactor = 1.0e6 / (maxr * timediff);
-                    double wfactor = 1.0e6 / (maxw * timediff);
-                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FABRIC_PORT_RATIO],
-                                         VALUE_GAUGE(rfactor * reads), &gpu->labels,
+                double factor = 1.0e6 / (double)timediff;
+                if (valid_reads)
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FABRIC_PORT_BYTES_PER_SECOND],
+                                         VALUE_GAUGE(factor * (double)reads), &gpu->labels,
                                          &LABEL_PAIR_CONST("direction", "read"),
                                          &LABEL_PAIR_CONST("link", link.desc),
                                          &LABEL_PAIR_CONST("model", props.model),
                                          &LABEL_PAIR_CONST("port", port),
                                          &LABEL_PAIR_CONST("remote", remote),
                                          &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
+                if (valid_writes)
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FABRIC_PORT_BYTES_PER_SECOND],
+                                         VALUE_GAUGE(factor * (double)writes), &gpu->labels,
+                                         &LABEL_PAIR_CONST("direction", "write"),
+                                         &LABEL_PAIR_CONST("link", link.desc),
+                                         &LABEL_PAIR_CONST("model", props.model),
+                                         &LABEL_PAIR_CONST("port", port),
+                                         &LABEL_PAIR_CONST("remote", remote),
+                                         &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
+            }
+            if (config.output & OUTPUT_RATIO) {
+                int64_t maxr = ((props.maxRxSpeed.bitRate > 0) && (props.maxRxSpeed.width > 0))
+                               ? (props.maxRxSpeed.bitRate * props.maxRxSpeed.width / 8)
+                               : 0;
+                int64_t maxw = ((props.maxTxSpeed.bitRate > 0) && (props.maxTxSpeed.width > 0))
+                               ? (props.maxTxSpeed.bitRate * props.maxTxSpeed.width / 8)
+                               : 0;
+                if (maxr > 0 && valid_reads) {
+                    double rfactor = 1.0e6 / ((double)maxr * (double)timediff);
                     metric_family_append(&gpu->fams[FAM_GPU_INTEL_FABRIC_PORT_RATIO],
-                                         VALUE_GAUGE(wfactor * writes), &gpu->labels,
+                                         VALUE_GAUGE(rfactor * (double)reads), &gpu->labels,
+                                         &LABEL_PAIR_CONST("direction", "read"),
+                                         &LABEL_PAIR_CONST("link", link.desc),
+                                         &LABEL_PAIR_CONST("model", props.model),
+                                         &LABEL_PAIR_CONST("port", port),
+                                         &LABEL_PAIR_CONST("remote", remote),
+                                         &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
+                }
+                if (maxw > 0 && valid_writes) {
+                    double wfactor = 1.0e6 / ((double)maxw * (double)timediff);
+                    metric_family_append(&gpu->fams[FAM_GPU_INTEL_FABRIC_PORT_RATIO],
+                                         VALUE_GAUGE(wfactor * (double)writes), &gpu->labels,
                                          &LABEL_PAIR_CONST("direction", "write"),
                                          &LABEL_PAIR_CONST("link", link.desc),
                                          &LABEL_PAIR_CONST("model", props.model),
@@ -1993,12 +2011,14 @@ static bool gpu_powers(gpu_device_t *gpu)
         }
 
         if (config.output & OUTPUT_BASE)
-            metric_family_append(&gpu->fams[FAM_GPU_INTEL_ENERGY_UJOULES],
-                                 VALUE_COUNTER(counter.energy), &gpu->labels,
+            metric_family_append(&gpu->fams[FAM_GPU_INTEL_ENERGY_JOULES],
+                                 VALUE_COUNTER_FLOAT64((double)counter.energy * 1.0e-6),
+                                 &gpu->labels,
                                  &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
 
         zes_power_energy_counter_t *old = &gpu->power[i];
         if (old->timestamp && counter.timestamp > old->timestamp &&
+                counter.energy >= old->energy &&
                 (config.output & (OUTPUT_RATIO | OUTPUT_RATE))) {
 
             uint64_t energy_diff = counter.energy - old->energy;
@@ -2195,15 +2215,17 @@ static bool gpu_engines(gpu_device_t *gpu)
         }
 
         if (config.output & OUTPUT_BASE)
-            metric_family_append(&gpu->fams[FAM_GPU_INTEL_ENGINE_USE_USECS],
-                                 VALUE_COUNTER(stats.activeTime), &gpu->labels,
+            metric_family_append(&gpu->fams[FAM_GPU_INTEL_ENGINE_USE_SECONDS],
+                                 VALUE_COUNTER_FLOAT64((double)stats.activeTime * 1.0e-6),
+                                 &gpu->labels,
                                  &LABEL_PAIR_CONST("type", vname),
                                  &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);
         zes_engine_stats_t *old = &gpu->engine[i];
-        if (old->timestamp && stats.timestamp > old->timestamp && (config.output & OUTPUT_RATIO))
+        if (old->timestamp && stats.timestamp > old->timestamp &&
+            stats.activeTime >= old->activeTime && (config.output & OUTPUT_RATIO))
             metric_family_append(&gpu->fams[FAM_GPU_INTEL_ENGINE_RATIO],
                                   VALUE_GAUGE((double)(stats.activeTime - old->activeTime) /
-                                              (stats.timestamp - old->timestamp)),
+                                              (double)(stats.timestamp - old->timestamp)),
                                  &gpu->labels,
                                  &LABEL_PAIR_CONST("type", vname),
                                  &LABEL_PAIR_CONST("sub_dev", sub_dev), NULL);

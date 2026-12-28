@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // SPDX-FileCopyrightText: Copyright (C) 2022-2024 Manuel Sanmartín
-// SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com
+// SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "plugin.h"
 #include "libutils/common.h"
@@ -8,9 +8,9 @@
 enum  {
     FAM_BCACHE_AVERAGE_KEY_SIZE_SECTORS,
     FAM_BCACHE_BTREE_CACHE_SIZE_BYTES,
-    FAM_BCACHE_CACHE_AVAILABLE_PERCENT,
-    FAM_BCACHE_CONGESTED,
-    FAM_BCACHE_ROOT_USAGE_PERCENT,
+    FAM_BCACHE_CACHE_AVAILABLE_RATIO,
+    FAM_BCACHE_CONGESTED_BYTES,
+    FAM_BCACHE_ROOT_USAGE_RATIO,
     FAM_BCACHE_TREE_DEPTH,
     FAM_BCACHE_ACTIVE_JOURNAL_ENTRIES,
     FAM_BCACHE_BTREE_NODES,
@@ -18,10 +18,10 @@ enum  {
     FAM_BCACHE_CACHE_READ_RACES,
     FAM_BCACHE_DIRTY_DATA_BYTES,
     FAM_BCACHE_DIRTY_TARGET_BYTES,
-    FAM_BCACHE_WRITEBACK_RATE,
+    FAM_BCACHE_WRITEBACK_RATE_BYTES_PER_SECOND,
     FAM_BCACHE_WRITEBACK_RATE_PROPORTIONAL_TERM,
     FAM_BCACHE_WRITEBACK_RATE_INTEGRAL_TERM,
-    FAM_BCACHE_WRITEBACK_CHANGE,
+    FAM_BCACHE_WRITEBACK_CHANGE_BYTES_PER_SECOND,
     FAM_BCACHE_BYPASSED_BYTES,
     FAM_BCACHE_CACHE_HITS,
     FAM_BCACHE_CACHE_MISSES,
@@ -46,21 +46,21 @@ static metric_family_t fams[FAM_BCACHE_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Amount of memory currently used by the btree cache.",
     },
-    [FAM_BCACHE_CACHE_AVAILABLE_PERCENT] = {
-        .name = "system_bcache_cache_available_percent",
+    [FAM_BCACHE_CACHE_AVAILABLE_RATIO] = {
+        .name = "system_bcache_cache_available_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Percentage of cache device without dirty data, "
+        .help = "Ratio of cache device without dirty data, "
                 "usable for writeback (may contain clean cached data).",
     },
-    [FAM_BCACHE_CONGESTED] = {
-        .name = "system_bcache_congested",
+    [FAM_BCACHE_CONGESTED_BYTES] = {
+        .name = "system_bcache_congested_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Congestion.",
+        .help = "Congestion in bytes.",
     },
-    [FAM_BCACHE_ROOT_USAGE_PERCENT] = {
-        .name = "system_bcache_root_usage_percent",
+    [FAM_BCACHE_ROOT_USAGE_RATIO] = {
+        .name = "system_bcache_root_usage_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Percentage of the root btree node in use. "
+        .help = "Ratio of the root btree node in use. "
                 "If this gets too high the node will split, increasing the tree depth."
     },
     [FAM_BCACHE_TREE_DEPTH] = {
@@ -100,8 +100,8 @@ static metric_family_t fams[FAM_BCACHE_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Current dirty data target threshold for this backing device in bytes.",
     },
-    [FAM_BCACHE_WRITEBACK_RATE] = {
-        .name = "system_bcache_writeback_rate",
+    [FAM_BCACHE_WRITEBACK_RATE_BYTES_PER_SECOND] = {
+        .name = "system_bcache_writeback_rate_bytes_per_second",
         .type = METRIC_TYPE_GAUGE,
         .help = "Current writeback rate for this backing device in bytes/second.",
     },
@@ -115,10 +115,10 @@ static metric_family_t fams[FAM_BCACHE_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Current result of integral controller, part of writeback rate",
     },
-    [FAM_BCACHE_WRITEBACK_CHANGE] = {
-        .name = "system_bcache_writeback_change",
+    [FAM_BCACHE_WRITEBACK_CHANGE_BYTES_PER_SECOND] = {
+        .name = "system_bcache_writeback_change_bytes_per_second",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Last writeback rate change step for this backing device.",
+        .help = "Last writeback rate change step for this backing device in bytes/second.",
     },
     [FAM_BCACHE_BYPASSED_BYTES] = {
         .name = "system_bcache_bypassed_bytes",
@@ -185,9 +185,9 @@ typedef struct {
 static bcache_file_t bcache_files[] = {
     { "average_key_size",                        1.0,  FAM_BCACHE_AVERAGE_KEY_SIZE_SECTORS            },
     { "btree_cache_size",                        1.0,  FAM_BCACHE_BTREE_CACHE_SIZE_BYTES              },
-    { "cache_available_percent",                 1.0,  FAM_BCACHE_CACHE_AVAILABLE_PERCENT             },
-    { "congested",                               1.0,  FAM_BCACHE_CONGESTED                           },
-    { "root_usage_percent",                      1.0,  FAM_BCACHE_ROOT_USAGE_PERCENT                  },
+    { "cache_available_percent",                 1e-2, FAM_BCACHE_CACHE_AVAILABLE_RATIO               },
+    { "congested",                               1.0,  FAM_BCACHE_CONGESTED_BYTES                     },
+    { "root_usage_percent",                      1e-2, FAM_BCACHE_ROOT_USAGE_RATIO                    },
     { "tree_depth",                              1.0,  FAM_BCACHE_TREE_DEPTH                          },
     { "internal/active_journal_entries",         1.0,  FAM_BCACHE_ACTIVE_JOURNAL_ENTRIES              },
     { "internal/btree_nodes",                    1.0,  FAM_BCACHE_BTREE_NODES                         },
@@ -259,21 +259,21 @@ static int bcache_strtovalue(char *string, metric_type_t type, double vscale, va
     }
 
     double num;
-    if (strtodouble(string, &num) != 0) {
+    if ((strtodouble(string, &num) != 0) || !isfinite(num)) {
         PLUGIN_ERROR("Cannot parse '%s'.", string);
         return -1;
     }
     num *= scale;
-
+    if (vscale != 1.0)
+        num *= vscale;
 
     if (type == METRIC_TYPE_GAUGE) {
-        if (vscale != 1.0)
-            num *= vscale;
         *value = VALUE_GAUGE(num);
     } else if (type == METRIC_TYPE_COUNTER) {
+        if (num < 0.0)
+            return -1;
         *value = VALUE_COUNTER((uint64_t)num);
     }
-
 
     return 0;
 }
@@ -327,7 +327,7 @@ static int bcache_read_writeback_rate_debug(int dir_fd, label_set_t *labels)
             }
             int status = bcache_strtovalue(fields[1], METRIC_TYPE_GAUGE, 1.0, &value);
             if (status == 0)
-                fam = &fams[FAM_BCACHE_WRITEBACK_RATE];
+                fam = &fams[FAM_BCACHE_WRITEBACK_RATE_BYTES_PER_SECOND];
         } else if (strcmp("proportional:", fields[0]) == 0) {
             int status = bcache_strtovalue(fields[1], METRIC_TYPE_GAUGE, 1.0, &value);
             if (status == 0)
@@ -344,7 +344,7 @@ static int bcache_read_writeback_rate_debug(int dir_fd, label_set_t *labels)
             }
             int status = bcache_strtovalue(fields[1], METRIC_TYPE_GAUGE, 1.0, &value);
             if (status == 0)
-                fam = &fams[FAM_BCACHE_WRITEBACK_CHANGE];
+                fam = &fams[FAM_BCACHE_WRITEBACK_CHANGE_BYTES_PER_SECOND];
         }
         if (fam != NULL)
             metric_family_append(fam, value, labels, NULL);
@@ -360,7 +360,7 @@ static int bcache_read_device(int dirfd, const char *path, const char *filename,
     label_set_t *labels = ud;
 
     if (strncmp("bdev", filename, strlen("bdev")) == 0) {
-        if (!isdigit(filename[strlen("bdev")]))
+        if (!isdigit((unsigned char)filename[strlen("bdev")]))
             return 0;
 
         int dir_bdev_fd = openat(dirfd, filename, O_RDONLY | O_DIRECTORY);
@@ -376,7 +376,7 @@ static int bcache_read_device(int dirfd, const char *path, const char *filename,
         label_set_add(labels, true, "backing_device", NULL);
         close(dir_bdev_fd);
     } else if (strncmp("cache", filename, strlen("cache")) == 0) {
-        if (!isdigit(filename[strlen("cache")]))
+        if (!isdigit((unsigned char)filename[strlen("cache")]))
             return 0;
 
         int dir_cache_fd = openat(dirfd, filename, O_RDONLY | O_DIRECTORY);
@@ -480,7 +480,9 @@ static int bcache_init(void)
 static int bcache_shutdown(void)
 {
     free(path_sys_bcache);
+    path_sys_bcache = NULL;
     plugin_filter_free(filter);
+    filter = NULL;
     return 0;
 }
 

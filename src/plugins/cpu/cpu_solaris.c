@@ -64,7 +64,7 @@ int cpu_read(void)
 {
     cdtime_t now = cdtime();
 
-    static cpu_stat_t cs;
+    cpu_stat_t cs;
 
     if (kc == NULL)
         return -1;
@@ -160,8 +160,11 @@ int cpu_init(void)
         return -1;
     }
 
-    if (cpu_kstat_scan() != 0)
+    if (cpu_kstat_scan() != 0) {
+        kstat_close(kc);
+        kc = NULL;
         return -1;
+    }
 
     return 0;
 }

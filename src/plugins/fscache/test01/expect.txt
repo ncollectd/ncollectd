@@ -1,12 +1,12 @@
-# TYPE system_fscache_cookie_index counter
-# HELP system_fscache_cookie_index Total number of index cookies allocated.
-system_fscache_cookie_index_total{hostname="localhost.localdomain"} 101
-# TYPE system_fscache_cookie_data counter
-# HELP system_fscache_cookie_data Total number of data storage cookies allocated.
-system_fscache_cookie_data_total{hostname="localhost.localdomain"} 102
-# TYPE system_fscache_cookie_special counter
-# HELP system_fscache_cookie_special Total number of special cookies allocated.
-system_fscache_cookie_special_total{hostname="localhost.localdomain"} 103
+# TYPE system_fscache_cookie_index gauge
+# HELP system_fscache_cookie_index Number of index cookies currently allocated.
+system_fscache_cookie_index{hostname="localhost.localdomain"} 101
+# TYPE system_fscache_cookie_data gauge
+# HELP system_fscache_cookie_data Number of data storage cookies currently allocated.
+system_fscache_cookie_data{hostname="localhost.localdomain"} 102
+# TYPE system_fscache_cookie_special gauge
+# HELP system_fscache_cookie_special Number of special cookies currently allocated.
+system_fscache_cookie_special{hostname="localhost.localdomain"} 103
 # TYPE system_fscache_object_alloc counter
 # HELP system_fscache_object_alloc Total number of objects allocated.
 system_fscache_object_alloc_total{hostname="localhost.localdomain"} 201

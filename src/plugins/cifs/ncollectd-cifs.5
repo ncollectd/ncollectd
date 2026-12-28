@@ -9,20 +9,20 @@
 .Bd -literal -compact
 \fBload-plugin\fP cifs
 \fBplugin\fP cifs {
-    filter {
+    \fBfilter\fP {
         ...
     }
 }
 .Ed
 .Sh DESCRIPTION
-The \fBcifs\fP plugin collectd statistics of mounted cifs filesystems.
+The \fBcifs\fP plugin collects statistics of mounted CIFS filesystems.
 .Pp
 The \fBcifs\fP plugin supports the following options:
 .Bl -tag -width Ds
 .It \fBfilter\fP
 Configure a filter to modify or drop the metrics.
 See \fBFILTER CONFIGURATION\fP in
-.Xr ncollectd.conf 5
+.Xr ncollectd.conf 5 .
 .El
 .Sh "SEE ALSO"
 .Xr ncollectd 1 ,

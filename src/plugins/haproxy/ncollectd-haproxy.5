@@ -31,9 +31,9 @@
 }
 .Ed
 .Sh DESCRIPTION
-The \fBhaproxy\fP plugin plugin uses the \fBlibcurl\fP to read HAProxy
-metrics over http.
-Also can retrieve HAProxy metrics from an unix socket.
+The \fBhaproxy\fP plugin uses \fBlibcurl\fP to read HAProxy
+metrics over HTTP.
+It can also retrieve HAProxy metrics from a Unix socket.
 .Pp
 In the \fBplugin\fP block, there may be one or more \fBinstance\fP blocks.
 The following options are valid within \fBinstance\fP blocks:
@@ -67,7 +67,7 @@ If enabled, the plugin checks if the \f(CWCommon Name\fP or a
 \f(CWSubject Alternate Name\fP field of the SSL certificate matches the
 host name provided by the \fBurl\fP option.
 If this identity check fails, the connection is aborted.
-Obviously, only works when connecting to a SSL enabled server.
+Obviously, only works when connecting to an SSL-enabled server.
 Enabled by default.
 .It \fBca-cert\fP \fI/path/to/cert\fP
 File that holds one or more SSL certificates.
@@ -75,7 +75,7 @@ If you want to use HTTPS you will possibly need this option.
 What CA certificates come bundled with \fIlibcurl\fP and are checked by
 default depends on the distribution you use.
 .It \fBheader\fP \fIHeader\fP
-A HTTP header to add to the request.
+An HTTP header to add to the request.
 Multiple headers are added if this option
 is specified more than once.
 .It \fBtimeout\fP \fIseconds\fP
@@ -84,8 +84,8 @@ The \fBtimeout\fP option sets the overall timeout for HTTP requests to
 in seconds.
 By default, the configured \fBinterval\fP is used to set the timeout.
 .It \fBlabel\fP \fIkey\fP \fIvalue\fP
-Append the label \fIkey\fP=\fIvalue>\fP to the submitting metrics.
-Can appear multiple time in the \fBinstance\fP block.
+Append the label \fIkey\fP=\fIvalue\fP to the submitting metrics.
+Can appear multiple times in the \fBinstance\fP block.
 .It \fBinterval\fP [\fIduration\fP] [\fBdelay\fP \fIduration\fP] [\fBoffset\fP \fIduration\fP] [\fBjitter\fP \fIduration\fP] [\fBnormalize\fP \fItrue|false\fP] [\fBalign-timestamp\fP \fItrue|false\fP]
 Sets the interval in which the values will be collected from this
 instance.

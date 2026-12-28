@@ -36,7 +36,7 @@ enum {
     FAM_ZOOKEEPER_LATENCY_MIN_SECONDS,
     FAM_ZOOKEEPER_MAX_FILE_DESCRIPTORS,
     FAM_ZOOKEEPER_APPROXIMATE_DATA_SIZE_BYTES,
-    FAM_ZOOKEEPER_OPEN_FILE_DESCRIPTOR,
+    FAM_ZOOKEEPER_OPEN_FILE_DESCRIPTORS,
     FAM_ZOOKEEPER_LOCAL_SESSIONS,
     FAM_ZOOKEEPER_UPTIME_SECONDS,
     FAM_ZOOKEEPER_LATENCY_MAX_SECONDS,
@@ -61,7 +61,7 @@ enum {
     FAM_ZOOKEEPER_DEAD_WATCHERS_CLEARED,
     FAM_ZOOKEEPER_RESPONSE_PACKET_CACHE_HITS,
     FAM_ZOOKEEPER_RECEIVED_BYTES,
-    FAM_ZOOKEEPER_ADD_DEAD_WATCHER_STALL_TIME,
+    FAM_ZOOKEEPER_ADD_DEAD_WATCHER_STALL_TIME_SECONDS,
     FAM_ZOOKEEPER_REQUEST_THROTTLE_WAIT,
     FAM_ZOOKEEPER_REQUESTS_NOT_FORWARDED_TO_COMMIT_PROCESSOR,
     FAM_ZOOKEEPER_RESPONSE_PACKET_CACHE_MISSES,
@@ -101,7 +101,7 @@ static metric_family_t fams[FAM_ZOOKEEPER_MAX] = {
     [FAM_ZOOKEEPER_VERSION] = {
         .name = "zookeeper_version",
         .type = METRIC_TYPE_INFO,
-        .help = "Zookeper version.",
+        .help = "ZooKeeper version.",
     },
     [FAM_ZOOKEEPER_SERVER_STATE] = {
         .name = "zookeeper_server_state",
@@ -155,13 +155,13 @@ static metric_family_t fams[FAM_ZOOKEEPER_MAX] = {
     },
     [FAM_ZOOKEEPER_NON_MTLS_REMOTE_CONN] = {
         .name = "zookeeper_non_mtls_remote_conn",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
     [FAM_ZOOKEEPER_PACKETS_SENT] = {
         .name = "zookeeper_packets_sent",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of packets send.",
+        .help = "Number of packets sent.",
     },
     [FAM_ZOOKEEPER_PACKETS_RECEIVED] = {
         .name = "zookeeper_packets_received",
@@ -198,8 +198,8 @@ static metric_family_t fams[FAM_ZOOKEEPER_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = NULL,
     },
-    [FAM_ZOOKEEPER_OPEN_FILE_DESCRIPTOR] = {
-        .name = "zookeeper_open_file_descriptor",
+    [FAM_ZOOKEEPER_OPEN_FILE_DESCRIPTORS] = {
+        .name = "zookeeper_open_file_descriptors",
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of open file descriptors",
     },
@@ -211,7 +211,7 @@ static metric_family_t fams[FAM_ZOOKEEPER_MAX] = {
     [FAM_ZOOKEEPER_UPTIME_SECONDS] = {
         .name = "zookeeper_uptime_seconds",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Time that a peer has been in a table leading/following/observing stat.",
+        .help = "Time that a peer has been in a stable leading/following/observing state.",
     },
     [FAM_ZOOKEEPER_LATENCY_MAX_SECONDS] = {
         .name = "zookeeper_latency_max_seconds",
@@ -225,7 +225,7 @@ static metric_family_t fams[FAM_ZOOKEEPER_MAX] = {
     },
     [FAM_ZOOKEEPER_NON_MTLS_LOCAL_CONN] = {
         .name = "zookeeper_non_mtls_local_conn",
-        .type = METRIC_TYPE_GAUGE,
+        .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
     [FAM_ZOOKEEPER_PROPOSAL] = {
@@ -323,8 +323,8 @@ static metric_family_t fams[FAM_ZOOKEEPER_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of bytes received.",
     },
-    [FAM_ZOOKEEPER_ADD_DEAD_WATCHER_STALL_TIME] = {
-        .name = "zookeeper_add_dead_watcher_stall_time",
+    [FAM_ZOOKEEPER_ADD_DEAD_WATCHER_STALL_TIME_SECONDS] = {
+        .name = "zookeeper_add_dead_watcher_stall_time_seconds",
         .type = METRIC_TYPE_COUNTER,
         .help = NULL,
     },
@@ -391,7 +391,7 @@ static metric_family_t fams[FAM_ZOOKEEPER_MAX] = {
     [FAM_ZOOKEEPER_CONNECTION_REVALIDATE] = {
         .name = "zookeeper_connection_revalidate",
         .type = METRIC_TYPE_COUNTER,
-        .help = "Number of connection revalidations.\n",
+        .help = "Number of connection revalidations.",
     },
     [FAM_ZOOKEEPER_QUIT_LEADING_DUE_TO_DISLOYAL_VOTER] = {
         .name = "zookeeper_quit_leading_due_to_disloyal_voter",
@@ -606,7 +606,11 @@ static int zookeeper_query(zookeeper_instance_t *conf, char *buffer, size_t buff
         if (status < 0) {
             if (errno == EINTR)
                 continue;
+#if defined(EWOULDBLOCK) && (EWOULDBLOCK != EAGAIN)
+            if ((errno == EAGAIN) || (errno == EWOULDBLOCK)) {
+#else
             if (errno == EAGAIN) {
+#endif
                 PLUGIN_ERROR("Timeout reading from socket.");
                 close(sk);
                 return -1;
@@ -692,16 +696,36 @@ static int zookeeper_read_instance(zookeeper_instance_t *conf)
             case FAM_ZOOKEEPER_LATENCY_AVG_SECONDS:
             case FAM_ZOOKEEPER_LATENCY_MIN_SECONDS:
             case FAM_ZOOKEEPER_LATENCY_MAX_SECONDS:
-            case FAM_ZOOKEEPER_UPTIME_SECONDS:
+            case FAM_ZOOKEEPER_UPTIME_SECONDS: {
                 /* ZooKeeper reports these values in milliseconds. */
-                metric_family_append(fam, VALUE_GAUGE(atof(fields[1]) / 1000.0),
-                                     &conf->labels, NULL);
-                break;
+                double dval = 0;
+                if (strtodouble(fields[1], &dval) == 0)
+                    metric_family_append(fam, VALUE_GAUGE(dval / 1000.0),
+                                         &conf->labels, NULL);
+            }   break;
+            case FAM_ZOOKEEPER_ADD_DEAD_WATCHER_STALL_TIME_SECONDS: {
+                /* ZooKeeper reports this value in milliseconds. */
+                double dval = 0;
+                if ((strtodouble(fields[1], &dval) == 0) && isfinite(dval) && (dval >= 0.0))
+                    metric_family_append(fam, VALUE_COUNTER_FLOAT64(dval / 1000.0),
+                                         &conf->labels, NULL);
+            }   break;
             default:
                 if (fam->type == METRIC_TYPE_COUNTER) {
-                    metric_family_append(fam, VALUE_COUNTER(atoll(fields[1])), &conf->labels, NULL);
+                    uint64_t uval = 0;
+                    double dval = 0;
+                    if ((strpbrk(fields[1], ".eE") == NULL) &&
+                        (strtouint(fields[1], &uval) == 0)) {
+                        metric_family_append(fam, VALUE_COUNTER(uval), &conf->labels, NULL);
+                    } else if ((strtodouble(fields[1], &dval) == 0) &&
+                               isfinite(dval) && (dval >= 0.0)) {
+                        metric_family_append(fam, VALUE_COUNTER_FLOAT64(dval),
+                                             &conf->labels, NULL);
+                    }
                 } else if (fam->type == METRIC_TYPE_GAUGE) {
-                    metric_family_append(fam, VALUE_GAUGE(atof(fields[1])), &conf->labels, NULL);
+                    double dval = 0;
+                    if (strtodouble(fields[1], &dval) == 0)
+                        metric_family_append(fam, VALUE_GAUGE(dval), &conf->labels, NULL);
                 } else {
                     continue;
                 }
@@ -750,7 +774,7 @@ static void zookeeper_config_free(void *ptr)
     free(conf);
 }
 
-static int zookeper_config_instance(const config_item_t *ci)
+static int zookeeper_config_instance(const config_item_t *ci)
 {
     zookeeper_instance_t *conf = calloc(1, sizeof(*conf));
     if (conf == NULL)
@@ -777,7 +801,7 @@ static int zookeper_config_instance(const config_item_t *ci)
         if (strcasecmp("host", child->key) == 0) {
             status = cf_util_get_string(child, &conf->host);
         } else if (strcasecmp("port", child->key) == 0) {
-            status = cf_util_get_string(child, &conf->port);
+            status = cf_util_get_service(child, &conf->port);
         } else if (strcasecmp("interval", child->key) == 0) {
             status = cf_util_get_interval(child, &interval);
         } else if (strcasecmp("timeout", child->key) == 0) {
@@ -804,7 +828,11 @@ static int zookeper_config_instance(const config_item_t *ci)
     if (conf->timeout == 0)
         conf->timeout = (interval.interval != 0) ? interval.interval : plugin_get_interval();
 
-    label_set_add(&conf->labels, true, "instance", conf->instance);
+    status = label_set_add(&conf->labels, true, "instance", conf->instance);
+    if (status != 0) {
+        zookeeper_config_free(conf);
+        return status;
+    }
 
     return plugin_register_complex_read("zookeeper", conf->instance, zookeeper_read, &interval,
                                         &(user_data_t){.data=conf, .free_func=zookeeper_config_free});
@@ -818,7 +846,7 @@ static int zookeeper_config(config_item_t *ci)
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("instance", child->key) == 0) {
-            status = zookeper_config_instance(child);
+            status = zookeeper_config_instance(child);
         } else {
             PLUGIN_ERROR("Unknown configuration option: '%s'", child->key);
             status = -1;

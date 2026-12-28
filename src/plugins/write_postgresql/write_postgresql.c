@@ -114,6 +114,10 @@ static int write_psql_connect(psql_database_t *db)
     };
 
     db->conn = PQconnectdbParams(keywords, values, 1);
+    if (db->conn == NULL) {
+        PLUGIN_ERROR("PQconnectdbParams failed: out of memory.");
+        return -1;
+    }
     db->proto_version = PQprotocolVersion(db->conn);
 
     return 0;
@@ -129,7 +133,8 @@ static int write_psql_check_connection(psql_database_t *db)
         if (db->conn_complaint.interval == 0)
             db->conn_complaint.interval = 1;
 
-        write_psql_connect(db);
+        if (write_psql_connect(db) != 0)
+            return -1;
     }
 
     if (PQstatus(db->conn) != CONNECTION_OK) {
@@ -212,6 +217,8 @@ static int write_psql_commit(psql_database_t *db)
             status = 0;
         } else {
             PLUGIN_WARNING("Failed to commit transaction: %s", PQerrorMessage(db->conn));
+            if (PQstatus(db->conn) == CONNECTION_OK)
+                db->next_commit = 0;
         }
         PQclear(r);
     }
@@ -614,8 +621,11 @@ static int write_psql(metric_family_t const *fam, user_data_t *ud)
             break;
         case METRIC_TYPE_SUMMARY: {
             summary_t *s = m->value.summary;
+            if (s == NULL)
+                break;
 
-            for (int j = s->num - 1; j >= 0; j--) {
+            for (size_t k = s->num; k > 0; k--) {
+                size_t j = k - 1;
                 char quantile[DTOA_MAX];
 
                 dtoa(s->quantiles[j].quantile, quantile, sizeof(quantile));
@@ -634,8 +644,11 @@ static int write_psql(metric_family_t const *fam, user_data_t *ud)
         case METRIC_TYPE_HISTOGRAM:
         case METRIC_TYPE_GAUGE_HISTOGRAM: {
             histogram_t *h = m->value.histogram;
+            if (h == NULL)
+                break;
 
-            for (int j = h->num - 1; j >= 0; j--) {
+            for (size_t k = h->num; k > 0; k--) {
+                size_t j = k - 1;
                 char le[DTOA_MAX];
                 dtoa(h->buckets[j].maximum, le, sizeof(le));
 
@@ -649,7 +662,7 @@ static int write_psql(metric_family_t const *fam, user_data_t *ud)
                                                fam->type == METRIC_TYPE_HISTOGRAM ? "_count" : "_gcount",
                                                &m->label, NULL, histogram_counter(h), m->time);
             status |= write_psql_metric(db, &buf, fam->name,
-                                        fam->type == METRIC_TYPE_HISTOGRAM ?  "_sum" : "_gsum",
+                                        fam->type == METRIC_TYPE_HISTOGRAM ? "_sum" : "_gsum",
                                         &m->label, NULL, histogram_sum(h), m->time);
         }   break;
         }
@@ -766,9 +779,15 @@ static int write_psql_config_database(config_item_t *ci)
 
     user_data_t user_data = (user_data_t){.data = db, .free_func = write_psql_free};
 
-    if (send == SEND_NOTIFICATIONS)
+    if (send == SEND_NOTIFICATIONS) {
+        if (db->commit_interval > 0) {
+            PLUGIN_WARNING("Ignoring 'commit-interval' for notifications instance '%s'.",
+                           db->instance);
+            db->commit_interval = 0;
+        }
         return plugin_register_notification("write_postgresql", db->instance, write_psql_notif,
-                                                                &user_data);
+                                            &user_data);
+    }
 
     return plugin_register_write("write_postgresql", db->instance, write_psql,
                                  write_psql_flush, flush_interval, db->flush_timeout, &user_data);

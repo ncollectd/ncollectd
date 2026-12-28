@@ -178,13 +178,13 @@ MAIN.bans_tested,                   COLLECT_BANS, FAM_VARNISH_BANS_TESTED, NULL,
 MAIN.bans_obj_killed,               COLLECT_BANS, FAM_VARNISH_BANS_OBJ_KILLED, NULL, NULL, NULL, NULL, NULL
 MAIN.bans_lurker_tested,            COLLECT_BANS, FAM_VARNISH_BANS_LURKER_TESTED, NULL, NULL, NULL, NULL, NULL
 MAIN.bans_tests_tested,             COLLECT_BANS, FAM_VARNISH_BANS_TESTS_TESTED, NULL, NULL, NULL, NULL, NULL
-MAIN.bans_lurker_tests_tested,      COLLECT_BANS, FAM_VARNISH_BANS_LURKER_TESTS_TESTED, NULL, NULL, NULL
-MAIN.bans_lurker_obj_killed,        COLLECT_BANS, FAM_VARNISH_BANS_LURKER_OBJ_KILLED, NULL, NULL, NULL
-MAIN.bans_lurker_obj_killed_cutoff, COLLECT_BANS, FAM_VARNISH_BANS_LURKER_OBJ_KILLED_CUTOFF, NULL, NULL, NULL
-MAIN.bans_dups,                     COLLECT_BANS, FAM_VARNISH_BANS_DUPS, NULL, NULL, NULL
-MAIN.bans_lurker_contention,        COLLECT_BANS, FAM_VARNISH_BANS_LURKER_CONTENTION, NULL, NULL, NULL
-MAIN.bans_persisted_bytes,          COLLECT_BANS, FAM_VARNISH_BANS_PERSISTED_BYTES, NULL, NULL, NULL
-MAIN.bans_persisted_fragmentation,  COLLECT_BANS, FAM_VARNISH_BANS_PERSISTED_FRAGMENTATION_BYTES, NULL, NULL, NULL
+MAIN.bans_lurker_tests_tested,      COLLECT_BANS, FAM_VARNISH_BANS_LURKER_TESTS_TESTED, NULL, NULL, NULL, NULL, NULL
+MAIN.bans_lurker_obj_killed,        COLLECT_BANS, FAM_VARNISH_BANS_LURKER_OBJ_KILLED, NULL, NULL, NULL, NULL, NULL
+MAIN.bans_lurker_obj_killed_cutoff, COLLECT_BANS, FAM_VARNISH_BANS_LURKER_OBJ_KILLED_CUTOFF, NULL, NULL, NULL, NULL, NULL
+MAIN.bans_dups,                     COLLECT_BANS, FAM_VARNISH_BANS_DUPS, NULL, NULL, NULL, NULL, NULL
+MAIN.bans_lurker_contention,        COLLECT_BANS, FAM_VARNISH_BANS_LURKER_CONTENTION, NULL, NULL, NULL, NULL, NULL
+MAIN.bans_persisted_bytes,          COLLECT_BANS, FAM_VARNISH_BANS_PERSISTED_BYTES, NULL, NULL, NULL, NULL, NULL
+MAIN.bans_persisted_fragmentation,  COLLECT_BANS, FAM_VARNISH_BANS_PERSISTED_FRAGMENTATION_BYTES, NULL, NULL, NULL, NULL, NULL
 MAIN.n_obj_purged, COLLECT_OBJECTS, FAM_VARNISH_PURGED_OBJECTS, NULL, NULL, NULL, NULL, NULL
 MAIN.exp_mailed,   COLLECT_OBJECTS, FAM_VARNISH_EXPIRY_MAILED, NULL, NULL, NULL, NULL, NULL
 MAIN.exp_received, COLLECT_OBJECTS, FAM_VARNISH_EXPIRY_RECEIVED, NULL, NULL, NULL, NULL, NULL
@@ -327,14 +327,14 @@ ACCG.client_pipe_req_hdrbytes,    COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_PIPE_REQ
 ACCG.client_pipe_req_bodybytes,   COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_PIPE_REQUEST_BODY_BYTES, NULL, NULL, "namespace", "key", NULL
 ACCG.client_pipe_resp_hdrbytes,   COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_PIPE_RESPONSE_HDR_BYTES, NULL, NULL, "namespace", "key", NULL
 ACCG.client_pipe_resp_bodybytes,  COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_PIPE_RESPONSE_BODY_BYTES, NULL, NULL, "namespace", "key", NULL
-ACCG.client_200_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_REPONSE, "code", "200", "namespace", "key", NULL
-ACCG.client_304_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_REPONSE, "code", "304", "namespace", "key", NULL
-ACCG.client_404_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_REPONSE, "code", "404", "namespace", "key", NULL
-ACCG.client_503_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_REPONSE, "code", "503", "namespace", "key", NULL
-ACCG.client_2xx_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_REPONSE, "code", "2xx", "namespace", "key", NULL
-ACCG.client_3xx_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_REPONSE, "code", "3xx", "namespace", "key", NULL
-ACCG.client_4xx_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_REPONSE, "code", "4xx", "namespace", "key", NULL
-ACCG.client_5xx_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_REPONSE, "code", "5xx", "namespace", "key", NULL
+ACCG.client_200_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_RESPONSE, "code", "200", "namespace", "key", NULL
+ACCG.client_304_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_RESPONSE, "code", "304", "namespace", "key", NULL
+ACCG.client_404_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_RESPONSE, "code", "404", "namespace", "key", NULL
+ACCG.client_503_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_RESPONSE, "code", "503", "namespace", "key", NULL
+ACCG.client_2xx_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_RESPONSE, "code", "2xx", "namespace", "key", NULL
+ACCG.client_3xx_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_RESPONSE, "code", "3xx", "namespace", "key", NULL
+ACCG.client_4xx_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_RESPONSE, "code", "4xx", "namespace", "key", NULL
+ACCG.client_5xx_count,            COLLECT_ACCG, FAM_VARNISH_ACCG_CLIENT_RESPONSE, "code", "5xx", "namespace", "key", NULL
 ACCG.backend_req_count,           COLLECT_ACCG, FAM_VARNISH_ACCG_BACKEND_REQUEST, NULL, NULL, "namespace", "key", NULL
 ACCG.backend_req_hdrbytes,        COLLECT_ACCG, FAM_VARNISH_ACCG_BACKEND_REQUEST_HDR_BYTES, NULL, NULL, "namespace", "key", NULL
 ACCG.backend_req_bodybytes,       COLLECT_ACCG, FAM_VARNISH_ACCG_BACKEND_REQUEST_BODY_BYTES, NULL, NULL, "namespace", "key", NULL

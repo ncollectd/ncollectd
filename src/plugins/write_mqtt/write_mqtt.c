@@ -10,6 +10,7 @@
 #include "libutils/complain.h"
 #include "libformat/format.h"
 
+#include <limits.h>
 #include <mosquitto.h>
 
 #define MQTT_DEFAULT_HOST "localhost"
@@ -99,10 +100,23 @@ static void mqtt_free(void *arg)
     if (conf == NULL)
         return;
 
-    if (conf->connected)
-        (void)mosquitto_disconnect(conf->mosq);
-    conf->connected = false;
-    (void)mosquitto_destroy(conf->mosq);
+    if (conf->mosq != NULL) {
+        if (conf->connected) {
+#if LIBMOSQUITTO_MAJOR == 0
+            (void)mosquitto_loop(conf->mosq, /* timeout = */ 100 /* ms */);
+#else
+            (void)mosquitto_loop(conf->mosq, /* timeout[ms] = */ 100, /* max_packets = */ 100);
+#endif
+            (void)mosquitto_disconnect(conf->mosq);
+#if LIBMOSQUITTO_MAJOR == 0
+            (void)mosquitto_loop(conf->mosq, /* timeout = */ 100 /* ms */);
+#else
+            (void)mosquitto_loop(conf->mosq, /* timeout[ms] = */ 100, /* max_packets = */ 100);
+#endif
+        }
+        conf->connected = false;
+        mosquitto_destroy(conf->mosq);
+    }
 
     free(conf->host);
     free(conf->username);
@@ -233,6 +247,20 @@ static int mqtt_connect(mqtt_client_conf_t *conf)
 
 static int publish(mqtt_client_conf_t *conf, void const *payload, size_t payload_len)
 {
+    if ((payload == NULL) || (payload_len == 0))
+        return 0;
+
+#if LIBMOSQUITTO_MAJOR == 0
+    if (payload_len > UINT32_MAX) {
+        PLUGIN_ERROR("payload length %zu exceeds maximum supported size.", payload_len);
+        return -1;
+    }
+#else
+    if (payload_len > INT_MAX) {
+        PLUGIN_ERROR("payload length %zu exceeds maximum supported size.", payload_len);
+        return -1;
+    }
+#endif
 
     int status = mqtt_connect(conf);
     if (status != 0) {
@@ -288,6 +316,33 @@ static int publish(mqtt_client_conf_t *conf, void const *payload, size_t payload
     return 0;
 }
 
+static int mqtt_flush(__attribute__((unused)) cdtime_t timeout, user_data_t *user_data)
+{
+    if ((user_data == NULL) || (user_data->data == NULL))
+        return EINVAL;
+
+    mqtt_client_conf_t *conf = user_data->data;
+    if ((conf->mosq == NULL) || !conf->connected)
+        return 0;
+
+#if LIBMOSQUITTO_MAJOR == 0
+    int status = mosquitto_loop(conf->mosq, /* timeout = */ 0 /* ms */);
+#else
+    int status = mosquitto_loop(conf->mosq, /* timeout[ms] = */ 0,
+                                            /* max_packets = */ 100);
+#endif
+    if (status != MOSQ_ERR_SUCCESS) {
+        c_complain(LOG_ERR, &conf->complaint_cantpublish,
+                   "write_mqtt plugin: mosquitto_loop failed: %s",
+                   (status == MOSQ_ERR_ERRNO) ? STRERRNO : mosquitto_strerror(status));
+        conf->connected = false;
+        mosquitto_disconnect(conf->mosq);
+        return -1;
+    }
+
+    return 0;
+}
+
 static int mqtt_notify(notification_t const *n, user_data_t *user_data)
 {
     if ((n == NULL) || (user_data == NULL) || (user_data->data == NULL))
@@ -303,6 +358,10 @@ static int mqtt_notify(notification_t const *n, user_data_t *user_data)
         return status;
     }
     size_t size = strbuf_len(&buf);
+    if (size == 0) {
+        strbuf_destroy(&buf);
+        return 0;
+    }
 
     status = publish(conf, buf.ptr, size);
 
@@ -314,6 +373,10 @@ static int mqtt_write(metric_family_t const *fam, user_data_t *user_data)
 {
     if ((fam == NULL) || (user_data == NULL) || (user_data->data == NULL))
         return EINVAL;
+
+    if (fam->metric.num == 0)
+        return 0;
+
     mqtt_client_conf_t *conf = user_data->data;
 
     strbuf_t buf = STRBUF_CREATE;
@@ -328,6 +391,10 @@ static int mqtt_write(metric_family_t const *fam, user_data_t *user_data)
         return status;
     }
     size_t size = strbuf_len(&buf);
+    if (size == 0) {
+        strbuf_destroy(&buf);
+        return 0;
+    }
 
     status = publish(conf, buf.ptr, size);
 
@@ -350,6 +417,11 @@ static int mqtt_config_instance(config_item_t *ci)
     }
 
     conf->host = strdup(MQTT_DEFAULT_HOST);
+    if (conf->host == NULL) {
+        PLUGIN_ERROR("strdup failed.");
+        mqtt_free(conf);
+        return -1;
+    }
     conf->port = MQTT_DEFAULT_PORT;
     conf->client_id = NULL;
     conf->qos = 0;
@@ -427,7 +499,16 @@ static int mqtt_config_instance(config_item_t *ci)
     if ((conf->password != NULL) && (conf->username == NULL))
         PLUGIN_WARNING("The 'password' option is ignored without the 'user' option.");
 
-    if(conf->topic == NULL) {
+    if ((conf->cacertificatefile == NULL) &&
+        ((conf->certificatefile != NULL) || (conf->certificatekeyfile != NULL) ||
+         (conf->tlsprotocol != NULL) || (conf->ciphersuite != NULL))) {
+        PLUGIN_ERROR("TLS options ('certificate-file', 'certificate-key-file', 'tls-protocol', "
+                     "'cipher-suite') require 'ca-cert' to be set.");
+        mqtt_free(conf);
+        return -1;
+    }
+
+    if (conf->topic == NULL) {
         PLUGIN_ERROR("Missing topic key.");
         mqtt_free(conf);
         return -1;
@@ -447,7 +528,8 @@ static int mqtt_config_instance(config_item_t *ci)
     if (send == SEND_NOTIFICATIONS)
         return plugin_register_notification("write_mqtt", conf->name, mqtt_notify, &user_data);
 
-    return plugin_register_write("write_mqtt", conf->name, mqtt_write, NULL, 0, 0, &user_data);
+    return plugin_register_write("write_mqtt", conf->name, mqtt_write, mqtt_flush, 0, 0,
+                                 &user_data);
 }
 
 static int mqtt_config(config_item_t *ci)

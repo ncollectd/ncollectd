@@ -61,7 +61,7 @@ static int softirq_read(void)
     }
 
     char buffer[16384];
-    char *fields[1024];
+    char *fields[STATIC_ARRAY_SIZE(cpu_fields) + 1];
 
     while (fgets(buffer, sizeof(buffer), fh) != NULL) {
         int fields_num = strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields));

@@ -63,9 +63,6 @@ static bool report_by_device;
 static int64_t pagesize;
 static bool report_by_device;
 
-#elif defined(HAVE_SWAPCTL) && defined(HAVE_SWAPCTL_THREE_ARGS)
-/* No global variables */
-
 #elif defined(VM_SWAPUSAGE)
 /* No global variables */
 
@@ -111,7 +108,7 @@ static metric_family_t fams[FAM_SWAP_MAX] = {
     [FAM_SWAP_RESERVED_BYTES] = {
         .name = "system_swap_reserved_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Swap space reserved for anonymous memory allocations.",
     },
     [FAM_SWAP_IN_BYTES] = {
         .name = "system_swap_in_bytes",
@@ -251,10 +248,12 @@ static int swap_read_combined(bool cached_only)
         swap_used = swap_total - swap_free;
     else
         swap_used = swap_total - (swap_free + swap_cached);
-    assert(!isnan(swap_used));
+
+    if (!isfinite(swap_used))
+        return EINVAL;
 
     if (swap_used < 0.0)
-        return EINVAL;
+        swap_used = 0.0;
 
     metric_family_append(&fams[FAM_SWAP_USED_BYTES], VALUE_GAUGE(swap_used * 1024.0), NULL, NULL);
     metric_family_append(&fams[FAM_SWAP_FREE_BYTES], VALUE_GAUGE(swap_free * 1024.0), NULL, NULL);
@@ -285,11 +284,11 @@ static int swap_read_io(void)
             continue;
 
         if (strcasecmp("pswpin", fields[0]) == 0) {
-            strtouint(fields[1], &swap_in);
-            have_data |= 0x01;
+            if (strtouint(fields[1], &swap_in) == 0)
+                have_data |= 0x01;
         } else if (strcasecmp("pswpout", fields[0]) == 0) {
-            strtouint(fields[1], &swap_out);
-            have_data |= 0x02;
+            if (strtouint(fields[1], &swap_out) == 0)
+                have_data |= 0x02;
         }
     }
 
@@ -298,8 +297,11 @@ static int swap_read_io(void)
     if (have_data != 0x03)
         return ENOENT;
 
-    swap_in = swap_in * pagesize;
-    swap_out = swap_out * pagesize;
+    if (pagesize <= 0)
+        return EINVAL;
+
+    swap_in = swap_in * (uint64_t)pagesize;
+    swap_out = swap_out * (uint64_t)pagesize;
 
     metric_family_append(&fams[FAM_SWAP_IN_BYTES], VALUE_COUNTER(swap_in), NULL, NULL);
     metric_family_append(&fams[FAM_SWAP_OUT_BYTES], VALUE_COUNTER(swap_out), NULL, NULL);
@@ -484,6 +486,9 @@ static int swap_read(void)
 
 static int swap_read_io(void)
 {
+    if (pagesize <= 0)
+        return -1;
+
     int uvmexp_mib[] = {CTL_VM, VM_UVMEXP2};
     struct uvmexp_sysctl uvmexp = {0};
     size_t ssize = sizeof(uvmexp);
@@ -493,11 +498,14 @@ static int swap_read_io(void)
         return (-1);
     }
 
-    uint64_t swap_in = uvmexp.pgswapin * pagesize;
-    uint64_t swap_out = uvmexp.pgswapout * pagesize;
-
-    metric_family_append(&fams[FAM_SWAP_IN_BYTES], VALUE_COUNTER(swap_in), NULL, NULL);
-    metric_family_append(&fams[FAM_SWAP_OUT_BYTES], VALUE_COUNTER(swap_out), NULL, NULL);
+    if (uvmexp.pgswapin >= 0) {
+        uint64_t swap_in = (uint64_t)uvmexp.pgswapin * (uint64_t)pagesize;
+        metric_family_append(&fams[FAM_SWAP_IN_BYTES], VALUE_COUNTER(swap_in), NULL, NULL);
+    }
+    if (uvmexp.pgswapout >= 0) {
+        uint64_t swap_out = (uint64_t)uvmexp.pgswapout * (uint64_t)pagesize;
+        metric_family_append(&fams[FAM_SWAP_OUT_BYTES], VALUE_COUNTER(swap_out), NULL, NULL);
+    }
 
     return (0);
 }
@@ -509,8 +517,13 @@ static int swap_read(void)
     if (swap_num < 0) {
         PLUGIN_ERROR("swapctl (SWAP_NSWAP) failed with status %i.", swap_num);
         return -1;
-    } else if (swap_num == 0)
+    } else if (swap_num == 0) {
+#ifdef KERNEL_NETBSD
+        swap_read_io();
+        plugin_dispatch_metric_family_array(fams, FAM_SWAP_MAX, 0);
+#endif
         return 0;
+    }
 
     struct swapent *swap_entries = calloc(swap_num, sizeof(*swap_entries));
     if (swap_entries == NULL) {
@@ -617,16 +630,17 @@ static int swap_read(void)
         return -1;
 
     /* only one structure => only get the grand total, no details */
-    struct kvm_swap data_s;
+    struct kvm_swap data_s = {0};
     int status = kvm_getswapinfo(kvm_obj, &data_s, 1, 0);
     if (status == -1)
         return -1;
 
     double total = (double)data_s.ksw_total * kvm_pagesize;
     double used = (double)data_s.ksw_used * kvm_pagesize;
+    double avail = (total >= used) ? (total - used) : 0.0;
 
     metric_family_append(&fams[FAM_SWAP_USED_BYTES], VALUE_GAUGE(used), NULL, NULL);
-    metric_family_append(&fams[FAM_SWAP_FREE_BYTES], VALUE_GAUGE(total - used), NULL, NULL);
+    metric_family_append(&fams[FAM_SWAP_FREE_BYTES], VALUE_GAUGE(avail), NULL, NULL);
 
     plugin_dispatch_metric_family_array(fams, FAM_SWAP_MAX, 0);
 
@@ -643,16 +657,23 @@ static int swap_read(void)
         return -1;
     }
 
+    uint64_t pgsp_used = (pmemory.pgsp_total >= pmemory.pgsp_free)
+                         ? (pmemory.pgsp_total - pmemory.pgsp_free) : 0;
+
     metric_family_append(&fams[FAM_SWAP_USED_BYTES],
-                         VALUE_GAUGE((pmemory.pgsp_total-pmemory.pgsp_free) * pagesize), NULL, NULL);
+                         VALUE_GAUGE((double)(pgsp_used * 4096ULL)), NULL, NULL);
     metric_family_append(&fams[FAM_SWAP_FREE_BYTES],
-                         VALUE_GAUGE((pmemory.pgsp_free * pagesize)), NULL, NULL);
+                         VALUE_GAUGE((double)(pmemory.pgsp_free * 4096ULL)), NULL, NULL);
     metric_family_append(&fams[FAM_SWAP_RESERVED_BYTES],
-                         VALUE_GAUGE((pmemory.pgsp_rsvd * pagesize)), NULL, NULL);
-    metric_family_append(&fams[FAM_SWAP_IN_BYTES],
-                         VALUE_COUNTER((pmemory.pgspins * pagesize)), NULL, NULL);
-    metric_family_append(&fams[FAM_SWAP_OUT_BYTES],
-                         VALUE_COUNTER((pmemory.pgspouts * pagesize)), NULL, NULL);
+                         VALUE_GAUGE((double)(pmemory.pgsp_rsvd * 4096ULL)), NULL, NULL);
+    if (pagesize > 0) {
+        metric_family_append(&fams[FAM_SWAP_IN_BYTES],
+                             VALUE_COUNTER((uint64_t)pmemory.pgspins * (uint64_t)pagesize),
+                             NULL, NULL);
+        metric_family_append(&fams[FAM_SWAP_OUT_BYTES],
+                             VALUE_COUNTER((uint64_t)pmemory.pgspouts * (uint64_t)pagesize),
+                             NULL, NULL);
+    }
 
     plugin_dispatch_metric_family_array(fams, FAM_SWAP_MAX, 0);
 
@@ -698,17 +719,33 @@ static int swap_init(void)
     path_proc_meminfo = plugin_procpath("meminfo");
     if (path_proc_meminfo == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        free(path_proc_swaps);
+        path_proc_swaps = NULL;
         return -1;
     }
 
     path_proc_vmstat = plugin_procpath("vmstat");
     if (path_proc_vmstat == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
+        free(path_proc_swaps);
+        path_proc_swaps = NULL;
+        free(path_proc_meminfo);
+        path_proc_meminfo = NULL;
         return -1;
     }
 
-
-    pagesize = (int64_t)sysconf(_SC_PAGESIZE);
+    long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size <= 0) {
+        PLUGIN_ERROR("Cannot get system page size.");
+        free(path_proc_swaps);
+        path_proc_swaps = NULL;
+        free(path_proc_meminfo);
+        path_proc_meminfo = NULL;
+        free(path_proc_vmstat);
+        path_proc_vmstat = NULL;
+        return -1;
+    }
+    pagesize = (int64_t)page_size;
 /* #endif KERNEL_LINUX */
 
 #elif defined(HAVE_SWAPCTL) && (defined(HAVE_SWAPCTL_TWO_ARGS) || defined(HAVE_SWAPCTL_THREE_ARGS))
@@ -748,8 +785,11 @@ static int swap_init(void)
 static int swap_shutdown(void)
 {
     free(path_proc_swaps);
+    path_proc_swaps = NULL;
     free(path_proc_meminfo);
+    path_proc_meminfo = NULL;
     free(path_proc_vmstat);
+    path_proc_vmstat = NULL;
     return 0;
 }
 #elif defined(SWAP_HAVE_KVM)

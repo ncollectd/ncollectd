@@ -74,22 +74,22 @@ static metric_family_t fams[FAM_LVM_MAX] = {
     [FAM_LVM_LV_DATA_USED_BYTES] = {
         .name = "system_lvm_lv_data_used_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Used data space in this Logical Volume (LV) in bytes.",
     },
     [FAM_LVM_LV_DATA_FREE_BYTES] = {
         .name = "system_lvm_lv_data_free_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Free data space in this Logical Volume (LV) in bytes.",
     },
     [FAM_LVM_LV_METADATA_USED_BYTES] = {
         .name = "system_lvm_lv_metadata_used_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Used metadata space in this Logical Volume (LV) in bytes.",
     },
     [FAM_LVM_LV_METADATA_FREE_BYTES] = {
         .name = "system_lvm_lv_metadata_free_bytes",
         .type = METRIC_TYPE_GAUGE,
-        .help = NULL,
+        .help = "Free metadata space in this Logical Volume (LV) in bytes.",
     }
 };
 
@@ -169,6 +169,20 @@ static int lvm_metrics_vg(lvm_json_ctx_t *sctx)
 }
 
 
+static uint64_t lvm_used_bytes(uint64_t size, double percent)
+{
+    if (percent <= 0.0)
+        return 0;
+    if (percent >= 100.0)
+        return size;
+
+    double used = (double)size * (percent / 100.0);
+    if (used >= (double)size)
+        return size;
+
+    return (uint64_t)used;
+}
+
 static int lvm_metrics_lv(lvm_json_ctx_t *sctx)
 {
     if ((sctx->lv.vg_name[0] == '\0') || (sctx->lv.lv_name[0] == '\0') ||
@@ -182,7 +196,8 @@ static int lvm_metrics_lv(lvm_json_ctx_t *sctx)
         if (isnan(sctx->lv.data_percent))
             break;
 
-        uint64_t used_bytes = sctx->lv.lv_size * (sctx->lv.data_percent / 100.0);
+        uint64_t used_bytes = lvm_used_bytes(sctx->lv.lv_size, sctx->lv.data_percent);
+        uint64_t free_bytes = (sctx->lv.lv_size > used_bytes) ? (sctx->lv.lv_size - used_bytes) : 0;
 
         metric_family_append(&fams[FAM_LVM_LV_DATA_USED_BYTES],
                              VALUE_GAUGE(used_bytes), NULL,
@@ -190,7 +205,7 @@ static int lvm_metrics_lv(lvm_json_ctx_t *sctx)
                              &LABEL_PAIR_CONST("lv_name", sctx->lv.lv_name),
                              NULL);
         metric_family_append(&fams[FAM_LVM_LV_DATA_FREE_BYTES],
-                             VALUE_GAUGE(sctx->lv.lv_size - used_bytes), NULL,
+                             VALUE_GAUGE(free_bytes), NULL,
                              &LABEL_PAIR_CONST("vg_name", sctx->lv.vg_name),
                              &LABEL_PAIR_CONST("lv_name", sctx->lv.lv_name),
                              NULL);
@@ -207,7 +222,8 @@ static int lvm_metrics_lv(lvm_json_ctx_t *sctx)
             (sctx->lv.metadata_lv[0] == '\0'))
             return -1;
 
-        uint64_t used_bytes = sctx->lv.lv_size * (sctx->lv.data_percent / 100.0);
+        uint64_t used_bytes = lvm_used_bytes(sctx->lv.lv_size, sctx->lv.data_percent);
+        uint64_t free_bytes = (sctx->lv.lv_size > used_bytes) ? (sctx->lv.lv_size - used_bytes) : 0;
 
         metric_family_append(&fams[FAM_LVM_LV_DATA_USED_BYTES],
                              VALUE_GAUGE(used_bytes), NULL,
@@ -215,13 +231,14 @@ static int lvm_metrics_lv(lvm_json_ctx_t *sctx)
                              &LABEL_PAIR_CONST("lv_name", sctx->lv.data_lv),
                              NULL);
         metric_family_append(&fams[FAM_LVM_LV_DATA_FREE_BYTES],
-                             VALUE_GAUGE(sctx->lv.lv_size - used_bytes), NULL,
+                             VALUE_GAUGE(free_bytes), NULL,
                              &LABEL_PAIR_CONST("vg_name", sctx->lv.vg_name),
                              &LABEL_PAIR_CONST("lv_name", sctx->lv.data_lv),
                              NULL);
 
-
-        used_bytes = sctx->lv.lv_metadata_size * (sctx->lv.metadata_percent / 100.0);
+        used_bytes = lvm_used_bytes(sctx->lv.lv_metadata_size, sctx->lv.metadata_percent);
+        free_bytes = (sctx->lv.lv_metadata_size > used_bytes)
+                     ? (sctx->lv.lv_metadata_size - used_bytes) : 0;
 
         metric_family_append(&fams[FAM_LVM_LV_METADATA_USED_BYTES],
                              VALUE_GAUGE(used_bytes), NULL,
@@ -229,7 +246,7 @@ static int lvm_metrics_lv(lvm_json_ctx_t *sctx)
                              &LABEL_PAIR_CONST("lv_name", sctx->lv.metadata_lv),
                              NULL);
         metric_family_append(&fams[FAM_LVM_LV_METADATA_FREE_BYTES],
-                             VALUE_GAUGE(sctx->lv.lv_metadata_size - used_bytes), NULL,
+                             VALUE_GAUGE(free_bytes), NULL,
                              &LABEL_PAIR_CONST("vg_name", sctx->lv.vg_name),
                              &LABEL_PAIR_CONST("lv_name", sctx->lv.metadata_lv),
                              NULL);
@@ -629,8 +646,9 @@ static int lvm_read(void)
     /* Do not wait for the child for more than one interval. */
     cdtime_t deadline = cdtime() + plugin_get_interval();
     bool timed_out = false;
+    bool read_failed = false;
 
-    while (true) {
+    while ((fds[0].fd >= 0) || (fds[1].fd >= 0)) {
         cdtime_t now = cdtime();
         if (now >= deadline) {
             timed_out = true;
@@ -641,40 +659,42 @@ static int lvm_read(void)
         if (status < 0) {
             if (errno == EINTR)
                 continue;
+            read_failed = true;
             break;
         } else if (status == 0) {
             timed_out = true;
             break;
         }
 
-        if (fds[0].revents & (POLLIN | POLLHUP)) {
+        if ((fds[0].fd >= 0) && (fds[0].revents & (POLLIN | POLLHUP))) {
             int len = read(fd_out, buffer, sizeof(buffer));
             if (len < 0) {
-                if (errno == EAGAIN || errno == EINTR)
-                    continue;
-                break;
+                if ((errno != EAGAIN) && (errno != EINTR)) {
+                    read_failed = true;
+                    break;
+                }
             } else if (len == 0) {
-                break; /* We've reached EOF */
-            }
-
-            json_status_t jstatus = json_parser_parse(&handle, (unsigned char *)buffer, len);
-            if (jstatus != JSON_STATUS_OK) {
-                unsigned char *errmsg = json_parser_get_error(&handle, 0, NULL, 0);
-                PLUGIN_ERROR("json_parser_parse failed: %s", (const char *)errmsg);
-                json_parser_free_error(errmsg);
-
-                if (fd_out >= 0)
-                    close(fd_out);
+                close(fd_out);
                 fd_out = -1;
-                if (fd_err >= 0)
-                    close(fd_err);
-                fd_err = -1;
-                break;
+                fds[0].fd = -1;
+                fds[0].events = 0;
+            } else {
+                json_status_t jstatus = json_parser_parse(&handle, (unsigned char *)buffer, len);
+                if (jstatus != JSON_STATUS_OK) {
+                    unsigned char *errmsg = json_parser_get_error(&handle, 0, NULL, 0);
+                    PLUGIN_ERROR("json_parser_parse failed: %s", (const char *)errmsg);
+                    json_parser_free_error(errmsg);
+                    read_failed = true;
+                    break;
+                }
             }
-        } else if (fds[0].revents & (POLLERR | POLLNVAL)) {
+        } else if ((fds[0].fd >= 0) && (fds[0].revents & (POLLERR | POLLNVAL))) {
             PLUGIN_ERROR("Failed to read pipe from '%s'.", cexec.exec);
+            read_failed = true;
             break;
-        } else if (fds[1].revents & (POLLIN | POLLHUP)) {
+        }
+
+        if ((fds[1].fd >= 0) && (fds[1].revents & (POLLIN | POLLHUP))) {
             size_t avail = sizeof(buffer_err) - 1 - (pbuffer_err - buffer_err);
             if (avail == 0) {
                 /* The buffer is full without a newline, flush it as a line. */
@@ -687,9 +707,12 @@ static int lvm_read(void)
             int len = read(fd_err, pbuffer_err, avail);
 
             if (len < 0) {
-                if (errno == EAGAIN || errno == EINTR)
-                    continue;
-                break;
+                if ((errno != EAGAIN) && (errno != EINTR)) {
+                    close(fd_err);
+                    fd_err = -1;
+                    fds[1].fd = -1;
+                    fds[1].events = 0;
+                }
             } else if (len == 0) {
                 /* We've reached EOF */
                 PLUGIN_DEBUG("Program '%s' has closed STDERR.", cexec.exec);
@@ -700,33 +723,32 @@ static int lvm_read(void)
                 fd_err = -1;
                 fds[1].fd = -1;
                 fds[1].events = 0;
-                continue;
-            }
-
-            pbuffer_err[len] = '\0';
-
-            len += pbuffer_err - buffer_err;
-            pbuffer_err = buffer_err;
-
-            char *pnl;
-            while ((pnl = strchr(pbuffer_err, '\n'))) {
-                *pnl = '\0';
-                if ((pnl > pbuffer_err) && (*(pnl - 1) == '\r'))
-                    *(pnl - 1) = '\0';
-
-                PLUGIN_ERROR("stderr: %s", pbuffer_err);
-
-                pbuffer_err = ++pnl;
-            }
-            /* not completely read ? */
-            if (pbuffer_err - buffer_err < len) {
-                len -= pbuffer_err - buffer_err;
-                memmove(buffer_err, pbuffer_err, len);
-                pbuffer_err = buffer_err + len;
             } else {
+                pbuffer_err[len] = '\0';
+
+                len += pbuffer_err - buffer_err;
                 pbuffer_err = buffer_err;
+
+                char *pnl;
+                while ((pnl = strchr(pbuffer_err, '\n'))) {
+                    *pnl = '\0';
+                    if ((pnl > pbuffer_err) && (*(pnl - 1) == '\r'))
+                        *(pnl - 1) = '\0';
+
+                    PLUGIN_ERROR("stderr: %s", pbuffer_err);
+
+                    pbuffer_err = ++pnl;
+                }
+                /* not completely read ? */
+                if (pbuffer_err - buffer_err < len) {
+                    len -= pbuffer_err - buffer_err;
+                    memmove(buffer_err, pbuffer_err, len);
+                    pbuffer_err = buffer_err + len;
+                } else {
+                    pbuffer_err = buffer_err;
+                }
             }
-        } else if (fds[1].revents & (POLLERR | POLLNVAL)) {
+        } else if ((fds[1].fd >= 0) && (fds[1].revents & (POLLERR | POLLNVAL))) {
             PLUGIN_WARNING("Ignoring STDERR for program '%s'.", cexec.exec);
             /* Clean up file descriptor */
             if ((fds[1].revents & POLLNVAL) == 0) {
@@ -737,6 +759,14 @@ static int lvm_read(void)
             fds[1].fd = -1;
             fds[1].events = 0;
         }
+    }
+
+    if (pbuffer_err > buffer_err) {
+        *pbuffer_err = '\0';
+        if ((pbuffer_err > buffer_err) && (*(pbuffer_err - 1) == '\r'))
+            *(pbuffer_err - 1) = '\0';
+        if (buffer_err[0] != '\0')
+            PLUGIN_ERROR("stderr: %s", buffer_err);
     }
 
     /* Close the pipes before waiting so the child cannot block writing to them. */
@@ -751,23 +781,34 @@ static int lvm_read(void)
     }
 
     int status = 0;
-    if (waitpid(pid, &status, 0) < 0) {
-        PLUGIN_DEBUG("waitpid failed: %s", STRERRNO);
-    }
-    PLUGIN_DEBUG("Child %i exited with status %i.", (int)pid, status);
+    pid_t wait_ret;
+    while (((wait_ret = waitpid(pid, &status, 0)) < 0) && (errno == EINTR))
+        ;
 
-    if (!WIFEXITED(status) || (WEXITSTATUS(status) != 0)) {
-        PLUGIN_ONCE_ERROR(&lvm_exit_complaint,
-                          "'%s' exited with status %i (note that lvm2 >= 2.03.17 "
-                          "is required for '--reportformat json_std').", cexec.exec,
-                          WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    bool exit_failed = false;
+    if (wait_ret < 0) {
+        PLUGIN_ERROR("waitpid failed: %s", STRERRNO);
+        exit_failed = true;
     } else {
-        PLUGIN_RELEASE_INFO(&lvm_exit_complaint, "'%s' exited successfully.", cexec.exec);
+        PLUGIN_DEBUG("Child %i exited with status %i.", (int)pid, status);
+
+        if (!WIFEXITED(status) || (WEXITSTATUS(status) != 0)) {
+            /* lvm exits with a non-zero status (e.g. 5) if only some of the
+             * VGs could not be read, but the JSON report of the others is
+             * still valid: dispatch the metrics if the JSON was parsed
+             * completely. */
+            PLUGIN_ONCE_ERROR(&lvm_exit_complaint,
+                              "'%s' exited with status %i (note that lvm2 >= 2.03.17 "
+                              "is required for '--reportformat json_std').", cexec.exec,
+                              WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+        } else {
+            PLUGIN_RELEASE_INFO(&lvm_exit_complaint, "'%s' exited successfully.", cexec.exec);
+        }
     }
 
-    if (timed_out) {
+    if (timed_out || read_failed || exit_failed) {
         json_parser_free(&handle);
-        /* Drop the metrics appended before the parse error. */
+        /* Drop the metrics appended before the error. */
         for (size_t i = 0; i < FAM_LVM_MAX; i++)
             metric_family_metric_reset(&fams[i]);
         return -1;

@@ -38,7 +38,7 @@ enum {
     FAM_TC_QDISC_PACKETS,
     FAM_TC_QDISC_DROPS,
     FAM_TC_QDISC_CURRENT_QUEUE_LENGTH,
-    FAM_TC_QDISC_BACKLOG,
+    FAM_TC_QDISC_BACKLOG_BYTES,
     FAM_TC_QDISC_REQUEUES,
     FAM_TC_QDISC_OVERLIMITS,
     FAM_TC_CLASS_BYTES,
@@ -71,8 +71,8 @@ static metric_family_t fams[FAM_TC_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of packets currently in queue in this qdisc to be sent."
     },
-    [FAM_TC_QDISC_BACKLOG] = {
-        .name = "system_tc_qdisc_backlog",
+    [FAM_TC_QDISC_BACKLOG_BYTES] = {
+        .name = "system_tc_qdisc_backlog_bytes",
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of bytes currently in queue to be sent in this qdisc.",
     },
@@ -172,7 +172,6 @@ static int add_ignorelist(const char *dev, const char *type, const char *inst)
             char errbuf[1024];
             (void)regerror(status, re, errbuf, sizeof(errbuf));
             PLUGIN_ERROR("add_ignorelist: regcomp for %s failed: %s", dev, errbuf);
-            regfree(re);
             free(entry);
             free(copy);
             free(re);
@@ -192,7 +191,10 @@ static int add_ignorelist(const char *dev, const char *type, const char *inst)
     entry->type = strdup(type);
     if (entry->type == NULL) {
         free(entry->device);
-        free(entry->rdevice);
+        if (entry->rdevice != NULL) {
+            regfree(entry->rdevice);
+            free(entry->rdevice);
+        }
         free(entry);
         return -1;
     }
@@ -202,7 +204,10 @@ static int add_ignorelist(const char *dev, const char *type, const char *inst)
         if (entry->inst == NULL) {
             free(entry->type);
             free(entry->device);
-            free(entry->rdevice);
+            if (entry->rdevice != NULL) {
+                regfree(entry->rdevice);
+                free(entry->rdevice);
+            }
             free(entry);
             return -1;
         }
@@ -414,8 +419,9 @@ static int qos_filter_cb(const struct nlmsghdr *nlh, void *args)
         return MNL_CB_OK;
     }
 
-    if ((tm->tcm_ifindex >= 0) && ((size_t)tm->tcm_ifindex >= iflist_len)) {
-        PLUGIN_ERROR("tm->tcm_ifindex = %i >= iflist_len = %" PRIsz, tm->tcm_ifindex, iflist_len);
+    if ((tm->tcm_ifindex < 0) || ((size_t)tm->tcm_ifindex >= iflist_len)) {
+        PLUGIN_ERROR("tm->tcm_ifindex = %i out of range [0, %" PRIsz ")",
+                     tm->tcm_ifindex, iflist_len);
         return MNL_CB_ERROR;
     }
 
@@ -483,7 +489,8 @@ static int qos_filter_cb(const struct nlmsghdr *nlh, void *args)
             return MNL_CB_ERROR;
         }
 
-        mnl_attr_parse_nested(attr, qos_attr_cb, &q_stats);
+        if (mnl_attr_parse_nested(attr, qos_attr_cb, &q_stats) < 0)
+            return MNL_CB_ERROR;
 
         if (q_stats.bs != NULL || q_stats.qs != NULL) {
             stats_submitted = true;
@@ -511,7 +518,7 @@ static int qos_filter_cb(const struct nlmsghdr *nlh, void *args)
                                          &LABEL_PAIR_CONST("device", dev),
                                          &LABEL_PAIR_CONST("kind", tc_inst),
                                          lp_prio, lp_handle, NULL);
-                    metric_family_append(&fams[FAM_TC_QDISC_BACKLOG],
+                    metric_family_append(&fams[FAM_TC_QDISC_BACKLOG_BYTES],
                                          VALUE_GAUGE(q_stats.qs->backlog), NULL,
                                          &LABEL_PAIR_CONST("device", dev),
                                          &LABEL_PAIR_CONST("kind", tc_inst),
@@ -687,8 +694,8 @@ static int tc_read(void)
                 nlh = mnl_nlmsg_put_header(buf);
                 nlh->nlmsg_type = type_id[type_index];
                 nlh->nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
-                /* coverity[Y2K38_SAFETY] */
-                nlh->nlmsg_seq = seq = time(NULL);
+                seq = ++nl_seq;
+                nlh->nlmsg_seq = seq;
                 tm = mnl_nlmsg_put_extra_header(nlh, sizeof(*tm));
                 tm->tcm_family = AF_PACKET;
                 tm->tcm_ifindex = ifindex;
@@ -700,15 +707,19 @@ static int tc_read(void)
                     continue;
                 }
 
+                failed = "mnl_socket_recvfrom";
+
                 ret = mnl_socket_recvfrom(nl, buf, sizeof(buf));
                 while (ret > 0) {
                     ret = mnl_cb_run(buf, ret, seq, portid, qos_filter_cb, &wanted_ifindex);
-                    if (ret <= MNL_CB_STOP)
+                    if (ret <= MNL_CB_STOP) {
+                        failed = "mnl_cb_run";
                         break;
+                    }
                     ret = mnl_socket_recvfrom(nl, buf, sizeof(buf));
                 }
                 if (ret < 0) {
-                    PLUGIN_ERROR("mnl_socket_recvfrom failed: %s", STRERRNO);
+                    PLUGIN_ERROR("%s failed: %s", failed, STRERRNO);
                     /* The rest of the dump is still queued in the socket:
                      * discard it and the partial metrics. */
                     tc_socket_reset();

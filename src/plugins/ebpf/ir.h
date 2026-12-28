@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,6 +123,7 @@ struct vinsn {
 struct ir {
     struct vinsn *vi;
     size_t len;
+    bool oom;
 
     int16_t next_label;
     uint16_t next_reg;

@@ -23,10 +23,10 @@ enum {
     FAM_ROUTEROS_IF_TX_DROPPED,
     FAM_ROUTEROS_REGTABLE_RX_BITRATE,
     FAM_ROUTEROS_REGTABLE_TX_BITRATE,
-    FAM_ROUTEROS_REGTABLE_RX_SIGNAL_POWER,
-    FAM_ROUTEROS_REGTABLE_TX_SIGNAL_POWER,
-    FAM_ROUTEROS_REGTABLE_RX_SIGNAL_QUALITY,
-    FAM_ROUTEROS_REGTABLE_TX_SIGNAL_QUALITY,
+    FAM_ROUTEROS_REGTABLE_RX_SIGNAL_POWER_DBM,
+    FAM_ROUTEROS_REGTABLE_TX_SIGNAL_POWER_DBM,
+    FAM_ROUTEROS_REGTABLE_RX_SIGNAL_QUALITY_RATIO,
+    FAM_ROUTEROS_REGTABLE_TX_SIGNAL_QUALITY_RATIO,
     FAM_ROUTEROS_REGTABLE_RX_BYTES,
     FAM_ROUTEROS_REGTABLE_TX_BYTES,
     FAM_ROUTEROS_REGTABLE_RX_FRAMES,
@@ -34,15 +34,15 @@ enum {
     FAM_ROUTEROS_REGTABLE_SIGNAL_TO_NOISE,
     FAM_ROUTEROS_UPTIME,
     FAM_ROUTEROS_CPU_COUNT,
-    FAM_ROUTEROS_CPU_LOAD,
+    FAM_ROUTEROS_CPU_LOAD_RATIO,
     FAM_ROUTEROS_MEMORY_USED_BYTES,
     FAM_ROUTEROS_MEMORY_FREE_BYTES,
     FAM_ROUTEROS_HDD_USED_BYTES,
     FAM_ROUTEROS_HDD_FREE_BYTES,
     FAM_ROUTEROS_SECTORS_WRITTEN,
     FAM_ROUTEROS_BAD_BLOCKS,
-    FAM_ROUTEROS_SYSTEM_VOLTAGE,
-    FAM_ROUTEROS_SYSTEM_TEMPERATURE,
+    FAM_ROUTEROS_SYSTEM_VOLTAGE_VOLTS,
+    FAM_ROUTEROS_SYSTEM_TEMPERATURE_CELSIUS,
     FAM_ROUTEROS_MAX,
 };
 
@@ -102,25 +102,25 @@ static metric_family_t fams[FAM_ROUTEROS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Transmit rate to the wireless client in bits per second.",
     },
-    [FAM_ROUTEROS_REGTABLE_RX_SIGNAL_POWER] = {
-        .name = "routeros_regtable_rx_signal_power",
+    [FAM_ROUTEROS_REGTABLE_RX_SIGNAL_POWER_DBM] = {
+        .name = "routeros_regtable_rx_signal_power_dbm",
         .type = METRIC_TYPE_GAUGE,
         .help = "Signal strength received from the wireless client in dBm.",
     },
-    [FAM_ROUTEROS_REGTABLE_TX_SIGNAL_POWER] = {
-        .name = "routeros_regtable_tx_signal_power",
+    [FAM_ROUTEROS_REGTABLE_TX_SIGNAL_POWER_DBM] = {
+        .name = "routeros_regtable_tx_signal_power_dbm",
         .type = METRIC_TYPE_GAUGE,
         .help = "Transmit signal strength reported by the wireless client in dBm.",
     },
-    [FAM_ROUTEROS_REGTABLE_RX_SIGNAL_QUALITY] = {
-        .name = "routeros_regtable_rx_signal_quality",
+    [FAM_ROUTEROS_REGTABLE_RX_SIGNAL_QUALITY_RATIO] = {
+        .name = "routeros_regtable_rx_signal_quality_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Receive client connection quality (CCQ) in percent.",
+        .help = "Receive client connection quality (CCQ) as a ratio (0 to 1).",
     },
-    [FAM_ROUTEROS_REGTABLE_TX_SIGNAL_QUALITY] = {
-        .name = "routeros_regtable_tx_signal_quality",
+    [FAM_ROUTEROS_REGTABLE_TX_SIGNAL_QUALITY_RATIO] = {
+        .name = "routeros_regtable_tx_signal_quality_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "Transmit client connection quality (CCQ) in percent.",
+        .help = "Transmit client connection quality (CCQ) as a ratio (0 to 1).",
     },
     [FAM_ROUTEROS_REGTABLE_RX_BYTES] = {
         .name = "routeros_regtable_rx_bytes",
@@ -157,10 +157,10 @@ static metric_family_t fams[FAM_ROUTEROS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Number of CPUs of the router.",
     },
-    [FAM_ROUTEROS_CPU_LOAD] = {
-        .name = "routeros_cpu_load",
+    [FAM_ROUTEROS_CPU_LOAD_RATIO] = {
+        .name = "routeros_cpu_load_ratio",
         .type = METRIC_TYPE_GAUGE,
-        .help = "CPU load of the router in percent.",
+        .help = "CPU load of the router as a ratio (0 to 1).",
     },
     [FAM_ROUTEROS_MEMORY_USED_BYTES] = {
         .name = "routeros_memory_used_bytes",
@@ -192,13 +192,13 @@ static metric_family_t fams[FAM_ROUTEROS_MAX] = {
         .type = METRIC_TYPE_GAUGE,
         .help = "Bad blocks of the storage of the router as reported by RouterOS.",
     },
-    [FAM_ROUTEROS_SYSTEM_VOLTAGE] = {
-        .name = "routeros_system_voltage",
+    [FAM_ROUTEROS_SYSTEM_VOLTAGE_VOLTS] = {
+        .name = "routeros_system_voltage_volts",
         .type = METRIC_TYPE_GAUGE,
         .help = "Supply voltage of the router in volts.",
     },
-    [FAM_ROUTEROS_SYSTEM_TEMPERATURE] = {
-        .name = "routeros_system_temperature",
+    [FAM_ROUTEROS_SYSTEM_TEMPERATURE_CELSIUS] = {
+        .name = "routeros_system_temperature_celsius",
         .type = METRIC_TYPE_GAUGE,
         .help = "Temperature of the router in degrees Celsius.",
     },
@@ -283,36 +283,42 @@ static int handle_regtable(__attribute__((unused)) ros_connection_t *c,
             continue;
         }
 
-        metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_RX_BITRATE],
-                             VALUE_GAUGE(1000000.0 * r->rx_rate), &rd->labels,
-                             &LABEL_PAIR_CONST("interface", r->interface),
-                             &LABEL_PAIR_CONST("radio", name),
-                             NULL);
-        metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_TX_BITRATE],
-                             VALUE_GAUGE(1000000.0 * r->tx_rate), &rd->labels,
-                             &LABEL_PAIR_CONST("interface", r->interface),
-                             &LABEL_PAIR_CONST("radio", name),
-                             NULL);
-        metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_RX_SIGNAL_POWER],
-                             VALUE_GAUGE(r->rx_signal_strength), &rd->labels,
-                             &LABEL_PAIR_CONST("interface", r->interface),
-                             &LABEL_PAIR_CONST("radio", name),
-                             NULL);
-        metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_TX_SIGNAL_POWER],
-                             VALUE_GAUGE(r->tx_signal_strength), &rd->labels,
-                             &LABEL_PAIR_CONST("interface", r->interface),
-                             &LABEL_PAIR_CONST("radio", name),
-                             NULL);
-        metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_RX_SIGNAL_QUALITY],
-                             VALUE_GAUGE(r->rx_ccq), &rd->labels,
-                             &LABEL_PAIR_CONST("interface", r->interface),
-                             &LABEL_PAIR_CONST("radio", name),
-                             NULL);
-        metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_TX_SIGNAL_QUALITY],
-                             VALUE_GAUGE(r->tx_ccq), &rd->labels,
-                             &LABEL_PAIR_CONST("interface", r->interface),
-                             &LABEL_PAIR_CONST("radio", name),
-                             NULL);
+        if (!isnan(r->rx_rate))
+            metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_RX_BITRATE],
+                                 VALUE_GAUGE(r->rx_rate), &rd->labels,
+                                 &LABEL_PAIR_CONST("interface", r->interface),
+                                 &LABEL_PAIR_CONST("radio", name),
+                                 NULL);
+        if (!isnan(r->tx_rate))
+            metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_TX_BITRATE],
+                                 VALUE_GAUGE(r->tx_rate), &rd->labels,
+                                 &LABEL_PAIR_CONST("interface", r->interface),
+                                 &LABEL_PAIR_CONST("radio", name),
+                                 NULL);
+        if (!isnan(r->rx_signal_strength))
+            metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_RX_SIGNAL_POWER_DBM],
+                                 VALUE_GAUGE(r->rx_signal_strength), &rd->labels,
+                                 &LABEL_PAIR_CONST("interface", r->interface),
+                                 &LABEL_PAIR_CONST("radio", name),
+                                 NULL);
+        if (!isnan(r->tx_signal_strength))
+            metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_TX_SIGNAL_POWER_DBM],
+                                 VALUE_GAUGE(r->tx_signal_strength), &rd->labels,
+                                 &LABEL_PAIR_CONST("interface", r->interface),
+                                 &LABEL_PAIR_CONST("radio", name),
+                                 NULL);
+        if (!isnan(r->rx_ccq))
+            metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_RX_SIGNAL_QUALITY_RATIO],
+                                 VALUE_GAUGE(r->rx_ccq / 100.0), &rd->labels,
+                                 &LABEL_PAIR_CONST("interface", r->interface),
+                                 &LABEL_PAIR_CONST("radio", name),
+                                 NULL);
+        if (!isnan(r->tx_ccq))
+            metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_TX_SIGNAL_QUALITY_RATIO],
+                                 VALUE_GAUGE(r->tx_ccq / 100.0), &rd->labels,
+                                 &LABEL_PAIR_CONST("interface", r->interface),
+                                 &LABEL_PAIR_CONST("radio", name),
+                                 NULL);
         metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_RX_BYTES],
                              VALUE_COUNTER(r->rx_bytes), &rd->labels,
                              &LABEL_PAIR_CONST("interface", r->interface),
@@ -333,11 +339,12 @@ static int handle_regtable(__attribute__((unused)) ros_connection_t *c,
                              &LABEL_PAIR_CONST("interface", r->interface),
                              &LABEL_PAIR_CONST("radio", name),
                              NULL);
-        metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_SIGNAL_TO_NOISE],
-                             VALUE_GAUGE(r->signal_to_noise), &rd->labels,
-                             &LABEL_PAIR_CONST("interface", r->interface),
-                             &LABEL_PAIR_CONST("radio", name),
-                             NULL);
+        if (!isnan(r->signal_to_noise))
+            metric_family_append(&rd->fams[FAM_ROUTEROS_REGTABLE_SIGNAL_TO_NOISE],
+                                 VALUE_GAUGE(r->signal_to_noise), &rd->labels,
+                                 &LABEL_PAIR_CONST("interface", r->interface),
+                                 &LABEL_PAIR_CONST("radio", name),
+                                 NULL);
         r = r->next;
     }
 
@@ -358,8 +365,8 @@ static int handle_system_resource(__attribute__((unused)) ros_connection_t *c,
     if (r->cpu_count > 0)
         metric_family_append(&rd->fams[FAM_ROUTEROS_CPU_COUNT],
                              VALUE_GAUGE(r->cpu_count), &rd->labels, NULL);
-    metric_family_append(&rd->fams[FAM_ROUTEROS_CPU_LOAD],
-                         VALUE_GAUGE(r->cpu_load), &rd->labels, NULL);
+    metric_family_append(&rd->fams[FAM_ROUTEROS_CPU_LOAD_RATIO],
+                         VALUE_GAUGE((double)r->cpu_load / 100.0), &rd->labels, NULL);
     if ((r->total_memory > 0) && (r->total_memory >= r->free_memory))
         metric_family_append(&rd->fams[FAM_ROUTEROS_MEMORY_USED_BYTES],
                              VALUE_GAUGE(r->total_memory - r->free_memory), &rd->labels, NULL);
@@ -374,8 +381,9 @@ static int handle_system_resource(__attribute__((unused)) ros_connection_t *c,
     }
     metric_family_append(&rd->fams[FAM_ROUTEROS_SECTORS_WRITTEN],
                          VALUE_COUNTER(r->write_sect_total), &rd->labels, NULL);
-    metric_family_append(&rd->fams[FAM_ROUTEROS_BAD_BLOCKS],
-                         VALUE_GAUGE(r->bad_blocks), &rd->labels, NULL);
+    if (!isnan(r->bad_blocks))
+        metric_family_append(&rd->fams[FAM_ROUTEROS_BAD_BLOCKS],
+                             VALUE_GAUGE(r->bad_blocks), &rd->labels, NULL);
 
     return 0;
 }
@@ -390,10 +398,10 @@ static int handle_system_health(__attribute__((unused)) ros_connection_t *c,
     cr_data_t *rd = user_data;
 
     if (!isnan(r->voltage))
-        metric_family_append(&rd->fams[FAM_ROUTEROS_SYSTEM_VOLTAGE],
+        metric_family_append(&rd->fams[FAM_ROUTEROS_SYSTEM_VOLTAGE_VOLTS],
                              VALUE_GAUGE(r->voltage), &rd->labels, NULL);
     if (!isnan(r->temperature))
-        metric_family_append(&rd->fams[FAM_ROUTEROS_SYSTEM_TEMPERATURE],
+        metric_family_append(&rd->fams[FAM_ROUTEROS_SYSTEM_TEMPERATURE_CELSIUS],
                              VALUE_GAUGE(r->temperature), &rd->labels, NULL);
     return 0;
 }
@@ -565,12 +573,12 @@ static int cr_config_router(config_item_t *ci)
 
     if (status == 0) {
         if (router_data->node == NULL) {
-            PLUGIN_ERROR("No `Host' option within a `Router' block. Where should I connect to?");
+            PLUGIN_ERROR("No `host' option within an `instance' block. Where should I connect to?");
             status = -1;
         }
 
         if (router_data->password == NULL) {
-            PLUGIN_ERROR("No `Password' option within a `Router' block. "
+            PLUGIN_ERROR("No `password' option within an `instance' block. "
                          "How should I authenticate?");
             status = -1;
         }
@@ -596,7 +604,12 @@ static int cr_config_router(config_item_t *ci)
             router_data->timeout = interval.interval / 2;
     }
 
-    label_set_add(&router_data->labels, true, "instance", router_data->name);
+    status = label_set_add(&router_data->labels, true, "instance", router_data->name);
+    if (status != 0) {
+        PLUGIN_ERROR("Failed to add the 'instance' label.");
+        cr_free_data(router_data);
+        return -1;
+    }
 
     return plugin_register_complex_read("routeros", router_data->name, cr_read, &interval,
                             &(user_data_t){.data=router_data, .free_func=cr_free_data});

@@ -63,11 +63,12 @@ static int __xprobe_create(FILE *ctrl, const char *stem, const char *func)
 
 static int xprobe_glob(struct ply_probe *pb, glob_t *gl)
 {
-    char *evglob;
+    char *evglob = NULL;
     int err;
 
-    asprintf(&evglob, "%sevents/%s/p%"PRIxPTR"_*",
-         tracepath(), pb->ply->group, (uintptr_t)pb);
+    if (asprintf(&evglob, "%sevents/%s/p%"PRIxPTR"_*",
+                 tracepath(), pb->ply->group, (uintptr_t)pb) < 0)
+        return -ENOMEM;
 
     err = glob(evglob, 0, NULL, gl);
     free(evglob);
@@ -75,7 +76,7 @@ static int xprobe_glob(struct ply_probe *pb, glob_t *gl)
     if (!err)
         return 0;
 
-    return err == GLOB_NOMATCH ? -ENOENT : EINVAL;
+    return err == GLOB_NOMATCH ? -ENOENT : -EINVAL;
 }
 
 #if 0

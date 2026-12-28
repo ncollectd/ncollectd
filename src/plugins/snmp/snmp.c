@@ -125,17 +125,19 @@ typedef enum {
 
 static data_definition_t *data_head;
 
-/* Opening a session modifies global state of the net-snmp library (USM user
- * list, key caches), so session opening is serialized between hosts. */
+/* Opening and closing sessions modify global state of the net-snmp library
+ * (USM user list, key caches), so they are serialized between hosts. */
 static pthread_mutex_t csnmp_session_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static int csnmp_read_host(user_data_t *ud);
 
-static void csnmp_oid_init(oid_t *dst, oid const *src, size_t n)
+static int csnmp_oid_init(oid_t *dst, oid const *src, size_t n)
 {
-    assert(n <= STATIC_ARRAY_SIZE(dst->oid));
+    if ((src == NULL) || (n > STATIC_ARRAY_SIZE(dst->oid)))
+        return -1;
     memcpy(dst->oid, src, sizeof(*src) * n);
     dst->len = n;
+    return 0;
 }
 
 static int csnmp_oid_compare(oid_t const *left, oid_t const *right)
@@ -145,11 +147,13 @@ static int csnmp_oid_compare(oid_t const *left, oid_t const *right)
 
 static int csnmp_oid_to_string(char *buffer, size_t buffer_size, oid_t const *o)
 {
+    if (o->len > MAX_OID_LEN)
+        return -1;
+
     char oid_str[MAX_OID_LEN][ITOA_MAX];
     char *oid_str_ptr[MAX_OID_LEN];
 
     for (size_t i = 0; i < o->len; i++) {
-        ssnprintf(oid_str[i], sizeof(oid_str[i]), "%lu", (unsigned long)o->oid[i]);
         uitoa((unsigned long)o->oid[i], oid_str[i]);
         oid_str_ptr[i] = oid_str[i];
     }
@@ -171,13 +175,21 @@ static int csnmp_oid_suffix(oid_t *dst, oid_t const *src, oid_t const *root)
     return 0;
 }
 
-static void csnmp_host_close_session(host_definition_t *host)
+/* Must be called with csnmp_session_lock held. */
+static void csnmp_host_close_session_locked(host_definition_t *host)
 {
     if (host->sess_handle == NULL)
         return;
 
     snmp_sess_close(host->sess_handle);
     host->sess_handle = NULL;
+}
+
+static void csnmp_host_close_session(host_definition_t *host)
+{
+    pthread_mutex_lock(&csnmp_session_lock);
+    csnmp_host_close_session_locked(host);
+    pthread_mutex_unlock(&csnmp_session_lock);
 }
 
 static void csnmp_host_definition_destroy(void *arg)
@@ -262,13 +274,14 @@ static int csnmp_transport_config_add(netsnmp_container *container,
     return 0;
 }
 
+/* Must be called with csnmp_session_lock held. */
 static void csnmp_host_open_session(host_definition_t *host)
 {
     struct snmp_session sess;
     int error;
 
     if (host->sess_handle != NULL)
-        csnmp_host_close_session(host);
+        csnmp_host_close_session_locked(host);
 
     snmp_sess_init(&sess);
     sess.peername = host->address;
@@ -412,6 +425,8 @@ static int csnmp_value_list_to_value(const struct variable_list *vl,
             || (vl->type == ASN_TIMETICKS)
 #endif
             || (vl->type == ASN_GAUGE)) {
+        if (vl->val.integer == NULL)
+            return -1;
         tmp_unsigned = (uint32_t)*vl->val.integer;
         tmp_signed = (int32_t)*vl->val.integer;
 
@@ -420,6 +435,8 @@ static int csnmp_value_list_to_value(const struct variable_list *vl,
 
         PLUGIN_DEBUG("Parsed int32 value is %" PRIu64 ".", tmp_unsigned);
     } else if (vl->type == ASN_COUNTER64) {
+        if (vl->val.counter64 == NULL)
+            return -1;
         tmp_unsigned = (uint32_t)vl->val.counter64->high;
         tmp_unsigned = tmp_unsigned << 32;
         tmp_unsigned += (uint32_t)vl->val.counter64->low;
@@ -487,6 +504,14 @@ static int csnmp_value_list_to_value(const struct variable_list *vl,
     } else if (!defined) {
         return -1;
     } else if (type == METRIC_TYPE_COUNTER) {
+        if (prefer_signed && (tmp_signed < 0)) {
+            PLUGIN_WARNING("host %s; data %s: negative ASN_INTEGER value %" PRId64
+                           " cannot be converted to counter.",
+                           (host_name != NULL) ? host_name : "UNKNOWN",
+                           (data_name != NULL) ? data_name : "UNKNOWN",
+                           tmp_signed);
+            return -1;
+        }
         ret = VALUE_COUNTER(tmp_unsigned);
     } else if (type == METRIC_TYPE_GAUGE) {
         if (prefer_signed) {
@@ -512,7 +537,13 @@ static int csnmp_strvbcopy_hexstring(char *dst, const struct variable_list *vb, 
     char *buffer_ptr;
     size_t buffer_free;
 
+    if ((dst == NULL) || (dst_size == 0))
+        return EINVAL;
+
     dst[0] = 0;
+
+    if ((vb == NULL) || ((vb->val_len > 0) && (vb->val.bitstring == NULL)))
+        return EINVAL;
 
     buffer_ptr = dst;
     buffer_free = dst_size;
@@ -546,6 +577,14 @@ static int csnmp_strvbcopy(char *dst, const struct variable_list *vb, size_t dst
     char *src;
     size_t num_chars;
 
+    if ((dst == NULL) || (dst_size == 0))
+        return EINVAL;
+
+    if (vb == NULL) {
+        dst[0] = 0;
+        return EINVAL;
+    }
+
     if (vb->type == ASN_OCTET_STR)
         src = (char *)vb->val.string;
     else if (vb->type == ASN_BIT_STR)
@@ -560,6 +599,11 @@ static int csnmp_strvbcopy(char *dst, const struct variable_list *vb, size_t dst
                                    (uint8_t)vb->val.string[2], (uint8_t)vb->val.string[3]);
         return (status < 0) ? -1 : 0;
     } else {
+        dst[0] = 0;
+        return EINVAL;
+    }
+
+    if ((vb->val_len > 0) && (src == NULL)) {
         dst[0] = 0;
         return EINVAL;
     }
@@ -582,6 +626,13 @@ static int csnmp_strvbcopy(char *dst, const struct variable_list *vb, size_t dst
 
 static int csnmp_variable_list_to_str(char *dst, const struct variable_list *vb, size_t dst_size)
 {
+    if ((dst == NULL) || (dst_size == 0))
+        return -1;
+    if (vb == NULL) {
+        dst[0] = '\0';
+        return -1;
+    }
+
     switch(vb->type){
     case ASN_OCTET_STR:
     case ASN_BIT_STR:
@@ -589,7 +640,7 @@ static int csnmp_variable_list_to_str(char *dst, const struct variable_list *vb,
         return csnmp_strvbcopy(dst, vb, dst_size);
         break;
     case ASN_INTEGER:
-        if (dst_size <= ITOA_MAX) {
+        if ((dst_size <= ITOA_MAX) || (vb->val.integer == NULL)) {
             dst[0] = '\0';
             return -1;
         } else {
@@ -603,7 +654,7 @@ static int csnmp_variable_list_to_str(char *dst, const struct variable_list *vb,
     case ASN_TIMETICKS:
 #endif
     case ASN_GAUGE:
-        if (dst_size <= ITOA_MAX) {
+        if ((dst_size <= ITOA_MAX) || (vb->val.integer == NULL)) {
             dst[0] = '\0';
             return -1;
         } else {
@@ -612,7 +663,7 @@ static int csnmp_variable_list_to_str(char *dst, const struct variable_list *vb,
         }
         break;
     case ASN_COUNTER64:
-        if (dst_size <= ITOA_MAX) {
+        if ((dst_size <= ITOA_MAX) || (vb->val.counter64 == NULL)) {
             dst[0] = '\0';
             return -1;
         } else {
@@ -644,7 +695,12 @@ static csnmp_cell_char_t *csnmp_get_char_cell(const struct variable_list *vb, co
     il->next = NULL;
 
     oid_t vb_name;
-    csnmp_oid_init(&vb_name, vb->name, vb->name_length);
+    if (csnmp_oid_init(&vb_name, vb->name, vb->name_length) != 0) {
+        PLUGIN_WARNING("OID length %" PRIsz " exceeds maximum %d.",
+                       vb->name_length, MAX_OID_LEN);
+        free(il);
+        return NULL;
+    }
 
     int status = csnmp_oid_suffix(&il->suffix, &vb_name, root_oid);
     if (status != 0) {
@@ -784,9 +840,16 @@ static int csnmp_dispatch_table(host_definition_t *host, data_definition_t *data
             metric_family_t fam = {0};
 
             strbuf_t buf = STRBUF_CREATE;
+            int buf_status = 0;
             if (host->metric_prefix != NULL)
-                strbuf_print(&buf, host->metric_prefix);
-            strbuf_print(&buf, data->metric);
+                buf_status |= strbuf_print(&buf, host->metric_prefix);
+            buf_status |= strbuf_print(&buf, data->metric);
+            if ((buf_status != 0) || (buf.ptr == NULL)) {
+                PLUGIN_ERROR("Failed to build metric name.");
+                strbuf_destroy(&buf);
+                value_cell_ptr = value_cell_ptr->next;
+                continue;
+            }
             fam.name = buf.ptr;
             fam.type = data->type;
             fam.help = data->help;
@@ -803,8 +866,8 @@ static int csnmp_dispatch_table(host_definition_t *host, data_definition_t *data
 
             if (data->label_suffix != NULL) {
                 char temp[DATA_MAX_NAME_LEN];
-                csnmp_oid_to_string(temp, sizeof(temp), &current_suffix);
-                metric_label_set(&m, data->label_suffix, temp);
+                if (csnmp_oid_to_string(temp, sizeof(temp), &current_suffix) >= 0)
+                    metric_label_set(&m, data->label_suffix, temp);
             }
 
             for (size_t i = 0; i < data->labels_from.num; i++) {
@@ -830,9 +893,15 @@ static int csnmp_dispatch_table(host_definition_t *host, data_definition_t *data
         metric_family_t fam = {0};
 
         strbuf_t buf = STRBUF_CREATE;
+        int buf_status = 0;
         if (host->metric_prefix != NULL)
-            strbuf_print(&buf, host->metric_prefix);
-        strbuf_print(&buf, data->metric);
+            buf_status |= strbuf_print(&buf, host->metric_prefix);
+        buf_status |= strbuf_print(&buf, data->metric);
+        if ((buf_status != 0) || (buf.ptr == NULL)) {
+            PLUGIN_ERROR("Failed to build metric name.");
+            strbuf_destroy(&buf);
+            return -1;
+        }
         fam.name = buf.ptr;
         fam.type = data->type;
         fam.help = data->help;
@@ -868,12 +937,27 @@ static int csnmp_read_table(host_definition_t *host, data_definition_t *data)
     struct snmp_pdu *res = NULL;
     struct variable_list *vb;
 
+    PLUGIN_DEBUG("(host = %s, data = %s)", host->name, data->name);
+
+    if (host->sess_handle == NULL) {
+        PLUGIN_DEBUG("host->sess_handle == NULL");
+        return -1;
+    }
+
     size_t oid_list_len = 1 + data->labels_from.num + (data->filter_oid.len > 0 ? 1 : 0);
 
     /* Holds the last OID returned by the device. We use this in the GETNEXT request to proceed. */
-    oid_t oid_list[oid_list_len];
+    oid_t *oid_list = calloc(oid_list_len, sizeof(*oid_list));
     /* Set to false when an OID has left its subtree so we don't re-request it again. */
-    csnmp_oid_type_t oid_list_todo[oid_list_len];
+    csnmp_oid_type_t *oid_list_todo = calloc(oid_list_len, sizeof(*oid_list_todo));
+    size_t *var_idx = calloc(oid_list_len, sizeof(*var_idx));
+    if ((oid_list == NULL) || (oid_list_todo == NULL) || (var_idx == NULL)) {
+        PLUGIN_ERROR("calloc failed.");
+        free(oid_list);
+        free(oid_list_todo);
+        free(var_idx);
+        return -1;
+    }
 
     int status;
 
@@ -886,6 +970,9 @@ static int csnmp_read_table(host_definition_t *host, data_definition_t *data)
             PLUGIN_ERROR("calloc failed.");
             free(label_from_cells_head);
             free(label_from_cells_tail);
+            free(oid_list);
+            free(oid_list_todo);
+            free(var_idx);
             return -1;
         }
     }
@@ -895,15 +982,6 @@ static int csnmp_read_table(host_definition_t *host, data_definition_t *data)
 
     csnmp_cell_value_t *value_cells_head = NULL;
     csnmp_cell_value_t *value_cells_tail = NULL;
-
-    PLUGIN_DEBUG("(host = %s, data = %s)", host->name, data->name);
-
-    if (host->sess_handle == NULL) {
-        PLUGIN_DEBUG("host->sess_handle == NULL");
-        free(label_from_cells_head);
-        free(label_from_cells_tail);
-        return -1;
-    }
 
     size_t n = 0;
     for (size_t i = 0; i < data->labels_from.num; i++) {
@@ -941,8 +1019,7 @@ static int csnmp_read_table(host_definition_t *host, data_definition_t *data)
             req->max_repetitions = host->bulk_size;
         }
 
-        size_t var_idx[oid_list_len];
-        memset(var_idx, 0, sizeof(var_idx));
+        memset(var_idx, 0, sizeof(*var_idx) * oid_list_len);
 
         int oid_list_todo_num = 0;
         for (size_t i = 0; i < oid_list_len; i++) {
@@ -1065,6 +1142,13 @@ static int csnmp_read_table(host_definition_t *host, data_definition_t *data)
             if (oid_list_todo[i] == OID_TYPE_SKIP)
                 continue;
 
+            if ((vb->name == NULL) || (vb->name_length > MAX_OID_LEN)) {
+                PLUGIN_WARNING("host %s; data %s: OID length %" PRIsz " exceeds maximum %d.",
+                               host->name, data->name, vb->name_length, MAX_OID_LEN);
+                oid_list_todo[i] = OID_TYPE_SKIP;
+                continue;
+            }
+
             /* The agent must answer with an OID greater than the requested one.
              * Otherwise (endOfMibView, broken agents) the same OID would be
              * requested again forever. */
@@ -1126,7 +1210,10 @@ static int csnmp_read_table(host_definition_t *host, data_definition_t *data)
                 oid_t vb_name;
                 oid_t suffix;
 
-                csnmp_oid_init(&vb_name, vb->name, vb->name_length);
+                if (csnmp_oid_init(&vb_name, vb->name, vb->name_length) != 0) {
+                    oid_list_todo[i] = OID_TYPE_SKIP;
+                    continue;
+                }
                 /* Calculate the current suffix. This is later used to check that the
                  * suffix is increasing. This also checks if we left the subtree */
                 int ret = csnmp_oid_suffix(&suffix, &vb_name, &data->value_oid);
@@ -1170,8 +1257,10 @@ static int csnmp_read_table(host_definition_t *host, data_definition_t *data)
             }
 
             /* Copy OID to oid_list[i] */
-            memcpy(oid_list[i].oid, vb->name, sizeof(oid) * vb->name_length);
-            oid_list[i].len = vb->name_length;
+            if (csnmp_oid_init(&oid_list[i], vb->name, vb->name_length) != 0) {
+                oid_list_todo[i] = OID_TYPE_SKIP;
+                continue;
+            }
         }
 
         if (res != NULL)
@@ -1188,6 +1277,10 @@ static int csnmp_read_table(host_definition_t *host, data_definition_t *data)
                                          value_cells_head, data->count);
 
     /* Free all allocated variables here */
+    free(oid_list);
+    free(oid_list_todo);
+    free(var_idx);
+
     for (size_t i = 0; i < data->labels_from.num; i++) {
         if (label_from_cells_head != NULL) {
             while (label_from_cells_head[i] != NULL) {
@@ -1256,6 +1349,13 @@ static int csnmp_read_value(host_definition_t *host, data_definition_t *data)
         return -1;
     }
 
+    if (res->errstat != SNMP_ERR_NOERROR) {
+        PLUGIN_ERROR("host %s; data %s: response error: %s (%li).",
+                     host->name, data->name, snmp_errstring(res->errstat), res->errstat);
+        snmp_free_pdu(res);
+        return -1;
+    }
+
     struct variable_list *vb = res->variables;
     if (vb == NULL) {
         PLUGIN_ERROR("snmp_sess_synch_response null variables.");
@@ -1308,15 +1408,22 @@ static int csnmp_read_value(host_definition_t *host, data_definition_t *data)
     if (!have_value) {
         PLUGIN_DEBUG("host %s; data %s: value not found or undefined.", host->name, data->name);
         metric_reset(&m, data->type);
-        return 0;
+        return -1;
     }
 
     metric_family_t fam = {0};
 
     strbuf_t buf = STRBUF_CREATE;
+    int buf_status = 0;
     if (host->metric_prefix != NULL)
-        strbuf_print(&buf, host->metric_prefix);
-    strbuf_print(&buf, data->metric);
+        buf_status |= strbuf_print(&buf, host->metric_prefix);
+    buf_status |= strbuf_print(&buf, data->metric);
+    if ((buf_status != 0) || (buf.ptr == NULL)) {
+        PLUGIN_ERROR("Failed to build metric name.");
+        metric_reset(&m, data->type);
+        strbuf_destroy(&buf);
+        return -1;
+    }
     fam.name = buf.ptr;
     fam.type = data->type;
     fam.help = data->help;
@@ -1358,6 +1465,11 @@ static void csnmp_metric_up(host_definition_t *host, int val)
 
 static int csnmp_read_host(user_data_t *ud)
 {
+    if ((ud == NULL) || (ud->data == NULL)) {
+        PLUGIN_ERROR("csnmp_read_host: invalid user_data.");
+        return -1;
+    }
+
     host_definition_t *host = ud->data;
 
     if (host->sess_handle == NULL) {
@@ -1656,7 +1768,7 @@ static int csnmp_config_add_host_auth_protocol(host_definition_t *hd, config_ite
     if (status != 0)
         return status;
 
-#ifndef NETSNMP_DISABLE_MD5
+#if defined(NETSNMP_USMAUTH_HMACMD5) && !defined(NETSNMP_DISABLE_MD5)
     if (strcasecmp("MD5", buffer) == 0) {
         hd->auth_protocol = usmHMACMD5AuthProtocol;
         hd->auth_protocol_len = sizeof(usmHMACMD5AuthProtocol) / sizeof(oid);
@@ -1711,7 +1823,7 @@ static int csnmp_config_add_host_auth_protocol(host_definition_t *hd, config_ite
 #endif
 
     const char *auth_protocol =  ":"
-#ifdef NETSNMP_USMAUTH_HMACMD5
+#if defined(NETSNMP_USMAUTH_HMACMD5) && !defined(NETSNMP_DISABLE_MD5)
             " MD5"
 #endif
 #ifdef NETSNMP_USMAUTH_HMACSHA1

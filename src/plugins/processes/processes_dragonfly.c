@@ -123,10 +123,10 @@ int ps_read(void)
             pse.cpu_user_counter = 0;
             pse.cpu_system_counter = 0;
 
-            pse.cpu_user_counter = procs[i].kp_ru.ru_utime.tv_usec +
-                                   (1000000lu * procs[i].kp_ru.ru_utime.tv_sec);
-            pse.cpu_system_counter = procs[i].kp_ru.ru_stime.tv_usec +
-                                     (1000000lu * procs[i].kp_ru.ru_stime.tv_sec);
+            pse.cpu_user_counter = (int64_t)procs[i].kp_ru.ru_utime.tv_usec +
+                                   (1000000LL * (int64_t)procs[i].kp_ru.ru_utime.tv_sec);
+            pse.cpu_system_counter = (int64_t)procs[i].kp_ru.ru_stime.tv_usec +
+                                     (1000000LL * (int64_t)procs[i].kp_ru.ru_stime.tv_sec);
 
             /* no I/O data */
             pse.io_rchar = -1;

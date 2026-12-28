@@ -8,6 +8,9 @@
 #include "libutils/common.h"
 #include "libutils/exclist.h"
 
+#include <ctype.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <sys/ioctl.h>
 
 #include <linux/major.h>
@@ -54,13 +57,28 @@ static metric_family_t fams[FAM_MD_MAX] = {
     },
 };
 
-static void md_process(const int minor, const char *path)
+static int md_parse_uint(const char *str, unsigned int *ret_val)
+{
+    if ((str == NULL) || (*str == '\0') || !isdigit((unsigned char)*str))
+        return -1;
+
+    errno = 0;
+    char *endptr = NULL;
+    unsigned long val = strtoul(str, &endptr, 10);
+    if ((errno != 0) || (endptr == str) || (*endptr != '\0') || (val > UINT_MAX))
+        return -1;
+
+    *ret_val = (unsigned int)val;
+    return 0;
+}
+
+static void md_process(const unsigned int md_minor, const char *path)
 {
     int fd;
     struct stat st;
     mdu_array_info_t array;
 
-    fd = open(path, O_RDONLY);
+    fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) {
         PLUGIN_WARNING("open(%s): %s", path, STRERRNO);
         return;
@@ -78,9 +96,9 @@ static void md_process(const int minor, const char *path)
         return;
     }
 
-    if (st.st_rdev != makedev(MD_MAJOR, minor)) {
-        PLUGIN_WARNING("Major/minor of %s are %i:%i, should be %i:%i", path,
-                       (int)major(st.st_rdev), (int)minor(st.st_rdev), (int)MD_MAJOR, minor);
+    if (st.st_rdev != makedev(MD_MAJOR, md_minor)) {
+        PLUGIN_WARNING("Major/minor of %s are %u:%u, should be %u:%u", path,
+                       major(st.st_rdev), minor(st.st_rdev), (unsigned int)MD_MAJOR, md_minor);
         close(fd);
         return;
     }
@@ -108,7 +126,7 @@ static void md_process(const int minor, const char *path)
      *                  around.
      */
     char minor_buffer[21];
-    ssnprintf(minor_buffer, sizeof(minor_buffer), "%i", minor);
+    ssnprintf(minor_buffer, sizeof(minor_buffer), "%u", md_minor);
 
     metric_family_append(&fams[FAM_MD_ACTIVE], VALUE_GAUGE(array.active_disks), NULL,
                          &LABEL_PAIR_CONST("device", path),
@@ -145,18 +163,19 @@ static int md_read(void)
         char path[PATH_MAX];
         char *fields[4];
         char *name;
-        int major, minor;
+        unsigned int dev_major = 0;
+        unsigned int dev_minor = 0;
 
         /* Extract interesting fields */
         if (strsplit(buffer, fields, STATIC_ARRAY_SIZE(fields)) < 3)
             continue;
 
-        major = atoi(fields[0]);
-
-        if (major != MD_MAJOR)
+        if ((md_parse_uint(fields[0], &dev_major) != 0) || (dev_major != MD_MAJOR))
             continue;
 
-        minor = atoi(fields[1]);
+        if (md_parse_uint(fields[1], &dev_minor) != 0)
+            continue;
+
         name = fields[2];
 
         if (!exclist_match(&excl_device, name))
@@ -168,9 +187,11 @@ static int md_read(void)
          * major/minor, but that again can be tricky if the filesystem
          * with the device file is mounted using the "nodev" option.
          */
-        snprintf(path, sizeof(path), "%s/%s", DEV_DIR, name);
+        int path_len = snprintf(path, sizeof(path), "%s/%s", DEV_DIR, name);
+        if ((path_len < 0) || ((size_t)path_len >= sizeof(path)))
+            continue;
 
-        md_process(minor, path);
+        md_process(dev_minor, path);
     }
 
     fclose(fh);
