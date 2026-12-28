@@ -55,6 +55,7 @@ void mql_budget_init(mql_budget_t *budget)
     budget->exhausted = false;
     budget->timeout = 0;
     budget->deadline = 0;
+    budget->read = 0;
 }
 
 void mql_budget_set_timeout(mql_budget_t *budget, uint64_t timeout)

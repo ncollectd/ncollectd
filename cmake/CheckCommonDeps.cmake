@@ -150,6 +150,8 @@ int main(void) {
     check_function_exists(pwritev          HAVE_PWRITEV)
     check_function_exists(fdatasync        HAVE_FDATASYNC)
     check_function_exists(lockf            HAVE_LOCKF)
+    check_function_exists(flock            HAVE_FLOCK)
+    check_function_exists(posix_fadvise    HAVE_POSIX_FADVISE)
 
     check_symbol_exists(F_CLOSEM "fcntl.h" HAVE_FCNTL_CLOSEM)
 

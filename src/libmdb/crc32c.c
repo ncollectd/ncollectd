@@ -32,6 +32,8 @@
  */
 #include "crc32c.h"
 
+#include <string.h>
+
 /*
  * This is the CRC-32C table
  * Generated with:
@@ -113,12 +115,79 @@ static const uint32_t crc32c_table[256] = {
  * crc using table.
  */
 
-uint32_t crc32c(unsigned char const *data, unsigned long length)
+uint32_t mdb_crc32c_update_table(uint32_t crc, const void *data, size_t size)
 {
-	uint32_t crc = ~0;
+	const unsigned char *ptr = data;
 
-	while (length--)
-		crc = crc32c_table[(crc ^ *data++) & 0xFFL] ^ (crc >> 8);
+	crc = ~crc;
 
-	return crc;
+	while (size--)
+		crc = crc32c_table[(crc ^ *ptr++) & 0xFFL] ^ (crc >> 8);
+
+	return ~crc;
+}
+
+/*
+ * The crc32 instruction of SSE 4.2 calculates this CRC: it is used if the
+ * processor has it, that is known when the program starts, also when the
+ * compiler was not told to use it. Like in libcompress/slz_common.c.
+ */
+#if defined(__x86_64__) && (defined(__clang__) || (defined(__GNUC__) && (__GNUC__ >= 6)))
+#define CRC32C_SSE42 1
+#include <nmmintrin.h>
+
+static bool crc32c_have_sse42;
+
+__attribute__((constructor))
+static void crc32c_probe(void)
+{
+	__builtin_cpu_init();
+	crc32c_have_sse42 = __builtin_cpu_supports("sse4.2");
+}
+
+__attribute__((target("sse4.2")))
+static uint32_t crc32c_update_sse42(uint32_t crc, const void *data, size_t size)
+{
+	const unsigned char *ptr = data;
+	uint64_t crc64 = (uint32_t)~crc;
+
+	/* 8 bytes at once: the first byte is the lowest one of the word */
+	while (size >= sizeof(uint64_t)) {
+		uint64_t word;
+		memcpy(&word, ptr, sizeof(word));
+		crc64 = _mm_crc32_u64(crc64, word);
+		ptr += sizeof(word);
+		size -= sizeof(word);
+	}
+
+	crc = (uint32_t)crc64;
+
+	while (size--)
+		crc = _mm_crc32_u8(crc, *ptr++);
+
+	return ~crc;
+}
+#endif
+
+bool mdb_crc32c_hardware(void)
+{
+#ifdef CRC32C_SSE42
+	return crc32c_have_sse42;
+#else
+	return false;
+#endif
+}
+
+uint32_t mdb_crc32c_update(uint32_t crc, const void *data, size_t size)
+{
+#ifdef CRC32C_SSE42
+	if (crc32c_have_sse42)
+		return crc32c_update_sse42(crc, data, size);
+#endif
+	return mdb_crc32c_update_table(crc, data, size);
+}
+
+uint32_t mdb_crc32c(const void *data, size_t size)
+{
+	return mdb_crc32c_update(0, data, size);
 }

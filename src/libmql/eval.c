@@ -1418,6 +1418,10 @@ static mql_value_t *mql_eval_vector(mql_eval_ctx_t *ctx, mql_node_vector_t *vect
             case ENOTSUP:
                 mql_eval_error(ctx, "the storage of the database cannot be read");
                 break;
+            case EFBIG:
+                mql_eval_error(ctx, "the query reads too much data from the disk: ask for "
+                                    "less series or for less time");
+                break;
             default:
                 mql_eval_error(ctx, "failed to fetch the series from the database");
                 break;

@@ -10,7 +10,7 @@
 
 static void family_free(void *arg, void *data)
 {
-    family_t *fam = arg;
+    mdb_family_entry_t *fam = arg;
     if (fam == NULL)
         return;
 
@@ -18,21 +18,21 @@ static void family_free(void *arg, void *data)
     if (mdbfam == NULL)
         return;
 
-    strpool_unref(mdbfam->strpool, fam->name);
-    strpool_unref(mdbfam->strpool, fam->help);
-    strpool_unref(mdbfam->strpool, fam->unit);
+    mdb_strpool_unref(mdbfam->strpool, fam->name);
+    mdb_strpool_unref(mdbfam->strpool, fam->help);
+    mdb_strpool_unref(mdbfam->strpool, fam->unit);
 
     free(fam);
 }
 
-int family_init(mdb_family_t *mdbfam, strpool_t *strpool)
+int mdb_family_init(mdb_family_t *mdbfam, mdb_strpool_t *strpool)
 {
     mdbfam->strpool = strpool;
     htable_init(&mdbfam->family_table, METRIC_FAMILY_TABLE_SIZE);
     return 0;
 }
 
-void family_destroy(mdb_family_t *mdbfam)
+void mdb_family_destroy(mdb_family_t *mdbfam)
 {
      htable_destroy(&mdbfam->family_table, family_free, mdbfam);
 }
@@ -40,21 +40,78 @@ void family_destroy(mdb_family_t *mdbfam)
 static int family_find_cmp(const void *a, const void *b)
 {
     const char *str = (const char *)a;
-    const family_t *fam = (const family_t *)b;
+    const mdb_family_entry_t *fam = (const mdb_family_entry_t *)b;
     return strcmp(str, fam->name->str);
 }
 
 static int family_insert_cmp(const void *a, const void *b)
 {
-    const family_t *fama = (const family_t *)a;
-    const family_t *famb = (const family_t *)b;
+    const mdb_family_entry_t *fama = (const mdb_family_entry_t *)a;
+    const mdb_family_entry_t *famb = (const mdb_family_entry_t *)b;
     return strcmp(fama->name->str, famb->name->str);
 }
 
-int family_getsert(mdb_family_t *mdbfam, metric_family_t *mfam)
+mdb_family_entry_t *mdb_family_find(mdb_family_t *mdbfam, const char *name)
+{
+    if ((mdbfam == NULL) || (name == NULL))
+        return NULL;
+
+    return htable_find(&mdbfam->family_table, htable_hash(name, HTABLE_HASH_INIT), name,
+                       family_find_cmp);
+}
+
+int mdb_family_set(mdb_family_t *mdbfam, const char *name, metric_type_t type, const char *unit,
+                   const char *help)
+{
+    if ((mdbfam == NULL) || (name == NULL))
+        return -1;
+
+    /* a string that is empty is not a string */
+    mdb_strpool_ref_t *new_unit = NULL;
+    mdb_strpool_ref_t *new_help = NULL;
+    if ((unit != NULL) && (unit[0] != '\0')) {
+        new_unit = mdb_strpool_ref(mdbfam->strpool, unit);
+        if (new_unit == NULL)
+            return -1;
+    }
+    if ((help != NULL) && (help[0] != '\0')) {
+        new_help = mdb_strpool_ref(mdbfam->strpool, help);
+        if (new_help == NULL) {
+            mdb_strpool_unref(mdbfam->strpool, new_unit);
+            return -1;
+        }
+    }
+
+    mdb_family_entry_t *fam = mdb_family_find(mdbfam, name);
+    if (fam == NULL) {
+        fam = calloc(1, sizeof(*fam));
+        if (fam != NULL)
+            fam->name = mdb_strpool_ref(mdbfam->strpool, name);
+        if ((fam == NULL) || (fam->name == NULL) ||
+            (htable_add(&mdbfam->family_table, htable_hash(name, HTABLE_HASH_INIT), fam,
+                        family_insert_cmp) != 0)) {
+            if (fam != NULL)
+                mdb_strpool_unref(mdbfam->strpool, fam->name);
+            free(fam);
+            mdb_strpool_unref(mdbfam->strpool, new_unit);
+            mdb_strpool_unref(mdbfam->strpool, new_help);
+            return -1;
+        }
+    }
+
+    mdb_strpool_unref(mdbfam->strpool, fam->unit);
+    mdb_strpool_unref(mdbfam->strpool, fam->help);
+    fam->unit = new_unit;
+    fam->help = new_help;
+    fam->type = type;
+
+    return 0;
+}
+
+int mdb_family_getsert(mdb_family_t *mdbfam, metric_family_t *mfam)
 {
     htable_hash_t hash = htable_hash(mfam->name, HTABLE_HASH_INIT);
-    family_t *fam = htable_find(&mdbfam->family_table, hash, mfam->name, family_find_cmp);
+    mdb_family_entry_t *fam = htable_find(&mdbfam->family_table, hash, mfam->name, family_find_cmp);
 
     if (fam == NULL) {
         fam = calloc(1, sizeof(*fam));
@@ -64,7 +121,7 @@ int family_getsert(mdb_family_t *mdbfam, metric_family_t *mfam)
         }
         /* coverity[REVERSE_INULL] */
         if (mfam->name != NULL) {
-            fam->name = strpool_ref(mdbfam->strpool, mfam->name);
+            fam->name = mdb_strpool_ref(mdbfam->strpool, mfam->name);
             if (fam->name == NULL) {
 //                ERROR("strdup failed");
                 free(fam);
@@ -72,20 +129,20 @@ int family_getsert(mdb_family_t *mdbfam, metric_family_t *mfam)
             }
         }
         if (mfam->help != NULL) {
-            fam->help = strpool_ref(mdbfam->strpool, mfam->help);
+            fam->help = mdb_strpool_ref(mdbfam->strpool, mfam->help);
             if (fam->help == NULL) {
 //                ERROR("strdup failed");
-                strpool_unref(mdbfam->strpool, fam->name);
+                mdb_strpool_unref(mdbfam->strpool, fam->name);
                 free(fam);
                 return -1;
             }
         }
         if (mfam->unit != NULL) {
-            fam->unit = strpool_ref(mdbfam->strpool, mfam->unit);
+            fam->unit = mdb_strpool_ref(mdbfam->strpool, mfam->unit);
             if (fam->unit == NULL) {
 //                ERROR("strdup failed");
-                strpool_unref(mdbfam->strpool, fam->name);
-                strpool_unref(mdbfam->strpool, fam->help);
+                mdb_strpool_unref(mdbfam->strpool, fam->name);
+                mdb_strpool_unref(mdbfam->strpool, fam->help);
                 free(fam);
                 return -1;
             }
@@ -102,7 +159,7 @@ int family_getsert(mdb_family_t *mdbfam, metric_family_t *mfam)
     return 0;
 }
 
-mdb_family_metric_list_t *family_get_list(mdb_family_t *mdbfam)
+mdb_family_metric_list_t *mdb_family_get_list(mdb_family_t *mdbfam)
 {
     mdb_family_metric_list_t *faml = calloc(1, sizeof(*faml));
     if (faml == NULL)
@@ -124,7 +181,7 @@ mdb_family_metric_list_t *family_get_list(mdb_family_t *mdbfam)
 
     for (size_t i=0, n=0;  i < mdbfam->family_table.size; i++) {
         if (mdbfam->family_table.tbl[i].data != NULL) {
-            family_t *f  = mdbfam->family_table.tbl[i].data;
+            mdb_family_entry_t *f  = mdbfam->family_table.tbl[i].data;
 
             fams[n].name = f->name != NULL ? strdup(f->name->str) : NULL;
             fams[n].help = f->help != NULL ? strdup(f->help->str) : NULL;

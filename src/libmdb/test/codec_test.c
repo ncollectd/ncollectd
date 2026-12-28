@@ -3,6 +3,8 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "libmdb/codec.h"
+#include "libmdb/varint.h"
+#include "libmdb/test/sweep.h"
 #include "libtest/testing.h"
 
 #include <math.h>
@@ -13,6 +15,10 @@
 #define MAX_POINTS 1024
 
 #define CODEC_INT_LAST MDB_CODEC_INT_DELTA_PFOR
+
+/* Size and hash of the sequences of the test of the bytes */
+#define BYTES_TOTAL 11476186ULL
+#define BYTES_HASH 0xc56d542781da1575ULL
 
 static uint64_t rnd_state = 0x9e3779b97f4a7c15ULL;
 
@@ -481,14 +487,18 @@ DEF_TEST(exceptions)
                 value += (rnd() & 1) ? (rnd() & big) : (uint64_t)-(rnd() & big);
             in[i] = value;
         }
+        /* The test only encodes the first ones. All of them are made: the
+         * tests after this one have the same random numbers. */
+        if (!SWEEP && (round >= 300))
+            continue;
         if (roundtrip(in, n, &codec) == 0)
             fails++;
         if (codec == MDB_CODEC_INT_DELTA_PFOR)
             used++;
     }
     EXPECT_EQ_INT(0, fails);
-    printf("sequences with exceptions: %zu of 4000\n", used);
-    OK(used > 1000);
+    printf("sequences with exceptions: %zu of %d\n", used, SWEEP_NUM(4000, 300));
+    OK(used > (size_t)SWEEP_NUM(1000, 75));
 
     /* a sequence by hand: first 100, one exception, base 10, width 0,
      * and the exception in the second delta with 1000 more */
@@ -751,12 +761,18 @@ DEF_TEST(widths)
         uint64_t mask = width == 64 ? UINT64_MAX : (((uint64_t)1 << width) - 1);
 
         for (size_t n = 1; n <= 130; n++) {
+            /* In the test only the numbers of points around the ones of a
+             * word, and some more, are encoded. All the sequences are
+             * made: the tests after this one have the same random
+             * numbers. */
+            bool tried = SWEEP || (n <= 3) || (n >= 126) || ((n % 16) <= 1) || ((n % 16) == 15);
+
             uint64_t base = rnd();
 
             /* values */
             for (size_t i = 0; i < n; i++)
                 in[i] = base + (rnd() & mask);
-            if (roundtrip(in, n, &codec) == 0)
+            if (tried && (roundtrip(in, n, &codec) == 0))
                 fails++;
 
             /* deltas */
@@ -765,7 +781,7 @@ DEF_TEST(widths)
                 value += base + (rnd() & mask);
                 in[i] = value;
             }
-            if (roundtrip(in, n, &codec) == 0)
+            if (tried && (roundtrip(in, n, &codec) == 0))
                 fails++;
 
             /* deltas of the deltas */
@@ -775,7 +791,7 @@ DEF_TEST(widths)
                 value += delta;
                 in[i] = value;
             }
-            if (roundtrip(in, n, &codec) == 0)
+            if (tried && (roundtrip(in, n, &codec) == 0))
                 fails++;
         }
     }
@@ -874,8 +890,281 @@ DEF_TEST(invalid)
     return 0;
 }
 
+/* FNV-1a of 64 bits of all the encoded sequences of a test */
+static uint64_t bytes_hash(uint64_t hash, const uint8_t *data, size_t size)
+{
+    for (size_t i = 0; i < size; i++) {
+        hash ^= data[i];
+        hash *= 0x100000001b3ULL;
+    }
+    return hash;
+}
+
+#define BYTES_HASH_INIT 0xcbf29ce484222325ULL
+
+static uint64_t bytes_rnd(uint64_t *state)
+{
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    return *state;
+}
+
+static bool bytes_equal(const uint64_t *in, size_t n, const uint8_t *expect, size_t size)
+{
+    uint8_t buf[256];
+    uint64_t out[32];
+
+    if ((n > 32) || (mdb_codec_int_encode(in, n, buf, sizeof(buf)) != size))
+        return false;
+    if (memcmp(buf, expect, size) != 0)
+        return false;
+    /* and the bytes are the integers */
+    if (mdb_codec_int_decode(expect, size, out, n) != size)
+        return false;
+    return (n == 0) || (memcmp(in, out, n * sizeof(*in)) == 0);
+}
+
+/* The bytes of the sequences are part of the format of the files: they do
+ * not change. The expected ones are the ones that the first version of the
+ * encoder wrote. */
+DEF_TEST(bytes)
+{
+    /* CONST: int value */
+    static const uint64_t const_in[] = {42, 42, 42};
+    static const uint8_t const_bytes[] = {0x01, 0x54};
+    OK(bytes_equal(const_in, 3, const_bytes, sizeof(const_bytes)));
+
+    /* CONST_DELTA: int first, int delta */
+    static const uint64_t const_delta_in[] = {1000, 1005, 1010, 1015};
+    static const uint8_t const_delta_bytes[] = {0x02, 0xd0, 0x0f, 0x0a};
+    OK(bytes_equal(const_delta_in, 4, const_delta_bytes, sizeof(const_delta_bytes)));
+
+    /* FOR: int base, byte width, packed (value - base): 3 bits every one,
+     * the least significant bit first: 0 5 1 7 2 6 3 4 0 7 */
+    static const uint64_t for_in[] = {1000, 1005, 1001, 1007, 1002, 1006, 1003, 1004, 1000,
+                                      1007};
+    static const uint8_t for_bytes[] = {0x03, 0xd0, 0x0f, 0x03, 0x68, 0x2e, 0x8f, 0x38};
+    OK(bytes_equal(for_in, 10, for_bytes, sizeof(for_bytes)));
+
+    /* DELTA_FOR: int first, int base, byte width, packed (delta - base):
+     * the deltas are 10 13 11 12 10 13 12 11 13 */
+    static const uint64_t delta_for_in[] = {5000, 5010, 5023, 5034, 5046, 5056, 5069, 5081,
+                                            5092, 5105};
+    static const uint8_t delta_for_bytes[] = {0x04, 0x90, 0x4e, 0x14, 0x02, 0x9c, 0x6c, 0x03};
+    OK(bytes_equal(delta_for_in, 10, delta_for_bytes, sizeof(delta_for_bytes)));
+
+    /* RLE: runs of int (value - value of the run before), uint number */
+    static const uint64_t rle_in[] = {7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 9, 9, 9, 9, 9, 9, 9, 9,
+                                      9, 9, 9, 9};
+    static const uint8_t rle_bytes[] = {0x06, 0x0e, 0x0a, 0x04, 0x0c};
+    OK(bytes_equal(rle_in, 22, rle_bytes, sizeof(rle_bytes)));
+
+    /* RAW: 8 bytes every value, little endian */
+    static const uint64_t raw_in[] = {0x0102030405060708ULL, 0xf1f2f3f4f5f6f7f8ULL};
+    static const uint8_t raw_bytes[] = {0x00, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
+                                        0xf8, 0xf7, 0xf6, 0xf5, 0xf4, 0xf3, 0xf2, 0xf1};
+    OK(bytes_equal(raw_in, 2, raw_bytes, sizeof(raw_bytes)));
+
+    /* a width of 64 bits, with words of 8 bytes that are not aligned, and
+     * every width with every number of bytes after the last word */
+    static uint64_t in[MAX_POINTS];
+    size_t bound = mdb_codec_int_bound(MAX_POINTS);
+    uint8_t *buf = malloc(bound);
+    OK(buf != NULL);
+
+    uint64_t state = 0x2545f4914f6cdd1dULL;
+    uint64_t hash = BYTES_HASH_INIT;
+    size_t total = 0;
+    size_t modes[CODEC_INT_LAST + 1] = {0};
+    int fails = 0;
+
+    for (unsigned int width = 0; width <= 64; width++) {
+        uint64_t mask = width == 64 ? UINT64_MAX : (((uint64_t)1 << width) - 1);
+
+        for (size_t n = 1; n <= 140; n++) {
+            for (int kind = 0; kind < 5; kind++) {
+                uint64_t base = bytes_rnd(&state);
+                uint64_t value = bytes_rnd(&state);
+                uint64_t delta = bytes_rnd(&state);
+
+                for (size_t i = 0; i < n; i++) {
+                    uint64_t r = bytes_rnd(&state) & mask;
+                    switch (kind) {
+                    case 0: /* values */
+                        in[i] = base + r;
+                        break;
+                    case 1: /* deltas */
+                        value += base + r;
+                        in[i] = value;
+                        break;
+                    case 2: /* deltas of the deltas */
+                        delta += base + r;
+                        value += delta;
+                        in[i] = value;
+                        break;
+                    case 3: /* deltas with exceptions */
+                        value += (base & 0xffff) + r;
+                        if ((bytes_rnd(&state) % 23) == 0) {
+                            /* one after the other: the order of two calls in
+                             * the same expression is the one of the compiler */
+                            uint64_t big = bytes_rnd(&state);
+                            uint64_t shift = bytes_rnd(&state) % 60;
+                            value += big >> shift;
+                        }
+                        in[i] = value;
+                        break;
+                    default: /* runs */
+                        if ((bytes_rnd(&state) % 9) == 0)
+                            value += r;
+                        in[i] = value;
+                        break;
+                    }
+                }
+
+                size_t size = mdb_codec_int_encode(in, n, buf, bound);
+                if ((size == 0) || (buf[0] > CODEC_INT_LAST)) {
+                    fails++;
+                    continue;
+                }
+                modes[buf[0]]++;
+                total += size;
+                uint8_t len[2] = {(uint8_t)size, (uint8_t)(size >> 8)};
+                hash = bytes_hash(hash, len, sizeof(len));
+                hash = bytes_hash(hash, buf, size);
+            }
+        }
+    }
+
+    free(buf);
+
+    EXPECT_EQ_INT(0, fails);
+    /* all the encodings are in the sequences */
+    for (int mode = 0; mode <= CODEC_INT_LAST; mode++)
+        OK1(modes[mode] > 0, "sequences of every encoding");
+
+    if (getenv("TEST_DEBUG") != NULL) {
+        printf("bytes: %zu bytes, hash 0x%016" PRIx64 "\n", total, hash);
+        for (int mode = 0; mode <= CODEC_INT_LAST; mode++)
+            printf("bytes: encoding %d: %zu sequences\n", mode, modes[mode]);
+    }
+
+    EXPECT_EQ_UINT64(BYTES_TOTAL, total);
+    EXPECT_EQ_UINT64(BYTES_HASH, hash);
+
+    return 0;
+}
+
+/* The integers of variable length, that the files also use */
+DEF_TEST(varint)
+{
+    uint8_t buf[MDB_VARINT_MAX_SIZE + 2];
+    uint64_t value = 0;
+
+    /* 7 bits per byte, the least significant ones first */
+    EXPECT_EQ_INT(1, mdb_uvarint_encode(buf, 0));
+    EXPECT_EQ_INT(0x00, buf[0]);
+    EXPECT_EQ_INT(1, mdb_uvarint_encode(buf, 127));
+    EXPECT_EQ_INT(0x7f, buf[0]);
+    EXPECT_EQ_INT(2, mdb_uvarint_encode(buf, 128));
+    EXPECT_EQ_INT(0x80, buf[0]);
+    EXPECT_EQ_INT(0x01, buf[1]);
+    EXPECT_EQ_INT(2, mdb_uvarint_encode(buf, 300));
+    EXPECT_EQ_INT(0xac, buf[0]);
+    EXPECT_EQ_INT(0x02, buf[1]);
+    EXPECT_EQ_INT(MDB_VARINT_MAX_SIZE, mdb_uvarint_encode(buf, UINT64_MAX));
+    for (size_t i = 0; i < 9; i++)
+        OK1(buf[i] == 0xff, "bytes of the maximum");
+    EXPECT_EQ_INT(0x01, buf[9]);
+
+    /* the sign in the lowest bit */
+    EXPECT_EQ_UINT64(0, mdb_zigzag_encode(0));
+    EXPECT_EQ_UINT64(1, mdb_zigzag_encode((uint64_t)-1));
+    EXPECT_EQ_UINT64(2, mdb_zigzag_encode(1));
+    EXPECT_EQ_UINT64(3, mdb_zigzag_encode((uint64_t)-2));
+    EXPECT_EQ_UINT64(UINT64_MAX - 1, mdb_zigzag_encode(INT64_MAX));
+    EXPECT_EQ_UINT64(UINT64_MAX, mdb_zigzag_encode((uint64_t)INT64_MIN));
+    EXPECT_EQ_INT(1, mdb_varint_encode(buf, (uint64_t)-64));
+    EXPECT_EQ_INT(0x7f, buf[0]);
+    EXPECT_EQ_INT(2, mdb_varint_encode(buf, 64));
+    EXPECT_EQ_INT(0x80, buf[0]);
+    EXPECT_EQ_INT(0x01, buf[1]);
+
+    /* the limits of every size, and any value: with its own random numbers,
+     * the other tests have the ones that they had */
+    uint64_t state = 0x2545f4914f6cdd1dULL;
+    int fails = 0;
+    for (size_t i = 0; i < 100000; i++) {
+        uint64_t in = 0;
+        if (i < 64)
+            in = (uint64_t)1 << i;
+        else if (i < 128)
+            in = ((uint64_t)1 << (i - 64)) - 1;
+        else {
+            uint64_t bits = bytes_rnd(&state);
+            in = bits >> (bytes_rnd(&state) % 64);
+        }
+
+        size_t bits = in == 0 ? 1 : (size_t)(64 - __builtin_clzll(in));
+        size_t size = mdb_uvarint_size(in);
+        if (size != ((bits + 6) / 7))
+            fails++;
+
+        memset(buf, 0x5a, sizeof(buf));
+        if (mdb_uvarint_encode(buf, in) != size)
+            fails++;
+        if (buf[size] != 0x5a)
+            fails++;
+        value = ~in;
+        /* the bytes after it are not read */
+        if ((mdb_uvarint_decode(buf, sizeof(buf), &value) != size) || (value != in))
+            fails++;
+        if ((mdb_uvarint_decode(buf, size, &value) != size) || (value != in))
+            fails++;
+        /* it is not decoded if it is not complete */
+        for (size_t j = 0; j < size; j++) {
+            if (mdb_uvarint_decode(buf, j, &value) != 0)
+                fails++;
+        }
+
+        size = mdb_varint_size(in);
+        if ((mdb_varint_encode(buf, in) != size) || (size > MDB_VARINT_MAX_SIZE))
+            fails++;
+        value = ~in;
+        if ((mdb_varint_decode(buf, size, &value) != size) || (value != in))
+            fails++;
+        if (mdb_varint_decode(buf, size - 1, &value) != 0)
+            fails++;
+        if (mdb_zigzag_decode(mdb_zigzag_encode(in)) != in)
+            fails++;
+    }
+    EXPECT_EQ_INT(0, fails);
+
+    /* more than 64 bits: a tenth byte that is not 0 or 1, and more bytes */
+    memset(buf, 0xff, sizeof(buf));
+    buf[9] = 0x02;
+    EXPECT_EQ_INT(0, mdb_uvarint_decode(buf, sizeof(buf), &value));
+    buf[9] = 0x81;
+    buf[10] = 0x00;
+    EXPECT_EQ_INT(0, mdb_uvarint_decode(buf, sizeof(buf), &value));
+    buf[9] = 0x00;
+    EXPECT_EQ_INT(10, mdb_uvarint_decode(buf, sizeof(buf), &value));
+    EXPECT_EQ_UINT64(INT64_MAX, value);
+
+    /* zeros at the end are valid, with less than ten bytes too */
+    buf[0] = 0x80;
+    buf[1] = 0x80;
+    buf[2] = 0x00;
+    EXPECT_EQ_INT(3, mdb_uvarint_decode(buf, sizeof(buf), &value));
+    EXPECT_EQ_UINT64(0, value);
+
+    return 0;
+}
+
 int main(void)
 {
+    RUN_TEST(varint);
+    RUN_TEST(bytes);
     RUN_TEST(empty);
     RUN_TEST(constant);
     RUN_TEST(timestamps);

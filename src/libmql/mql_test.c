@@ -624,6 +624,10 @@ static void run_eval(mdb_t *mdb, test_eval_t *eval)
     mql_value_free(value);
 }
 
+/* The reverse index of the database of the tests: the results are the same
+ * ones with all of them. */
+static mdb_index_type_t index_type = MDB_INDEX_METRIC;
+
 static mdb_t *test_mdb_new(void)
 {
     mdb_t *mdb = mdb_alloc();
@@ -631,7 +635,8 @@ static mdb_t *test_mdb_new(void)
         return NULL;
 
     mdb_config_t config = { .memory_points = TEST_MEMORY_POINTS,
-                            .query_timeout = query_timeout };
+                            .query_timeout = query_timeout,
+                            .index = index_type };
     mdb_config(mdb, &config);
 
     if (mdb_init(mdb) != 0) {
@@ -927,13 +932,21 @@ int main(int argc, char **argv)
 {
     int first = 1;
 
-    if ((argc > 1) && (strcmp(argv[1], "-v") == 0)) {
+    if ((argc > first) && (strcmp(argv[first], "-v") == 0)) {
         verbose = true;
         first++;
     }
 
+    if (((argc - first) > 1) && (strcmp(argv[first], "-i") == 0)) {
+        if (mdb_index_type_parse(argv[first + 1], &index_type) != 0) {
+            fprintf(stderr, "Unknown index '%s'.\n", argv[first + 1]);
+            return 2;
+        }
+        first += 2;
+    }
+
     if (first >= argc) {
-        fprintf(stderr, "Usage: %s [-v] <file.test> ...\n", argv[0]);
+        fprintf(stderr, "Usage: %s [-v] [-i metric|global] <file.test> ...\n", argv[0]);
         return 2;
     }
 

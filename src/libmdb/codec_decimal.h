@@ -29,14 +29,14 @@ static const double alp_exp[ALP_MAX_EXPONENT + 1] = {
     1000000000000000000.0,
 };
 
-static inline double alp_double(uint64_t bits)
+static inline double mdb_alp_double(uint64_t bits)
 {
     double value = 0;
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
 
-static inline uint64_t alp_bits(double value)
+static inline uint64_t mdb_alp_bits(double value)
 {
     uint64_t bits = 0;
     memcpy(&bits, &value, sizeof(bits));
@@ -45,16 +45,16 @@ static inline uint64_t alp_bits(double value)
 
 /* The double of an integer: it is the same operation, with the same result,
  * when it is encoded and when it is decoded. */
-static inline double alp_decode_value(int64_t digits, uint8_t exponent)
+static inline double mdb_alp_decode_value(int64_t digits, uint8_t exponent)
 {
     return (double)digits / alp_exp[exponent];
 }
 
 /* The integer of a double, false if it is not the same double when it is
  * decoded: an exception. NaN, the infinites and -0.0 are always exceptions. */
-static inline bool alp_encode_value(uint64_t bits, uint8_t exponent, int64_t *digits)
+static inline bool mdb_alp_encode_value(uint64_t bits, uint8_t exponent, int64_t *digits)
 {
-    double value = alp_double(bits);
+    double value = mdb_alp_double(bits);
 
     double scaled = value * alp_exp[exponent];
     if (!(scaled <= ALP_ENCODING_UPPER_LIMIT) || !(scaled >= ALP_ENCODING_LOWER_LIMIT))
@@ -67,7 +67,7 @@ static inline bool alp_encode_value(uint64_t bits, uint8_t exponent, int64_t *di
     int64_t result = (int64_t)scaled;
 
     /* with all its bits: -0.0 is not 0.0 */
-    if (alp_bits(alp_decode_value(result, exponent)) != bits)
+    if (mdb_alp_bits(mdb_alp_decode_value(result, exponent)) != bits)
         return false;
 
     *digits = result;

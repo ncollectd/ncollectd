@@ -52,3 +52,6 @@ add_executable(test_libmql_mql EXCLUDE_FROM_ALL mql_test.c)
 target_link_libraries(test_libmql_mql libmdb libmql libtest libmetric libxson libutils m)
 add_dependencies(build_tests test_libmql_mql)
 add_test(NAME test_libmql_mql COMMAND test_libmql_mql ${LIBMQL_MQL_TESTS})
+# the same queries with the other reverse index of the database
+add_test(NAME test_libmql_mql_index_global
+         COMMAND test_libmql_mql -i global ${LIBMQL_MQL_TESTS})

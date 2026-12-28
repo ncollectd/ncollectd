@@ -38,6 +38,11 @@ target_link_libraries(test_libutils_avltree libutils libtest)
 add_dependencies(build_tests test_libutils_avltree)
 add_test(NAME test_libutils_avltree COMMAND test_libutils_avltree)
 
+add_executable(test_libutils_htable EXCLUDE_FROM_ALL htable_test.c)
+target_link_libraries(test_libutils_htable libutils libtest)
+add_dependencies(build_tests test_libutils_htable)
+add_test(NAME test_libutils_htable COMMAND test_libutils_htable)
+
 add_executable(test_libutils_mount EXCLUDE_FROM_ALL mount_test.c)
 target_link_libraries(test_libutils_mount libutils libtest)
 add_dependencies(build_tests test_libutils_mount)

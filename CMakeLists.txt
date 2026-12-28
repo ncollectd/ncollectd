@@ -270,9 +270,94 @@ set(CMAKE_MODULE_LIBRARY_PREFIX "")
 
 set(CMAKE_VERBOSE_MAKEFILE FALSE)
 
+# There are three kinds of test programs, by the end of the name of their
+# file:
+#
+#   _test   The functional tests. They are quick: they are built with
+#           "make build_tests" and run with "make run_tests", or with ctest.
+#   _bench  The benchmarks, that measure. They are built with
+#           "make build_benchmarks" and run with "make bench" or
+#           "make benchmark".
+#   _fuzz   The fuzzers, that look for inputs and cases that fail. They are
+#           built with "make build_fuzzers" and run with "make fuzz" or
+#           "make fuzzer".
+#
+# The benchmarks and the fuzzers take the time that they need, and they are
+# not built nor run with the functional tests.
 add_custom_target(build_tests)
 add_custom_target(run_tests COMMAND ${CMAKE_CTEST_COMMAND})
 add_dependencies(run_tests build_tests)
+
+add_custom_target(build_benchmarks)
+add_custom_target(bench)
+add_custom_target(benchmark)
+add_dependencies(benchmark bench)
+
+add_custom_target(build_fuzzers)
+add_custom_target(fuzz)
+add_custom_target(fuzzer)
+add_dependencies(fuzzer fuzz)
+
+set(FUZZ_SECONDS 60 CACHE STRING
+    "Seconds that every fuzzer that looks for inputs runs with 'make fuzz'")
+set(BENCH_DUMP "" CACHE FILEPATH
+    "Metrics of a host in the OpenMetrics text format, that can be compressed with zstd, for the benchmarks that read them")
+
+# The programs of every kind are run one after another, also with "make -j":
+# every one waits for the one that was added before it.
+function(ncollectd_add_run kind target)
+    get_property(last GLOBAL PROPERTY NCOLLECTD_LAST_${kind})
+    if(last)
+        add_dependencies(run_${target} ${last})
+    endif()
+    set_property(GLOBAL PROPERTY NCOLLECTD_LAST_${kind} run_${target})
+    add_dependencies(${kind} run_${target})
+endfunction()
+
+# add_benchmark(<target> [<argument>...])
+#
+# The program is a benchmark: "make bench" runs it with these arguments.
+function(add_benchmark target)
+    add_dependencies(build_benchmarks ${target})
+    add_custom_target(run_${target} COMMAND ${target} ${ARGN} USES_TERMINAL VERBATIM
+                      COMMENT "Benchmark ${target}")
+    ncollectd_add_run(bench ${target})
+endfunction()
+
+# add_benchmark_dump(<target> <lines> [<argument>...])
+#
+# The same for a benchmark that reads metrics from its standard input: the
+# first lines of the file BENCH_DUMP. Without that file it is not run.
+function(add_benchmark_dump target lines)
+    add_dependencies(build_benchmarks ${target})
+    if(BENCH_DUMP)
+        string(REPLACE ";" " " arguments "${ARGN}")
+        set(reader "cat")
+        if(BENCH_DUMP MATCHES "\\.zst$")
+            set(reader "zstd -dc")
+        endif()
+        add_custom_target(run_${target}
+                          COMMAND sh -c "${reader} '${BENCH_DUMP}' 2>/dev/null | head -n ${lines} | '$<TARGET_FILE:${target}>' ${arguments}"
+                          DEPENDS ${target} USES_TERMINAL VERBATIM
+                          COMMENT "Benchmark ${target}")
+    else()
+        add_custom_target(run_${target}
+                          COMMAND ${CMAKE_COMMAND} -E echo
+                                  "${target} is not run: it reads the metrics of the file of -DBENCH_DUMP=<file>"
+                          VERBATIM)
+    endif()
+    ncollectd_add_run(bench ${target})
+endfunction()
+
+# add_fuzzer(<target> [<argument>...])
+#
+# The program is a fuzzer: "make fuzz" runs it with these arguments.
+function(add_fuzzer target)
+    add_dependencies(build_fuzzers ${target})
+    add_custom_target(run_${target} COMMAND ${target} ${ARGN} USES_TERMINAL VERBATIM
+                      COMMENT "Fuzzer ${target}")
+    ncollectd_add_run(fuzz ${target})
+endfunction()
 
 configure_file(src/config.h.in src/config.h)
 

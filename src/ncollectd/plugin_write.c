@@ -355,10 +355,71 @@ static void *plugin_write_queue_thread(void *args)
 
 #define METRIC_FAMILY_LIST_STACK_SIZE 256
 
+/* The families of a dispatch are inserted together in the database: with
+ * its storage in disk they are one record of its WAL, and not one for every
+ * family. They are added to the batch of the dispatch of this thread when
+ * they have passed the filters, and inserted when the dispatch ends. */
+static _Thread_local mdb_family_batch_t *dispatch_batch;
+
+/* The lists of the read function that this thread is running, and the
+ * number of dispatches that it has done in this read. */
+static _Thread_local plugin_read_lists_t *read_lists;
+static _Thread_local size_t read_lists_pos;
+
+void plugin_read_lists_begin(plugin_read_lists_t *lists)
+{
+    read_lists = lists;
+    read_lists_pos = 0;
+}
+
+void plugin_read_lists_end(void)
+{
+    read_lists = NULL;
+    read_lists_pos = 0;
+}
+
+void plugin_read_lists_free(plugin_read_lists_t *lists)
+{
+    if (lists == NULL)
+        return;
+
+    for (size_t i = 0; i < lists->num; i++) {
+        if (mdb != NULL)
+            mdb_list_free(mdb, lists->lists[i]);
+    }
+    free(lists->lists);
+    lists->lists = NULL;
+    lists->num = 0;
+}
+
+/* Where the list of this dispatch is kept: NULL if it is not one of a read
+ * function, or if there is no memory. */
+static mdb_list_t **plugin_dispatch_list(void)
+{
+    if (read_lists == NULL)
+        return NULL;
+
+    size_t pos = read_lists_pos++;
+    if (pos >= read_lists->num) {
+        mdb_list_t **lists = realloc(read_lists->lists, (pos + 1) * sizeof(*lists));
+        if (lists == NULL)
+            return NULL;
+        for (size_t i = read_lists->num; i <= pos; i++)
+            lists[i] = NULL;
+        read_lists->lists = lists;
+        read_lists->num = pos + 1;
+    }
+
+    return &read_lists->lists[pos];
+}
+
 static int plugin_dispatch_metric_internal_post(metric_family_t *fam)
 {
     /* Update the value cache */
-    mdb_insert_metric_family(mdb, fam);
+    if (dispatch_batch != NULL)
+        mdb_family_batch_add(dispatch_batch, fam);
+    else
+        mdb_insert_metric_family(mdb, fam);
 
     if (post_cache_filter != NULL) {
         metric_family_t *fams[METRIC_FAMILY_LIST_STACK_SIZE];
@@ -491,6 +552,13 @@ int plugin_dispatch_metric_family_array_filtered(metric_family_t *fams, size_t s
     plugin_ctx_t ctx = plugin_get_ctx();
     time = plugin_align_timestamp(&ctx, time);
 
+    /* a filter can dispatch more families: they are of another batch */
+    mdb_family_batch_t batch;
+    mdb_family_batch_t *outer = dispatch_batch;
+    mdb_list_t **list = outer == NULL ? plugin_dispatch_list() : NULL;
+    mdb_family_batch_init(mdb, &batch);
+    dispatch_batch = &batch;
+
     for (size_t i=0; i < size; i++) {
         metric_family_t *fam = &fams[i];
 
@@ -535,6 +603,9 @@ int plugin_dispatch_metric_family_array_filtered(metric_family_t *fams, size_t s
                    status, STRERROR(status));
         }
     }
+
+    dispatch_batch = outer;
+    mdb_family_batch_insert(&batch, list, NULL);
 
     return 0;
 }

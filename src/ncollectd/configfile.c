@@ -12,6 +12,7 @@
 #include "libutils/common.h"
 #include "libutils/config.h"
 #include "libmetric/label_set.h"
+#include "libmdb/mdb_config.h"
 
 #include <regex.h>
 
@@ -59,6 +60,7 @@ static int cf_cpumap_num;
 static cf_cpumap_t *cf_cpumap;
 
 static cf_control_socket_t cf_control_socket;
+static mdb_config_t cf_database;
 static cf_queue_t cf_queue_metric;
 static cf_queue_t cf_queue_notification;
 
@@ -92,6 +94,7 @@ static int dispatch_block_loadplugin(const config_item_t *ci);
 static int dispatch_block_plugin(const config_item_t *ci);
 static int dispatch_block_cpumap(const config_item_t *ci);
 static int dispatch_block_control_socket(const config_item_t *ci);
+static int dispatch_block_database(const config_item_t *ci);
 static int dispatch_block_metric_queue(const config_item_t *ci);
 static int dispatch_block_notifications_queue(const config_item_t *ci);
 
@@ -116,6 +119,7 @@ static cf_map_t cf_block_map[] = {
     { "interval",            dispatch_interval                  },
     { "filter",              filter_global_configure            },
     { "control-socket",      dispatch_block_control_socket      },
+    { "database",            dispatch_block_database            },
     { "cpu-map",             dispatch_block_cpumap              },
     { "metric-queue",        dispatch_block_metric_queue        },
     { "notification-queue",  dispatch_block_notifications_queue },
@@ -766,6 +770,15 @@ static int dispatch_block_queue(const config_item_t *ci, queue_type_t type, cf_q
     return 0;
 }
 
+/* The options of the database are the ones of libmdb, that reads them: the
+ * same ones in all the programs that have a database. */
+static int dispatch_block_database(const config_item_t *ci)
+{
+    assert(strcasecmp(ci->key, "database") == 0);
+
+    return mdb_config_block(ci, &cf_database);
+}
+
 static int dispatch_block_metric_queue(const config_item_t *ci)
 {
     assert(strcasecmp(ci->key, "metric-queue") == 0);
@@ -1279,6 +1292,11 @@ cf_control_socket_t *global_option_get_control_socket(void)
     return &cf_control_socket;
 }
 
+mdb_config_t *global_option_get_database(void)
+{
+    return &cf_database;
+}
+
 cdtime_t cf_get_default_interval(void)
 {
     return global_option_get_time("interval", DOUBLE_TO_CDTIME_T(NCOLLECTD_DEFAULT_INTERVAL));
@@ -1445,6 +1463,8 @@ void global_options_free (void)
     cf_control_socket.path = NULL;
     free(cf_control_socket.group);
     cf_control_socket.group = NULL;
+
+    mdb_config_reset(&cf_database);
 
     free(cf_queue_metric.journal.path);
     cf_queue_metric.journal.path = NULL;

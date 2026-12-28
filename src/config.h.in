@@ -260,6 +260,12 @@
 #ifndef HAVE_LOCKF
 #cmakedefine HAVE_LOCKF
 #endif
+#ifndef HAVE_FLOCK
+#cmakedefine HAVE_FLOCK
+#endif
+#ifndef HAVE_POSIX_FADVISE
+#cmakedefine HAVE_POSIX_FADVISE
+#endif
 #ifndef HAVE_RUSAGE_THREAD
 #cmakedefine HAVE_RUSAGE_THREAD
 #endif

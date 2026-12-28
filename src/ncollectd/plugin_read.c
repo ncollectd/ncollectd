@@ -49,6 +49,7 @@ struct read_func_s {
     cdtime_t rf_schedule;  /* when the next read is scheduled */
     cdtime_t rf_next_read; /* rf_schedule plus the jitter of this read */
     plugin_stats_entry_t *stats;
+    plugin_read_lists_t rf_lists; /* the lists of the database of its dispatches */
 };
 typedef struct read_func_s read_func_t;
 
@@ -268,6 +269,7 @@ static void *plugin_read_thread(void __attribute__((unused)) * args)
             DEBUG("Destroying the '%s' callback.", rf->rf_name);
             plugin_stats_remove(&read_stats, rf->stats);
             rf->stats = NULL;
+            plugin_read_lists_free(&rf->rf_lists);
             free(rf->rf_name);
             destroy_callback((callback_func_t *)rf);
             rf = NULL;
@@ -286,6 +288,7 @@ static void *plugin_read_thread(void __attribute__((unused)) * args)
         plugin_ctx_t ctx = rf->rf_ctx;
         ctx.read_time = rf->rf_schedule;
         plugin_ctx_t old_ctx = plugin_set_ctx(ctx);
+        plugin_read_lists_begin(&rf->rf_lists);
         int status = 0;
         if (rf_type == RF_SIMPLE) {
             plugin_init_cb callback = rf->rf_init_cb;
@@ -298,6 +301,7 @@ static void *plugin_read_thread(void __attribute__((unused)) * args)
             status = (*callback)(&rf->rf_udata);
         }
 
+        plugin_read_lists_end();
         plugin_set_ctx(old_ctx);
 
         /* update the ''next read due'' field */
@@ -454,6 +458,7 @@ static void destroy_read_heap(void)
             break;
         plugin_stats_remove(&read_stats, rf->stats);
         rf->stats = NULL;
+        plugin_read_lists_free(&rf->rf_lists);
         free(rf->rf_name);
         destroy_callback((callback_func_t *)rf);
     }

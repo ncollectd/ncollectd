@@ -21,7 +21,7 @@
 
 #include "libmdb/block.h"
 #include "libmdb/codec.h"
-#include "libmdb/inmemory.h"
+#include "libmdb/memory.h"
 #include "libmql/cfunction.h"
 
 #include <errno.h>
@@ -41,7 +41,7 @@
 #define MEMORY_POINTS 720
 
 static const char *type_names[NUM_TYPES + 1] = {
-    "gauge float64", "gauge int64", "counter uint64", "counter float64", "bool", "info", "all",
+    "gauge float64", "gauge int64", "counter uint64", "counter float64", "info", "all",
 };
 
 static const char *int_mode_names[NUM_INT_MODES] = {
@@ -50,7 +50,7 @@ static const char *int_mode_names[NUM_INT_MODES] = {
 };
 
 static const char *value_codec_names[NUM_VALUE_CODECS] = {
-    "NONE", "INT", "BITMAP", "FLOAT_RAW", "ALP",
+    "NONE", "INT", "FLOAT_RAW", "ALP",
 };
 
 typedef enum {
@@ -383,7 +383,9 @@ static void load(FILE *fp)
             s->type = s->is_float ? MDB_VALUE_TYPE_COUNTER_FLOAT64 : MDB_VALUE_TYPE_COUNTER_UINT64;
             break;
         case FAMILY_STATESET:
-            s->type = MDB_VALUE_TYPE_BOOL;
+            /* every state as a series of 0 and 1: the database stores the
+             * set as one series (see state_set_bench.c) */
+            s->type = MDB_VALUE_TYPE_GAUGE_INT64;
             break;
         case FAMILY_INFO:
             s->type = MDB_VALUE_TYPE_INFO;
@@ -392,7 +394,7 @@ static void load(FILE *fp)
             s->type = s->is_float ? MDB_VALUE_TYPE_GAUGE_FLOAT64 : MDB_VALUE_TYPE_GAUGE_INT64;
             break;
         }
-        if ((s->type == MDB_VALUE_TYPE_BOOL) && s->is_float)
+        if ((family->type == FAMILY_STATESET) && s->is_float)
             s->type = MDB_VALUE_TYPE_GAUGE_FLOAT64;
     }
 }
@@ -572,8 +574,6 @@ static void run(size_t block_points, stats_t stats[NUM_TYPES + 1], bool detail, 
                 } else {
                     for (size_t j = 0; j < block_points; j++) {
                         uint64_t expect = values[j].uint64;
-                        if (s->type == MDB_VALUE_TYPE_BOOL)
-                            expect = expect != 0 ? 1 : 0;
                         if (s->type == MDB_VALUE_TYPE_INFO)
                             expect = 1;
                         if (dvalues[j].uint64 != expect) {
@@ -800,8 +800,8 @@ static void print_memory(size_t length)
     } mem_stats[NUM_TYPES + 1];
     memset(mem_stats, 0, sizeof(mem_stats));
 
-    inmemory_t mem = {.length = length};
-    if (inmemory_init(&mem) != 0)
+    mdb_memory_t mem = {.length = length};
+    if (mdb_memory_init(&mem) != 0)
         return;
 
     double insert_ns = 0;
@@ -814,18 +814,14 @@ static void print_memory(size_t length)
         if (s == NULL)
             continue;
 
-        inmemory_entry_t *entry = inmemory_entry_alloc(&mem, 0);
+        mdb_memory_entry_t *entry = mdb_memory_entry_alloc(&mem, 0);
         if (entry == NULL)
             continue;
 
         double start = now_ns();
         for (size_t j = 0; j < s->num; j++) {
-            mdb_value_t value = {.type = s->type};
-            if (s->type == MDB_VALUE_TYPE_BOOL)
-                value.boolean = s->values[j] != 0;
-            else
-                value.uint64 = s->values[j];
-            inmemory_insert(&mem, entry, s->times[j], 0, value);
+            mdb_value_t value = {.type = s->type, .uint64 = s->values[j]};
+            mdb_memory_insert(&mem, entry, s->times[j], 0, value);
         }
         insert_ns += now_ns() - start;
         inserts += s->num;
@@ -834,28 +830,28 @@ static void print_memory(size_t length)
         if (s->num > 0) {
             double value = 0;
             start = now_ns();
-            inmemory_fetch(&mem, MQL_CF_AVG, 0, entry, &value, 0, s->times[s->num - 1],
-                           60000, 0);
+            mdb_memory_fetch(&mem, MQL_CF_AVG, 0, entry, &value, 0, s->times[s->num - 1],
+                             60000, 0);
             fetch_ns += now_ns() - start;
             fetches++;
         }
 
-        size_t size = inmemory_entry_size(&mem, entry);
+        size_t size = mdb_memory_entry_size(&mem, entry);
         size_t blocks_bytes = 0;
-        mdb_block_t **blocks = inmemory_entry_blocks(&mem, entry);
+        mdb_block_t **blocks = mdb_memory_entry_blocks(&mem, entry);
         for (size_t j = 0; j < entry->blocks_num; j++)
-            blocks_bytes += mdb_block_size(blocks[(entry->blocks_start + j) % mem.max_blocks]);
+            blocks_bytes += mdb_block_size(blocks[(entry->blocks_start + j) % entry->blocks_alloc]);
 
         for (size_t t = s->type;; t = NUM_TYPES) {
             mem_stats[t].series++;
-            mem_stats[t].points += inmemory_entry_points(entry);
+            mem_stats[t].points += mdb_memory_entry_points(entry);
             mem_stats[t].bytes += size;
             mem_stats[t].blocks_bytes += blocks_bytes;
             if (t == NUM_TYPES)
                 break;
         }
 
-        inmemory_entry_free(&mem, entry);
+        mdb_memory_entry_free(&mem, entry);
     }
 
     printf("\n== Memory of the series: %zu points per metric, blocks of %zu points ==\n",

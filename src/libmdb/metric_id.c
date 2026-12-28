@@ -5,10 +5,10 @@
 #include "ncollectd.h"
 #include "libmdb/metric_id.h"
 
-int metric_id_set_cmp(void const *a, void const *b)
+int mdb_metric_id_set_cmp(void const *a, void const *b)
 {
-    metric_id_t const *ida = a;
-    metric_id_t const *idb = b;
+    mdb_metric_id_t const *ida = a;
+    mdb_metric_id_t const *idb = b;
 
     if (*ida < *idb)
         return -1;
@@ -18,13 +18,21 @@ int metric_id_set_cmp(void const *a, void const *b)
         return 0;
 }
 
-int metric_id_set_resize(metric_id_set_t *set, uint32_t need)
+int mdb_metric_id_set_resize(mdb_metric_id_set_t *set, uint32_t need)
 {
-    if (need < 8)
-        need = 8;
+    /* At least a quarter more: adding the IDs one by one does not copy the
+     * set every time, and not much memory is left unused in the big ones. */
+    uint32_t grow = set->num / 4;
+    if (grow < 4)
+        grow = 4;
+    if (need < grow)
+        need = grow;
+
+    if (need > (UINT32_MAX - set->num))
+        return ENOMEM;
     uint32_t new_size = set->num + need;
 
-    metric_id_t *new_ptr = realloc(set->ptr, sizeof(*set->ptr) * new_size);
+    mdb_metric_id_t *new_ptr = realloc(set->ptr, sizeof(*set->ptr) * new_size);
     if (new_ptr == NULL)
         return ENOMEM;
 
@@ -34,52 +42,57 @@ int metric_id_set_resize(metric_id_set_t *set, uint32_t need)
     return 0;
 }
 
-int metric_id_set_insert(metric_id_set_t *set, metric_id_t id)
+int mdb_metric_id_set_insert(mdb_metric_id_set_t *set, mdb_metric_id_t id)
 {
     if (set == NULL)
         return EINVAL;
 
-    if (metric_id_set_avail(set) < 1) {
-        if (metric_id_set_resize(set, 1) != 0)
+    /* a new series has the biggest ID: it is the last one */
+    if ((set->num > 0) && (id <= set->ptr[set->num - 1])) {
+        if (mdb_metric_id_set_search(set, id))
+            return 0;
+    }
+
+    if (mdb_metric_id_set_avail(set) < 1) {
+        if (mdb_metric_id_set_resize(set, 1) != 0)
             return ENOMEM;
     }
 
-    if (set->num == 0) {
+    if ((set->num == 0) || (id > set->ptr[set->num - 1])) {
         set->ptr[set->num++] = id;
         return 0;
     }
 
-    if (id > set->ptr[set->num-1]) {
-        set->ptr[set->num++] = id;
-        return 0;
+    /* the first ID that is bigger */
+    uint32_t lo = 0;
+    uint32_t hi = set->num;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (set->ptr[mid] < id)
+            lo = mid + 1;
+        else
+            hi = mid;
     }
 
-    uint32_t idx = 0;
-    for (idx = 0; idx < set->num; idx++) {
-        if (set->ptr[idx] >= id)
-            break;
-    }
-
-    if (set->ptr[idx] == id)
-        return 0;
-
-    memmove(set->ptr + idx + 1, set->ptr + idx, sizeof(*set->ptr) * (set->num - idx));
-    set->ptr[idx] = id;
+    memmove(set->ptr + lo + 1, set->ptr + lo, sizeof(*set->ptr) * (set->num - lo));
+    set->ptr[lo] = id;
     set->num++;
 
     return 0;
 }
 
-int metric_id_set_clone(metric_id_set_t *dst, metric_id_set_t *src)
+int mdb_metric_id_set_clone(mdb_metric_id_set_t *dst, const mdb_metric_id_set_t *src)
 {
     if ((dst == NULL) || (src == NULL))
         return EINVAL;
 
+    dst->num = 0;
+
     if (src->num == 0)
         return 0;
 
-    if (metric_id_set_avail(dst) < src->num) {
-        if (metric_id_set_resize(dst, src->num) != 0)
+    if (dst->alloc < src->num) {
+        if (mdb_metric_id_set_resize(dst, src->num) != 0)
             return ENOMEM;
     }
 
@@ -89,12 +102,16 @@ int metric_id_set_clone(metric_id_set_t *dst, metric_id_set_t *src)
     return 0;
 }
 
-int metric_id_set_union(metric_id_set_t *dst, metric_id_set_t *a, metric_id_set_t *b)
+int mdb_metric_id_set_union(mdb_metric_id_set_t *dst, const mdb_metric_id_set_t *a,
+                            const mdb_metric_id_set_t *b)
 {
+    if (a->num > (UINT32_MAX - b->num))
+        return ENOMEM;
     uint32_t num = a->num + b->num;
 
-    if (metric_id_set_avail(dst) < num) {
-        if (metric_id_set_resize(dst, num) != 0)
+    dst->num = 0;
+    if (dst->alloc < num) {
+        if (mdb_metric_id_set_resize(dst, num) != 0)
             return ENOMEM;
     }
 
@@ -124,21 +141,70 @@ int metric_id_set_union(metric_id_set_t *dst, metric_id_set_t *a, metric_id_set_
     return 0;
 }
 
-int metric_id_set_intersect(metric_id_set_t *dst, metric_id_set_t *a, metric_id_set_t *b)
+/* The place of the first ID after start that is not less than id, num if
+ * there is none: the one of start is less than id. The IDs are looked at 1,
+ * 2, 4... places after start, and then with a binary search between the
+ * last two: to skip n IDs costs log(n), and to skip one costs one
+ * comparison.
+ *
+ * The operations of two sets skip like this the IDs of one that are before
+ * the next ID of the other one. When a set has many more IDs than the other
+ * one, or its IDs are of another range, it is not walked: the cost is the
+ * one of the small set, and not the one of both. */
+static inline uint32_t metric_id_skip(const mdb_metric_id_t *ptr, uint32_t num, uint32_t start,
+                                      mdb_metric_id_t id)
+{
+    /* ptr[lo] is less than id, and ptr[hi] is not if hi is not num */
+    uint32_t lo = start;
+    uint32_t hi = start + 1;
+    uint32_t step = 1;
+    while ((hi < num) && (ptr[hi] < id)) {
+        lo = hi;
+        step *= 2;
+        hi = (num - hi) > step ? hi + step : num;
+    }
+
+    lo++;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (ptr[mid] < id)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+
+    return lo;
+}
+
+/* Copy num IDs: they are few most of the times. src is after dst if they
+ * are of the same array. */
+static inline void metric_id_move(mdb_metric_id_t *dst, const mdb_metric_id_t *src, uint32_t num)
+{
+    if (num < 8) {
+        for (uint32_t i = 0; i < num; i++)
+            dst[i] = src[i];
+    } else {
+        memmove(dst, src, sizeof(*dst) * num);
+    }
+}
+
+int mdb_metric_id_set_intersect(mdb_metric_id_set_t *dst, const mdb_metric_id_set_t *a,
+                                const mdb_metric_id_set_t *b)
 {
     uint32_t num = a->num < b->num ? a->num : b->num;
 
-    if (metric_id_set_avail(dst) < num) {
-        if (metric_id_set_resize(dst, num) != 0)
+    dst->num = 0;
+    if (dst->alloc < num) {
+        if (mdb_metric_id_set_resize(dst, num) != 0)
             return ENOMEM;
     }
 
     uint32_t i = 0, j = 0, n = 0;
     while ((i < a->num) && (j < b->num)) {
         if (a->ptr[i] < b->ptr[j]) {
-            i++;
+            i = metric_id_skip(a->ptr, a->num, i, b->ptr[j]);
         } else if (b->ptr[j] < a->ptr[i]) {
-            j++;
+            j = metric_id_skip(b->ptr, b->num, j, a->ptr[i]);
         } else { /* a->ptr[i] == b->ptr[j] */
             dst->ptr[n++] = b->ptr[j++];
             i++;
@@ -149,22 +215,30 @@ int metric_id_set_intersect(metric_id_set_t *dst, metric_id_set_t *a, metric_id_
     return 0;
 }
 
-int metric_id_set_difference(metric_id_set_t *dst, metric_id_set_t *a, metric_id_set_t *b)
+int mdb_metric_id_set_difference(mdb_metric_id_set_t *dst, const mdb_metric_id_set_t *a,
+                                 const mdb_metric_id_set_t *b)
 {
     uint32_t num = a->num;
-    if (metric_id_set_avail(dst) < num) {
-        if (metric_id_set_resize(dst, num) != 0)
+
+    dst->num = 0;
+    if (dst->alloc < num) {
+        if (mdb_metric_id_set_resize(dst, num) != 0)
             return ENOMEM;
     }
 
     uint32_t i = 0, j = 0, n = 0;
     while ((i < a->num) && (j < b->num)) {
         if (a->ptr[i] < b->ptr[j]) {
-            dst->ptr[n++] = a->ptr[i++];
+            /* the IDs of a before the next one of b are copied at once */
+            uint32_t next = metric_id_skip(a->ptr, a->num, i, b->ptr[j]);
+            metric_id_move(dst->ptr + n, a->ptr + i, next - i);
+            n += next - i;
+            i = next;
         } else if (b->ptr[j] < a->ptr[i]) {
-            j++;
-        } else { /* if arr1[i] == arr2[j] */
+            j = metric_id_skip(b->ptr, b->num, j, a->ptr[i]);
+        } else { /* a->ptr[i] == b->ptr[j] */
             i++;
+            j++;
         }
     }
 
@@ -177,119 +251,51 @@ int metric_id_set_difference(metric_id_set_t *dst, metric_id_set_t *a, metric_id
     return 0;
 }
 
-static int metric_id_set_list_cmp(void const *a, void const *b)
+uint32_t mdb_metric_id_set_remove(mdb_metric_id_set_t *set, const mdb_metric_id_set_t *ids)
 {
-    metric_id_set_t const *seta = a;
-    metric_id_set_t const *setb = b;
-
-    if (seta->num < setb->num)
-        return -1;
-    else if (seta->num > setb->num)
-        return 1;
-    else
+    if ((set == NULL) || (ids == NULL) || (set->num == 0) || (ids->num == 0))
         return 0;
-}
 
-int metric_id_set_list_resize(metric_id_set_list_t *list, uint32_t need)
-{
-    uint32_t new_size = list->num + need;
-    if (new_size == 1) {
-        new_size = 4;
-    } else {
-        new_size = 1 << (64 - __builtin_clzl(new_size - 1));
-    }
-
-    metric_id_set_t **new_ptr = realloc(list->ptr, sizeof(*list->ptr) * new_size);
-    if (new_ptr == NULL)
-        return ENOMEM;
-
-    list->ptr = new_ptr;
-    list->alloc = new_size;
-
-    return 0;
-}
-
-int metric_id_set_list_add(metric_id_set_list_t *list, metric_id_set_t *set)
-{
-    if (list == NULL)
-        return EINVAL;
-
-    if (metric_id_set_list_avail(list) < 1) {
-        if (metric_id_set_list_resize(list, 1) != 0)
-            return ENOMEM;
-    }
-
-    list->ptr[list->num] = set;
-    list->num++;
-
-    qsort(list->ptr, list->num, sizeof(**list->ptr), metric_id_set_list_cmp);
-    return 0;
-}
-
-int metric_id_set_list_reset(metric_id_set_list_t *list)
-{
-    if (list == NULL)
-        return EINVAL;
-
-    if (list->num > 0) {
-        for (uint32_t i=0 ; i < list->num; i++) {
-            metric_id_set_reset(list->ptr[i]);
+    uint32_t i = 0, j = 0, n = 0;
+    while ((i < set->num) && (j < ids->num)) {
+        if (set->ptr[i] < ids->ptr[j]) {
+            /* The IDs of the set before the next one that is removed are
+             * moved at once: they stay where they are until the first one
+             * is removed. */
+            uint32_t next = metric_id_skip(set->ptr, set->num, i, ids->ptr[j]);
+            if (n != i)
+                metric_id_move(set->ptr + n, set->ptr + i, next - i);
+            n += next - i;
+            i = next;
+        } else if (ids->ptr[j] < set->ptr[i]) {
+            j = metric_id_skip(ids->ptr, ids->num, j, set->ptr[i]);
+        } else {
+            i++;
+            j++;
         }
-        free(list->ptr);
-        list->ptr = NULL;
-        list->num = 0;
     }
-    return 0;
-}
 
-int metric_id_set_list_union(metric_id_set_t *dst, metric_id_set_list_t *list)
-{
-    if (list->num == 0)
+    if (n == i)
         return 0;
 
-    uint32_t num = 0;
-    for (uint32_t i=0 ; i < list->num ; i++) {
-        num += list->num;
+    if (i < set->num) {
+        memmove(set->ptr + n, set->ptr + i, sizeof(*set->ptr) * (set->num - i));
+        n += set->num - i;
     }
 
-    if (metric_id_set_avail(dst) < num) {
-        if (metric_id_set_resize(dst, num) != 0)
-            return ENOMEM;
-    }
+    uint32_t removed = set->num - n;
+    set->num = n;
 
-    return 0;
-}
-
-int metric_id_set_list_intersect(metric_id_set_t *dst, metric_id_set_list_t *list)
-{
-    if (list->num == 0)
-        return 0;
-
-    metric_id_set_t *shortest = list->ptr[0];
-
-    if (metric_id_set_avail(dst) < shortest->num) {
-        if (metric_id_set_resize(dst, shortest->num) < 0)
-            return ENOMEM;
-    }
-
-    if (list->num == 1) {
-
-    }
-
-    uint32_t n = 0;
-    for (uint32_t i=0 ; i < shortest->num ; i++) {
-        metric_id_t id = shortest->ptr[i];
-        bool found = true;
-        for (uint32_t j =1; i < list->num; j++) {
-            if(!metric_id_set_search(list->ptr[j], id)) {
-                found = false;
-                break;
-            }
+    if (n == 0) {
+        mdb_metric_id_set_destroy(set);
+    } else if (n < (set->alloc / 2)) {
+        /* if it fails the set has the memory that it had */
+        mdb_metric_id_t *ptr = realloc(set->ptr, sizeof(*set->ptr) * n);
+        if (ptr != NULL) {
+            set->ptr = ptr;
+            set->alloc = n;
         }
-        if (found)
-            dst->ptr[n++] = id;
     }
-    dst->num = n;
 
-    return 0;
+    return removed;
 }

@@ -52,8 +52,10 @@ typedef struct mql_source {
      * ERANGE if a series has no range (the range, the step and the interval
      * of the series are 0), ENOMEM if there is no memory or the budget does
      * not have enough samples, ENOTSUP if the storage cannot be read, EIO if
-     * the search of the series fails, ETIMEDOUT if the deadline passes and
-     * EINVAL if the arguments are not valid. A series that cannot be read is
+     * the search of the series fails, ETIMEDOUT if the deadline passes,
+     * EFBIG if the query would read more bytes of the files of the source
+     * than the ones that it allows, and EINVAL if the arguments are not
+     * valid. A series that cannot be read is
      * an error, it is never returned without samples. */
     mql_timeseries_set_t *(*fetch)(void *data, mql_budget_t *budget, const mql_fetch_t *fetch,
                                    int *error);

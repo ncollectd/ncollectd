@@ -9,6 +9,7 @@
 #include "libmetric/metric.h"
 #include "libconfig/config.h"
 #include "libutils/time.h"
+#include "libmdb/mdb.h"
 
 typedef struct {
     char *path;
@@ -130,6 +131,10 @@ cf_control_socket_t *global_option_get_control_socket(void);
 cf_queue_t *global_option_get_metric_queue(void);
 
 cf_queue_t *global_option_get_notification_queue(void);
+
+/* The options of the database of the daemon, the ones of the "database"
+ * block: they are given to mdb_config before mdb_init. */
+mdb_config_t *global_option_get_database(void);
 
 void global_options_init (void);
 

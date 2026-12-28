@@ -48,6 +48,26 @@
     \fBdelete\fP \fItrue|false\fP
     \fBthreads\fP \fInumber\fP
 }
+\fBdatabase\fP {
+    \fBstorage\fP \fImemory|disk\fP
+    \fBpath\fP \fI/path/to/database\fP
+    \fBmemory-points\fP \fInumber\fP
+    \fBmemory-duration\fP \fIduration\fP
+    \fBwal-sync\fP \fIduration\fP
+    \fBwal-size\fP \fIsize\fP
+    \fBflush-interval\fP \fIduration\fP
+    \fBquery-max-read\fP \fIsize\fP
+    \fBretention-time\fP \fIduration\fP
+    \fBretention-size\fP \fIsize\fP
+    \fBmin-free-space\fP \fIsize\fP
+    \fBfuture-tolerance\fP \fIduration\fP
+    \fBmerge-io-limit\fP \fIsize\fP
+    \fBmax-series\fP \fInumber\fP
+    \fBmax-label-length\fP \fInumber\fP
+    \fBlookback\fP \fIduration\fP
+    \fBquery-timeout\fP \fIduration\fP
+    \fBindex\fP \fImetric|global\fP
+}
 \fBnotification-rules\fP \fIgroup-name\fP {
     \fBinterval\fP \fIduration\fP
     \fBstep\fP \fIduration\fP
@@ -271,8 +291,8 @@ indenting the wrapped lines.
 .Pp
 The configuration is processed in two steps.
 First all the global options and the \fBfilter\fP, \fBcontrol-socket\fP,
-\fBcpu-map\fP, \fBmetric-queue\fP, \fBnotification-queue\fP and
-\fBnotification-rules\fP blocks are
+\fBdatabase\fP, \fBcpu-map\fP, \fBmetric-queue\fP,
+\fBnotification-queue\fP and \fBnotification-rules\fP blocks are
 read, so their position relative to the plugins does not matter.
 An unknown global option is an error and the daemon will not start.
 Then the \fBload-plugin\fP and \fBplugin\fP statements are processed in
@@ -581,6 +601,151 @@ until it ends.
 With several threads the new connections are taken by the threads that are
 not busy.
 Defaults to \fB1\fP.
+.El
+.Ss DATABASE
+The daemon keeps the last values of all the metrics in an internal database,
+the cache: it is what the queries of
+.Xr ncollectdctl 1
+and of the \fBnotification-rules\fP read.
+The \fBdatabase\fP block sets its options.
+Without the block, and for the options that are not in it, the defaults are
+used.
+.Pp
+A state set is stored as one series, with all its states, and a query
+returns a series for every state, with the label of the state.
+A state set can have 64 states: one with more is not stored, and it is
+counted in the metric \fBncollectd_database_series_rejected\fP.
+.Bl -tag -width Ds
+.It \fBstorage\fP \fImemory|disk\fP
+Where the points of the metrics are stored.
+With \fImemory\fP they are only kept in memory: nothing is written, and they
+are lost when the daemon stops.
+With \fIdisk\fP they are stored in the directory of \fBpath\fP, and the last
+ones of every series are also kept in memory.
+Without this option it is \fIdisk\fP if the block has a \fBpath\fP, and
+\fImemory\fP if it does not.
+.Pp
+With \fIdisk\fP every point is written in a journal when it arrives, and
+every \fBflush-interval\fP the points that are only in memory are written in
+data files, one directory for every day.
+When the daemon starts it has all the metrics that it had.
+If the database cannot be opened the daemon logs an error and keeps the
+metrics only in memory, without touching its directory.
+.Pp
+The data files of a day are merged in bigger ones in the background: the
+ones of every six flushes while the day lasts, and all of them in one an hour
+after it ends.
+The directory grows until the oldest days are deleted, which is done with
+\fBretention-time\fP, \fBretention-size\fP or \fBmin-free-space\fP: without
+any of them nothing is ever deleted.
+Whole days are deleted, the oldest one first, and never the current one.
+A series whose last point was in a day that is deleted is removed with it.
+.It \fBpath\fP \fI/path/to/database\fP
+The directory of the database when it is stored in disk.
+It is required by \fBstorage\fP \fIdisk\fP, and it is not used with
+\fBstorage\fP \fImemory\fP.
+.It \fBmemory-points\fP \fInumber\fP
+Number of points of every series that are kept in memory, 1 or more.
+A series keeps this number of points at least, and up to 256 more: the
+points are freed in blocks of 128.
+Defaults to \fB64\fP.
+.It \fBmemory-duration\fP \fIduration\fP
+Time of every series that is kept in memory: the points that are less old
+than this when the last point of the series arrives.
+It is kept together with \fBmemory-points\fP: a series has in memory the
+points of the option that asks for more of them, so that its last
+\fBmemory-points\fP points are also kept when they are older.
+The points are freed in blocks of 128, and a series can have the points of
+two blocks more.
+By default there is no duration, only \fBmemory-points\fP.
+.It \fBwal-sync\fP \fIduration\fP
+With \fBstorage\fP \fIdisk\fP, time between two synchronizations of the
+journal where every point is written when it arrives.
+The points that arrive after the last synchronization are the ones that can
+be lost if the power is cut; the ones that the process had accepted are not
+lost if only the process ends.
+Defaults to \fB1s\fP.
+.It \fBwal-size\fP \fIsize\fP
+With \fBstorage\fP \fIdisk\fP, size of the journal that starts a flush
+before its time.
+While that flush runs the new points are written in a new journal: if it
+reaches this size too, the points are refused until the flush ends.
+Defaults to \fB2GiB\fP.
+.It \fBflush-interval\fP \fIduration\fP
+With \fBstorage\fP \fIdisk\fP, time between two flushes of the points that
+are in memory to the data files.
+After a flush the journal that had those points is deleted: it is what the
+daemon reads when it starts after it was killed.
+Defaults to \fB20m\fP.
+.It \fBquery-max-read\fP \fIsize\fP
+With \fBstorage\fP \fIdisk\fP, bytes of the data files that a query can
+read: one that needs more fails.
+Defaults to \fB1GiB\fP.
+.It \fBretention-time\fP \fIduration\fP
+With \fBstorage\fP \fIdisk\fP, time that the points are kept.
+The days of this time, and one more because the current one is not whole, are
+kept: with \fI30d\fP, the last 31 days that have data.
+Only the days that have data are counted, and dates are not subtracted: a
+daemon that was stopped for a long time keeps what it had until the new days
+replace it, and a clock that is wrong does not delete the history.
+A point of a day older than the ones that are kept is refused.
+By default all the points are kept.
+.It \fBretention-size\fP \fIsize\fP
+With \fBstorage\fP \fIdisk\fP, size that the directory of the database can
+have, with all its files.
+When it has more the oldest day is deleted, until it has less.
+The current day is never deleted: if it does not fit alone a warning is
+logged.
+It can be used together with \fBretention-time\fP: a day is deleted when any
+of them says so.
+By default there is no limit.
+.It \fBmin-free-space\fP \fIsize\fP
+With \fBstorage\fP \fIdisk\fP, free space that the file system of the database
+must have.
+When it has less the oldest day is deleted, also without another retention,
+and the data files are not merged if the merge would leave less than this.
+By default the free space is not looked at.
+.It \fBfuture-tolerance\fP \fIduration\fP
+With \fBstorage\fP \fIdisk\fP, how far after the clock of the daemon the time
+of a point can be: a point with a later time is refused, so that a wrong
+clock in a client does not create days in the future.
+If the clock of the daemon goes back, the series whose last point is then in
+the future forget it and accept the points of the new times.
+Defaults to \fB10m\fP.
+.It \fBmerge-io-limit\fP \fIsize\fP
+With \fBstorage\fP \fIdisk\fP, bytes that a merge of data files reads every
+second; it writes about the same.
+By default there is no limit.
+.It \fBmax-series\fP \fInumber\fP
+Number of series that the database can have: a new series over it is not
+added, and its points are not stored.
+By default there is no limit.
+.It \fBmax-label-length\fP \fInumber\fP
+Bytes that the name of a metric, the name of a label and the value of a label
+can have: a new series with a longer one is not added.
+By default there is no limit.
+.It \fBlookback\fP \fIduration\fP
+How old the last point of a series can be for a query to use it, when the
+query does not have a range of its own: an older point is not a value of the
+series at the time of the query.
+A query can set its own lookback.
+Defaults to \fB5m\fP.
+.It \fBquery-timeout\fP \fIduration\fP
+Maximum time of the evaluation of a query: a query that needs more fails.
+Defaults to \fB30s\fP.
+.It \fBindex\fP \fImetric|global\fP
+The index that finds the series of a query by the name of the metric and
+the values of the labels.
+With \fImetric\fP every metric has its own index of its labels and of their
+values: it is the fastest one for the queries that have the name of the
+metric, and the lists of the labels and of the values of a metric are
+immediate.
+With \fIglobal\fP there is only one index of the labels of all the metrics,
+where the name of the metric is one label more, \f(CW__name__\fP: it needs
+less memory, and it is the fastest one for the queries without the name of
+the metric.
+The results of the queries are the same with both of them.
+Defaults to \fImetric\fP.
 .El
 .Ss QUEUES
 Metrics are read by the \fIread threads\fP, pass through the filters and are

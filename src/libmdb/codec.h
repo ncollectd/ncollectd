@@ -63,7 +63,6 @@ typedef enum {
 typedef enum {
     MDB_CODEC_VALUE_NONE = 0,  /* MDB_VALUE_TYPE_INFO: only timestamps */
     MDB_CODEC_VALUE_INT,       /* sequence of integers (mdb_codec_int_t) */
-    MDB_CODEC_VALUE_BITMAP,    /* MDB_VALUE_TYPE_BOOL: one bit per point */
     MDB_CODEC_VALUE_FLOAT_RAW, /* n doubles of 8 bytes */
     MDB_CODEC_VALUE_ALP,       /* exponent, exceptions and a sequence of
                                   integers */
@@ -86,7 +85,7 @@ size_t mdb_codec_int_decode(const uint8_t *in, size_t in_size, uint64_t *out, si
 /* Set the encodings that mdb_codec_int_encode can use, one bit for every
  * mdb_codec_int_t (MDB_CODEC_INT_RAW is always used when no other is
  * smaller), and return the ones that it had: all of them by default.
- * It is to measure what every encoding saves (see codec_bench.c), and it
+ * It is to measure what every encoding saves (see bench/codec_bench.c), and it
  * is not safe with other threads that encode. All of them are always decoded. */
 uint32_t mdb_codec_int_set_modes(uint32_t modes);
 
@@ -114,7 +113,7 @@ size_t mdb_codec_alp_encode(const uint64_t *in, size_t n, uint64_t *scratch,
 size_t mdb_codec_alp_decode(const uint8_t *in, size_t in_size, uint64_t *out, size_t n);
 
 /* Encoding of points one by one, to add a point to a sequence that is not
- * finished: the head of a series (see inmemory.h). It needs more bytes than
+ * finished: the head of a series (see memory.h). It needs more bytes than
  * the encodings of a block, that see all its points.
  *
  * Every point has a byte with two numbers of bytes, from 0 to 8, the one of
