@@ -5,18 +5,18 @@
 
 #include "mustache.h"
 
-#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/types.h>  /* for off_t */
-
-#pragma GCC diagnostic ignored "-Wsign-compare"
 
 #define MUSTACHE_DEFAULTOPENER      "{{"
 #define MUSTACHE_DEFAULTCLOSER      "}}"
 #define MUSTACHE_MAXOPENERLENGTH    32
 #define MUSTACHE_MAXCLOSERLENGTH    32
+
+/* Maximum depth of nested partials. It stops a partial that includes itself
+ * (directly or not) without an end. */
+#define MUSTACHE_MAXPARTIALDEPTH    256
 
 /**********************
  *** Growing Buffer ***
@@ -33,8 +33,12 @@ static inline void mustache_buffer_free(mustache_buffer_t *buf)
     free(buf->data);
 }
 
-static int mustache_buffer_insert(mustache_buffer_t *buf, off_t off, const void *data, size_t n)
+static int mustache_buffer_insert(mustache_buffer_t *buf, size_t off, const void *data, size_t n)
 {
+    /* Nothing to do, and buf->data may be NULL: memcpy() does not allow it. */
+    if (n == 0)
+        return 0;
+
     if ((buf->n + n) > buf->alloc) {
         size_t new_alloc = (buf->n + n) * 2;
         uint8_t *new_data = realloc(buf->data, new_alloc);
@@ -55,10 +59,10 @@ static int mustache_buffer_insert(mustache_buffer_t *buf, off_t off, const void 
 
 static inline int mustache_buffer_append(mustache_buffer_t *buf, const void *data, size_t n)
 {
-    return mustache_buffer_insert(buf, (off_t) buf->n, data, n);
+    return mustache_buffer_insert(buf, buf->n, data, n);
 }
 
-static int mustache_buffer_insert_num(mustache_buffer_t *buf, off_t off, uint64_t num)
+static int mustache_buffer_insert_num(mustache_buffer_t *buf, size_t off, uint64_t num)
 {
     uint8_t tmp[16];
     size_t n = 0;
@@ -80,7 +84,7 @@ static inline int mustache_buffer_append_num(mustache_buffer_t *buf, uint64_t nu
     return mustache_buffer_insert_num(buf, buf->n, num);
 }
 
-static uint64_t mustache_decode_num(const uint8_t *data, off_t off, off_t *p_off)
+static uint64_t mustache_decode_num(const uint8_t *data, size_t off, size_t *p_off)
 {
     uint64_t num = 0;
 
@@ -162,7 +166,9 @@ static const char* mustache_err_messages[MUSTACHE_ERR_MAX] = {
     [MUSTACHE_ERR_SECTIONOPENERHERE] =
         "The section-opening is located here.",
     [MUSTACHE_ERR_INVALIDDELIMITERS] =
-        "Invalid specification of delimiters."
+        "Invalid specification of delimiters.",
+    [MUSTACHE_ERR_PARTIALNOTALLOWED] =
+        "Partials are not allowed here."
 };
 
 /* For the given template, we construct list of mustache_taginfo_t structures.
@@ -187,12 +193,13 @@ typedef enum {
 
 typedef struct {
     mustache_tagtype_t type;
-    off_t line;
-    off_t col;
-    off_t beg;
-    off_t end;
-    off_t name_beg;
-    off_t name_end;
+    size_t line;
+    size_t col;
+    size_t beg;
+    size_t end;
+    size_t name_beg;
+    size_t name_end;
+    int standalone;     /* The tag is alone in its line(s). */
 } mustache_taginfo_t;
 
 static void mustache_parse_error(__attribute__((unused)) int err_code,
@@ -206,7 +213,7 @@ static void mustache_parse_error(__attribute__((unused)) int err_code,
 
 static int mustache_is_std_closer(const char *closer, size_t closer_len)
 {
-    for (off_t off = 0; off < closer_len; off++) {
+    for (size_t off = 0; off < closer_len; off++) {
         if (closer[off] != '}')
             return 0;
     }
@@ -216,15 +223,21 @@ static int mustache_is_std_closer(const char *closer, size_t closer_len)
 
 static int mustache_validate_tagname(const char *tagname, size_t size)
 {
+    /* An empty name is reported as MUSTACHE_ERR_NOTAGNAME. */
+    if (size == 0)
+        return 0;
+
     if ((size == 1) && (tagname[0] == '.'))
         return 0;
 
     /* Verify there is no whitespace and that '.' is used only as a delimiter
-     * of non-empty tokens. */
+     * of non-empty tokens. A brace is a typo in the delimiters, as in "{{a}"
+     * followed by the "}}" of a JSON document: without the error, the text up
+     * to there would be lost. */
     if ((tagname[0] == '.') || (tagname[size-1] == '.'))
         return -1;
-    for (off_t off = 0; off < size; off++) {
-        if (MUSTACHE_ISWHITESPACE(tagname[off]))
+    for (size_t off = 0; off < size; off++) {
+        if (MUSTACHE_ISWHITESPACE(tagname[off]) || MUSTACHE_ISANYOF2(tagname[off], '{', '}'))
             return -1;
         if ((tagname[off] == '.') && ((off+1) < size) && (tagname[off+1] == '.'))
             return -1;
@@ -262,9 +275,9 @@ static int mustache_validate_sections(const char *templ_data, mustache_buffer_t 
                 opener = (mustache_taginfo_t *) mustache_stack_pop(&section_stack);
 
                 if (opener->name_end - opener->name_beg != tags[i].name_end - tags[i].name_beg  ||
-                   strncmp(templ_data + opener->name_beg,
-                           templ_data + tags[i].name_beg,
-                           opener->name_end - opener->name_beg) != 0)
+                   memcmp(templ_data + opener->name_beg,
+                          templ_data + tags[i].name_beg,
+                          opener->name_end - opener->name_beg) != 0)
                 {
                     parser->parse_error(MUSTACHE_ERR_SECTIONNAMEMISMATCH,
                             mustache_err_messages[MUSTACHE_ERR_SECTIONNAMEMISMATCH],
@@ -310,8 +323,8 @@ static int mustache_parse_delimiters(const char *delim_spec, size_t size,
                                      char *opener, size_t *p_opener_len,
                                      char *closer, size_t *p_closer_len)
 {
-    off_t opener_beg = 0;
-    off_t opener_end = opener_beg;
+    size_t opener_beg = 0;
+    size_t opener_end = opener_beg;
     while (opener_end < size) {
         if (MUSTACHE_ISWHITESPACE(delim_spec[opener_end]))
             break;
@@ -322,7 +335,7 @@ static int mustache_parse_delimiters(const char *delim_spec, size_t size,
     if ((opener_end <= opener_beg) || ((opener_end - opener_beg) > MUSTACHE_MAXOPENERLENGTH))
         return -1;
 
-    off_t closer_beg = opener_end;
+    size_t closer_beg = opener_end;
     while (closer_beg < size) {
         if (!MUSTACHE_ISWHITESPACE(delim_spec[closer_beg]))
             break;
@@ -331,15 +344,13 @@ static int mustache_parse_delimiters(const char *delim_spec, size_t size,
     if (closer_beg <= opener_end)
         return -1;
 
-    off_t closer_end = closer_beg;
+    size_t closer_end = closer_beg;
     while (closer_end < size) {
-        if (MUSTACHE_ISWHITESPACE(delim_spec[closer_end]))
+        if (MUSTACHE_ISWHITESPACE(delim_spec[closer_end]) || (delim_spec[closer_end] == '='))
             return -1;
         closer_end++;
     }
     if (closer_end <= closer_beg  ||   closer_end - closer_beg > MUSTACHE_MAXCLOSERLENGTH)
-        return -1;
-    if (closer_end != size)
         return -1;
 
     memcpy(opener, delim_spec + opener_beg, opener_end - opener_beg);
@@ -349,8 +360,59 @@ static int mustache_parse_delimiters(const char *delim_spec, size_t size,
     return 0;
 }
 
+/* Find the closer of a tag that sets the delimiters. The new delimiters may
+ * contain the current closer, as in "{{= {{ }} =}}", so it is the first one
+ * after a '=' in the line.
+ *
+ * But if both delimiters are already complete before some other closer, the '='
+ * is missing there, and what was found is only text or belongs to another tag,
+ * as in "{{=<% %>}}<%a%>=}}". The exception is a new closer that ends with the
+ * current one, as in "{{=[ ]}}=}}".
+ *
+ * Returns off, the beginning of the delimiters, if there is none. Then the first
+ * closer ends the tag and it is reported as an error. */
+static size_t mustache_find_delim_closer(const char *templ_data, size_t templ_size, size_t off,
+                                         const char *closer, size_t closer_len)
+{
+    int has_inner = 0;
+    size_t inner = 0;
+
+    for (size_t pos = off; ((pos + closer_len) <= templ_size) &&
+                           !MUSTACHE_ISNEWLINE(templ_data[pos]); pos++) {
+        if (memcmp(templ_data + pos, closer, closer_len) != 0)
+            continue;
+
+        if ((pos > off) && (templ_data[pos-1] == '=')) {
+            if (!has_inner)
+                return pos;
+
+            /* Go to the second delimiter. */
+            size_t second = off;
+            while ((second < inner) && !MUSTACHE_ISWHITESPACE(templ_data[second]))
+                second++;
+            while ((second < inner) && MUSTACHE_ISWHITESPACE(templ_data[second]))
+                second++;
+            if (second == inner)
+                return pos;
+
+            size_t end = pos - 1;
+            while ((end > inner) && MUSTACHE_ISWHITESPACE(templ_data[end-1]))
+                end--;
+
+            return ((inner + closer_len) == end) ? pos : off;
+        }
+
+        if (!has_inner) {
+            has_inner = 1;
+            inner = pos;
+        }
+    }
+
+    return off;
+}
+
 static int mustache_parse(const char *templ_data, size_t templ_size,
-                          const mustache_parser_t *parser, void *parser_data,
+                          const mustache_parser_t *parser, void *parser_data, unsigned flags,
                           mustache_taginfo_t **p_tags, unsigned *p_n_tags)
 {
     int n_errors = 0;
@@ -358,10 +420,10 @@ static int mustache_parse(const char *templ_data, size_t templ_size,
     char closer[MUSTACHE_MAXCLOSERLENGTH] = MUSTACHE_DEFAULTCLOSER;
     size_t opener_len;
     size_t closer_len;
-    off_t off = 0;
-    off_t line = 1;
-    off_t col = 1;
-    mustache_taginfo_t current_tag;
+    size_t off = 0;
+    size_t line = 1;
+    size_t col = 1;
+    mustache_taginfo_t current_tag = { 0 };
     mustache_buffer_t tags = { 0 };
 
     /* If this template will ever be used as a partial, it may inherit an
@@ -398,11 +460,17 @@ static int mustache_parse(const char *templ_data, size_t templ_size,
                 is_opener = 0;
         }
 
+        /* A comment ends in the first closer, an opener inside of it is only
+         * text. The same for the tag that sets the delimiters, to allow
+         * something like "{{={{ }}=}}". */
+        if ((current_tag.type == MUSTACHE_TAGTYPE_COMMENT) ||
+            (current_tag.type == MUSTACHE_TAGTYPE_DELIM))
+            is_opener = 0;
+
         if (is_opener) {
             /* Handle tag opener "{{" */
 
-            if ((current_tag.type != MUSTACHE_TAGTYPE_NONE) &&
-                (current_tag.type != MUSTACHE_TAGTYPE_COMMENT)) {
+            if (current_tag.type != MUSTACHE_TAGTYPE_NONE) {
                 /* Opener after some previous opener??? */
                 parser->parse_error(MUSTACHE_ERR_DANGLINGTAGOPENER,
                         mustache_err_messages[MUSTACHE_ERR_DANGLINGTAGOPENER],
@@ -415,7 +483,17 @@ static int mustache_parse(const char *templ_data, size_t templ_size,
             current_tag.line = line;
             current_tag.col = col;
             current_tag.beg = off;
+            current_tag.standalone = 0;
             off += opener_len;
+
+            /* Also when the opener is the end of the template, to report it
+             * as a tag without closer. */
+            current_tag.type = MUSTACHE_TAGTYPE_VAR;
+
+            /* White space is allowed before the character with the type of
+             * the tag: "{{ #a }}" is a section, not a variable named "#a". */
+            while (off < templ_size  &&  MUSTACHE_ISWHITESPACE(templ_data[off]))
+                off++;
 
             if (off < templ_size) {
                 switch(templ_data[off]) {
@@ -427,7 +505,7 @@ static int mustache_parse(const char *templ_data, size_t templ_size,
                 case '^':  current_tag.type = MUSTACHE_TAGTYPE_OPENSECTIONINV; off++; break;
                 case '/':  current_tag.type = MUSTACHE_TAGTYPE_CLOSESECTION; off++; break;
                 case '>':  current_tag.type = MUSTACHE_TAGTYPE_PARTIAL; off++; break;
-                default:   current_tag.type = MUSTACHE_TAGTYPE_VAR; break;
+                default:   break;
                 }
             }
 
@@ -435,17 +513,15 @@ static int mustache_parse(const char *templ_data, size_t templ_size,
                 off++;
             current_tag.name_beg = off;
 
-            col += current_tag.name_beg - current_tag.beg;
-        } else if (is_closer && (current_tag.type == MUSTACHE_TAGTYPE_NONE)) {
-            /* Invalid closer. */
-            parser->parse_error(MUSTACHE_ERR_DANGLINGTAGCLOSER,
-                    mustache_err_messages[MUSTACHE_ERR_DANGLINGTAGCLOSER],
-                    (unsigned) line, (unsigned) col, parser_data);
-            n_errors++;
-            off++;
-            col++;
-        } else if (is_closer) {
-            /* Handle tag closer "}}" */
+            if (current_tag.type == MUSTACHE_TAGTYPE_DELIM)
+                off = mustache_find_delim_closer(templ_data, templ_size, off, closer, closer_len);
+
+            col += off - current_tag.beg;
+        } else if (is_closer && (current_tag.type != MUSTACHE_TAGTYPE_NONE)) {
+            /* Handle tag closer "}}". (A closer out of a tag is only text,
+             * it is handled below as any other character.) */
+
+            size_t closer_col = col;
 
             current_tag.name_end = off;
             off += closer_len;
@@ -464,27 +540,14 @@ static int mustache_parse(const char *templ_data, size_t templ_size,
                 } else {
                     parser->parse_error(MUSTACHE_ERR_INCOMPATIBLETAGCLOSER,
                             mustache_err_messages[MUSTACHE_ERR_INCOMPATIBLETAGCLOSER],
-                            (unsigned) line, (unsigned) col, parser_data);
+                            (unsigned) line, (unsigned) closer_col, parser_data);
                     n_errors++;
                 }
             } else if (current_tag.type == MUSTACHE_TAGTYPE_DELIM) {
-                /* Maybe we are not really the closer. Maybe the directive
-                 * does not change the closer so we are the "new closer" in
-                 * something like "{{=<something> }}=}}". */
-                if ((templ_data[current_tag.name_end - 1] != '=')  &&
-                   ((off + closer_len) < templ_size)  &&
-                   (templ_data[off] == '=')  &&
-                   memcmp(templ_data + off + 1, closer, closer_len) == 0)
-                {
-                    current_tag.name_end += closer_len + 1;
-                    off += closer_len + 1;
-                    col += closer_len + 1;
-                }
-
                 if (templ_data[current_tag.name_end - 1] != '=') {
                     parser->parse_error(MUSTACHE_ERR_INCOMPATIBLETAGCLOSER,
                             mustache_err_messages[MUSTACHE_ERR_INCOMPATIBLETAGCLOSER],
-                            (unsigned) line, (unsigned) col, parser_data);
+                            (unsigned) line, (unsigned) closer_col, parser_data);
                     n_errors++;
                 } else if (current_tag.name_end > current_tag.name_beg) {
                     current_tag.name_end--;     /* Consume the closer's '=' */
@@ -494,17 +557,37 @@ static int mustache_parse(const char *templ_data, size_t templ_size,
             current_tag.end = off;
 
             /* If the tag is standalone, expand it to consume also any
-             * preceding whitespace and also one new-line (before or after). */
+             * preceding and following whitespace and also one new-line
+             * (before or after). */
+            size_t tmp_end = current_tag.end;
+            while ((tmp_end < templ_size) && MUSTACHE_ISWHITESPACE(templ_data[tmp_end]))
+                tmp_end++;
+
             if ((current_tag.type != MUSTACHE_TAGTYPE_VAR) &&
                 (current_tag.type != MUSTACHE_TAGTYPE_VERBATIMVAR) &&
                 (current_tag.type != MUSTACHE_TAGTYPE_VERBATIMVAR2) &&
-                ((current_tag.end >= templ_size) ||
-                 (MUSTACHE_ISNEWLINE(templ_data[current_tag.end])))) {
-                off_t tmp_off = current_tag.beg;
+                ((tmp_end >= templ_size) ||
+                 (MUSTACHE_ISNEWLINE(templ_data[tmp_end])))) {
+                size_t tmp_off = current_tag.beg;
                 while ((tmp_off > 0) && MUSTACHE_ISWHITESPACE(templ_data[tmp_off-1]))
                     tmp_off--;
                 if ((tmp_off == 0) || MUSTACHE_ISNEWLINE(templ_data[tmp_off-1])) {
                     current_tag.beg = tmp_off;
+                    current_tag.end = tmp_end;
+                    current_tag.standalone = 1;
+
+                    /* The line does not output anything by itself, so it must
+                     * not get the indentation inherited from a parent template:
+                     * drop the dummy tag at the beginning of the line. (A
+                     * standalone partial applies that indentation to its own
+                     * lines.) */
+                    if (tags.n >= sizeof(mustache_taginfo_t)) {
+                        mustache_taginfo_t *last = (mustache_taginfo_t *)
+                                (tags.data + tags.n - sizeof(mustache_taginfo_t));
+                        if ((last->type == MUSTACHE_TAGTYPE_INDENT) &&
+                            (last->beg == current_tag.beg))
+                            tags.n -= sizeof(mustache_taginfo_t);
+                    }
 
                     if ((current_tag.end < templ_size) && (templ_data[current_tag.end] == '\r'))
                         current_tag.end++;
@@ -543,7 +626,14 @@ static int mustache_parse(const char *templ_data, size_t templ_size,
                 current_tag.type = MUSTACHE_TAGTYPE_COMMENT;
             }
 
-            if (current_tag.type != MUSTACHE_TAGTYPE_COMMENT) {
+            if ((current_tag.type == MUSTACHE_TAGTYPE_PARTIAL) &&
+                ((flags & MUSTACHE_FLAG_NOPARTIALS) != 0)) {
+                parser->parse_error(MUSTACHE_ERR_PARTIALNOTALLOWED,
+                        mustache_err_messages[MUSTACHE_ERR_PARTIALNOTALLOWED],
+                        (unsigned)current_tag.line, (unsigned)current_tag.col,
+                        parser_data);
+                n_errors++;
+            } else if (current_tag.type != MUSTACHE_TAGTYPE_COMMENT) {
                 if (mustache_validate_tagname(templ_data + current_tag.name_beg,
                             current_tag.name_end - current_tag.name_beg) != 0) {
                     parser->parse_error(MUSTACHE_ERR_INVALIDTAGNAME,
@@ -594,6 +684,15 @@ static int mustache_parse(const char *templ_data, size_t templ_size,
             off++;
             col++;
         }
+    }
+
+    if (current_tag.type != MUSTACHE_TAGTYPE_NONE) {
+        /* The template ends inside of a tag. */
+        parser->parse_error(MUSTACHE_ERR_DANGLINGTAGOPENER,
+                mustache_err_messages[MUSTACHE_ERR_DANGLINGTAGOPENER],
+                (unsigned)current_tag.line, (unsigned)current_tag.col,
+                parser_data);
+        n_errors++;
     }
 
     if (mustache_validate_sections(templ_data, &tags, parser, parser_data) != 0)
@@ -695,7 +794,8 @@ err:
  */
 #define MUSTACHE_OP_ENTERINV        8
 
-/* Instruction to enter a partial.
+/* Instruction to enter a standalone partial. Its lines are indented with the
+ * current indentation plus the indentation of the tag.
  *
  * Arg #1: Length of the partial name (NUM).
  * Arg #2: The partial name (STR).
@@ -707,6 +807,14 @@ err:
 /* Instruction to insert extra indentation (inherited from parent templates).
  */
 #define MUSTACHE_OP_INDENT          10
+
+/* Instruction to enter a partial whose tag is not standalone. Its lines are
+ * not indented.
+ *
+ * Arg #1: Length of the partial name (NUM).
+ * Arg #2: The partial name (STR).
+ */
+#define MUSTACHE_OP_PARTIALINLINE   11
 
 
 static int mustache_compile_tagname(mustache_buffer_t *insns, const char *name, size_t size)
@@ -726,9 +834,9 @@ static int mustache_compile_tagname(mustache_buffer_t *insns, const char *name, 
     if (mustache_buffer_append_num(insns, n_tokens) != 0)
         return -1;
 
-    off_t tok_beg = 0;
+    size_t tok_beg = 0;
     for (unsigned i = 0; i < n_tokens; i++) {
-        off_t tok_end = tok_beg;
+        size_t tok_end = tok_beg;
         while ((tok_end < size)  &&  (name[tok_end] != '.'))
             tok_end++;
 
@@ -745,11 +853,11 @@ static int mustache_compile_tagname(mustache_buffer_t *insns, const char *name, 
 
 mustache_template_t *mustache_compile(const char *templ_data, size_t templ_size,
                                       const mustache_parser_t *parser, void *parser_data,
-                                      __attribute__((unused)) unsigned flags)
+                                      unsigned flags)
 {
     static const mustache_parser_t default_parser = { mustache_parse_error };
     mustache_taginfo_t* tags = NULL;
-    off_t jmp_pos;
+    size_t jmp_pos;
     unsigned n_tags;
     mustache_buffer_t insns = { 0 };
     mustache_stack_t jmp_pos_stack = { 0 };
@@ -761,7 +869,7 @@ mustache_template_t *mustache_compile(const char *templ_data, size_t templ_size,
         parser = &default_parser;
 
     /* Collect all tags from the template. */
-    if (mustache_parse(templ_data, templ_size, parser, parser_data, &tags, &n_tags) != 0)
+    if (mustache_parse(templ_data, templ_size, parser, parser_data, flags, &tags, &n_tags) != 0)
         goto err;
 
     /* Build the template */
@@ -796,9 +904,9 @@ mustache_template_t *mustache_compile(const char *templ_data, size_t templ_size,
                 goto err;                                                               \
         } while (0)
 
-#define POP_JMP_POS()       ((off_t) mustache_stack_pop(&jmp_pos_stack))
+#define POP_JMP_POS()       ((size_t) mustache_stack_pop(&jmp_pos_stack))
 
-    off_t off = 0;
+    size_t off = 0;
     mustache_taginfo_t* tag = &tags[0];
     while (1) {
         if (off < tag->beg) {
@@ -847,14 +955,17 @@ mustache_template_t *mustache_compile(const char *templ_data, size_t templ_size,
             break;
 
         case MUSTACHE_TAGTYPE_PARTIAL:
-            APPEND_NUM(MUSTACHE_OP_PARTIAL);
+            APPEND_NUM(tag->standalone ? MUSTACHE_OP_PARTIAL : MUSTACHE_OP_PARTIALINLINE);
             APPEND_NUM(tag->name_end - tag->name_beg);
             APPEND(templ_data + tag->name_beg, tag->name_end - tag->name_beg);
-            indent_len = 0;
-            while (MUSTACHE_ISWHITESPACE(templ_data[tag->beg + indent_len]))
-                indent_len++;
-            APPEND_NUM(indent_len);
-            APPEND(templ_data + tag->beg, indent_len);
+            if (tag->standalone) {
+                indent_len = 0;
+                while (((tag->beg + indent_len) < tag->name_beg) &&
+                       MUSTACHE_ISWHITESPACE(templ_data[tag->beg + indent_len]))
+                    indent_len++;
+                APPEND_NUM(indent_len);
+                APPEND(templ_data + tag->beg, indent_len);
+            }
             break;
 
         case MUSTACHE_TAGTYPE_INDENT:
@@ -908,14 +1019,15 @@ int mustache_process(const mustache_template_t *t,
                      const mustache_dataprovider_t *provider, void *provider_data)
 {
     const uint8_t *insns = (const uint8_t*) t;
-    off_t reg_pc = 0;       /* Program counter register. */
-    off_t reg_jmpaddr;      /* Jump target address register. */
+    size_t reg_pc = 0;      /* Program counter register. */
+    size_t reg_jmpaddr = 0; /* Jump target address register. */
     void* reg_node = NULL;  /* Working node register. */
     int done = 0;
     mustache_stack_t node_stack = { 0 };
     mustache_stack_t index_stack = { 0 };
     mustache_stack_t partial_stack = { 0 };
     mustache_buffer_t indent_buffer = { 0 };
+    size_t indent_off = 0;  /* Where the current indentation begins in indent_buffer. */
     int ret = -1;
 
 #define PUSH_NODE()                                                          \
@@ -1011,7 +1123,7 @@ int mustache_process(const mustache_template_t *t,
                 reg_pc = reg_jmpaddr;
             break;
         case MUSTACHE_OP_LEAVE: {
-            off_t jmp_base = reg_pc;
+            size_t jmp_base = reg_pc;
             size_t jmp_len = (size_t) mustache_decode_num(insns, reg_pc, &reg_pc);
             unsigned index = POP_INDEX();
 
@@ -1033,49 +1145,66 @@ int mustache_process(const mustache_template_t *t,
                 reg_pc = reg_jmpaddr;
             }
             break;
-        case MUSTACHE_OP_PARTIAL: {
+        case MUSTACHE_OP_PARTIAL:
+        case MUSTACHE_OP_PARTIALINLINE: {
             size_t name_len;
             const char *name;
-            size_t indent_len;
-            const char *indent;
+            size_t indent_len = 0;
+            const char *indent = NULL;
             mustache_template_t *partial;
 
             name_len = mustache_decode_num(insns, reg_pc, &reg_pc);
             name = (const char *) (insns + reg_pc);
             reg_pc += name_len;
 
-            indent_len = mustache_decode_num(insns, reg_pc, &reg_pc);
-            indent = (const char *) (insns + reg_pc);
-            reg_pc += indent_len;
+            if (opcode == MUSTACHE_OP_PARTIAL) {
+                indent_len = mustache_decode_num(insns, reg_pc, &reg_pc);
+                indent = (const char *) (insns + reg_pc);
+                reg_pc += indent_len;
+            }
 
             partial = provider->get_partial(name, name_len, provider_data);
             if (partial != NULL) {
+                /* Four items in the stack for every partial. */
+                if ((partial_stack.n / (4 * sizeof(uintptr_t))) >= MUSTACHE_MAXPARTIALDEPTH)
+                    goto err;
+
                 if (mustache_stack_push(&partial_stack, (uintptr_t) insns) != 0)
                     goto err;
                 if (mustache_stack_push(&partial_stack, (uintptr_t) reg_pc) != 0)
                     goto err;
-                if (mustache_stack_push(&partial_stack, (uintptr_t) indent_len) != 0)
+                if (mustache_stack_push(&partial_stack, (uintptr_t) indent_buffer.n) != 0)
                     goto err;
-                if (mustache_buffer_append(&indent_buffer, indent, indent_len) != 0)
+                if (mustache_stack_push(&partial_stack, (uintptr_t) indent_off) != 0)
                     goto err;
+
+                if (opcode == MUSTACHE_OP_PARTIAL) {
+                    if (mustache_buffer_append(&indent_buffer, indent, indent_len) != 0)
+                        goto err;
+                } else {
+                    /* The partial is in the middle of a line: no indentation. */
+                    indent_off = indent_buffer.n;
+                }
+
                 reg_pc = 0;
                 insns = (uint8_t *) partial;
             }
         }   break;
         case MUSTACHE_OP_INDENT:
-            if (renderer->out_verbatim((const char *)(indent_buffer.data),
-                                indent_buffer.n, renderer_data) != 0)
-                goto err;
+            if (indent_buffer.n > indent_off) {
+                if (renderer->out_verbatim((const char *)(indent_buffer.data + indent_off),
+                                    indent_buffer.n - indent_off, renderer_data) != 0)
+                    goto err;
+            }
             break;
         case MUSTACHE_OP_EXIT:
             if (mustache_stack_is_empty(&partial_stack)) {
                 done = 1;
             } else {
-                size_t indent_len = (size_t) mustache_stack_pop(&partial_stack);
-                reg_pc = (off_t) mustache_stack_pop(&partial_stack);
+                indent_off = (size_t) mustache_stack_pop(&partial_stack);
+                indent_buffer.n = (size_t) mustache_stack_pop(&partial_stack);
+                reg_pc = (size_t) mustache_stack_pop(&partial_stack);
                 insns = (uint8_t *) mustache_stack_pop(&partial_stack);
-
-                indent_buffer.n -= indent_len;
             }
             break;
         }

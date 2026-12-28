@@ -12,7 +12,7 @@ typedef struct mustache_template_t mustache_template_t;
 enum {
     MUSTACHE_ERR_SUCCESS,
     MUSTACHE_ERR_DANGLINGTAGOPENER,
-    MUSTACHE_ERR_DANGLINGTAGCLOSER,
+    MUSTACHE_ERR_DANGLINGTAGCLOSER,     /* Not reported: a closer alone is text. */
     MUSTACHE_ERR_INCOMPATIBLETAGCLOSER,
     MUSTACHE_ERR_NOTAGNAME,
     MUSTACHE_ERR_INVALIDTAGNAME,
@@ -21,7 +21,13 @@ enum {
     MUSTACHE_ERR_SECTIONNAMEMISMATCH,
     MUSTACHE_ERR_SECTIONOPENERHERE,
     MUSTACHE_ERR_INVALIDDELIMITERS,
+    MUSTACHE_ERR_PARTIALNOTALLOWED,     /* Only with MUSTACHE_FLAG_NOPARTIALS. */
     MUSTACHE_ERR_MAX
+};
+
+/* Flags of mustache_compile(). */
+enum {
+    MUSTACHE_FLAG_NOPARTIALS = 1 << 0   /* A partial tag `{{>name}}` is an error. */
 };
 
 typedef struct {
@@ -68,7 +74,7 @@ typedef struct {
  */
 typedef struct {
     /**
-     * Called to output contents of the given node. One of the mustache_parser_t
+     * Called to output contents of the given node. One of the mustache_renderer_t
      * output functions is provided, depending on the type of the mustache tag
      * (`{{...}}` versus `{{{...}}}` ). Implementation of dump() may call that
      * function arbitrarily.
@@ -91,7 +97,11 @@ typedef struct {
 
     /**
      * Called once at the start of mustache_process(). It sets the initial
-     * lookup context. */
+     * lookup context.
+     *
+     * It must not return NULL: the root is passed to get_child_by_name() without
+     * any check. If there is no data, return a node without items.
+     */
     void *(*get_root)(void * /*provider_data*/);
 
     /**
@@ -138,12 +148,17 @@ typedef struct {
  * recommended to cache and reuse the compiled template as much as possible,
  * as the compiling may be relatively time-consuming operation.
  *
+ * The name of a tag cannot contain white space nor any of the characters `{`
+ * and `}`, also when the delimiters are not the default ones.
+ *
  * @param templ_data Text of the template.
  * @param templ_size Length of the template text.
  * @param parser Pointer to structure with parser callbacks. May be @c NULL.
  * @param parser_data Pointer just propagated into the parser callbacks.
- * @param flags Unused, use zero.
- * @return Pointer to the compiled template, or @c NULL on an error.
+ * @param flags Zero, or MUSTACHE_FLAG_xxx constants combined.
+ * @return Pointer to the compiled template, or @c NULL on an error. All the errors
+ * of the template are reported with mustache_parser_t::parse_error(): @c NULL
+ * without any call to it means that there is no memory.
  */
 mustache_template_t *mustache_compile(const char *templ_data, size_t templ_size,
                                       const mustache_parser_t *parser, void *parser_data,
@@ -169,11 +184,13 @@ void mustache_release(mustache_template_t *t);
  * @param renderer Pointer to structure with output callbacks.
  * @param render_data Pointer just propagated to the output callbacks.
  * @param provider Pointer to structure with data-providing callbacks.
- * @param provider_dara Pointer just propagated to the data-providing callbacks.
+ * @param provider_data Pointer just propagated to the data-providing callbacks.
  * @return Zero on success, non-zero on failure.
  *
  * Note this operation can fail only if any callback returns an error
- * and aborts the operation.
+ * and aborts the operation, if the partials are nested too deeply (256
+ * levels, e.g. a partial that includes itself without an end) or if
+ * there is no memory.
  */
 int mustache_process(const mustache_template_t *t,
                      const mustache_renderer_t *renderer, void *renderer_data,
