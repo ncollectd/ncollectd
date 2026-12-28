@@ -7,6 +7,7 @@
 #include "libmdb/values_list.h"
 #include "libmdb/fam_list.h"
 #include "libxson/value.h"
+#include "libmql/value.h"
 
 struct client_s;
 typedef struct client_s client_t;
@@ -29,6 +30,14 @@ int client_post_notification(client_t *client, notification_t *n);
 
 mdb_values_list_t *client_post_query_range(client_t *client, char *query, char *start,
                                                              char *end, char *step);
+
+/* As client_post_query_range with the result as a value of MQL: the first value
+ * of every series is the one of the time start aligned down to the step, and
+ * the steps without sample are marked. consolidation is the function of the
+ * selectors that have none, NULL for the default one of the server. */
+mql_value_t *client_post_query_range_value(client_t *client, const char *query,
+                                           const char *start, const char *end, const char *step,
+                                           const char *consolidation);
 
 mdb_values_list_t *client_post_query(client_t *client, char *query, char *time);
 

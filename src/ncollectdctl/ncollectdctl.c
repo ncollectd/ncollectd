@@ -27,6 +27,10 @@ extern int cmd_metrics(int argc, char **argv);
 extern int cmd_labels(int argc, char **argv);
 extern int cmd_label_values(int argc, char **argv);
 extern int cmd_graph(int argc, char **argv);
+extern int cmd_graph_line(int argc, char **argv);
+extern int cmd_graph_area(int argc, char **argv);
+extern int cmd_graph_heatmap(int argc, char **argv);
+extern int cmd_graph_state(int argc, char **argv);
 
 __attribute__((noreturn)) static void exit_usage(const char *name, int status);
 
@@ -242,7 +246,11 @@ static cmd_t cmds[] = {
     { "metrics",            cmd_metrics,            "List metrics."                                },
     { "labels",             cmd_labels,             "List the labels of a metric."                 },
     { "label-values",       cmd_label_values,       "List the values of a label in a metric."      },
-    { "graph",              cmd_graph,              ""                                             },
+    { "graph",              cmd_graph,              "Draw the graph of a template."                },
+    { "graph-line",         cmd_graph_line,         "Draw the series of queries as lines."         },
+    { "graph-area",         cmd_graph_area,         "Draw the series of queries as areas."         },
+    { "graph-heatmap",      cmd_graph_heatmap,      "Draw the series of a query as a heatmap."     },
+    { "graph-state",        cmd_graph_state,        "Draw the states of a query in the time."      },
     { "help",               cmd_help,               ""                                             }
 };
 size_t cmds_size = STATIC_ARRAY_SIZE(cmds);
@@ -264,7 +272,9 @@ __attribute__((noreturn)) static void exit_usage(const char *name, int status)
                                              "  NCOLLECTDCTL_OUTPUT_FORMAT "
                                              "Sets the output format.\n"
                                              "                             "
-                                             "Default to: "DEFAULT_OUTPUT".\n");
+                                             "Default to: "DEFAULT_OUTPUT".\n"
+                                             "  NCOLLECTD_GRAPH_BASE_PATH  "
+                                             "Directory with templates of graphs.\n");
 
     fprintf((status == 0) ? stdout : stderr, "\nFor help on a command, use:\n"
                                              "\n  %s <command> --help\n"

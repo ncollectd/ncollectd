@@ -357,6 +357,9 @@ static int mdb_values_list_parse_value(mdb_values_t *mv, xson_value_t *serie)
 
     mv->num = size;
 
+    for (size_t i = 0; i < size; i++)
+        mv->points[i] = (mdb_point_t){.timestamp = 0, .value = NAN};
+
     for (size_t i = 0; i < size; i++) {
         xson_value_t *value = xson_value_array_at(values, i);
         if (value == NULL)
@@ -370,6 +373,10 @@ static int mdb_values_list_parse_value(mdb_values_t *mv, xson_value_t *serie)
             xson_value_t *number = xson_value_array_at(value, 0);
             if (number == NULL)
                 break;
+
+            /* a step without sample */
+            if (xson_value_is_null(number))
+                continue;
 
             if (!xson_value_is_number(number))
                 break;
