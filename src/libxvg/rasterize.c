@@ -16,10 +16,11 @@ void xvg_span_buffer_init(xvg_span_buffer_t *span_buffer)
     xvg_span_buffer_reset(span_buffer);
 }
 
-void xvg_span_buffer_init_rect(xvg_span_buffer_t *span_buffer, int x, int y, int width, int height)
+bool xvg_span_buffer_init_rect(xvg_span_buffer_t *span_buffer, int x, int y, int width, int height)
 {
-    xvg_array_clear(span_buffer->spans);
-    xvg_array_ensure(span_buffer->spans, height);
+    xvg_span_buffer_reset(span_buffer);
+    if (!xvg_array_ensure(span_buffer->spans, height))
+        return false;
     xvg_span_t *spans = span_buffer->spans.data;
     for (int i = 0; i < height; i++) {
         spans[i].x = x;
@@ -33,6 +34,7 @@ void xvg_span_buffer_init_rect(xvg_span_buffer_t *span_buffer, int x, int y, int
     span_buffer->w = width;
     span_buffer->h = height;
     span_buffer->spans.size = height;
+    return true;
 }
 
 void xvg_span_buffer_reset(xvg_span_buffer_t *span_buffer)
@@ -49,14 +51,16 @@ void xvg_span_buffer_destroy(xvg_span_buffer_t *span_buffer)
     xvg_array_destroy(span_buffer->spans);
 }
 
-void xvg_span_buffer_copy(xvg_span_buffer_t *span_buffer, const xvg_span_buffer_t *source)
+bool xvg_span_buffer_copy(xvg_span_buffer_t *span_buffer, const xvg_span_buffer_t *source)
 {
-    xvg_array_clear(span_buffer->spans);
-    xvg_array_append(span_buffer->spans, source->spans);
+    xvg_span_buffer_reset(span_buffer);
+    if (!xvg_array_append(span_buffer->spans, source->spans))
+        return false;
     span_buffer->x = source->x;
     span_buffer->y = source->y;
     span_buffer->w = source->w;
     span_buffer->h = source->h;
+    return true;
 }
 
 bool xvg_span_buffer_contains(const xvg_span_buffer_t *span_buffer, float x, float y)
@@ -113,11 +117,12 @@ void xvg_span_buffer_extents(xvg_span_buffer_t *span_buffer, xvg_rect_t *extents
     extents->h = span_buffer->h;
 }
 
-void xvg_span_buffer_intersect(xvg_span_buffer_t *span_buffer, const xvg_span_buffer_t *a,
+bool xvg_span_buffer_intersect(xvg_span_buffer_t *span_buffer, const xvg_span_buffer_t *a,
                                                                const xvg_span_buffer_t *b)
 {
     xvg_span_buffer_reset(span_buffer);
-    xvg_array_ensure(span_buffer->spans, xvg_max(a->spans.size, b->spans.size));
+    if (!xvg_array_ensure(span_buffer->spans, xvg_max(a->spans.size, b->spans.size)))
+        return false;
 
     xvg_span_t *a_spans = a->spans.data;
     xvg_span_t *a_end = a_spans + a->spans.size;
@@ -152,7 +157,10 @@ void xvg_span_buffer_intersect(xvg_span_buffer_t *span_buffer, const xvg_span_bu
         int x = xvg_max(ax1, bx1);
         int len = xvg_min(ax2, bx2) - x;
         if (len) {
-            xvg_array_ensure(span_buffer->spans, 1);
+            if (!xvg_array_ensure(span_buffer->spans, 1)) {
+                xvg_span_buffer_reset(span_buffer);
+                return false;
+            }
             xvg_span_t *span = span_buffer->spans.data + span_buffer->spans.size;
             span->x = x;
             span->len = len;
@@ -167,6 +175,8 @@ void xvg_span_buffer_intersect(xvg_span_buffer_t *span_buffer, const xvg_span_bu
             ++b_spans;
         }
     }
+
+    return true;
 }
 
 #define ALIGN_SIZE(size) (((size) + 7ul) & ~7ul)
@@ -178,6 +188,8 @@ static XVG_FT_Outline *ft_outline_create(int points, int contours)
     size_t contours_flag_size = ALIGN_SIZE(contours * sizeof(char));
     XVG_FT_Outline *outline = malloc(points_size + tags_size + contours_size +
                                      contours_flag_size + sizeof(XVG_FT_Outline));
+    if (outline == NULL)
+        return NULL;
 
     XVG_FT_Byte *outline_data = (XVG_FT_Byte*)(outline + 1);
     outline->points = (XVG_FT_Vector*)(outline_data);
@@ -256,6 +268,7 @@ static void ft_outline_end(XVG_FT_Outline *ft)
     }
 }
 
+/* The outlines are NULL if there is no memory for them */
 static XVG_FT_Outline *ft_outline_convert_stroke(const xvg_path_t *path, const xvg_matrix_t *matrix,
                                                  const xvg_stroke_data_t *stroke_data);
 
@@ -270,6 +283,8 @@ static XVG_FT_Outline *ft_outline_convert(const xvg_path_t *path, const xvg_matr
 
     xvg_point_t points[3];
     XVG_FT_Outline *outline = ft_outline_create(path->num_points, path->num_contours);
+    if (outline == NULL)
+        return NULL;
     while (xvg_path_iterator_has_next(&it)) {
         switch(xvg_path_iterator_next(&it, points)) {
         case XVG_PATH_COMMAND_MOVE_TO:
@@ -302,6 +317,8 @@ static XVG_FT_Outline *ft_outline_convert_dash(const xvg_path_t *path, const xvg
         return ft_outline_convert(path, matrix, NULL);
     xvg_path_t *dashed = xvg_path_clone_dashed(path, stroke_dash->offset, stroke_dash->array.data,
                                                      stroke_dash->array.size);
+    if (dashed == NULL)
+        return NULL;
     XVG_FT_Outline *outline = ft_outline_convert(dashed, matrix, NULL);
     xvg_path_destroy(dashed);
     return outline;
@@ -346,35 +363,49 @@ static XVG_FT_Outline *ft_outline_convert_stroke(const xvg_path_t *path, const x
     }
 
     XVG_FT_Stroker stroker;
-    XVG_FT_Stroker_New(&stroker);
+    if (XVG_FT_Stroker_New(&stroker) != 0)
+        return NULL;
     XVG_FT_Stroker_Set(stroker, ftWidth, ftCap, ftJoin, ftMiterLimit);
 
+    XVG_FT_Outline *stroke_outline = NULL;
     XVG_FT_Outline *outline = ft_outline_convert_dash(path, matrix, &stroke_data->dash);
-    XVG_FT_Stroker_ParseOutline(stroker, outline);
+    /* the other errors are of a wrong outline: what the stroker has of it is drawn */
+    if ((outline != NULL) &&
+        (XVG_FT_Stroker_ParseOutline(stroker, outline) != XVG_FT_ERR_OUT_OF_MEMORY)) {
+        XVG_FT_UInt points;
+        XVG_FT_UInt contours;
+        XVG_FT_Stroker_GetCounts(stroker, &points, &contours);
 
-    XVG_FT_UInt points;
-    XVG_FT_UInt contours;
-    XVG_FT_Stroker_GetCounts(stroker, &points, &contours);
-
-    XVG_FT_Outline *stroke_outline = ft_outline_create(points, contours);
-    XVG_FT_Stroker_Export(stroker, stroke_outline);
+        stroke_outline = ft_outline_create(points, contours);
+        if (stroke_outline != NULL)
+            XVG_FT_Stroker_Export(stroker, stroke_outline);
+    }
 
     XVG_FT_Stroker_Done(stroker);
     ft_outline_destroy(outline);
     return stroke_outline;
 }
 
+typedef struct {
+    xvg_span_buffer_t *span_buffer;
+    bool failed;
+} spans_generation_t;
+
 static void spans_generation_callback(int count, const XVG_FT_Span *spans, void *user)
 {
-    xvg_span_buffer_t *span_buffer = (xvg_span_buffer_t*)(user);
-    xvg_array_append_data(span_buffer->spans, spans, count);
+    spans_generation_t *generation = (spans_generation_t*)(user);
+    if (!xvg_array_append_data(generation->span_buffer->spans, spans, count))
+        generation->failed = true;
 }
 
-void xvg_rasterize(xvg_span_buffer_t *span_buffer, const xvg_path_t *path,
+bool xvg_rasterize(xvg_span_buffer_t *span_buffer, const xvg_path_t *path,
                    const xvg_matrix_t *matrix, const xvg_rect_t *clip_rect,
                    const xvg_stroke_data_t *stroke_data, xvg_fill_rule_t winding)
 {
+    xvg_span_buffer_reset(span_buffer);
     XVG_FT_Outline *outline = ft_outline_convert(path, matrix, stroke_data);
+    if (outline == NULL)
+        return false;
     if (stroke_data) {
         outline->flags = XVG_FT_OUTLINE_NONE;
     } else {
@@ -388,10 +419,11 @@ void xvg_rasterize(xvg_span_buffer_t *span_buffer, const xvg_path_t *path,
         }
     }
 
+    spans_generation_t generation = {.span_buffer = span_buffer, .failed = false};
     XVG_FT_Raster_Params params;
     params.flags = XVG_FT_RASTER_FLAG_DIRECT | XVG_FT_RASTER_FLAG_AA;
     params.gray_spans = spans_generation_callback;
-    params.user = span_buffer;
+    params.user = &generation;
     params.source = outline;
     if (clip_rect) {
         params.flags |= XVG_FT_RASTER_FLAG_CLIP;
@@ -401,7 +433,10 @@ void xvg_rasterize(xvg_span_buffer_t *span_buffer, const xvg_path_t *path,
         params.clip_box.yMax = (XVG_FT_Pos)(clip_rect->y + clip_rect->h);
     }
 
-    xvg_span_buffer_reset(span_buffer);
-    XVG_FT_Raster_Render(&params);
+    if (XVG_FT_Raster_Render(&params) != 0)
+        generation.failed = true;
     ft_outline_destroy(outline);
+    if (generation.failed)
+        xvg_span_buffer_reset(span_buffer);
+    return !generation.failed;
 }

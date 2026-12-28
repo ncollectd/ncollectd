@@ -42,10 +42,13 @@ xvg_path_command_t xvg_path_iterator_next(xvg_path_iterator_t *it, xvg_point_t p
 xvg_path_t *xvg_path_create(void)
 {
     xvg_path_t *path = malloc(sizeof(xvg_path_t));
+    if (path == NULL)
+        return NULL;
     xvg_init_reference(path);
     path->num_points = 0;
     path->num_contours = 0;
     path->num_curves = 0;
+    path->failed = false;
     path->start_point = XVG_EMPTY_POINT;
     xvg_array_init(path->elements);
     return path;
@@ -70,6 +73,11 @@ int xvg_path_get_reference_count(const xvg_path_t *path)
     return xvg_get_reference_count(path);
 }
 
+bool xvg_path_failed(const xvg_path_t *path)
+{
+    return path->failed;
+}
+
 int xvg_path_get_elements(const xvg_path_t *path, const xvg_path_element_t **elements)
 {
     if (elements)
@@ -77,11 +85,16 @@ int xvg_path_get_elements(const xvg_path_t *path, const xvg_path_element_t **ele
     return path->elements.size;
 }
 
+/* Returns the place of the points of the command, or NULL if there is no memory for them */
 static xvg_path_element_t *xvg_path_add_command(xvg_path_t *path, xvg_path_command_t command,
                                                                   int npoints)
 {
     const int length = npoints + 1;
-    xvg_array_ensure(path->elements, length);
+    /* without one command the next ones would draw other things */
+    if (path->failed || !xvg_array_ensure(path->elements, length)) {
+        path->failed = true;
+        return NULL;
+    }
     xvg_path_element_t *elements = path->elements.data + path->elements.size;
     elements->header.command = command;
     elements->header.length = length;
@@ -93,6 +106,8 @@ static xvg_path_element_t *xvg_path_add_command(xvg_path_t *path, xvg_path_comma
 void xvg_path_move_to(xvg_path_t *path, float x, float y)
 {
     xvg_path_element_t *elements = xvg_path_add_command(path, XVG_PATH_COMMAND_MOVE_TO, 1);
+    if (elements == NULL)
+        return;
     elements[0].point = XVG_MAKE_POINT(x, y);
     path->start_point = XVG_MAKE_POINT(x, y);
     path->num_contours += 1;
@@ -103,6 +118,8 @@ void xvg_path_line_to(xvg_path_t *path, float x, float y)
     if (path->elements.size == 0)
         xvg_path_move_to(path, 0, 0);
     xvg_path_element_t *elements = xvg_path_add_command(path, XVG_PATH_COMMAND_LINE_TO, 1);
+    if (elements == NULL)
+        return;
     elements[0].point = XVG_MAKE_POINT(x, y);
 }
 
@@ -123,6 +140,8 @@ void xvg_path_cubic_to(xvg_path_t *path, float x1, float y1, float x2, float y2,
     if (path->elements.size == 0)
         xvg_path_move_to(path, 0, 0);
     xvg_path_element_t *elements = xvg_path_add_command(path, XVG_PATH_COMMAND_CUBIC_TO, 3);
+    if (elements == NULL)
+        return;
     elements[0].point = XVG_MAKE_POINT(x1, y1);
     elements[1].point = XVG_MAKE_POINT(x2, y2);
     elements[2].point = XVG_MAKE_POINT(x3, y3);
@@ -221,7 +240,8 @@ void xvg_path_close(xvg_path_t *path)
     if (path->elements.size == 0)
         return;
     xvg_path_element_t *elements = xvg_path_add_command(path, XVG_PATH_COMMAND_CLOSE, 1);
-    elements[0].point = path->start_point;
+    if (elements != NULL)
+        elements[0].point = path->start_point;
 }
 
 void xvg_path_get_current_point(const xvg_path_t *path, float *x, float *y)
@@ -239,12 +259,14 @@ void xvg_path_get_current_point(const xvg_path_t *path, float *x, float *y)
 
 void xvg_path_reserve(xvg_path_t *path, int count)
 {
-    xvg_array_ensure(path->elements, count);
+    /* it is only a hint: without memory the commands ask for what they need */
+    (void)xvg_array_ensure(path->elements, count);
 }
 
 void xvg_path_reset(xvg_path_t *path)
 {
     xvg_array_clear(path->elements);
+    path->failed = false;
     path->start_point = XVG_EMPTY_POINT;
     path->num_points = 0;
     path->num_contours = 0;
@@ -385,8 +407,14 @@ void xvg_path_transform(xvg_path_t *path, const xvg_matrix_t *matrix)
 
 void xvg_path_add_path(xvg_path_t *path, const xvg_path_t *source, const xvg_matrix_t *matrix)
 {
+    if (path->failed || source->failed ||
+        !xvg_array_ensure(path->elements, source->elements.size)) {
+        path->failed = true;
+        return;
+    }
+
     if (matrix == NULL) {
-        xvg_array_append(path->elements, source->elements);
+        (void)xvg_array_append(path->elements, source->elements);
         path->start_point = source->start_point;
         path->num_points += source->num_points;
         path->num_contours += source->num_contours;
@@ -398,7 +426,6 @@ void xvg_path_add_path(xvg_path_t *path, const xvg_path_t *source, const xvg_mat
     xvg_path_iterator_init(&it, source);
 
     xvg_point_t points[3];
-    xvg_array_ensure(path->elements, source->elements.size);
     while (xvg_path_iterator_has_next(&it)) {
         switch(xvg_path_iterator_next(&it, points)) {
         case XVG_PATH_COMMAND_MOVE_TO:
@@ -571,7 +598,12 @@ static void dash_traverse_func(void *closure, xvg_path_command_t command,
     float dist0 = sqrtf(dx*dx + dy*dy);
     float dist1 = 0.f;
     while (dist0 - dist1 > dasher->dashes[dasher->index % dasher->ndashes] - dasher->phase) {
-        dist1 += dasher->dashes[dasher->index % dasher->ndashes] - dasher->phase;
+        float next = dist1 + dasher->dashes[dasher->index % dasher->ndashes] - dasher->phase;
+        /* a dash too small for the precision of a float at this distance: the rest of
+         * the segment would be an endless loop of points in the same place */
+        if ((next <= dist1) && (dasher->dashes[dasher->index % dasher->ndashes] > dasher->phase))
+            break;
+        dist1 = next;
         float a = dist1 / dist0;
         xvg_point_t p = { p0.x + a * dx, p0.y + a * dy };
         if (dasher->toggle) {
@@ -601,7 +633,8 @@ void xvg_path_traverse_dashed(const xvg_path_t *path, float offset, const float 
         dash_sum += dashes[i];
     if (ndashes % 2 == 1)
         dash_sum *= 2.f;
-    if (dash_sum <= 0.f) {
+    /* dashes of less than a hundredth of a pixel are a line: they would be millions */
+    if (dash_sum < 0.01f) {
         xvg_path_traverse(path, traverse_func, closure);
         return;
     }
@@ -630,15 +663,23 @@ void xvg_path_traverse_dashed(const xvg_path_t *path, float offset, const float 
     xvg_path_traverse_flatten(path, dash_traverse_func, &dasher);
 }
 
+/* A copy that is not complete is worse than none */
+static xvg_path_t *xvg_path_clone_end(xvg_path_t *clone, const xvg_path_t *path)
+{
+    if (path->failed || clone->failed) {
+        xvg_path_destroy(clone);
+        return NULL;
+    }
+    return clone;
+}
+
 xvg_path_t *xvg_path_clone(const xvg_path_t *path)
 {
     xvg_path_t *clone = xvg_path_create();
-    xvg_array_append(clone->elements, path->elements);
-    clone->start_point = path->start_point;
-    clone->num_points = path->num_points;
-    clone->num_contours = path->num_contours;
-    clone->num_curves = path->num_curves;
-    return clone;
+    if (clone == NULL)
+        return NULL;
+    xvg_path_add_path(clone, path, NULL);
+    return xvg_path_clone_end(clone, path);
 }
 
 static void clone_traverse_func(void *closure, xvg_path_command_t command,
@@ -665,18 +706,22 @@ static void clone_traverse_func(void *closure, xvg_path_command_t command,
 xvg_path_t *xvg_path_clone_flatten(const xvg_path_t *path)
 {
     xvg_path_t *clone = xvg_path_create();
+    if (clone == NULL)
+        return NULL;
     xvg_path_reserve(clone, path->elements.size + path->num_curves * 32);
     xvg_path_traverse_flatten(path, clone_traverse_func, clone);
-    return clone;
+    return xvg_path_clone_end(clone, path);
 }
 
 xvg_path_t *xvg_path_clone_dashed(const xvg_path_t *path, float offset, const float *dashes,
                                                           int ndashes)
 {
     xvg_path_t *clone = xvg_path_create();
+    if (clone == NULL)
+        return NULL;
     xvg_path_reserve(clone, path->elements.size + path->num_curves * 32);
     xvg_path_traverse_dashed(path, offset, dashes, ndashes, clone_traverse_func, clone);
-    return clone;
+    return xvg_path_clone_end(clone, path);
 }
 
 typedef struct {
@@ -944,5 +989,5 @@ bool xvg_path_parse(xvg_path_t *path, const char *data, int length)
         last_command = command;
     }
 
-    return true;
+    return !path->failed;
 }

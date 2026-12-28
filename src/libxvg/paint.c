@@ -391,6 +391,8 @@ int xvg_color_parse(xvg_color_t *color, const char *data, int length)
 static void *xvg_paint_create(xvg_paint_type_t type, size_t size)
 {
     xvg_paint_t *paint = malloc(size);
+    if (paint == NULL)
+        return NULL;
     xvg_init_reference(paint);
     paint->type = type;
     return paint;
@@ -404,6 +406,8 @@ xvg_paint_t *xvg_paint_create_rgb(float r, float g, float b)
 xvg_paint_t *xvg_paint_create_rgba(float r, float g, float b, float a)
 {
     xvg_solid_paint_t *solid = xvg_paint_create(XVG_PAINT_TYPE_COLOR, sizeof(xvg_solid_paint_t));
+    if (solid == NULL)
+        return NULL;
     solid->color.r = xvg_clamp(r, 0.f, 1.f);
     solid->color.g = xvg_clamp(g, 0.f, 1.f);
     solid->color.b = xvg_clamp(b, 0.f, 1.f);
@@ -424,6 +428,8 @@ static xvg_gradient_paint_t *xvg_gradient_create(xvg_gradient_type_t type,
     xvg_gradient_paint_t *gradient = xvg_paint_create(XVG_PAINT_TYPE_GRADIENT,
                                                       sizeof(xvg_gradient_paint_t) +
                                                       nstops * sizeof(xvg_gradient_stop_t));
+    if (gradient == NULL)
+        return NULL;
     gradient->type = type;
     gradient->spread = spread;
     gradient->matrix = matrix ? *matrix : XVG_IDENTITY_MATRIX;
@@ -451,6 +457,8 @@ xvg_paint_t *xvg_paint_create_linear_gradient(float x1, float y1, float x2, floa
 {
     xvg_gradient_paint_t *gradient = xvg_gradient_create(XVG_GRADIENT_TYPE_LINEAR, spread, stops,
                                                          nstops, matrix);
+    if (gradient == NULL)
+        return NULL;
     gradient->values[0] = x1;
     gradient->values[1] = y1;
     gradient->values[2] = x2;
@@ -465,6 +473,8 @@ xvg_paint_t *xvg_paint_create_radial_gradient(float cx, float cy, float cr, floa
 {
     xvg_gradient_paint_t *gradient = xvg_gradient_create(XVG_GRADIENT_TYPE_RADIAL, spread, stops,
                                                          nstops, matrix);
+    if (gradient == NULL)
+        return NULL;
     gradient->values[0] = cx;
     gradient->values[1] = cy;
     gradient->values[2] = cr;
@@ -479,6 +489,8 @@ xvg_paint_t *xvg_paint_create_texture(xvg_surface_t *surface, xvg_texture_type_t
 {
     xvg_texture_paint_t *texture = xvg_paint_create(XVG_PAINT_TYPE_TEXTURE,
                                                     sizeof(xvg_texture_paint_t));
+    if (texture == NULL)
+        return NULL;
     texture->type = type;
     texture->opacity = xvg_clamp(opacity, 0.f, 1.f);
     texture->matrix = matrix ? *matrix : XVG_IDENTITY_MATRIX;

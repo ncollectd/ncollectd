@@ -315,9 +315,20 @@ xvg_path_command_t xvg_path_iterator_next(xvg_path_iterator_t *it, xvg_point_t p
 /**
  * @brief Creates a new path object.
  *
- * @return A pointer to the newly created path object.
+ * @return A pointer to the newly created path object, or `NULL` without memory.
  */
 xvg_path_t *xvg_path_create(void);
+
+/**
+ * @brief Tells if there was no memory for some command of the path.
+ *
+ * From then on the path takes no more commands, until it is reset. The functions that add
+ * commands can be called as always: it is enough to ask it at the end.
+ *
+ * @param path A pointer to a `xvg_path_t` object.
+ * @return `true` if the path is not complete.
+ */
+bool xvg_path_failed(const xvg_path_t *path);
 
 /**
  * @brief Increases the reference count of a path object.
@@ -620,7 +631,7 @@ void xvg_path_traverse_dashed(const xvg_path_t *path, float offset, const float 
  * @brief Creates a copy of the path.
  *
  * @param path A pointer to the `xvg_path_t` object to clone.
- * @return A pointer to the newly created path clone.
+ * @return A pointer to the newly created path clone, or `NULL` without memory for all of it.
  */
 xvg_path_t *xvg_path_clone(const xvg_path_t *path);
 
@@ -628,7 +639,8 @@ xvg_path_t *xvg_path_clone(const xvg_path_t *path);
  * @brief Creates a copy of the path with Bézier curves flattened to line segments.
  *
  * @param path A pointer to the `xvg_path_t` object to clone.
- * @return A pointer to the newly created path clone with flattened curves.
+ * @return A pointer to the newly created path clone with flattened curves, or `NULL` without
+ * memory for all of it.
  */
 xvg_path_t *xvg_path_clone_flatten(const xvg_path_t *path);
 
@@ -639,7 +651,8 @@ xvg_path_t *xvg_path_clone_flatten(const xvg_path_t *path);
  * @param offset The starting offset into the dash pattern.
  * @param dashes An array of dash lengths.
  * @param ndashes The number of elements in the `dashes` array.
- * @return A pointer to the newly created path clone with dashed pattern.
+ * @return A pointer to the newly created path clone with dashed pattern, or `NULL` without
+ * memory for all of it.
  */
 xvg_path_t *xvg_path_clone_dashed(const xvg_path_t *path, float offset, const float *dashes,
                                   int ndashes);
@@ -734,7 +747,8 @@ typedef struct xvg_font_face xvg_font_face_t;
  *
  * @param filename Path to the font file.
  * @param ttcindex Index of the font face within a TrueType Collection (TTC).
- * @return A pointer to the loaded `xvg_font_face_t` object, or `NULL` on failure.
+ * @return A pointer to the loaded `xvg_font_face_t` object, or `NULL` on failure: `errno` is
+ * `ENOMEM` if there was no memory.
  */
 xvg_font_face_t *xvg_font_face_load_from_file(const char *filename, int ttcindex);
 
@@ -744,9 +758,11 @@ xvg_font_face_t *xvg_font_face_load_from_file(const char *filename, int ttcindex
  * @param data Pointer to the font data.
  * @param length Length of the font data.
  * @param ttcindex Index of the font face within a TrueType Collection (TTC).
- * @param destroy_func Function to free the font data when no longer needed.
+ * @param destroy_func Function to free the font data when no longer needed. It is also called
+ * on failure.
  * @param closure User-defined data passed to `destroy_func`.
- * @return A pointer to the loaded `xvg_font_face_t` object, or `NULL` on failure.
+ * @return A pointer to the loaded `xvg_font_face_t` object, or `NULL` on failure: `errno` is
+ * `ENOMEM` if there was no memory.
  */
 xvg_font_face_t *xvg_font_face_load_from_data(const void *data, unsigned int length, int ttcindex,
                                               xvg_destroy_func_t destroy_func, void *closure);
@@ -809,7 +825,8 @@ void xvg_font_face_get_glyph_metrics(xvg_font_face_t *face, float size, xvg_code
  * @param x The x-coordinate for positioning the glyph.
  * @param y The y-coordinate for positioning the glyph.
  * @param codepoint The Unicode code point of the glyph.
- * @param path Pointer to a `xvg_path_t` object to store the glyph path.
+ * @param path Pointer to a `xvg_path_t` object to store the glyph path. Without memory for it
+ * the path is marked, see `xvg_path_failed`.
  * @return The advance width of the glyph.
  */
 float xvg_font_face_get_glyph_path(xvg_font_face_t *face, float size, float x, float y,
@@ -817,6 +834,8 @@ float xvg_font_face_get_glyph_path(xvg_font_face_t *face, float size, float x, f
 
 /**
  * @brief Traverses the path of a glyph and calls a callback for each path element.
+ *
+ * Without memory to read the glyph there are no calls. `xvg_font_face_get_glyph_path` tells it.
  *
  * @param face A pointer to a `xvg_font_face_t` object.
  * @param size The font size in pixels.
@@ -871,7 +890,7 @@ typedef struct xvg_font_face_cache xvg_font_face_cache_t;
 /**
  * @brief Create a new, empty font‐face cache.
  *
- * @return Pointer to a newly allocated `xvg_font_face_cache_t` object.
+ * @return Pointer to a newly allocated `xvg_font_face_cache_t` object, or `NULL` without memory.
  */
 xvg_font_face_cache_t *xvg_font_face_cache_create(void);
 
@@ -913,8 +932,9 @@ void xvg_font_face_cache_reset(xvg_font_face_cache_t *cache);
  * @param bold Whether the font is bold.
  * @param italic Whether the font is italic.
  * @param face A pointer to the `xvg_font_face_t` to add. The cache increments its reference count.
+ * @return `false` if there is no memory to add it.
  */
-void xvg_font_face_cache_add(xvg_font_face_cache_t *cache, const char *family, bool bold,
+bool xvg_font_face_cache_add(xvg_font_face_cache_t *cache, const char *family, bool bold,
                              bool italic, xvg_font_face_t *face);
 
 /**
@@ -939,6 +959,8 @@ bool xvg_font_face_cache_add_file(xvg_font_face_cache_t *cache, const char *fami
  * @param bold Whether the font is bold.
  * @param italic Whether the font is italic.
  * @return A pointer to the matching `xvg_font_face_t` object, or NULL if not found. The returned face is owned by the cache and must not be destroyed by the caller.
+ * The file of a font is loaded the first time that it is asked for: if it cannot be, the result
+ * is also NULL, and `errno` is `ENOMEM` if there was no memory. It is tried again the next time.
  */
 xvg_font_face_t *xvg_font_face_cache_get(xvg_font_face_cache_t *cache, const char *family,
                                          bool bold, bool italic);
@@ -948,7 +970,8 @@ xvg_font_face_t *xvg_font_face_cache_get(xvg_font_face_cache_t *cache, const cha
  *
  * @param cache A pointer to a `xvg_font_face_cache_t` object.
  * @param filename Path to the font file (TrueType, OpenType, or font collection).
- * @return The number of faces successfully loaded, or `-1` if font face cache loading is disabled.
+ * @return The number of faces successfully loaded, or `-1` if font face cache loading is disabled,
+ * or without memory for all of them: `errno` is `ENOMEM` then.
  */
 int xvg_font_face_cache_load_file(xvg_font_face_cache_t *cache, const char *filename);
 
@@ -959,7 +982,8 @@ int xvg_font_face_cache_load_file(xvg_font_face_cache_t *cache, const char *file
  *
  * @param cache A pointer to a `xvg_font_face_cache_t` object.
  * @param dirname Path to the directory containing font files.
- * @return The number of faces successfully loaded, or `-1` if font face cache loading is disabled.
+ * @return The number of faces successfully loaded, or `-1` if font face cache loading is disabled,
+ * or without memory for all of them: `errno` is `ENOMEM` then.
  */
 int xvg_font_face_cache_load_dir(xvg_font_face_cache_t *cache, const char *dirname);
 
@@ -969,7 +993,8 @@ int xvg_font_face_cache_load_dir(xvg_font_face_cache_t *cache, const char *dirna
  * This scans standard system font directories recursively and loads all supported font files.
  *
  * @param cache A pointer to a `xvg_font_face_cache_t` object.
- * @return The number of faces successfully loaded, or `-1` if font face cache loading is disabled.
+ * @return The number of faces successfully loaded, or `-1` if font face cache loading is disabled,
+ * or without memory for all of them: `errno` is `ENOMEM` then.
  */
 int xvg_font_face_cache_load_sys(xvg_font_face_cache_t *cache);
 
@@ -1116,7 +1141,7 @@ typedef struct xvg_surface xvg_surface_t;
  *
  * @param width The width of the surface in pixels.
  * @param height The height of the surface in pixels.
- * @return A pointer to the newly created `xvg_surface_t` object.
+ * @return A pointer to the newly created `xvg_surface_t` object, or `NULL` on failure.
  */
 xvg_surface_t *xvg_surface_image_create(int width, int height);
 
@@ -1127,7 +1152,7 @@ xvg_surface_t *xvg_surface_image_create(int width, int height);
  * @param width The width of the surface in pixels.
  * @param height The height of the surface in pixels.
  * @param stride The number of bytes per row in the pixel data.
- * @return A pointer to the newly created `xvg_surface_t` object.
+ * @return A pointer to the newly created `xvg_surface_t` object, or `NULL` without memory.
  */
 xvg_surface_t *xvg_surface_image_create_for_data(unsigned char *data, int width, int height,
                                                  int stride);
@@ -1222,6 +1247,11 @@ bool xvg_surface_write_to_png(const xvg_surface_t *surface, const char *filename
 
 
 bool xvg_surface_write_to_sixel(const xvg_surface_t *surface, const char *filename);
+
+/* The same with a function that writes it, as xvg_surface_write_to_png_stream: an output
+ * that is open, as the standard one, is not opened again */
+bool xvg_surface_write_to_sixel_stream(const xvg_surface_t *surface, xvg_write_func_t write_func,
+                                       void *closure);
 
 /**
  * @brief Writes a SVG surface to a SVG file.
@@ -1319,7 +1349,7 @@ typedef struct xvg_paint xvg_paint_t;
  * @param r The red component (0 to 1).
  * @param g The green component (0 to 1).
  * @param b The blue component (0 to 1).
- * @return A pointer to the created `xvg_paint_t` object.
+ * @return A pointer to the created `xvg_paint_t` object, or `NULL` without memory.
  */
 xvg_paint_t *xvg_paint_create_rgb(float r, float g, float b);
 
@@ -1330,7 +1360,7 @@ xvg_paint_t *xvg_paint_create_rgb(float r, float g, float b);
  * @param g The green component (0 to 1).
  * @param b The blue component (0 to 1).
  * @param a The alpha component (0 to 1).
- * @return A pointer to the created `xvg_paint_t` object.
+ * @return A pointer to the created `xvg_paint_t` object, or `NULL` without memory.
  */
 xvg_paint_t *xvg_paint_create_rgba(float r, float g, float b, float a);
 
@@ -1338,7 +1368,7 @@ xvg_paint_t *xvg_paint_create_rgba(float r, float g, float b, float a);
  * @brief Creates a solid color paint.
  *
  * @param color A pointer to the `xvg_color_t` object.
- * @return A pointer to the created `xvg_paint_t` object.
+ * @return A pointer to the created `xvg_paint_t` object, or `NULL` without memory.
  */
 xvg_paint_t *xvg_paint_create_color(const xvg_color_t *color);
 
@@ -1353,7 +1383,7 @@ xvg_paint_t *xvg_paint_create_color(const xvg_color_t *color);
  * @param stops Array of gradient stops.
  * @param nstops Number of gradient stops.
  * @param matrix Optional transformation matrix.
- * @return A pointer to the created `xvg_paint_t` object.
+ * @return A pointer to the created `xvg_paint_t` object, or `NULL` without memory.
  */
 xvg_paint_t *xvg_paint_create_linear_gradient(float x1, float y1, float x2, float y2,
                                               xvg_spread_method_t spread,
@@ -1373,7 +1403,7 @@ xvg_paint_t *xvg_paint_create_linear_gradient(float x1, float y1, float x2, floa
  * @param stops Array of gradient stops.
  * @param nstops Number of gradient stops.
  * @param matrix Optional transformation matrix.
- * @return A pointer to the created `xvg_paint_t` object.
+ * @return A pointer to the created `xvg_paint_t` object, or `NULL` without memory.
  */
 xvg_paint_t *xvg_paint_create_radial_gradient(float cx, float cy, float cr, float fx, float fy,
                                               float fr, xvg_spread_method_t spread,
@@ -1387,7 +1417,7 @@ xvg_paint_t *xvg_paint_create_radial_gradient(float cx, float cy, float cr, floa
  * @param type The texture type (plain or tiled).
  * @param opacity The opacity of the texture (0 to 1).
  * @param matrix Optional transformation matrix.
- * @return A pointer to the created `xvg_paint_t` object.
+ * @return A pointer to the created `xvg_paint_t` object, or `NULL` without memory.
  */
 xvg_paint_t *xvg_paint_create_texture(xvg_surface_t *surface, xvg_texture_type_t type,
                                       float opacity, const xvg_matrix_t *matrix);
@@ -1467,10 +1497,22 @@ typedef struct xvg_canvas xvg_canvas_t;
 /**
  * @brief Creates a drawing context on a surface.
  *
- * @param surface A pointer to a `xvg_surface_t` object.
- * @return A pointer to the newly created `xvg_canvas_t` object.
+ * @param surface A pointer to a `xvg_surface_t` object, or `NULL` if it could not be created.
+ * @return A pointer to the newly created `xvg_canvas_t` object, or `NULL` without memory or
+ * without a surface.
  */
 xvg_canvas_t *xvg_canvas_create(xvg_surface_t *surface);
+
+/**
+ * @brief Tells if there was no memory for some part of the drawing.
+ *
+ * From then on the canvas draws nothing more, and what the surface has is not complete. All
+ * the functions can be called as always: it is enough to ask it once, at the end.
+ *
+ * @param canvas A pointer to a `xvg_canvas_t` object.
+ * @return `true` if the drawing is not complete.
+ */
+bool xvg_canvas_failed(const xvg_canvas_t *canvas);
 
 /**
  * @brief Increases the reference count of the canvas.
@@ -1853,6 +1895,24 @@ float xvg_canvas_get_opacity(const xvg_canvas_t *canvas);
  * @param line_width The width of the stroke.
  */
 void xvg_canvas_set_line_width(xvg_canvas_t *canvas, float line_width);
+
+/**
+ * @brief Sets whether the edges of the shapes are smoothed, they are by default.
+ *
+ * Without it every pixel of an image is drawn or not, and the strokes are at least
+ * one pixel wide. It is part of the saved state.
+ *
+ * @param canvas A pointer to a `xvg_canvas_t` object.
+ * @param antialias `false` to draw without smoothing.
+ */
+void xvg_canvas_set_antialias(xvg_canvas_t *canvas, bool antialias);
+
+/**
+ * @brief Returns whether the edges of the shapes are smoothed.
+ *
+ * @param canvas A pointer to a `xvg_canvas_t` object.
+ */
+bool xvg_canvas_get_antialias(const xvg_canvas_t *canvas);
 
 /**
  * @brief Retrieves the current line width.

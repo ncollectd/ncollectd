@@ -7,12 +7,25 @@
 
 #include <stdio.h>
 #include <assert.h>
+#include <errno.h>
 
 #pragma GCC diagnostic ignored "-Wunused-function"
 #pragma GCC diagnostic ignored "-Wcast-qual"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wsign-compare"
 
+/* A glyph without memory for its outline is, for stb, as one that has none: the difference is
+ * in the flag that the userdata of the font points to. */
+static void *xvg_stbtt_malloc(size_t size, void *failed)
+{
+    void *data = malloc(size == 0 ? 1 : size);
+    if (data == NULL && failed != NULL)
+        *(bool*)(failed) = true;
+    return data;
+}
+
+#define STBTT_malloc(x, u) xvg_stbtt_malloc(x, u)
+#define STBTT_free(x, u) ((void)(u), free(x))
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb-truetype.h"
@@ -159,6 +172,7 @@ typedef struct xvg_glyph {
     int y1;
     int x2;
     int y2;
+    bool failed; /* there was no memory for it: it has no outline, and it is not in the cache */
     struct xvg_glyph *next;
 } xvg_glyph_t;
 
@@ -223,57 +237,96 @@ static void xvg_glyph_cache_finish(xvg_glyph_cache_t *cache, xvg_font_face_t *fa
 
 #define GLYPH_CACHE_INIT_CAPACITY 128
 
-static xvg_glyph_t *xvg_glyph_cache_get(xvg_glyph_cache_t *cache, xvg_font_face_t *face,
-                                        xvg_codepoint_t codepoint)
+/* Reads a glyph of the font. Only the outline needs memory. */
+static void xvg_glyph_init(xvg_glyph_t *glyph, const xvg_font_face_t *face,
+                           xvg_codepoint_t codepoint)
+{
+    stbtt_fontinfo info = face->info;
+    glyph->failed = false;
+    info.userdata = &glyph->failed;
+
+    glyph->codepoint = codepoint;
+    glyph->index = stbtt_FindGlyphIndex(&info, codepoint);
+    glyph->nvertices = stbtt_GetGlyphShape(&info, glyph->index, &glyph->vertices);
+    stbtt_GetGlyphHMetrics(&info, glyph->index, &glyph->advance_width,
+                           &glyph->left_side_bearing);
+    if (!stbtt_GetGlyphBox(&info, glyph->index, &glyph->x1, &glyph->y1,
+                           &glyph->x2, &glyph->y2)) {
+        glyph->x1 = glyph->y1 = glyph->x2 = glyph->y2 = 0;
+    }
+    glyph->next = NULL;
+}
+
+/* Adds a copy of the glyph, that has the same outline. It is NULL without memory. */
+static xvg_glyph_t *xvg_glyph_cache_add(xvg_glyph_cache_t *cache, const xvg_glyph_t *source)
+{
+    xvg_glyph_t *glyph = malloc(sizeof(xvg_glyph_t));
+    if (glyph == NULL)
+        return NULL;
+    *glyph = *source;
+
+    size_t index = glyph->codepoint & (cache->capacity - 1);
+    glyph->next = cache->glyphs[index];
+    cache->glyphs[index] = glyph;
+    cache->size += 1;
+
+    if (cache->size > (cache->capacity * 3 / 4)) {
+        size_t newcapacity = cache->capacity << 1;
+        xvg_glyph_t **newglyphs = calloc(newcapacity, sizeof(xvg_glyph_t*));
+        /* the table that it has is also good, only slower */
+        if (newglyphs == NULL)
+            return glyph;
+
+        for (size_t i = 0; i < cache->capacity; ++i) {
+            xvg_glyph_t *entry = cache->glyphs[i];
+            while (entry) {
+                xvg_glyph_t *next = entry->next;
+                size_t newindex = entry->codepoint & (newcapacity - 1);
+                entry->next = newglyphs[newindex];
+                newglyphs[newindex] = entry;
+                entry = next;
+            }
+        }
+
+        free(cache->glyphs);
+        cache->glyphs = newglyphs;
+        cache->capacity = newcapacity;
+    }
+
+    return glyph;
+}
+
+/* Without memory for a glyph that is not in the cache it returns `spare`, with the metrics and
+ * without the outline: a text can always be measured. */
+static const xvg_glyph_t *xvg_glyph_cache_get(xvg_glyph_cache_t *cache, xvg_font_face_t *face,
+                                              xvg_codepoint_t codepoint, xvg_glyph_t *spare)
 {
     xvg_mutex_lock(&face->mutex);
 
     if (cache->glyphs == NULL) {
         assert(cache->size == 0);
         cache->glyphs = calloc(GLYPH_CACHE_INIT_CAPACITY, sizeof(xvg_glyph_t*));
-        cache->capacity = GLYPH_CACHE_INIT_CAPACITY;
+        cache->capacity = cache->glyphs ? GLYPH_CACHE_INIT_CAPACITY : 0;
     }
 
-    size_t index = codepoint & (cache->capacity - 1);
-    xvg_glyph_t *glyph = cache->glyphs[index];
+    xvg_glyph_t *glyph = NULL;
+    if (cache->glyphs)
+        glyph = cache->glyphs[codepoint & (cache->capacity - 1)];
     while (glyph && glyph->codepoint != codepoint) {
         glyph = glyph->next;
     }
 
     if (glyph == NULL) {
-        glyph = malloc(sizeof(xvg_glyph_t));
-        glyph->codepoint = codepoint;
-        glyph->index = stbtt_FindGlyphIndex(&face->info, codepoint);
-        glyph->nvertices = stbtt_GetGlyphShape(&face->info, glyph->index, &glyph->vertices);
-        stbtt_GetGlyphHMetrics(&face->info, glyph->index, &glyph->advance_width,
-                               &glyph->left_side_bearing);
-        if (!stbtt_GetGlyphBox(&face->info, glyph->index, &glyph->x1, &glyph->y1,
-                               &glyph->x2, &glyph->y2)) {
-            glyph->x1 = glyph->y1 = glyph->x2 = glyph->y2 = 0;
-        }
-
-        glyph->next = cache->glyphs[index];
-        cache->glyphs[index] = glyph;
-        cache->size += 1;
-
-        if (cache->size > (cache->capacity * 3 / 4)) {
-            size_t newcapacity = cache->capacity << 1;
-            xvg_glyph_t **newglyphs = calloc(newcapacity, sizeof(xvg_glyph_t*));
-
-            for (size_t i = 0; i < cache->capacity; ++i) {
-                xvg_glyph_t *entry = cache->glyphs[i];
-                while (entry) {
-                    xvg_glyph_t *next = entry->next;
-                    size_t newindex = entry->codepoint & (newcapacity - 1);
-                    entry->next = newglyphs[newindex];
-                    newglyphs[newindex] = entry;
-                    entry = next;
-                }
-            }
-
-            free(cache->glyphs);
-            cache->glyphs = newglyphs;
-            cache->capacity = newcapacity;
+        xvg_glyph_init(spare, face, codepoint);
+        if (cache->glyphs && !spare->failed)
+            glyph = xvg_glyph_cache_add(cache, spare);
+        if (glyph == NULL) {
+            /* the outline has no owner, and a glyph made of others can have only some of them */
+            stbtt_FreeShape(&face->info, spare->vertices);
+            spare->vertices = NULL;
+            spare->nvertices = 0;
+            spare->failed = true;
+            glyph = spare;
         }
     }
 
@@ -290,14 +343,16 @@ xvg_font_face_t *xvg_font_face_load_from_file(const char *filename, int ttcindex
 
     fseek(fp, 0, SEEK_END);
     long length = ftell(fp);
-    if (length == -1L) {
+    if (length <= 0) {
         fclose(fp);
+        errno = EIO;
         return NULL;
     }
 
     void *data = malloc(length);
     if (data == NULL) {
         fclose(fp);
+        errno = ENOMEM;
         return NULL;
     }
 
@@ -307,6 +362,7 @@ xvg_font_face_t *xvg_font_face_load_from_file(const char *filename, int ttcindex
 
     if (nread != length) {
         free(data);
+        errno = EIO;
         return NULL;
     }
 
@@ -475,11 +531,19 @@ xvg_font_face_t *xvg_font_face_load_from_data(const void *data, unsigned int len
     if (offset == -1 || !stbtt_InitFont(&info, data, offset)) {
         if (destroy_func)
             destroy_func(closure);
+        errno = EINVAL;
         return NULL;
     }
 
     xvg_font_face_t *face = malloc(sizeof(xvg_font_face_t));
+    if (face == NULL) {
+        if (destroy_func)
+            destroy_func(closure);
+        errno = ENOMEM;
+        return NULL;
+    }
     xvg_init_reference(face);
+    info.userdata = NULL;
     face->info = info;
     stbtt_GetFontVMetrics(&face->info, &face->ascent, &face->descent, &face->line_gap);
     stbtt_GetFontBoundingBox(&face->info, &face->x1, &face->y1, &face->x2, &face->y2);
@@ -533,9 +597,10 @@ void xvg_font_face_get_metrics(const xvg_font_face_t *face, float size, float *a
     }
 }
 
-static xvg_glyph_t *xvg_font_face_get_glyph(xvg_font_face_t *face, xvg_codepoint_t codepoint)
+static const xvg_glyph_t *xvg_font_face_get_glyph(xvg_font_face_t *face, xvg_codepoint_t codepoint,
+                                                  xvg_glyph_t *spare)
 {
-    return xvg_glyph_cache_get(&face->cache, face, codepoint);
+    return xvg_glyph_cache_get(&face->cache, face, codepoint, spare);
 }
 
 void xvg_font_face_get_glyph_metrics(xvg_font_face_t *face, float size, xvg_codepoint_t codepoint,
@@ -543,7 +608,8 @@ void xvg_font_face_get_glyph_metrics(xvg_font_face_t *face, float size, xvg_code
                                      xvg_rect_t *extents)
 {
     float scale = xvg_font_face_get_scale(face, size);
-    xvg_glyph_t *glyph = xvg_font_face_get_glyph(face, codepoint);
+    xvg_glyph_t spare;
+    const xvg_glyph_t *glyph = xvg_font_face_get_glyph(face, codepoint, &spare);
     if (advance_width) *advance_width = glyph->advance_width * scale;
     if (left_side_bearing) *left_side_bearing = glyph->left_side_bearing * scale;
     if (extents) {
@@ -574,15 +640,11 @@ static void glyph_traverse_func(void *closure, xvg_path_command_t command,
     }
 }
 
-float xvg_font_face_get_glyph_path(xvg_font_face_t *face, float size, float x, float y,
-                                   xvg_codepoint_t codepoint, xvg_path_t *path)
-{
-    return xvg_font_face_traverse_glyph_path(face, size, x, y, codepoint, glyph_traverse_func, path);
-}
-
-float xvg_font_face_traverse_glyph_path(xvg_font_face_t *face, float size, float x, float y,
-                                        xvg_codepoint_t codepoint,
-                                        xvg_path_traverse_func_t traverse_func, void *closure)
+/* Without memory for the outline it is not traversed, and failed is true */
+static float xvg_font_face_traverse_glyph(xvg_font_face_t *face, float size, float x, float y,
+                                          xvg_codepoint_t codepoint,
+                                          xvg_path_traverse_func_t traverse_func, void *closure,
+                                          bool *failed)
 {
     float scale = xvg_font_face_get_scale(face, size);
     xvg_matrix_t matrix;
@@ -591,7 +653,9 @@ float xvg_font_face_traverse_glyph_path(xvg_font_face_t *face, float size, float
 
     xvg_point_t points[3];
     xvg_point_t current_point = {0, 0};
-    xvg_glyph_t *glyph = xvg_font_face_get_glyph(face, codepoint);
+    xvg_glyph_t spare;
+    const xvg_glyph_t *glyph = xvg_font_face_get_glyph(face, codepoint, &spare);
+    *failed = glyph->failed;
     for (int i = 0; i < glyph->nvertices; i++) {
         switch(glyph->vertices[i].type) {
         case STBTT_vmove:
@@ -636,6 +700,26 @@ float xvg_font_face_traverse_glyph_path(xvg_font_face_t *face, float size, float
     }
 
     return glyph->advance_width * scale;
+}
+
+float xvg_font_face_get_glyph_path(xvg_font_face_t *face, float size, float x, float y,
+                                   xvg_codepoint_t codepoint, xvg_path_t *path)
+{
+    bool failed;
+    float advance_width = xvg_font_face_traverse_glyph(face, size, x, y, codepoint,
+                                                       glyph_traverse_func, path, &failed);
+    if (failed)
+        path->failed = true;
+    return advance_width;
+}
+
+float xvg_font_face_traverse_glyph_path(xvg_font_face_t *face, float size, float x, float y,
+                                        xvg_codepoint_t codepoint,
+                                        xvg_path_traverse_func_t traverse_func, void *closure)
+{
+    bool failed;
+    return xvg_font_face_traverse_glyph(face, size, x, y, codepoint, traverse_func, closure,
+                                        &failed);
 }
 
 float xvg_font_face_tracking_text_extents(xvg_font_face_t* face, float size, const void* text,
@@ -718,6 +802,8 @@ struct xvg_font_face_cache {
 xvg_font_face_cache_t *xvg_font_face_cache_create(void)
 {
     xvg_font_face_cache_t *cache = malloc(sizeof(xvg_font_face_cache_t));
+    if (cache == NULL)
+        return NULL;
     xvg_init_reference(cache);
     xvg_mutex_init(&cache->mutex);
     cache->entries = NULL;
@@ -770,9 +856,11 @@ void xvg_font_face_cache_reset(xvg_font_face_cache_t *cache)
     xvg_mutex_unlock(&cache->mutex);
 }
 
-static void xvg_font_face_cache_add_entry(xvg_font_face_cache_t *cache,
+/* The entry is of the cache. Without memory for it, it is released and the result is false. */
+static bool xvg_font_face_cache_add_entry(xvg_font_face_cache_t *cache,
                                           xvg_font_face_entry_t *entry)
 {
+    bool added = true;
     xvg_mutex_lock(&cache->mutex);
 
     for (int i = 0; i < cache->size; ++i) {
@@ -784,8 +872,15 @@ static void xvg_font_face_cache_add_entry(xvg_font_face_cache_t *cache,
     }
 
     if (cache->size >= cache->capacity) {
-        cache->capacity = cache->capacity == 0 ? 8 : cache->capacity << 2;
-        cache->entries = realloc(cache->entries, cache->capacity * sizeof(xvg_font_face_entry_t*));
+        int capacity = cache->capacity == 0 ? 8 : cache->capacity << 2;
+        xvg_font_face_entry_t **entries = realloc(cache->entries,
+                                                  capacity * sizeof(xvg_font_face_entry_t*));
+        if (entries == NULL) {
+            added = false;
+            goto unlock;
+        }
+        cache->entries = entries;
+        cache->capacity = capacity;
     }
 
     entry->next = NULL;
@@ -794,15 +889,22 @@ static void xvg_font_face_cache_add_entry(xvg_font_face_cache_t *cache,
 
 unlock:
     xvg_mutex_unlock(&cache->mutex);
+    if (!added) {
+        xvg_font_face_destroy(entry->face);
+        free(entry);
+    }
+    return added;
 }
 
-void xvg_font_face_cache_add(xvg_font_face_cache_t *cache, const char *family, bool bold,
+bool xvg_font_face_cache_add(xvg_font_face_cache_t *cache, const char *family, bool bold,
                              bool italic, xvg_font_face_t *face)
 {
     if (family == NULL) family = "";
     size_t family_length = strlen(family) + 1;
 
     xvg_font_face_entry_t *entry = malloc(family_length + sizeof(xvg_font_face_entry_t));
+    if (entry == NULL)
+        return false;
     entry->face = xvg_font_face_reference(face);
     entry->family = (char*)(entry + 1);
     memcpy(entry->family, family, family_length);
@@ -812,7 +914,7 @@ void xvg_font_face_cache_add(xvg_font_face_cache_t *cache, const char *family, b
     entry->bold = bold;
     entry->italic = italic;
 
-    xvg_font_face_cache_add_entry(cache, entry);
+    return xvg_font_face_cache_add_entry(cache, entry);
 }
 
 bool xvg_font_face_cache_add_file(xvg_font_face_cache_t *cache, const char *family, bool bold,
@@ -821,9 +923,9 @@ bool xvg_font_face_cache_add_file(xvg_font_face_cache_t *cache, const char *fami
     xvg_font_face_t *face = xvg_font_face_load_from_file(filename, ttcindex);
     if (face == NULL)
         return false;
-    xvg_font_face_cache_add(cache, family, bold, italic, face);
+    bool added = xvg_font_face_cache_add(cache, family, bold, italic, face);
     xvg_font_face_destroy(face);
-    return true;
+    return added;
 }
 
 static xvg_font_face_entry_t *xvg_font_face_entry_select(xvg_font_face_entry_t *a,
@@ -856,7 +958,8 @@ xvg_font_face_t *xvg_font_face_cache_get(xvg_font_face_cache_t *cache, const cha
     entry_key.family = (char*)(family);
 
     xvg_font_face_entry_t *entry_key_ptr = &entry_key;
-    xvg_font_face_entry_t **entry_result = bsearch(
+    /* a cache without fonts has no entries: bsearch does not take NULL */
+    xvg_font_face_entry_t **entry_result = cache->size == 0 ? NULL : bsearch(
         &entry_key_ptr,
         cache->entries,
         cache->size,
@@ -876,6 +979,8 @@ xvg_font_face_t *xvg_font_face_cache_get(xvg_font_face_cache_t *cache, const cha
         if (selected->filename && selected->face == NULL)
             selected->face = xvg_font_face_load_from_file(selected->filename, selected->ttcindex);
         face = selected->face;
+    } else {
+        errno = ENOENT;
     }
 
     xvg_mutex_unlock(&cache->mutex);
@@ -909,14 +1014,18 @@ static void *xvg_mmap(const char *filename, long *length)
 
     if (st.st_size == 0) {
         close(fd);
+        errno = EINVAL;
         return NULL;
     }
 
     void *data = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+    int error = errno;
     close(fd);
 
-    if (data == MAP_FAILED)
+    if (data == MAP_FAILED) {
+        errno = error;
         return NULL;
+    }
     *length = st.st_size;
     return data;
 }
@@ -931,9 +1040,10 @@ int xvg_font_face_cache_load_file(xvg_font_face_cache_t *cache, const char *file
     long length;
     stbtt_uint8 *data = xvg_mmap(filename, &length);
     if (data == NULL)
-        return 0;
+        return errno == ENOMEM ? -1 : 0;
 
     int num_faces = 0;
+    bool failed = false;
 
     int num_fonts = stbtt_GetNumberOfFonts(data);
     for (int index = 0; index < num_fonts; ++index) {
@@ -981,6 +1091,10 @@ int xvg_font_face_cache_load_file(xvg_font_face_cache_t *cache, const char *file
 
         xvg_font_face_entry_t *entry = malloc(max_family_length + filename_length +
                                                                   sizeof(xvg_font_face_entry_t));
+        if (entry == NULL) {
+            failed = true;
+            break;
+        }
         entry->family = (char*)(entry + 1);
         entry->filename = entry->family + max_family_length;
         memcpy(entry->filename, filename, filename_length);
@@ -1087,11 +1201,18 @@ int xvg_font_face_cache_load_file(xvg_font_face_cache_t *cache, const char *file
             entry->italic = true;
         }
 
-        xvg_font_face_cache_add_entry(cache, entry);
+        if (!xvg_font_face_cache_add_entry(cache, entry)) {
+            failed = true;
+            break;
+        }
         num_faces++;
     }
 
     xvg_unmap(data, length);
+    if (failed) {
+        errno = ENOMEM;
+        return -1;
+    }
     return num_faces;
 }
 
@@ -1119,7 +1240,7 @@ int xvg_font_face_cache_load_dir(xvg_font_face_cache_t *cache, const char *dirna
 {
     DIR *dir = opendir(dirname);
     if (dir == NULL)
-        return 0;
+        return errno == ENOMEM ? -1 : 0;
 
     int num_faces = 0;
 
@@ -1133,11 +1254,18 @@ int xvg_font_face_cache_load_dir(xvg_font_face_cache_t *cache, const char *dirna
         struct stat st;
         if (stat(path, &st) == -1)
             continue;
+        int loaded = 0;
         if (S_ISDIR(st.st_mode)) {
-            num_faces += xvg_font_face_cache_load_dir(cache, path);
+            loaded = xvg_font_face_cache_load_dir(cache, path);
         } else if (S_ISREG(st.st_mode) && xvg_font_face_supports_file(path)) {
-            num_faces += xvg_font_face_cache_load_file(cache, path);
+            loaded = xvg_font_face_cache_load_file(cache, path);
         }
+        if (loaded < 0) {
+            closedir(dir);
+            errno = ENOMEM;
+            return -1;
+        }
+        num_faces += loaded;
     }
 
     closedir(dir);
@@ -1146,14 +1274,24 @@ int xvg_font_face_cache_load_dir(xvg_font_face_cache_t *cache, const char *dirna
 
 int xvg_font_face_cache_load_sys(xvg_font_face_cache_t *cache)
 {
-    int num_faces = 0;
+    static const char *const dirnames[] = {
 #if defined(__APPLE__)
-    num_faces += xvg_font_face_cache_load_dir(cache, "/Library/Fonts");
-    num_faces += xvg_font_face_cache_load_dir(cache, "/System/Library/Fonts");
+        "/Library/Fonts",
+        "/System/Library/Fonts",
 #elif defined(__linux__)
-    num_faces += xvg_font_face_cache_load_dir(cache, "/usr/share/fonts");
-    num_faces += xvg_font_face_cache_load_dir(cache, "/usr/local/share/fonts");
+        "/usr/share/fonts",
+        "/usr/local/share/fonts",
 #endif
+        NULL
+    };
+
+    int num_faces = 0;
+    for (int i = 0; dirnames[i] != NULL; ++i) {
+        int loaded = xvg_font_face_cache_load_dir(cache, dirnames[i]);
+        if (loaded < 0)
+            return -1;
+        num_faces += loaded;
+    }
     return num_faces;
 }
 
@@ -1161,16 +1299,19 @@ int xvg_font_face_cache_load_sys(xvg_font_face_cache_t *cache)
 
 int xvg_font_face_cache_load_file(xvg_font_face_cache_t *cache, const char *filename)
 {
+    errno = ENOTSUP;
     return -1;
 }
 
 int xvg_font_face_cache_load_dir(xvg_font_face_cache_t *cache, const char *dirname)
 {
+    errno = ENOTSUP;
     return -1;
 }
 
 int xvg_font_face_cache_load_sys(xvg_font_face_cache_t *cache)
 {
+    errno = ENOTSUP;
     return -1;
 }
 

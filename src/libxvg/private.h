@@ -54,6 +54,7 @@ struct xvg_path {
     int num_points;
     int num_contours;
     int num_curves;
+    bool failed; /* a command had no memory: the path is not complete, and takes no more */
     xvg_point_t start_point;
     struct {
         xvg_path_element_t *data;
@@ -155,6 +156,7 @@ typedef struct xvg_state {
     float font_tracking;
     float font_width_scaling;
     float opacity;
+    bool antialias;
     bool clipping;
     int clip_id;
     struct xvg_state *next;
@@ -162,6 +164,7 @@ typedef struct xvg_state {
 
 struct xvg_canvas {
     xvg_ref_count_t ref_count;
+    bool failed; /* there was no memory: the drawing is not complete, and nothing is drawn */
     xvg_surface_t *surface;
     xvg_path_t *path;
     xvg_state_t *state;
@@ -172,17 +175,18 @@ struct xvg_canvas {
     xvg_span_buffer_t fill_spans;
 };
 
+/* The functions that fill a buffer return false without memory: the buffer is empty */
 void xvg_span_buffer_init(xvg_span_buffer_t *span_buffer);
-void xvg_span_buffer_init_rect(xvg_span_buffer_t *span_buffer, int x, int y, int width, int height);
+bool xvg_span_buffer_init_rect(xvg_span_buffer_t *span_buffer, int x, int y, int width, int height);
 void xvg_span_buffer_reset(xvg_span_buffer_t *span_buffer);
 void xvg_span_buffer_destroy(xvg_span_buffer_t *span_buffer);
-void xvg_span_buffer_copy(xvg_span_buffer_t *span_buffer, const xvg_span_buffer_t *source);
+bool xvg_span_buffer_copy(xvg_span_buffer_t *span_buffer, const xvg_span_buffer_t *source);
 bool xvg_span_buffer_contains(const xvg_span_buffer_t *span_buffer, float x, float y);
 void xvg_span_buffer_extents(xvg_span_buffer_t *span_buffer, xvg_rect_t *extents);
-void xvg_span_buffer_intersect(xvg_span_buffer_t *span_buffer, const xvg_span_buffer_t *a,
+bool xvg_span_buffer_intersect(xvg_span_buffer_t *span_buffer, const xvg_span_buffer_t *a,
                                                                const xvg_span_buffer_t *b);
 
-void xvg_rasterize(xvg_span_buffer_t *span_buffer, const xvg_path_t *path,
+bool xvg_rasterize(xvg_span_buffer_t *span_buffer, const xvg_path_t *path,
                                                    const xvg_matrix_t *matrix,
                                                    const xvg_rect_t *clip_rect,
                                                    const xvg_stroke_data_t *stroke_data,
