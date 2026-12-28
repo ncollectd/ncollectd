@@ -6,6 +6,7 @@
 #include "libtest/testing.h"
 
 #include <errno.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,9 +55,6 @@ static mdb_block_t *roundtrip(mdb_value_type_t type, size_t num, const uint64_t 
         switch (type) {
         case MDB_VALUE_TYPE_INFO:
             ok = dvalues[i].uint64 == 1;
-            break;
-        case MDB_VALUE_TYPE_BOOL:
-            ok = dvalues[i].uint64 == (values[i].uint64 != 0 ? 1 : 0);
             break;
         default:
             ok = dvalues[i].uint64 == values[i].uint64;
@@ -472,46 +470,6 @@ DEF_TEST(alp_random)
     return 0;
 }
 
-DEF_TEST(boolean)
-{
-    uint64_t times[MDB_BLOCK_POINTS];
-    mdb_point_value_t values[MDB_BLOCK_POINTS];
-
-    regular_times(times, MDB_BLOCK_POINTS, 5000);
-
-    for (size_t i = 0; i < MDB_BLOCK_POINTS; i++)
-        values[i].uint64 = rnd() & 1;
-    /* any value that is not 0 is true */
-    values[7].uint64 = 0;
-    values[8].uint64 = 1234;
-
-    mdb_block_t *block = roundtrip(MDB_VALUE_TYPE_BOOL, MDB_BLOCK_POINTS, times, values);
-    OK(block != NULL);
-    EXPECT_EQ_INT(MDB_CODEC_VALUE_BITMAP, block->codec);
-    EXPECT_EQ_INT(MDB_BLOCK_POINTS / 8, block->value_size);
-    free(block);
-
-    /* a number of points that is not a multiple of 8 */
-    for (size_t num = 1; num <= 20; num++) {
-        for (size_t i = 0; i < num; i++)
-            values[i].uint64 = (i % 3) == 0;
-        block = roundtrip(MDB_VALUE_TYPE_BOOL, num, times, values);
-        OK1(block != NULL, "boolean block");
-        free(block);
-    }
-
-    /* always true: one integer */
-    for (size_t i = 0; i < MDB_BLOCK_POINTS; i++)
-        values[i].uint64 = 1;
-    block = roundtrip(MDB_VALUE_TYPE_BOOL, MDB_BLOCK_POINTS, times, values);
-    OK(block != NULL);
-    EXPECT_EQ_INT(MDB_CODEC_VALUE_INT, block->codec);
-    EXPECT_EQ_INT(2, block->value_size);
-    free(block);
-
-    return 0;
-}
-
 DEF_TEST(info)
 {
     uint64_t times[MDB_BLOCK_POINTS];
@@ -561,7 +519,7 @@ DEF_TEST(limits)
     OK(mdb_block_encode(MDB_VALUE_TYPE_GAUGE_FLOAT64, 0, times, values) == NULL);
     OK(mdb_block_encode(MDB_VALUE_TYPE_GAUGE_FLOAT64, 2, NULL, values) == NULL);
     OK(mdb_block_encode(MDB_VALUE_TYPE_GAUGE_FLOAT64, 2, times, NULL) == NULL);
-    OK(mdb_block_encode((mdb_value_type_t)(MDB_VALUE_TYPE_INFO + 1), 2, times, values) == NULL);
+    OK(mdb_block_encode((mdb_value_type_t)(MDB_VALUE_TYPE_STATE_SET + 1), 2, times, values) == NULL);
 
     /* the times must grow */
     times[0] = TIME_START;
@@ -607,8 +565,9 @@ DEF_TEST(invalid)
     for (size_t i = 0; i < 16; i++)
         values[i].uint64 = i & 1;
 
-    mdb_block_t *block = mdb_block_encode(MDB_VALUE_TYPE_BOOL, 16, times, values);
+    mdb_block_t *block = mdb_block_encode(MDB_VALUE_TYPE_COUNTER_UINT64, 16, times, values);
     OK(block != NULL);
+    EXPECT_EQ_INT(MDB_CODEC_VALUE_INT, block->codec);
     EXPECT_EQ_INT(0, mdb_block_decode(block, dtimes, dvalues));
     EXPECT_EQ_INT(EINVAL, mdb_block_decode(NULL, dtimes, dvalues));
 
@@ -625,7 +584,7 @@ DEF_TEST(invalid)
     *block = saved;
 
     /* a type and an encoding that do not exist, or that are not for the other */
-    block->type = MDB_VALUE_TYPE_INFO + 1;
+    block->type = MDB_VALUE_TYPE_STATE_SET + 1;
     EXPECT_EQ_INT(EINVAL, mdb_block_decode(block, dtimes, dvalues));
     *block = saved;
     block->codec = MDB_CODEC_VALUE_ALP + 1;
@@ -637,8 +596,13 @@ DEF_TEST(invalid)
     block->codec = MDB_CODEC_VALUE_NONE;
     EXPECT_EQ_INT(EINVAL, mdb_block_decode(block, dtimes, dvalues));
     *block = saved;
-    block->type = MDB_VALUE_TYPE_GAUGE_INT64;
+    /* an info has no values */
+    block->type = MDB_VALUE_TYPE_INFO;
     EXPECT_EQ_INT(EINVAL, mdb_block_decode(block, dtimes, dvalues));
+    *block = saved;
+    /* the integers of a counter are the ones of any type that has them */
+    block->type = MDB_VALUE_TYPE_STATE_SET;
+    EXPECT_EQ_INT(0, mdb_block_decode(block, dtimes, dvalues));
     *block = saved;
 
     /* sizes that are not the ones of the points */
@@ -652,27 +616,189 @@ DEF_TEST(invalid)
     EXPECT_EQ_INT(0, mdb_block_decode(block, dtimes, dvalues));
     free(block);
 
-    /* a boolean with an integer that is not 0 or 1 */
-    for (size_t i = 0; i < 16; i++)
-        values[i].uint64 = 2;
-    block = mdb_block_encode(MDB_VALUE_TYPE_COUNTER_UINT64, 16, times, values);
-    OK(block != NULL);
-    block->type = MDB_VALUE_TYPE_BOOL;
-    EXPECT_EQ_INT(EINVAL, mdb_block_decode(block, NULL, dvalues));
-    free(block);
+    return 0;
+}
+
+/* Size and hash of the blocks of the test of the bytes */
+#define BYTES_TOTAL 312148ULL
+#define BYTES_HASH 0x37338b617a18eddeULL
+
+#define BYTES_HASH_INIT 0xcbf29ce484222325ULL
+
+/* FNV-1a of 64 bits */
+static uint64_t bytes_hash(uint64_t hash, const uint8_t *data, size_t size)
+{
+    for (size_t i = 0; i < size; i++) {
+        hash ^= data[i];
+        hash *= 0x100000001b3ULL;
+    }
+    return hash;
+}
+
+static uint64_t bytes_hash_uint64(uint64_t hash, uint64_t value)
+{
+    uint8_t bytes[8];
+    for (size_t i = 0; i < 8; i++)
+        bytes[i] = (uint8_t)(value >> (8 * i));
+    return bytes_hash(hash, bytes, sizeof(bytes));
+}
+
+static uint64_t bytes_rnd(uint64_t *state)
+{
+    *state ^= *state << 13;
+    *state ^= *state >> 7;
+    *state ^= *state << 17;
+    return *state;
+}
+
+/* The bytes of the times and of the values of a block are part of the
+ * format of the files: the same points always have the same ones. The
+ * expected ones are the ones that the first version of the encoders wrote:
+ * when the boolean type and its bitmap were removed and the types and the
+ * encodings got their numbers of now, the blocks of the other types were
+ * checked to have the bytes of before. */
+DEF_TEST(bytes)
+{
+    static uint64_t times[MDB_BLOCK_MAX_POINTS];
+    static mdb_point_value_t values[MDB_BLOCK_MAX_POINTS];
+    static const size_t nums[] = {1, 2, 3, 7, 16, 31, 64, 127, 128, 129, 500, 1024,
+                                  MDB_BLOCK_MAX_POINTS};
+
+    uint64_t state = 0x2545f4914f6cdd1dULL;
+    uint64_t hash = BYTES_HASH_INIT;
+    size_t total = 0;
+    size_t codecs[MDB_CODEC_VALUE_ALP + 1] = {0};
+    int fails = 0;
+
+    for (int type = MDB_VALUE_TYPE_GAUGE_FLOAT64; type <= MDB_VALUE_TYPE_STATE_SET; type++) {
+        for (size_t l = 0; l < (sizeof(nums) / sizeof(nums[0])); l++) {
+            size_t num = nums[l];
+
+            for (int kind = 0; kind < 6; kind++) {
+                /* regular times, times with jitter and times with gaps */
+                uint64_t time = TIME_START + (bytes_rnd(&state) % 1000);
+                for (size_t i = 0; i < num; i++) {
+                    times[i] = time;
+                    time += 5000;
+                    if ((kind % 3) == 1)
+                        time += bytes_rnd(&state) % 16;
+                    if (((kind % 3) == 2) && ((bytes_rnd(&state) % 40) == 0))
+                        time += 5000 * (1 + (bytes_rnd(&state) % 4));
+                }
+
+                /* one after the other: the order of two calls in the same
+                 * expression is the one of the compiler */
+                uint64_t counter = bytes_rnd(&state);
+                counter >>= bytes_rnd(&state) % 64;
+                long centi = 2150;
+                for (size_t i = 0; i < num; i++) {
+                    uint64_t r = bytes_rnd(&state);
+                    switch (type) {
+                    case MDB_VALUE_TYPE_GAUGE_FLOAT64:
+                        if (kind < 2) {
+                            /* decimal numbers */
+                            centi += (long)(r % 21) - 10;
+                            values[i].float64 = (double)centi / 100.0;
+                        } else if (kind < 4) {
+                            /* decimal numbers, and some values that are not */
+                            values[i].float64 = (r % 17) == 0 ? (double)r / 3.0
+                                                              : (double)(r % 100000) / 1000.0;
+                            if ((r % 97) == 0)
+                                values[i].float64 = NAN;
+                        } else if (kind == 4) {
+                            /* any bits */
+                            values[i].uint64 = r;
+                        } else {
+                            values[i].float64 = 0.5;
+                        }
+                        break;
+                    case MDB_VALUE_TYPE_COUNTER_FLOAT64:
+                        counter += 4000 + (r % 1000);
+                        values[i].float64 = (double)(counter % 1000000000000ULL) /
+                                            (kind < 3 ? 1000.0 : 1.0);
+                        break;
+                    case MDB_VALUE_TYPE_GAUGE_INT64:
+                        values[i].int64 = kind < 3 ? (int64_t)(r % 2000) - 1000
+                                                   : (int64_t)(r >> (kind * 9));
+                        if (kind == 5)
+                            values[i].int64 = -42;
+                        break;
+                    case MDB_VALUE_TYPE_COUNTER_UINT64:
+                        counter += kind == 5 ? 0 : (1000 + (r % (kind < 3 ? 64 : 100000)));
+                        if ((kind == 4) && ((r % 50) == 0))
+                            counter = r % 1000; /* a reset */
+                        values[i].uint64 = counter;
+                        break;
+                    case MDB_VALUE_TYPE_STATE_SET:
+                        /* a mask of more or less states, that changes few
+                         * times or never */
+                        if ((i == 0) || ((kind < 5) && ((r % (kind < 3 ? 7 : 60)) == 0)))
+                            counter = (r >> 4) & ((UINT64_C(1) << (4 + kind * 11)) - 1);
+                        values[i].uint64 = counter;
+                        break;
+                    default:
+                        values[i].uint64 = 0;
+                        break;
+                    }
+                }
+
+                mdb_block_t *block = mdb_block_encode((mdb_value_type_t)type, num, times, values);
+                if ((block == NULL) || (block->codec > MDB_CODEC_VALUE_ALP)) {
+                    fails++;
+                    free(block);
+                    continue;
+                }
+
+                codecs[block->codec]++;
+                total += (size_t)block->time_size + block->value_size;
+
+                hash = bytes_hash_uint64(hash, block->time);
+                hash = bytes_hash_uint64(hash, block->span);
+                hash = bytes_hash_uint64(hash, block->num);
+                hash = bytes_hash_uint64(hash, block->time_size);
+                hash = bytes_hash_uint64(hash, block->value_size);
+                hash = bytes_hash_uint64(hash, block->type);
+                hash = bytes_hash_uint64(hash, block->codec);
+                hash = bytes_hash(hash, block->data,
+                                  (size_t)block->time_size + block->value_size);
+
+                free(block);
+            }
+        }
+    }
+
+    EXPECT_EQ_INT(0, fails);
+    /* all the encodings of the values are in the blocks */
+    for (int codec = 0; codec <= MDB_CODEC_VALUE_ALP; codec++)
+        OK1(codecs[codec] > 0, "blocks of every encoding");
+
+    if (getenv("TEST_DEBUG") != NULL) {
+        printf("bytes: %zu bytes, hash 0x%016" PRIx64 "\n", total, hash);
+        for (int codec = 0; codec <= MDB_CODEC_VALUE_ALP; codec++)
+            printf("bytes: encoding %d: %zu blocks\n", codec, codecs[codec]);
+    }
+
+    /* The doubles of the test, and the ones that ALP stores as integers,
+     * are calculated with the arithmetic of the machine: with another one
+     * than IEEE 754 in double precision, like the x87 one, they are other
+     * doubles. A machine always reads the blocks that it wrote. */
+#if defined(FLT_EVAL_METHOD) && (FLT_EVAL_METHOD == 0)
+    EXPECT_EQ_UINT64(BYTES_TOTAL, total);
+    EXPECT_EQ_UINT64(BYTES_HASH, hash);
+#endif
 
     return 0;
 }
 
 int main(void)
 {
+    RUN_TEST(bytes);
     RUN_TEST(header);
     RUN_TEST(counter_uint64);
     RUN_TEST(gauge_int64);
     RUN_TEST(float64);
     RUN_TEST(alp);
     RUN_TEST(alp_random);
-    RUN_TEST(boolean);
     RUN_TEST(info);
     RUN_TEST(limits);
     RUN_TEST(invalid);

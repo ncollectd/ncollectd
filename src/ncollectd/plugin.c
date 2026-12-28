@@ -144,6 +144,130 @@ static metric_family_t internal_fams[FAM_NCOLLECTD_MAX] = {
     [FAM_NCOLLECTD_CACHE_SIZE] = {
         .name = "ncollectd_cache_size",
         .type = METRIC_TYPE_GAUGE,
+        .help = "Number of series of the local database.",
+    },
+    [FAM_NCOLLECTD_DATABASE_POINTS_INSERTED] = {
+        .name = "ncollectd_database_points_inserted",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Points that the local database has stored.",
+    },
+    [FAM_NCOLLECTD_DATABASE_POINTS_REJECTED] = {
+        .name = "ncollectd_database_points_rejected",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Points that the local database has not stored, by their reason.",
+    },
+    [FAM_NCOLLECTD_DATABASE_DATA_FILES] = {
+        .name = "ncollectd_database_data_files",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "Data files of the local database in disk.",
+    },
+    [FAM_NCOLLECTD_DATABASE_DATA_BYTES] = {
+        .name = "ncollectd_database_data_bytes",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "Size of the data files of the local database in disk.",
+    },
+    [FAM_NCOLLECTD_DATABASE_WAL_BYTES] = {
+        .name = "ncollectd_database_wal_bytes",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "Size of the segment of the journal of the local database that is written.",
+    },
+    [FAM_NCOLLECTD_DATABASE_WAL_SYNCS] = {
+        .name = "ncollectd_database_wal_syncs",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Synchronizations of the journal of the local database.",
+    },
+    [FAM_NCOLLECTD_DATABASE_WAL_FAILURES] = {
+        .name = "ncollectd_database_wal_failures",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Writes and synchronizations of the journal of the local database that failed.",
+    },
+    [FAM_NCOLLECTD_DATABASE_FLUSHES] = {
+        .name = "ncollectd_database_flushes",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Flushes of the points in memory of the local database to data files.",
+    },
+    [FAM_NCOLLECTD_DATABASE_FLUSH_FAILURES] = {
+        .name = "ncollectd_database_flush_failures",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Flushes of the local database that failed.",
+    },
+    [FAM_NCOLLECTD_DATABASE_FLUSH_TIME_SECONDS] = {
+        .name = "ncollectd_database_flush_time_seconds",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Time spent in the flushes of the local database.",
+    },
+    [FAM_NCOLLECTD_DATABASE_FLUSH_POINTS] = {
+        .name = "ncollectd_database_flush_points",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Points written to data files by the flushes of the local database.",
+    },
+    [FAM_NCOLLECTD_DATABASE_FLUSH_BYTES] = {
+        .name = "ncollectd_database_flush_bytes",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Size of the data files written by the flushes of the local database.",
+    },
+    [FAM_NCOLLECTD_DATABASE_QUERY_READ_BYTES] = {
+        .name = "ncollectd_database_query_read_bytes",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Bytes of the data files of the local database read by the queries.",
+    },
+    [FAM_NCOLLECTD_DATABASE_QUERY_DAMAGED_STRIPS] = {
+        .name = "ncollectd_database_query_damaged_strips",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Parts of the data files of the local database that a query could not "
+                "read because they are damaged.",
+    },
+    [FAM_NCOLLECTD_DATABASE_SERIES_REMOVED] = {
+        .name = "ncollectd_database_series_removed",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Series that the local database has removed: the ones that were deleted "
+                "and the ones whose points the retention deleted.",
+    },
+    [FAM_NCOLLECTD_DATABASE_SERIES_REJECTED] = {
+        .name = "ncollectd_database_series_rejected",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Series that the local database has not added: they were over its limits.",
+    },
+    [FAM_NCOLLECTD_DATABASE_MERGES] = {
+        .name = "ncollectd_database_merges",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Merges of the data files of the local database.",
+    },
+    [FAM_NCOLLECTD_DATABASE_MERGE_FAILURES] = {
+        .name = "ncollectd_database_merge_failures",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Merges of the data files of the local database that failed.",
+    },
+    [FAM_NCOLLECTD_DATABASE_MERGE_TIME_SECONDS] = {
+        .name = "ncollectd_database_merge_time_seconds",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Time spent in the merges of the data files of the local database.",
+    },
+    [FAM_NCOLLECTD_DATABASE_MERGE_READ_BYTES] = {
+        .name = "ncollectd_database_merge_read_bytes",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Bytes of the data files of the local database read by its merges.",
+    },
+    [FAM_NCOLLECTD_DATABASE_MERGE_WRITTEN_BYTES] = {
+        .name = "ncollectd_database_merge_written_bytes",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Size of the data files written by the merges of the local database.",
+    },
+    [FAM_NCOLLECTD_DATABASE_DAMAGED_FILES] = {
+        .name = "ncollectd_database_damaged_files",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Data files of the local database that were damaged and were set aside.",
+    },
+    [FAM_NCOLLECTD_DATABASE_PARTITIONS_DELETED] = {
+        .name = "ncollectd_database_partitions_deleted",
+        .type = METRIC_TYPE_COUNTER,
+        .help = "Days of data that the retention of the local database has deleted.",
+    },
+    [FAM_NCOLLECTD_DATABASE_OLDEST_DATA_TIMESTAMP_SECONDS] = {
+        .name = "ncollectd_database_oldest_data_timestamp_seconds",
+        .type = METRIC_TYPE_GAUGE,
+        .help = "Start of the oldest day that the local database has in disk: the time "
+                "that it covers is from it to now.",
     },
     [FAM_NCOLLECTD_NOTIFICATION_RULE_STATE] = {
         .name = "ncollectd_notification_rule_state",
@@ -171,6 +295,86 @@ static const char *plugin_get_dir(void)
         return plugindir;
 }
 
+/* What the local database has and has done. */
+static void plugin_database_stats(metric_family_t *fams)
+{
+    static const char *const reasons[MDB_INSERT_RESULTS] = {
+        [MDB_INSERT_FUTURE] = "future",
+        [MDB_INSERT_EXPIRED] = "expired",
+        [MDB_INSERT_LATE] = "late",
+        [MDB_INSERT_UNKNOWN_ID] = "unknown_id",
+        [MDB_INSERT_ERROR] = "error",
+        [MDB_INSERT_RETRY] = "retry",
+    };
+    mdb_stats_t stats;
+
+    if ((mdb == NULL) || (mdb_stats(mdb, &stats) != 0))
+        return;
+
+    metric_family_append(&fams[FAM_NCOLLECTD_CACHE_SIZE],
+                         VALUE_GAUGE((double)stats.series), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_POINTS_INSERTED],
+                         VALUE_COUNTER(stats.points_inserted), NULL, NULL);
+    for (int i = 0; i < MDB_INSERT_RESULTS; i++) {
+        if (reasons[i] != NULL)
+            metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_POINTS_REJECTED],
+                                 VALUE_COUNTER(stats.points_rejected[i]), NULL,
+                                 &LABEL_PAIR_CONST("reason", reasons[i]),
+                                 NULL);
+    }
+
+    /* the ones of the storage in disk */
+    if (mdb_config_storage(global_option_get_database()) != MDB_STORAGE_DISK)
+        return;
+
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_DATA_FILES],
+                         VALUE_GAUGE((double)stats.data_files), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_DATA_BYTES],
+                         VALUE_GAUGE((double)stats.data_bytes), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_WAL_BYTES],
+                         VALUE_GAUGE((double)stats.wal_bytes), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_WAL_SYNCS],
+                         VALUE_COUNTER(stats.wal_syncs), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_WAL_FAILURES],
+                         VALUE_COUNTER(stats.wal_failures), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_FLUSHES],
+                         VALUE_COUNTER(stats.flushes), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_FLUSH_FAILURES],
+                         VALUE_COUNTER(stats.flush_failures), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_FLUSH_TIME_SECONDS],
+                         VALUE_COUNTER_FLOAT64((double)stats.flush_time / 1000.0), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_FLUSH_POINTS],
+                         VALUE_COUNTER(stats.flush_points), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_FLUSH_BYTES],
+                         VALUE_COUNTER(stats.flush_bytes), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_QUERY_READ_BYTES],
+                         VALUE_COUNTER(stats.query_bytes), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_QUERY_DAMAGED_STRIPS],
+                         VALUE_COUNTER(stats.query_damaged), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_SERIES_REMOVED],
+                         VALUE_COUNTER(stats.series_removed), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_SERIES_REJECTED],
+                         VALUE_COUNTER(stats.series_rejected), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_MERGES],
+                         VALUE_COUNTER(stats.merges), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_MERGE_FAILURES],
+                         VALUE_COUNTER(stats.merge_failures), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_MERGE_TIME_SECONDS],
+                         VALUE_COUNTER_FLOAT64((double)stats.merge_time / 1000.0), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_MERGE_READ_BYTES],
+                         VALUE_COUNTER(stats.merge_bytes_read), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_MERGE_WRITTEN_BYTES],
+                         VALUE_COUNTER(stats.merge_bytes_written), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_DAMAGED_FILES],
+                         VALUE_COUNTER(stats.files_set_aside), NULL, NULL);
+    metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_PARTITIONS_DELETED],
+                         VALUE_COUNTER(stats.partitions_deleted), NULL, NULL);
+    /* without data files there is no day */
+    if (stats.data_oldest > 0)
+        metric_family_append(&fams[FAM_NCOLLECTD_DATABASE_OLDEST_DATA_TIMESTAMP_SECONDS],
+                             VALUE_GAUGE((double)stats.data_oldest / 1000.0), NULL, NULL);
+}
+
 static int plugin_update_internal_statistics(__attribute__((unused)) user_data_t *user_data)
 {
     static time_t ncollectd_uptime = 0;
@@ -186,7 +390,7 @@ static int plugin_update_internal_statistics(__attribute__((unused)) user_data_t
     plugin_read_stats(internal_fams);
     notify_rules_stats(internal_fams);
 
-//  TODO cache metrics
+    plugin_database_stats(internal_fams);
 
     plugin_dispatch_metric_family_array(internal_fams, FAM_NCOLLECTD_MAX, 0);
 
@@ -649,26 +853,61 @@ int plugin_unregister_log(const char *name)
     return plugin_unregister(list_log, name);
 }
 
+/* The value cache, with the options of the "database" block. */
+static mdb_t *plugin_mdb_open(mdb_config_t *config)
+{
+    mdb_t *db = mdb_alloc();
+    if (db == NULL) {
+        ERROR("Failed to alloc mdb structures.");
+        return NULL;
+    }
+
+    if (mdb_config(db, config) != 0) {
+        ERROR("Failed to configure mdb.");
+        mdb_free(db);
+        return NULL;
+    }
+
+    if (mdb_init(db) != 0) {
+        mdb_free(db);
+        return NULL;
+    }
+
+    /* With the storage in disk: its series, its data files and its WAL.
+     * With the storage in memory they do nothing. */
+    if ((mdb_load_index(db) != 0) || (mdb_load_data(db) != 0) || (mdb_replay_journal(db) != 0)) {
+        mdb_free(db);
+        return NULL;
+    }
+
+    return db;
+}
+
 int plugin_init_all(void)
 {
     int ret = 0;
 
-    mdb = mdb_alloc();
-    if (mdb == NULL) {
-        ERROR("Failed to alloc mdb structures.");
-        return -1;
+    mdb_config_t *config = global_option_get_database();
+
+    mdb = plugin_mdb_open(config);
+    if ((mdb == NULL) && (mdb_config_storage(config) == MDB_STORAGE_DISK)) {
+        /* The local database must not prevent the daemon from collecting
+         * and sending the metrics: if it cannot be opened they are kept in
+         * memory, and nothing of its directory is touched. */
+        ERROR("The database in '%s' cannot be opened: the metrics are only kept in memory.",
+              config->path != NULL ? config->path : "");
+
+        mdb_config_t memory = *config;
+        memory.storage = MDB_STORAGE_MEMORY;
+        mdb = plugin_mdb_open(&memory);
     }
 
-    /* Init the value cache */
-    int status = mdb_init(mdb);
-    if (status != 0) {
-        mdb_free(mdb);
-        mdb = NULL;
+    if (mdb == NULL) {
         ERROR("Failed to init mdb structures.");
         return -1;
     }
 
-    status = plugin_init_notify();
+    int status = plugin_init_notify();
     if (status != 0)
         return -1;
 

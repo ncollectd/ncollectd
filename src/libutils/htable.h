@@ -58,6 +58,13 @@ void *htable_find(htable_t *ht, htable_hash_t hash, const void *data, htable_cmp
 
 int htable_add(htable_t *ht, htable_hash_t hash, void *data, htable_cmp_t cmp);
 
+/* Remove the entry that is equal to cmp_data, that is compared like in
+ * htable_find. Returns its data, that is not freed, or NULL if there is no
+ * such entry. The table does not shrink.
+ * The entries can change their position: an iteration with htable_next must
+ * start again after it. */
+void *htable_remove(htable_t *ht, htable_hash_t hash, const void *cmp_data, htable_cmp_t cmp);
+
 int htable_init(htable_t *ht, size_t size);
 
 typedef void (*htable_free_cb)(void *, void *);

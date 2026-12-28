@@ -1,21 +1,36 @@
 set(LIBMDB_SRC mdb.c mdb.h
+               mdb_config.c mdb_config.h
                crc32c.c crc32c.h
+               io.c io.h
+               datafile.c datafile.h
+               manifest.c manifest.h
+               catalog.c catalog.h
+               wal.c wal.h
+               base.c base.h
+               fileset.c fileset.h
+               flush.c mdb_priv.h
                strpool.c strpool.h
+               mdb_htable.c mdb_htable.h
+               retention.c retention.h
+               merge.c merge.h
+               maintain.c
                metric_id.c metric_id.h
+               metric_id_cset.c metric_id_cset.h
                index.c index.h
                rindex.c rindex.h
+               rindex_global.c rindex_global.h
                family.c family.h
                strlist.c strlist.h
                fam_list.c fam_list.h
                series_list.c series_list.h
                values_list.c values_list.h
                storage.c storage.h
-               inmemory.c inmemory.h
+               memory.c memory.h
                codec.c codec.h
+               le.h varint.h
                codec_alp.c
                codec_stream.c
-               block.c block.h
-               roaring.c roaring.h)
+               block.c block.h)
 
 # The series that the database returns to a query, the consolidation functions
 # and the matchers of the selectors are the ones of the query language: libmdb
@@ -23,30 +38,17 @@ set(LIBMDB_SRC mdb.c mdb.h
 add_library(libmdb STATIC ${LIBMDB_SRC})
 set_target_properties(libmdb PROPERTIES PREFIX "")
 set_target_properties(libmdb PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(libmdb libmql)
+target_link_libraries(libmdb libmql libcompress)
 
-add_executable(test_libmdb_storage EXCLUDE_FROM_ALL storage_test.c)
-# libtest uses libmetric and libutils: with static libraries they must be after it
-target_link_libraries(test_libmdb_storage libmdb libmql libtest libmetric libxson libutils m)
-add_dependencies(build_tests test_libmdb_storage)
-add_test(NAME test_libmdb_storage COMMAND test_libmdb_storage)
+# The tool that checks and dumps the files of a database. It is not built with
+# the daemon nor installed until the storage in disk is finished: it is
+# built with the tests, that use it.
+add_executable(mdbtool EXCLUDE_FROM_ALL mdb_tool.c)
+target_link_libraries(mdbtool libmdb m)
+add_dependencies(build_tests mdbtool)
 
-add_executable(test_libmdb_codec EXCLUDE_FROM_ALL codec_test.c)
-target_link_libraries(test_libmdb_codec libmdb libmql libtest libmetric libxson libutils m)
-add_dependencies(build_tests test_libmdb_codec)
-add_test(NAME test_libmdb_codec COMMAND test_libmdb_codec)
-
-add_executable(test_libmdb_block EXCLUDE_FROM_ALL block_test.c)
-target_link_libraries(test_libmdb_block libmdb libmql libtest libmetric libxson libutils m)
-add_dependencies(build_tests test_libmdb_block)
-add_test(NAME test_libmdb_block COMMAND test_libmdb_block)
-
-add_executable(test_libmdb_inmemory EXCLUDE_FROM_ALL inmemory_test.c)
-target_link_libraries(test_libmdb_inmemory libmdb libmql libtest libmetric libxson libutils m)
-add_dependencies(build_tests test_libmdb_inmemory)
-add_test(NAME test_libmdb_inmemory COMMAND test_libmdb_inmemory)
-
-# Benchmark of the compression of the blocks with a dump of real metrics:
-#   zstd -dc host.om.zst | bench_libmdb_codec
-add_executable(bench_libmdb_codec EXCLUDE_FROM_ALL codec_bench.c)
-target_link_libraries(bench_libmdb_codec libmdb libmql libmetric libxson libutils m)
+# The tests, the fuzzers and the benchmarks of the library: every kind in
+# its directory, with what builds it and runs it.
+add_subdirectory(test)
+add_subdirectory(fuzz)
+add_subdirectory(bench)

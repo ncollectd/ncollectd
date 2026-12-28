@@ -60,6 +60,30 @@ enum {
     FAM_NCOLLECTD_PLUGIN_READ_CPU_USER,
     FAM_NCOLLECTD_PLUGIN_READ_CPU_SYSTEM,
     FAM_NCOLLECTD_CACHE_SIZE,
+    FAM_NCOLLECTD_DATABASE_POINTS_INSERTED,
+    FAM_NCOLLECTD_DATABASE_POINTS_REJECTED,
+    FAM_NCOLLECTD_DATABASE_DATA_FILES,
+    FAM_NCOLLECTD_DATABASE_DATA_BYTES,
+    FAM_NCOLLECTD_DATABASE_WAL_BYTES,
+    FAM_NCOLLECTD_DATABASE_WAL_SYNCS,
+    FAM_NCOLLECTD_DATABASE_WAL_FAILURES,
+    FAM_NCOLLECTD_DATABASE_FLUSHES,
+    FAM_NCOLLECTD_DATABASE_FLUSH_FAILURES,
+    FAM_NCOLLECTD_DATABASE_FLUSH_TIME_SECONDS,
+    FAM_NCOLLECTD_DATABASE_FLUSH_POINTS,
+    FAM_NCOLLECTD_DATABASE_FLUSH_BYTES,
+    FAM_NCOLLECTD_DATABASE_QUERY_READ_BYTES,
+    FAM_NCOLLECTD_DATABASE_QUERY_DAMAGED_STRIPS,
+    FAM_NCOLLECTD_DATABASE_SERIES_REMOVED,
+    FAM_NCOLLECTD_DATABASE_SERIES_REJECTED,
+    FAM_NCOLLECTD_DATABASE_MERGES,
+    FAM_NCOLLECTD_DATABASE_MERGE_FAILURES,
+    FAM_NCOLLECTD_DATABASE_MERGE_TIME_SECONDS,
+    FAM_NCOLLECTD_DATABASE_MERGE_READ_BYTES,
+    FAM_NCOLLECTD_DATABASE_MERGE_WRITTEN_BYTES,
+    FAM_NCOLLECTD_DATABASE_DAMAGED_FILES,
+    FAM_NCOLLECTD_DATABASE_PARTITIONS_DELETED,
+    FAM_NCOLLECTD_DATABASE_OLDEST_DATA_TIMESTAMP_SECONDS,
     FAM_NCOLLECTD_NOTIFICATION_RULE_STATE,
     FAM_NCOLLECTD_NOTIFICATION_RULE_EVALUATIONS,
     FAM_NCOLLECTD_NOTIFICATION_RULE_EVALUATION_FAILURES,
@@ -191,6 +215,28 @@ int plugin_read_all_once(void);
 int plugin_shutdown_all(void);
 
 int plugin_write(const char *plugin, metric_family_t *fam, bool clone);
+
+/* The lists of the database of a read function: the series of every one of
+ * its dispatches, that are the same ones in every read. With the storage in
+ * disk the points of a dispatch are then a sample of its list in the WAL of
+ * the database, that is what needs less bytes (see
+ * mdb_insert_metric_family_array). The struct starts with zeros. */
+struct mdb_list_s;
+
+typedef struct {
+    size_t num;
+    struct mdb_list_s **lists;
+} plugin_read_lists_t;
+
+/* The dispatches of this thread, until plugin_read_lists_end, are the ones
+ * of a read function: the first one uses its first list, the second one
+ * the second, and so on. Outside of them a dispatch has no list. */
+void plugin_read_lists_begin(plugin_read_lists_t *lists);
+
+void plugin_read_lists_end(void);
+
+/* Free the lists: before the database is. */
+void plugin_read_lists_free(plugin_read_lists_t *lists);
 
 strlist_t *plugin_get_writers(void);
 strlist_t *plugin_get_readers(void);

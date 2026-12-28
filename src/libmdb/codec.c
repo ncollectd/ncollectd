@@ -8,9 +8,8 @@
 #include <string.h>
 
 #include "libmdb/codec.h"
-
-/* Maximum size of an integer of variable length: 64 bits in groups of 7. */
-#define VARINT_MAX_SIZE 10
+#include "libmdb/le.h"
+#include "libmdb/varint.h"
 
 /* Minimum and maximum of a sequence, as unsigned and as signed integers. */
 typedef struct {
@@ -62,86 +61,6 @@ static inline uint8_t codec_range_width(const codec_range_t *range, uint64_t *ba
     return (uint8_t)(64 - __builtin_clzll(span));
 }
 
-static inline uint64_t zigzag_encode(uint64_t value)
-{
-    return (value << 1) ^ (uint64_t)-(int64_t)(value >> 63);
-}
-
-static inline uint64_t zigzag_decode(uint64_t value)
-{
-    return (value >> 1) ^ (uint64_t)-(int64_t)(value & 1);
-}
-
-/* Unsigned integers of variable length: 7 bits per byte, the least
- * significant ones first */
-static inline size_t uvarint_size(uint64_t value)
-{
-    size_t size = 1;
-    while (value >= 0x80) {
-        value >>= 7;
-        size++;
-    }
-
-    return size;
-}
-
-static inline size_t uvarint_encode(uint8_t *out, uint64_t value)
-{
-    size_t size = 0;
-    while (value >= 0x80) {
-        out[size++] = (uint8_t)(value | 0x80);
-        value >>= 7;
-    }
-    out[size++] = (uint8_t)value;
-
-    return size;
-}
-
-/* Returns the number of bytes read, 0 if the integer is not complete or it
- * has more than 64 bits. */
-static inline size_t uvarint_decode(const uint8_t *in, size_t in_size, uint64_t *value)
-{
-    uint64_t result = 0;
-
-    for (size_t i = 0; (i < in_size) && (i < VARINT_MAX_SIZE); i++) {
-        uint64_t byte = in[i];
-
-        if ((i == (VARINT_MAX_SIZE - 1)) && (byte > 1))
-            return 0;
-
-        result |= (byte & 0x7f) << (7 * i);
-        if ((byte & 0x80) == 0) {
-            *value = result;
-            return i + 1;
-        }
-    }
-
-    return 0;
-}
-
-/* Integers of variable length with sign: the small ones, positive or
- * negative, in few bytes */
-static inline size_t varint_size(uint64_t value)
-{
-    return uvarint_size(zigzag_encode(value));
-}
-
-static inline size_t varint_encode(uint8_t *out, uint64_t value)
-{
-    return uvarint_encode(out, zigzag_encode(value));
-}
-
-static inline size_t varint_decode(const uint8_t *in, size_t in_size, uint64_t *value)
-{
-    uint64_t result = 0;
-
-    size_t size = uvarint_decode(in, in_size, &result);
-    if (size > 0)
-        *value = zigzag_decode(result);
-
-    return size;
-}
-
 /* The runs of a sequence: the values are added one by one, to know the size
  * of the runs or to write them. */
 typedef struct {
@@ -158,10 +77,10 @@ static inline void codec_runs_end(codec_runs_t *runs)
         return;
 
     if (runs->out != NULL) {
-        runs->out += varint_encode(runs->out, runs->value - runs->prev);
-        runs->out += uvarint_encode(runs->out, runs->num);
+        runs->out += mdb_varint_encode(runs->out, runs->value - runs->prev);
+        runs->out += mdb_uvarint_encode(runs->out, runs->num);
     } else {
-        runs->size += varint_size(runs->value - runs->prev) + uvarint_size(runs->num);
+        runs->size += mdb_varint_size(runs->value - runs->prev) + mdb_uvarint_size(runs->num);
     }
 
     runs->prev = runs->value;
@@ -190,14 +109,14 @@ static size_t codec_runs_decode(const uint8_t *in, size_t in_size, uint64_t *out
 
     while (num > 0) {
         uint64_t diff = 0;
-        size_t size = varint_decode(ptr, left, &diff);
+        size_t size = mdb_varint_decode(ptr, left, &diff);
         if (size == 0)
             return 0;
         ptr += size;
         left -= size;
 
         uint64_t run = 0;
-        size = uvarint_decode(ptr, left, &run);
+        size = mdb_uvarint_decode(ptr, left, &run);
         if ((size == 0) || (run == 0) || (run > num))
             return 0;
         ptr += size;
@@ -231,10 +150,16 @@ typedef struct {
     uint8_t bits;
 } codec_bit_writer_t;
 
+/* The words of 8 bytes are written at once, and the last bytes of the
+ * sequence one by one: they are the same bytes, little endian. */
 static inline void bit_writer_bytes(codec_bit_writer_t *writer, uint64_t value, size_t size)
 {
-    for (size_t i = 0; i < size; i++)
-        writer->out[i] = (uint8_t)(value >> (8 * i));
+    if (size == sizeof(uint64_t)) {
+        mdb_le64_put(writer->out, value);
+    } else {
+        for (size_t i = 0; i < size; i++)
+            writer->out[i] = (uint8_t)(value >> (8 * i));
+    }
     writer->out += size;
 }
 
@@ -289,10 +214,16 @@ static inline uint64_t bit_reader_get(codec_bit_reader_t *reader, uint8_t width)
         return value;
     }
 
+    /* a word of 8 bytes is read at once, and the last bytes of the sequence
+     * one by one */
     size_t size = reader->size < sizeof(uint64_t) ? reader->size : sizeof(uint64_t);
     uint64_t next = 0;
-    for (size_t i = 0; i < size; i++)
-        next |= (uint64_t)reader->in[i] << (8 * i);
+    if (size == sizeof(uint64_t)) {
+        next = mdb_le64_get(reader->in);
+    } else {
+        for (size_t i = 0; i < size; i++)
+            next |= (uint64_t)reader->in[i] << (8 * i);
+    }
     reader->in += size;
     reader->size -= size;
 
@@ -328,7 +259,7 @@ typedef struct {
 
 static inline bool codec_pfor_exception(const codec_pfor_t *pfor, uint64_t delta)
 {
-    return (zigzag_encode(delta - pfor->ref) >> pfor->limit) != 0;
+    return (mdb_zigzag_encode(delta - pfor->ref) >> pfor->limit) != 0;
 }
 
 /* Returns false if the deltas have no exceptions, or all of them are. */
@@ -358,7 +289,7 @@ static bool codec_pfor_analyze(const uint64_t *in, size_t n, codec_pfor_t *pfor)
     /* How many deltas there are with every number of bits of distance to it */
     size_t count[65] = {0};
     for (size_t i = 1; i < n; i++) {
-        uint64_t distance = zigzag_encode(in[i] - in[i - 1] - pfor->ref);
+        uint64_t distance = mdb_zigzag_encode(in[i] - in[i - 1] - pfor->ref);
         count[distance == 0 ? 0 : 64 - __builtin_clzll(distance)]++;
     }
 
@@ -401,15 +332,15 @@ static bool codec_pfor_analyze(const uint64_t *in, size_t n, codec_pfor_t *pfor)
 
     pfor->width = codec_range_width(&range, &pfor->base);
 
-    pfor->size = 1 + varint_size(in[0]) + uvarint_size(pfor->exceptions) +
-                 varint_size(pfor->base) + 1 + packed_size(deltas, pfor->width);
+    pfor->size = 1 + mdb_varint_size(in[0]) + mdb_uvarint_size(pfor->exceptions) +
+                 mdb_varint_size(pfor->base) + 1 + packed_size(deltas, pfor->width);
 
     size_t prev = 0;
     for (size_t i = 1; i < n; i++) {
         uint64_t delta = in[i] - in[i - 1];
         if (!codec_pfor_exception(pfor, delta))
             continue;
-        pfor->size += uvarint_size(i - 1 - prev) + varint_size(delta - pfor->base);
+        pfor->size += mdb_uvarint_size(i - 1 - prev) + mdb_varint_size(delta - pfor->base);
         prev = i;
     }
 
@@ -419,9 +350,9 @@ static bool codec_pfor_analyze(const uint64_t *in, size_t n, codec_pfor_t *pfor)
 static uint8_t *codec_pfor_encode(const uint64_t *in, size_t n, const codec_pfor_t *pfor,
                                   uint8_t *ptr)
 {
-    ptr += varint_encode(ptr, in[0]);
-    ptr += uvarint_encode(ptr, pfor->exceptions);
-    ptr += varint_encode(ptr, pfor->base);
+    ptr += mdb_varint_encode(ptr, in[0]);
+    ptr += mdb_uvarint_encode(ptr, pfor->exceptions);
+    ptr += mdb_varint_encode(ptr, pfor->base);
     *(ptr++) = pfor->width;
 
     codec_bit_writer_t writer = {.out = ptr};
@@ -439,8 +370,8 @@ static uint8_t *codec_pfor_encode(const uint64_t *in, size_t n, const codec_pfor
         uint64_t delta = in[i] - in[i - 1];
         if (!codec_pfor_exception(pfor, delta))
             continue;
-        ptr += uvarint_encode(ptr, i - 1 - prev);
-        ptr += varint_encode(ptr, delta - pfor->base);
+        ptr += mdb_uvarint_encode(ptr, i - 1 - prev);
+        ptr += mdb_varint_encode(ptr, delta - pfor->base);
         prev = i;
     }
 
@@ -524,7 +455,7 @@ size_t mdb_codec_int_encode(const uint64_t *in, size_t n, uint8_t *out, size_t o
 
     if (n > 0) {
         if (width[0] == 0) {
-            size_t csize = 1 + varint_size(first);
+            size_t csize = 1 + mdb_varint_size(first);
             if ((csize < size) && codec_int_allowed(MDB_CODEC_INT_CONST)) {
                 codec = MDB_CODEC_INT_CONST;
                 size = csize;
@@ -532,21 +463,21 @@ size_t mdb_codec_int_encode(const uint64_t *in, size_t n, uint8_t *out, size_t o
         }
 
         if ((n > 1) && (width[1] == 0)) {
-            size_t csize = 1 + varint_size(first) + varint_size(first_delta);
+            size_t csize = 1 + mdb_varint_size(first) + mdb_varint_size(first_delta);
             if ((csize < size) && codec_int_allowed(MDB_CODEC_INT_CONST_DELTA)) {
                 codec = MDB_CODEC_INT_CONST_DELTA;
                 size = csize;
             }
         }
 
-        size_t csize = 1 + varint_size(base[0]) + 1 + packed_size(n, width[0]);
+        size_t csize = 1 + mdb_varint_size(base[0]) + 1 + packed_size(n, width[0]);
         if ((csize < size) && codec_int_allowed(MDB_CODEC_INT_FOR)) {
             codec = MDB_CODEC_INT_FOR;
             size = csize;
         }
 
         if (n > 1) {
-            csize = 1 + varint_size(first) + varint_size(base[1]) + 1 +
+            csize = 1 + mdb_varint_size(first) + mdb_varint_size(base[1]) + 1 +
                     packed_size(n - 1, width[1]);
             if ((csize < size) && codec_int_allowed(MDB_CODEC_INT_DELTA_FOR)) {
                 codec = MDB_CODEC_INT_DELTA_FOR;
@@ -555,8 +486,8 @@ size_t mdb_codec_int_encode(const uint64_t *in, size_t n, uint8_t *out, size_t o
         }
 
         if (n > 2) {
-            csize = 1 + varint_size(first) + varint_size(first_delta) +
-                    varint_size(base[2]) + 1 + packed_size(n - 2, width[2]);
+            csize = 1 + mdb_varint_size(first) + mdb_varint_size(first_delta) +
+                    mdb_varint_size(base[2]) + 1 + packed_size(n - 2, width[2]);
             if ((csize < size) && codec_int_allowed(MDB_CODEC_INT_DELTA2_FOR)) {
                 codec = MDB_CODEC_INT_DELTA2_FOR;
                 size = csize;
@@ -570,7 +501,7 @@ size_t mdb_codec_int_encode(const uint64_t *in, size_t n, uint8_t *out, size_t o
         }
 
         if (n > 1) {
-            csize = 1 + varint_size(first) + runs[1].size;
+            csize = 1 + mdb_varint_size(first) + runs[1].size;
             if ((csize < size) && codec_int_allowed(MDB_CODEC_INT_DELTA_RLE)) {
                 codec = MDB_CODEC_INT_DELTA_RLE;
                 size = csize;
@@ -602,14 +533,14 @@ size_t mdb_codec_int_encode(const uint64_t *in, size_t n, uint8_t *out, size_t o
         ptr = writer.out;
         break;
     case MDB_CODEC_INT_CONST:
-        ptr += varint_encode(ptr, first);
+        ptr += mdb_varint_encode(ptr, first);
         break;
     case MDB_CODEC_INT_CONST_DELTA:
-        ptr += varint_encode(ptr, first);
-        ptr += varint_encode(ptr, first_delta);
+        ptr += mdb_varint_encode(ptr, first);
+        ptr += mdb_varint_encode(ptr, first_delta);
         break;
     case MDB_CODEC_INT_FOR:
-        ptr += varint_encode(ptr, base[0]);
+        ptr += mdb_varint_encode(ptr, base[0]);
         *(ptr++) = width[0];
         writer.out = ptr;
         for (size_t i = 0; i < n; i++)
@@ -617,8 +548,8 @@ size_t mdb_codec_int_encode(const uint64_t *in, size_t n, uint8_t *out, size_t o
         ptr = bit_writer_end(&writer);
         break;
     case MDB_CODEC_INT_DELTA_FOR:
-        ptr += varint_encode(ptr, first);
-        ptr += varint_encode(ptr, base[1]);
+        ptr += mdb_varint_encode(ptr, first);
+        ptr += mdb_varint_encode(ptr, base[1]);
         *(ptr++) = width[1];
         writer.out = ptr;
         for (size_t i = 1; i < n; i++)
@@ -626,9 +557,9 @@ size_t mdb_codec_int_encode(const uint64_t *in, size_t n, uint8_t *out, size_t o
         ptr = bit_writer_end(&writer);
         break;
     case MDB_CODEC_INT_DELTA2_FOR:
-        ptr += varint_encode(ptr, first);
-        ptr += varint_encode(ptr, first_delta);
-        ptr += varint_encode(ptr, base[2]);
+        ptr += mdb_varint_encode(ptr, first);
+        ptr += mdb_varint_encode(ptr, first_delta);
+        ptr += mdb_varint_encode(ptr, base[2]);
         *(ptr++) = width[2];
         writer.out = ptr;
         for (size_t i = 2; i < n; i++) {
@@ -646,7 +577,7 @@ size_t mdb_codec_int_encode(const uint64_t *in, size_t n, uint8_t *out, size_t o
         ptr = runs[0].out;
         break;
     case MDB_CODEC_INT_DELTA_RLE:
-        ptr += varint_encode(ptr, first);
+        ptr += mdb_varint_encode(ptr, first);
         runs[1] = (codec_runs_t){.out = ptr};
         for (size_t i = 1; i < n; i++)
             codec_runs_add(&runs[1], in[i] - in[i - 1]);
@@ -667,7 +598,7 @@ size_t mdb_codec_int_encode(const uint64_t *in, size_t n, uint8_t *out, size_t o
 static size_t codec_for_decode(const uint8_t *in, size_t in_size, size_t num,
                                uint64_t *base, uint8_t *width, codec_bit_reader_t *reader)
 {
-    size_t size = varint_decode(in, in_size, base);
+    size_t size = mdb_varint_decode(in, in_size, base);
     if ((size == 0) || (size >= in_size))
         return 0;
 
@@ -708,7 +639,7 @@ size_t mdb_codec_int_decode(const uint8_t *in, size_t in_size, uint64_t *out, si
 
     /* These encodings start with an integer */
     if ((codec != MDB_CODEC_INT_RAW) && (codec != MDB_CODEC_INT_RLE)) {
-        size = varint_decode(ptr, left, &first);
+        size = mdb_varint_decode(ptr, left, &first);
         if (size == 0)
             return 0;
         ptr += size;
@@ -732,7 +663,7 @@ size_t mdb_codec_int_decode(const uint8_t *in, size_t in_size, uint64_t *out, si
             out[i] = first;
         break;
     case MDB_CODEC_INT_CONST_DELTA:
-        size = varint_decode(ptr, left, &delta);
+        size = mdb_varint_decode(ptr, left, &delta);
         if (size == 0)
             return 0;
         ptr += size;
@@ -766,7 +697,7 @@ size_t mdb_codec_int_decode(const uint8_t *in, size_t in_size, uint64_t *out, si
     case MDB_CODEC_INT_DELTA2_FOR:
         if (n < 2)
             return 0;
-        size = varint_decode(ptr, left, &delta);
+        size = mdb_varint_decode(ptr, left, &delta);
         if (size == 0)
             return 0;
         ptr += size;
@@ -807,7 +738,7 @@ size_t mdb_codec_int_decode(const uint8_t *in, size_t in_size, uint64_t *out, si
         if (n < 2)
             return 0;
         uint64_t exceptions = 0;
-        size = uvarint_decode(ptr, left, &exceptions);
+        size = mdb_uvarint_decode(ptr, left, &exceptions);
         if ((size == 0) || (exceptions >= n))
             return 0;
         ptr += size;
@@ -823,12 +754,12 @@ size_t mdb_codec_int_decode(const uint8_t *in, size_t in_size, uint64_t *out, si
         size_t pos = 0;
         for (uint64_t i = 0; i < exceptions; i++) {
             uint64_t skip = 0;
-            size = uvarint_decode(ptr, left, &skip);
+            size = mdb_uvarint_decode(ptr, left, &skip);
             if ((size == 0) || (skip >= (n - 1 - pos)))
                 return 0;
             ptr += size;
             left -= size;
-            size = varint_decode(ptr, left, &delta);
+            size = mdb_varint_decode(ptr, left, &delta);
             if (size == 0)
                 return 0;
             ptr += size;

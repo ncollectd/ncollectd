@@ -126,3 +126,44 @@ void *htable_find(htable_t *ht, htable_hash_t hash, const void *cmp_data, htable
 
     return NULL;
 }
+
+void *htable_remove(htable_t *ht, htable_hash_t hash, const void *cmp_data, htable_cmp_t cmp)
+{
+    if ((ht == NULL) || (ht->size == 0) || (ht->tbl == NULL))
+        return NULL;
+
+    uint32_t pos = hash % ht->size;
+
+    while (1) {
+        if (ht->tbl[pos].data == NULL)
+            return NULL;
+
+        if ((ht->tbl[pos].hash == hash) && (cmp(cmp_data, ht->tbl[pos].data) == 0))
+            break;
+
+        pos = (pos + 1) % ht->size;
+    }
+
+    void *data = ht->tbl[pos].data;
+
+    /* The entries after it that are not in their own position move one
+     * position back: there are no marks of removed entries, and a search
+     * still ends in the first empty position. */
+    while (1) {
+        uint32_t next = (pos + 1) % ht->size;
+
+        if ((ht->tbl[next].data == NULL) || (ht->tbl[next].dib == 0))
+            break;
+
+        ht->tbl[pos] = ht->tbl[next];
+        ht->tbl[pos].dib--;
+        pos = next;
+    }
+
+    ht->tbl[pos].hash = 0;
+    ht->tbl[pos].dib = 0;
+    ht->tbl[pos].data = NULL;
+    ht->used--;
+
+    return data;
+}

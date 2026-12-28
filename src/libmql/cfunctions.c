@@ -11,7 +11,7 @@
  *
  * Every function receives the n points of the window (time - range, time],
  * sorted by time, and the last point before the window if there is one and
- * is not too old (see inmemory_fetch_range): it is the value that the series
+ * is not too old (see mdb_memory_fetch_range): it is the value that the series
  * had when the window starts, the base of rate, increase, delta, irate and
  * idelta.
  * An empty window never produces a value, a NAN is a value like any other. */

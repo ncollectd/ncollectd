@@ -69,6 +69,9 @@ typedef struct mql_budget {
                           it has no limit */
     uint64_t deadline; /* time of mql_clock_ms when the timeout ends, 0 if it
                           has no limit: it does not change during the query */
+    uint64_t read;     /* bytes that the source of the series has read from
+                          its files for the query (atomic): the source has
+                          the limit, and counts them here */
 } mql_budget_t;
 
 /* Start a budget with the limit of mql_max_samples() and without deadline. */

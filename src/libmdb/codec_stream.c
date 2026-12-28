@@ -77,7 +77,7 @@ static uint8_t stream_encode_float(mdb_codec_stream_t *state, uint64_t value, ui
     }
 
     if ((state->mode == STREAM_FLOAT_DECIMAL) &&
-        alp_encode_value(value, state->exponent, &digits)) {
+        mdb_alp_encode_value(value, state->exponent, &digits)) {
         uint64_t delta = stream_zigzag_encode((uint64_t)digits - state->vdelta);
         uint8_t len = stream_bytes(delta);
         *out = stream_put(ptr, delta, len);
@@ -90,7 +90,7 @@ static uint8_t stream_encode_float(mdb_codec_stream_t *state, uint64_t value, ui
      * with one of them is also one with it. */
     int exponent = state->mode == STREAM_FLOAT_DECIMAL ? state->exponent + 1 : 0;
     for (; exponent <= ALP_MAX_EXPONENT; exponent++) {
-        if (alp_encode_value(value, (uint8_t)exponent, &digits))
+        if (mdb_alp_encode_value(value, (uint8_t)exponent, &digits))
             break;
     }
 
@@ -176,7 +176,7 @@ static size_t stream_decode_float(mdb_codec_stream_t *state, uint8_t vlen,
         if ((exponent > ALP_MAX_EXPONENT) || (len > 8) || (in_size < ((size_t)2 + len)))
             return SIZE_MAX;
         int64_t digits = (int64_t)stream_zigzag_decode(stream_get(in + 2, len));
-        *value = alp_bits(alp_decode_value(digits, exponent));
+        *value = mdb_alp_bits(mdb_alp_decode_value(digits, exponent));
         state->mode = STREAM_FLOAT_DECIMAL;
         state->exponent = exponent;
         state->vdelta = (uint64_t)digits;
@@ -190,7 +190,7 @@ static size_t stream_decode_float(mdb_codec_stream_t *state, uint8_t vlen,
         if (in_size < vlen)
             return SIZE_MAX;
         uint64_t digits = state->vdelta + stream_zigzag_decode(stream_get(in, vlen));
-        *value = alp_bits(alp_decode_value((int64_t)digits, state->exponent));
+        *value = mdb_alp_bits(mdb_alp_decode_value((int64_t)digits, state->exponent));
         state->vdelta = digits;
         return vlen;
     }

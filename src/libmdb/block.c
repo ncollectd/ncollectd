@@ -24,8 +24,8 @@ static bool block_type_valid(uint8_t type)
     case MDB_VALUE_TYPE_GAUGE_INT64:
     case MDB_VALUE_TYPE_COUNTER_UINT64:
     case MDB_VALUE_TYPE_COUNTER_FLOAT64:
-    case MDB_VALUE_TYPE_BOOL:
     case MDB_VALUE_TYPE_INFO:
+    case MDB_VALUE_TYPE_STATE_SET:
         return true;
     }
 
@@ -37,17 +37,9 @@ static bool block_type_float(uint8_t type)
     return (type == MDB_VALUE_TYPE_GAUGE_FLOAT64) || (type == MDB_VALUE_TYPE_COUNTER_FLOAT64);
 }
 
-static size_t block_bitmap_size(size_t num)
+/* The 64 bits of the value that are stored. */
+static inline uint64_t block_value_bits(mdb_point_value_t value)
 {
-    return (num + 7) / 8;
-}
-
-/* The 64 bits of the value that are stored: only 0 or 1 for a boolean. */
-static inline uint64_t block_value_bits(mdb_value_type_t type, mdb_point_value_t value)
-{
-    if (type == MDB_VALUE_TYPE_BOOL)
-        return value.uint64 != 0 ? 1 : 0;
-
     uint64_t bits = 0;
     memcpy(&bits, &value, sizeof(bits));
     return bits;
@@ -66,24 +58,13 @@ static size_t block_encode_values(mdb_value_type_t type, size_t num,
     }
 
     for (size_t i = 0; i < num; i++)
-        bits[i] = block_value_bits(type, values[i]);
+        bits[i] = block_value_bits(values[i]);
 
     /* Never 0: it always fits in out */
     size_t size = mdb_codec_int_encode(bits, num, out, out_size);
     *codec = MDB_CODEC_VALUE_INT;
 
-    if (type == MDB_VALUE_TYPE_BOOL) {
-        size_t bitmap_size = block_bitmap_size(num);
-        if (bitmap_size < size) {
-            memset(out, 0, bitmap_size);
-            for (size_t i = 0; i < num; i++) {
-                if (bits[i] != 0)
-                    out[i >> 3] |= (uint8_t)(1U << (i & 7));
-            }
-            *codec = MDB_CODEC_VALUE_BITMAP;
-            size = bitmap_size;
-        }
-    } else if (block_type_float((uint8_t)type)) {
+    if (block_type_float((uint8_t)type)) {
         /* The doubles that are constant, or that change in few of their
          * bits, are smaller as integers */
         size_t raw_size = num * sizeof(uint64_t);
@@ -182,7 +163,7 @@ mdb_block_t *mdb_block_encode(mdb_value_type_t type, size_t num,
 }
 
 /* Decode the 64 bits of every value */
-static int block_decode_values(const mdb_block_t *block, uint64_t *bits)
+static int block_decode_values(const mdb_block_view_t *block, uint64_t *bits)
 {
     size_t num = block->num;
     const uint8_t *in = block->data + block->time_size;
@@ -200,18 +181,6 @@ static int block_decode_values(const mdb_block_t *block, uint64_t *bits)
             return EINVAL;
         if (mdb_codec_int_decode(in, in_size, bits, num) != in_size)
             return EINVAL;
-        if (block->type == MDB_VALUE_TYPE_BOOL) {
-            for (size_t i = 0; i < num; i++) {
-                if (bits[i] > 1)
-                    return EINVAL;
-            }
-        }
-        return 0;
-    case MDB_CODEC_VALUE_BITMAP:
-        if ((block->type != MDB_VALUE_TYPE_BOOL) || (in_size != block_bitmap_size(num)))
-            return EINVAL;
-        for (size_t i = 0; i < num; i++)
-            bits[i] = (in[i >> 3] >> (i & 7)) & 1;
         return 0;
     case MDB_CODEC_VALUE_FLOAT_RAW:
         if (!block_type_float(block->type) || (in_size != (num * sizeof(uint64_t))))
@@ -234,7 +203,7 @@ static int block_decode_values(const mdb_block_t *block, uint64_t *bits)
     return EINVAL;
 }
 
-static int block_decode_times(const mdb_block_t *block, uint64_t *times)
+static int block_decode_times(const mdb_block_view_t *block, uint64_t *times)
 {
     size_t num = block->num;
 
@@ -256,10 +225,10 @@ static int block_decode_times(const mdb_block_t *block, uint64_t *times)
 }
 
 /* values has room for num integers of 64 bits */
-static int block_decode(const mdb_block_t *block, uint64_t *times, uint64_t *values)
+static int block_decode(const mdb_block_view_t *block, uint64_t *times, uint64_t *values)
 {
-    if ((block == NULL) || (block->num == 0) || (block->num > MDB_BLOCK_MAX_POINTS) ||
-        !block_type_valid(block->type))
+    if ((block == NULL) || (block->data == NULL) || (block->num == 0) ||
+        (block->num > MDB_BLOCK_MAX_POINTS) || !block_type_valid(block->type))
         return EINVAL;
 
     if (times != NULL) {
@@ -274,14 +243,15 @@ static int block_decode(const mdb_block_t *block, uint64_t *times, uint64_t *val
     return 0;
 }
 
-int mdb_block_decode(const mdb_block_t *block, uint64_t *times, mdb_point_value_t *values)
+int mdb_block_view_decode(const mdb_block_view_t *view, uint64_t *times,
+                          mdb_point_value_t *values)
 {
     /* The union has an integer of 64 bits: its values are set as integers,
      * also the doubles, that are stored with their 64 bits */
-    return block_decode(block, times, (uint64_t *)values);
+    return block_decode(view, times, (uint64_t *)values);
 }
 
-int mdb_block_decode_double(const mdb_block_t *block, uint64_t *times, double *values)
+int mdb_block_view_decode_double(const mdb_block_view_t *block, uint64_t *times, double *values)
 {
     int status = block_decode(block, times, (uint64_t *)(void *)values);
     if ((status != 0) || (values == NULL))
@@ -299,4 +269,24 @@ int mdb_block_decode_double(const mdb_block_t *block, uint64_t *times, double *v
     }
 
     return 0;
+}
+
+int mdb_block_decode(const mdb_block_t *block, uint64_t *times, mdb_point_value_t *values)
+{
+    if (block == NULL)
+        return EINVAL;
+
+    mdb_block_view_t view = mdb_block_view(block);
+
+    return mdb_block_view_decode(&view, times, values);
+}
+
+int mdb_block_decode_double(const mdb_block_t *block, uint64_t *times, double *values)
+{
+    if (block == NULL)
+        return EINVAL;
+
+    mdb_block_view_t view = mdb_block_view(block);
+
+    return mdb_block_view_decode_double(&view, times, values);
 }

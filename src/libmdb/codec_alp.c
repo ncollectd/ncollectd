@@ -69,7 +69,7 @@ static bool alp_find_exponent(const uint64_t *in, size_t n, uint8_t *exponent)
 
         for (size_t i = 0; i < samples; i++) {
             int64_t digits = 0;
-            if (!alp_encode_value(sample[i], (uint8_t)e, &digits)) {
+            if (!mdb_alp_encode_value(sample[i], (uint8_t)e, &digits)) {
                 exceptions++;
                 continue;
             }
@@ -122,7 +122,7 @@ size_t mdb_codec_alp_encode(const uint64_t *in, size_t n, uint64_t *scratch,
     int64_t prev = 0;
     for (size_t i = 0; i < n; i++) {
         int64_t digits = 0;
-        if (alp_encode_value(in[i], exponent, &digits)) {
+        if (mdb_alp_encode_value(in[i], exponent, &digits)) {
             if (first == n)
                 first = i;
             prev = digits;
@@ -159,7 +159,7 @@ size_t mdb_codec_alp_encode(const uint64_t *in, size_t n, uint64_t *scratch,
     uint8_t *values = ptr + exceptions * sizeof(uint16_t);
     for (size_t i = 0; i < n; i++) {
         int64_t digits = 0;
-        if (alp_encode_value(in[i], exponent, &digits))
+        if (mdb_alp_encode_value(in[i], exponent, &digits))
             continue;
 
         *(ptr++) = (uint8_t)(i & 0xff);
@@ -197,7 +197,7 @@ size_t mdb_codec_alp_decode(const uint8_t *in, size_t in_size, uint64_t *out, si
         return 0;
 
     for (size_t i = 0; i < n; i++)
-        out[i] = alp_bits(alp_decode_value((int64_t)out[i], exponent));
+        out[i] = mdb_alp_bits(mdb_alp_decode_value((int64_t)out[i], exponent));
 
     const uint8_t *values = ptr + exceptions * sizeof(uint16_t);
     for (size_t i = 0; i < exceptions; i++) {
