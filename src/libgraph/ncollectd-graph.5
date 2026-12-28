@@ -1,0 +1,721 @@
+.\" SPDX-License-Identifier: GPL-2.0-only
+.Dd @NCOLLECTD_DATE@
+.Dt NCOLLECTD-GRAPH 5
+.Os ncollectd @NCOLLECTD_VERSION@
+.Sh NAME
+.Nm ncollectd-graph
+.Nd templates of the graphs of ncollectd
+.Sh SYNOPSIS
+.Bd -literal
+title: \fItext\fP
+description: \fItext\fP
+start: \fItime\fP
+end: \fItime\fP
+step: \fIduration\fP
+width: \fIpixels\fP
+height: \fIpixels\fP
+params:
+  \fIname\fP: \fIdefault\fP
+theme:
+  \fI...\fP
+
+timeseries:               \fIor\fP    heatmap:
+  axis:                           query: \fIquery\fP
+    \fI...\fP                           buckets:
+  legend:                           \fI...\fP
+    \fI...\fP                           color:
+  draw:                             \fI...\fP
+    - line: \fIquery\fP                 axis:
+      \fI...\fP                           \fI...\fP
+.Ed
+.Sh DESCRIPTION
+A template describes a graph that is drawn with the results of queries in the language
+of
+.Xr ncollectd-mql 5 .
+It is used by the \fBgraph\fP command of
+.Xr ncollectdctl 1 ,
+that gives the values of its parameters, the range of time and the size of the image.
+.Pp
+A graph whose queries have no data in its range of time is drawn with the text
+\fINo data\fP in its graph area.
+.Pp
+A template is a file in StrictYAML or in JSON, with the same keys in both, and its first
+level is a map: a list of JSON is not a template.
+It has 1 MiB at most, with up to 100 parameters, 500 elements in \fBdraw\fP, 1000
+keys in a map of \fBcolors\fP and 1000 values in \fBstate.values\fP.
+In StrictYAML all the values are text, there are no lists or maps between brackets or
+braces, and a value that starts with \fI#\fP or with a brace needs quotes.
+.Pp
+What is common to all the graphs is in the first level, and what is of a type of graph
+is inside the key with its name.
+A template has only one type: \fBtimeseries\fP, \fBheatmap\fP or \fBstate\-timeline\fP.
+\fBdashboard\fP is reserved.
+An unknown or repeated key is an error, and so is \fInull\fP in JSON: only a parameter
+can be without value.
+.Pp
+In this page \fIaxis.left.min\fP is the key \fImin\fP inside \fIleft\fP inside \fIaxis\fP.
+A flag is \fItrue\fP or \fIfalse\fP, or \fIyes\fP or \fIno\fP, and the default values
+are in parentheses.
+In JSON the texts are strings: a number is written again, and \fI1.50\fP is \fI1.5\fP.
+.Pp
+The order of the values is: the defaults, the template and the program that draws the
+graph, that has the last word.
+.Pp
+A template is checked when it is loaded, with the default values of its parameters, or
+with 1 for the ones without a default.
+An error that does not depend on a parameter is an error of the template, also if other
+values have parameters: an unknown option of an element, a format that is not valid or
+\fIaxis.left.min\fP over \fIaxis.left.max\fP.
+What is not valid with the defaults, but reads a value with parameters, is checked in
+every graph with the values that it has.
+\fBstart\fP, \fBend\fP and \fBstep\fP without parameters are read when the template is
+loaded, but their range is of every graph, that can have other times.
+.Sh "COMMON KEYS"
+.Bl -tag -width Ds
+.It \fBparams\fP
+The parameters of the template, see \fBPARAMETERS\fP.
+.It \fBstart\fP
+Start of the graph (end-1h).
+.It \fBend\fP
+End of the graph (now).
+.It \fBstep\fP
+Step of the queries, seconds or a duration, as \fI5m\fP or \fI250ms\fP, of a
+millisecond at least.
+Without it there is a value for every pixel, but not less than 10 seconds and in whole
+seconds, as the samples are usually.
+A range of less than 20 seconds has steps of a second, and one of less than 2 seconds
+has them of milliseconds.
+A step smaller than a pixel is not used: it is its first multiple that is not smaller,
+and the samples of every step are joined with \fBconsolidation\fP.
+A step that is longer than the range of the graph is an error.
+With \fBfull\-size\-mode\fP the graph area is narrower than the width, and a pixel can
+have several steps: they are joined with \fBconsolidation\fP too, but not in a state
+timeline.
+The steps start at the multiples of the step in the clock of the graph: a step of a day
+starts at midnight of the local time, with the offset from UTC of the start.
+.It \fButc\fP
+Times in UTC, not in the local time zone: the ones of \fBstart\fP, \fBend\fP and
+\fBvrule\fP, the steps, the labels of the axis of time and the ones of an axis with the
+formatter \fItimestamp\fP.
+.It \fBtitle\fP
+Title of the graph.
+It can have up to three lines, with \fI\\n\fP or \fI<br>\fP between them.
+A title of one line that is wider than the image is drawn in two, and what is not in
+these lines, or a word that is wider than the image, ends with \fI...\fP
+.It \fBdescription\fP
+Text about the template.
+.It \fBwidth\fP
+Width of the graph area in pixels, from 10 to 10000.
+.It \fBheight\fP
+Height of the graph area in pixels, from 10 to 10000.
+An image that is not SVG can have 50 million pixels.
+.It \fBfull\-size\-mode\fP
+Width and height are the ones of the image.
+A legend at the top or at the bottom has half of its height at most: the rows that are
+not in it are not drawn.
+An image where the labels, the title and the legend leave less than 8 pixels of width
+or of height for the graph area is an error.
+.It \fBonly\-graph\fP
+Only the graph area, without labels.
+.It \fBwatermark\fP
+Text at the bottom of the image.
+.It \fBtheme.colors\fP, \fBtheme.fonts\fP
+Maps of the parts of the graph to their colors and to their fonts, that are
+\fISIZE\fP[:\fINAME\fP].
+The parts with color are \fIcanvas\fP, \fIback\fP, \fIshadea\fP, \fIshadeb\fP,
+\fIgrid\fP, \fImgrid\fP, \fIfont\fP, \fIarrow\fP, \fIaxis\fP and \fIframe\fP,
+and the ones with font
+\fIdefault\fP, \fItitle\fP, \fIaxis\fP, \fIunit\fP, \fIlegend\fP and
+\fIwatermark\fP.
+The size is up to 200, and 0 keeps the one that the part has, as in \fI0:DejaVu Serif\fP
+to change only the font.
+The name can not be empty: \fI10:\fP is an error.
+After the font of the name the default ones are tried, for a system that does not have it.
+\fIdefault\fP sets all the parts, also if it is after the others, and they change their own.
+.It \fBtheme.graph\-render\-mode\fP
+normal, or mono to draw without smoothing.
+.It \fBtheme.font\-render\-mode\fP
+normal, light or mono, that is without smoothing.
+.It \fBtheme.font\-smoothing\-threshold\fP
+The fonts up to this size are drawn without smoothing.
+.It \fBtheme.border\fP
+Width of the border in pixels, from 0 to 100.
+.It \fBtheme.grid\-dash\fP
+Dashes of the grid: ON:OFF, in pixels from 0 to 100.
+Together they are 1 at least, or 0 for a solid line.
+.El
+.Sh PARAMETERS
+\fBparams\fP is a map of the names of the parameters to their default values.
+A default can be a list of values. A parameter without a default needs a value in
+the command line.
+A parameter has 1000 values at most, the ones that are repeated are counted once.
+A value has 4096 bytes at most, and the texts of a graph that have parameters, with
+their values, 4 MiB.
+The template does not say which values are possible or how they are chosen: that is
+of the dashboard that has the graph.
+.Bd -literal -offset indent
+params:
+  host:
+  range: 1h
+  state:
+    - user
+    - system
+.Ed
+.Pp
+In the template \fI${name}\fP is replaced with the value, and \fI$${\fP is a
+\fI${\fP that is not replaced.
+Out of the queries a parameter with several values is replaced with all of them,
+separated with a comma and a space, and the modifiers are an error: the value is text.
+In a query:
+.Bl -tag -width Ds
+.It \fI${name:quote}\fP
+A string with its quotes, as in \fIhostname=${host:quote}\fP.
+A parameter with several values is an error.
+.It \fI${name:quotelist}\fP
+A list of strings, also with one value, as in \fIhostname=${host:quotelist}\fP that is
+\fIhostname=("a","b")\fP: the one of a selector of several values.
+.It \fI${name:regex}\fP
+A string with a regular expression that matches only these values.
+.It \fI${name}\fP
+Only for one value that is a number, a duration or a name with letters, digits, \fI_\fP
+and \fI:\fP. Any other value is an error, as it could change the query.
+.El
+.Pp
+In the comments of a query, from a \fI#\fP that is not in a string to the end of the
+line, nothing is replaced.
+.Sh "TIME SERIES"
+A graph of \fBtimeseries\fP has lines, areas and other elements over the time.
+.Bd -literal -offset indent
+title: Load of ${host}
+start: end-${range}
+
+params:
+  host:
+  range: 1h
+
+timeseries:
+  axis:
+    left:
+      label: processes
+      min: 0
+  legend:
+    stats:
+      - avg
+      - max
+  draw:
+    - area: system_load_1m{hostname=${host:quote}}
+      legend: 1 min
+    - line: system_load_15m{hostname=${host:quote}}
+      legend: 15 min
+      color: red
+    - hrule: 8
+      legend: CPUs
+      dashed: true
+.Ed
+.Pp
+The keys of \fBtimeseries\fP are:
+.Bl -tag -width Ds
+.It \fBdraw\fP
+The list of elements, drawn in order.
+Every one has one of these keys, and the options that it can have:
+.Bl -tag -width Ds
+.It \fBline\fP
+A query: a line for every series of its result.
+.It \fBarea\fP
+A query: an area for every series, with a border of its color.
+.It \fBtick\fP
+A query: a mark at the bottom of the graph where the value of a series is not zero.
+.It \fBband\fP
+A horizontal band between two values: a map with \fBmin\fP and \fBmax\fP, or with
+one of them, or \fIMIN:MAX\fP, where one of them can be empty, as in \fI80:\fP.
+Without one of them the band goes to that edge of the graph.
+.It \fBhrule\fP
+A horizontal line at a value.
+.It \fBvrule\fP
+A vertical line at a time, see \fBTIMES\fP.
+.It \fBcomment\fP
+A text in the legend.
+.El
+.Pp
+The options of an element are:
+.Bl -tag -width Ds
+.It \fBlegend\fP
+Text of the legend, with {{label}}.
+.It \fBcolor\fP
+Color, or number of a color of the palette: from 1 to 999, with three digits at most.
+.It \fBcolors\fP
+Map of the legend or the value of a label to a color, see \fBColors\fP.
+.It \fBpalette\fP
+Palette for the series of the element.
+.It \fBline\-width\fP
+Width of the line, from 0 to 100, also the border of an area (0: none).
+.It \fBborder\-color\fP
+Color of the border of an area (the one of the area).
+.It \fBopacity\fP
+From 0 (transparent) to 1 (opaque), in an area only the fill.
+Without it an area is 0.3, and 0.6 if it is in a stack.
+.It \fBstack\fP
+Name of the stack of the series, see \fBStack\fP.
+With \fItrue\fP the stack is the one of the other elements with \fItrue\fP, and with
+\fIfalse\fP there is none.
+.It \fBdashed\fP
+Dashed line.
+.It \fBstats\fP
+Values in the legend: min avg max last, or none.
+.It \fBstats\-format\fP
+Format of these values, like \fI%6.2lf%s\fP.
+.It \fBconsolidation\fP
+Consolidation of the query of the element.
+.El
+.It \fBcolors\fP
+A map with the colors of some series, see \fBColors\fP.
+.It \fBaxis.left.label\fP
+Label of the left axis.
+.It \fBaxis.left.unit\fP
+Unit of the values: none, percent, bytes, bytes/s, bits, bits/s, seconds or any text.
+A text that is not one of these has less than 16 bytes, and no \fI%\fP or \fI\e\fP,
+that are of the formats and of the legend.
+.It \fBaxis.left.max\fP
+Upper limit of the left axis.
+.It \fBaxis.left.min\fP
+Lower limit of the left axis.
+.It \fBaxis.left.rigid\fP
+Do not expand the limits to the data.
+.It \fBaxis.left.allow\-shrink\fP
+With rigid, shrink the limits to the data.
+.It \fBaxis.left.alt\-autoscale\fP
+Alternative scale of the axis.
+.It \fBaxis.left.alt\-autoscale\-min\fP
+Alternative scale only for the minimum.
+.It \fBaxis.left.alt\-autoscale\-max\fP
+Alternative scale only for the maximum.
+.It \fBaxis.left.scale\fP
+linear or log.
+With log the limits \fBmin\fP and \fBmax\fP have to be more than zero.
+.It \fBaxis.left.base\fP
+Base of the unit prefixes: 1000 or 1024.
+.It \fBaxis.left.si\-units\fP
+SI units in a logarithmic axis.
+.It \fBaxis.left.exponent\fP
+Exponent of the units of the left axis: 3 for k, 6 for M, -3 for m ...
+One that is not a multiple of 3 is the multiple below it.
+.It \fBaxis.left.width\fP
+Width of the labels of the axis, in characters, from 0 to 100.
+Without it they have the place that the widest one needs, of the left axis or of the
+right one, up to 48 characters.
+.It \fBaxis.left.grid\fP
+none, or STEP:LABELS, the values between two lines and the lines between two labels, that
+are a whole number.
+It can not have more lines than the pixels of the height of the graph.
+.It \fBaxis.left.alt\-grid\fP
+Alternative grid of the left axis.
+.It \fBaxis.left.formatter\fP
+numeric, timestamp or duration.
+.It \fBaxis.left.format\fP
+Format of the labels of the left axis.
+In a logarithmic axis the value has no unit prefix.
+With the formatter \fItimestamp\fP it is the one of strftime, and \fI%L\fP is the
+milliseconds with three digits.
+.It \fBaxis.right.factor\fP
+The right axis is the left one by this factor.
+There is a right axis if any of its options is set, and without a factor it is 1.
+.It \fBaxis.right.shift\fP
+and plus this value.
+.It \fBaxis.right.label\fP
+Label of the right axis.
+.It \fBaxis.right.formatter\fP
+numeric, timestamp or duration.
+.It \fBaxis.right.format\fP
+Format of the labels of the right axis.
+.It \fBaxis.bottom.grid\fP
+none, or the grid as in rrdtool, that can also be of \fIMILLISECOND\fP, and with
+\fI%L\fP in its format for the milliseconds, as in
+\fIMILLISECOND:100:MILLISECOND:500:SECOND:1:0:%H:%M:%S.%L\fP.
+Without it the graphs of a few seconds have a grid of milliseconds.
+It can not have more lines than the pixels of the width of the graph.
+A step can be up to a hundred years, 3162240000 seconds, in any unit: with a month of
+31 days and a year of 366, \fIMONTH:1180\fP or \fIYEAR:100\fP at most.
+The precision is up to 3162240000 seconds.
+The hours start again at midnight, for the lines to be at the same ones every day: with
+\fIHOUR:5\fP they are at 0, 5, 10, 15 and 20.
+A step of a day or longer in hours has always the same time between its lines.
+.It \fBaxis.bottom.week\-format\fP
+Format of the labels of weeks, as in strftime (Week %V).
+.It \fBlegend.show\fP
+With legend.
+.It \fBlegend.position\fP
+top, bottom, left or right, or north, south, west or east.
+.It \fBlegend.direction\fP
+topdown, bottomup or bottomup2.
+.It \fBlegend.stats\fP
+Values in the legend: min avg max last.
+.It \fBlegend.stats\-format\fP
+Format of these values.
+.It \fBlegend.force\-rules\fP
+Legend also of the rules out of the graph.
+.It \fBlegend.dynamic\-marks\fP
+The marks of the legend are as the lines.
+.It \fBconsolidation\fP
+How the samples of a step are joined: avg, min, max or last.
+.It \fBpalette\fP
+Name of a palette, or a list of colors separated by spaces.
+A color can have spaces inside its parentheses, as \fIrgb(1, 2, 3)\fP.
+.It \fBslope\-mode\fP
+Join the points with slopes, not with steps.
+.El
+.Ss Legend
+In \fBlegend\fP, \fI{{label}}\fP is replaced with the value of that label of the
+series, and \fI{{__name__}}\fP with the name of the metric.
+In YAML a value that starts with a brace needs quotes.
+\fI\e{\fP is a brace that does not start a label: \fI\e{{host}}\fP is the text \fI{{host}}\fP,
+and \fI\e\e\fP is a backslash: \fI\e\e{{host}}\fP is a backslash and the host.
+The values of the parameters are text: a \fI{{label}}\fP in them is not replaced.
+Without \fBlegend\fP the labels that are not the same in all the series of the
+elements without it are used, with the name of the metric if it is not the same.
+If two elements still have the same legend the query is used.
+In an element with \fBlegend\fP the labels that differ are added if several of its
+series have the same legend, and the name of the metric if it is not the same.
+.Pp
+\fBstats\fP adds values to the legend, that is then a table with a series in every
+row.
+Without \fBstats\-format\fP the values have two decimals and the unit of the axis
+as it is written there, like \fI4.88 kB\fP, and they are in columns of the same width.
+The prefix of the unit is the next one from 1000, also if its base is 1024, bytes and
+bits have none for less than one, and without prefixes the number is whole.
+\fBstats\-format\fP is a format of
+.Xr printf 3
+with only one number, where \fI%s\fP after it is the unit prefix.
+It has no \fI\e\fP.
+A series without values in the range of time has a dash.
+.Ss Stack
+The series of the elements with the same name in \fBstack\fP are drawn over the previous
+one of them, also if there are other elements between them.
+.Ss Colors
+The color of a series is the first one of:
+.Bl -enum
+.It
+\fBcolors\fP of the element, a map where the keys are the legend or the value of any
+label.
+.It
+\fBcolor\fP of the element.
+.It
+\fBcolors\fP of the graph.
+.It
+One of the palette of the element, or of the graph.
+.El
+.Pp
+The keys of \fBcolors\fP can have parameters, as in \fI${host}: red\fP, with only
+one value: two keys that are the same with their values are an error.
+.Pp
+The elements with a fixed legend take the colors of the palette in order.
+With \fI{{label}}\fP the color depends on the text of the legend, for it to be the same
+whatever the other series are. If two of them have the same color the next one that
+is free is used: to fix them use \fBcolors\fP.
+.Bd -literal -offset indent
+    - area: cpu_usage{state!="idle"}
+      stack: cpu
+      legend: "{{state}}"
+      colors:
+        user: steelblue
+        system: "#f47230"
+.Ed
+.Pp
+A color is a name of CSS, \fI#rgb\fP, \fI#rrggbb\fP, \fI#rrggbbaa\fP, \fIrrggbb\fP,
+\fIrgb()\fP, \fIhsl()\fP, or the number of a color of the palette, from 1.
+In YAML a color that starts with # needs quotes, without them it is a comment.
+.Pp
+A palette is a list of colors, or one of these names:
+\fIdefault\fP, \fIclassic\fP, \fItableau\fP, \fIokabe-ito\fP, and the scales
+\fIblues\fP, \fIoranges\fP, \fIgreens\fP and \fIheat\fP, that are divided between the
+series and are for series with an order.
+When a palette has not enough colors they are used again darker and lighter.
+.Sh HEATMAP
+A heatmap has a column for every step of time and a row for every bucket of values.
+The color of a cell is its value, and the cells without value, or with zero, are not drawn.
+Without \fBstep\fP the columns are of about 12 pixels.
+When there are more rows than pixels, the ones in the same pixel are drawn as one, with
+the greatest value of them.
+.Bd -literal -offset indent
+title: Latency
+heatmap:
+  query: sum on (le) (http_request_duration_seconds_bucket[rate(5m)])
+  buckets:
+    label: le
+  axis:
+    left:
+      unit: seconds
+  color:
+    palette: oranges
+    scale: sqrt
+.Ed
+.Pp
+The keys of \fBheatmap\fP are:
+.Bl -tag -width Ds
+.It \fBquery\fP
+The query with the series.
+.It \fBconsolidation\fP
+How the samples of a step are joined: avg, min, max or last.
+.It \fBbuckets.label\fP
+Label of the series with the name of their row.
+The rows are in the order of the numbers of the label, like the upper limits \fIle\fP of the
+buckets of a histogram, and if they are not numbers in the one of the names.
+The value of a cell is the sum of the series with that name.
+The name is drawn at the upper edge of its row if the rows are the buckets of a
+histogram, with \fBbuckets.cumulative\fP or with the label \fIle\fP, and in the middle
+of its row if not.
+A name of more than 24 characters, or than \fBaxis.left.width\fP if it is set, ends with
+\fI...\fP
+.It \fBbuckets.cumulative\fP
+A bucket has also what the lower ones have, and what is drawn is the difference with the
+one below it, or with the closest one that has a value in that step.
+It is \fItrue\fP by default if the label is \fIle\fP and all its values are numbers.
+If it is set and a value is not a number, the rows are not cumulative and the legend says it.
+The difference is made in each histogram, the series with the same name and the same
+labels but the one of the buckets, and then the histograms are added: they can have
+other buckets.
+A bucket of a histogram is drawn in the row of its limit, also if it starts below the
+limit of the row under it.
+.It \fBbuckets.count\fP
+Without \fBbuckets.label\fP the values of all the series are counted in this number of
+buckets (20) between the lowest and the highest value, or between \fBaxis.left.min\fP and
+\fBaxis.left.max\fP. With only one of the limits, or none, the size of the buckets is a
+round number, and they can be some more or less.
+.It \fBcolor.palette\fP
+Name of a palette, or a list of colors from the one of the lowest value (oranges).
+The colors between them are mixed.
+.It \fBcolor.reverse\fP
+The palette from its last color.
+.It \fBcolor.scale\fP
+linear, sqrt or log: how the colors are divided between the values.
+.It \fBcolor.min\fP, \fBcolor.max\fP
+Values of the first and of the last color. By default the lowest and the highest value
+of the cells.
+With the scale log they have to be more than zero.
+.It \fBcells.gap\fP
+Pixels between the cells (1).
+.It \fBcells.show\-zero\fP
+Draw also the cells that are zero.
+.It \fBaxis.left.label\fP, \fBaxis.left.unit\fP, \fBaxis.left.base\fP, \fBaxis.left.width\fP
+As in \fBtimeseries\fP. With \fBbuckets.label\fP the unit is added to the names that are numbers.
+.It \fBaxis.left.min\fP, \fBaxis.left.max\fP, \fBaxis.left.scale\fP
+Limits and scale, linear or log, of the buckets where the values are counted.
+With log the limits have to be more than zero.
+They are not used with \fBbuckets.label\fP: the rows have then the same height.
+.It \fBaxis.bottom.grid\fP, \fBaxis.bottom.week\-format\fP
+As in \fBtimeseries\fP.
+.It \fBlegend.show\fP, \fBlegend.position\fP
+The legend has the colors, between the values of the first and of the last one.
+.El
+.Sh STATE TIMELINE
+A state timeline has a row for every metric of type state set, with the state that is
+active in every step of time.
+These metrics have a series for every state, that is 1 if it is active and 0 if not,
+and the state is in a label with the name of the metric:
+\fIkeepalived_vrrp_state{instance="a", keepalived_vrrp_state="MASTER"}\fP.
+The series that differ only in that label are a row.
+Only one state of a metric is active at the same time, and the steps where none is, or
+without samples, are not drawn.
+Without \fBstep\fP the steps are of about 2 pixels.
+When there are more steps than pixels, a state that is less than a pixel wide is drawn in
+one of them. If there is no place for all, the ones that are seen are the last ones.
+.Bd -literal -offset indent
+title: State of VRRP
+state-timeline:
+  query: keepalived_vrrp_state
+  state:
+    order:
+      - MASTER
+      - BACKUP
+      - FAULT
+  colors:
+    FAULT: "#ec4647"
+  rows:
+    legend: "{{instance}}"
+.Ed
+.Pp
+The states can be also the values of a gauge, as 0 and 1, with their names in
+\fBstate.values\fP. Every series is then a row:
+.Bd -literal -offset indent
+state-timeline:
+  query: service_up
+  state:
+    values:
+      0: DOWN
+      1: UP
+      2: DEGRADED
+  colors:
+    DOWN: "#ec4647"
+.Ed
+.Pp
+The keys of \fBstate\-timeline\fP are:
+.Bl -tag -width Ds
+.It \fBquery\fP
+The query with the series.
+.It \fBconsolidation\fP
+How the samples of a step are joined: avg, min, max or last (last).
+With \fIlast\fP it is the state at the end of the step: a shorter change is not seen in a
+long range of time.
+If a step has values of several states, as with \fIavg\fP, the highest one is drawn, and
+the first one of the legend if they are equal.
+.It \fBstate.label\fP
+Label of the series with the state. By default it is the one with the name of the
+metric: it has to be set if the series of the query have no name, or if the states are in
+other label.
+.It \fBstate.values\fP
+Map of the values of a gauge to the names of their states. Several values can have the
+same name, and a value that is not in the map has its number as name.
+It is not used with \fBstate.label\fP, and with a \fBconsolidation\fP of avg there can be
+values between the ones of the states.
+.It \fBstate.order\fP
+List of states, in the order of the legend. The other ones go after them: the
+ones of \fBstate.values\fP in the order of the map, and the rest by their name.
+.It \fBcolors\fP
+Map of states to colors. A state has the same color in all the rows.
+.It \fBpalette\fP
+As in \fBtimeseries\fP. The states of \fBstate.order\fP take its colors in that order, and
+the color of the other ones depends on their name.
+.It \fBrows.legend\fP
+Name of the rows, where \fI{{label}}\fP is the value of a label. By default it is the
+values of the labels that are not the same in all the rows.
+Two rows with the same name have also the labels that make them different.
+A name of more than 24 characters ends with \fI...\fP
+.It \fBrows.height\fP
+Part of the height of the row that is drawn, from 0.1 to 1 (0.8).
+.It \fBrows.show\-value\fP
+Write the name of the state where it fits (true).
+.It \fBaxis.left.label\fP, \fBaxis.bottom.grid\fP, \fBaxis.bottom.week\-format\fP
+As in \fBtimeseries\fP.
+.It \fBlegend.show\fP, \fBlegend.position\fP
+The legend has the states that are active in some step of the graph.
+.El
+.Sh CONSOLIDATION
+When a step of the graph has several samples \fBconsolidation\fP says how they are joined
+in the selectors of the query that have no function.
+With \fIavg\fP, the default, short peaks are smoothed, and the \fImax\fP of
+\fBstats\fP is the one of the values drawn. To see the peaks use \fImax\fP.
+.Sh UNITS
+\fBunit\fP is written after the values of the axis and of the legend.
+\fIbytes\fP and \fIbytes/s\fP use prefixes of 1024, \fIbits\fP, \fIbits/s\fP,
+\fIseconds\fP and any other text the ones of 1000, and \fIpercent\fP and \fInone\fP
+have no prefixes.
+.Sh TIMES
+\fBstart\fP, \fBend\fP and \fBvrule\fP are times like
+\fInow\fP, \fIend-1h\fP, \fInow-2d\fP, \fI10:30\fP, \fIyesterday\fP or a unix time.
+The unit \fIm\fP is minutes, \fIms\fP is milliseconds, the months are \fImon\fP,
+and a number without unit is of seconds.
+\fIyesterday\fP is the time of now a day ago, the start of that day is
+\fImidnight yesterday\fP.
+.Pp
+A date is \fIYYYYMMDD\fP, \fIMM/DD/[YY]YY\fP, \fIDD.MM.[YY]YY\fP or \fImay 12 [YYYY]\fP,
+with a time of day \fIHH:MM\fP before or after it, or after \fInoon\fP, \fImidnight\fP
+or \fIteatime\fP.
+Without year it is in the one of now, and without time of day it is at the one of now.
+The years from 1970 to 9999 can have four digits or two, and a date has to exist:
+\fI02/30/2026\fP is an error.
+A year of two digits is from 1970 to 2069: \fI70\fP is 1970 and \fI69\fP is 2069.
+A year of three digits is an error, and \fIYYYYMMDD\fP has eight digits.
+The times, with their offsets, are from the year 1 to 9999.
+A unix time is a number of seconds after 1980: a smaller number is not taken as a time.
+\fIepoch\fP is 1970, with an offset after it, as \fIepoch+1700000000\fP.
+It can have the milliseconds after a point, as \fI1700000000.250\fP, and it has its own
+time of day: \fInoon 1700000000\fP is an error.
+\fInow\fP has its milliseconds, and a time of day or a date have none.
+A date or a time of day in the hour that is repeated when the daylight saving time ends
+is the same time in summer and in winter.
+An offset has up to a million days, weeks, months or years, or 100000000000 seconds.
+A time has 256 characters at most.
+.Pp
+The days, the weeks, the months and the years keep the hour of the clock over a change
+of the daylight saving time, and the hours, the minutes and the seconds are added as
+seconds.
+The months and the years are added before the days.
+A day that the month that is reached does not have is its last one: \fIend-1mon\fP
+from March 31 is the last day of February, and \fIend-1y\fP from February 29 is
+February 28.
+.Sh FILES
+The name of a template that is an absolute path, or that starts with \fI./\fP or
+\fI../\fP, is used as it is: a file of the current directory is \fI./name.yaml\fP.
+Any other name, that can have directories like \fIcpu/cpu-all\fP, is of a file with
+the suffix \fI.yaml\fP, \fI.yml\fP or \fI.json\fP: the name can have it, and without
+it they are tried in this order.
+Other files are not templates.
+It is searched only in:
+.Bl -tag -width Ds
+.It The directory of \fBNCOLLECTD_GRAPH_BASE_PATH\fP
+Or the one of the \fB\-\-base\-path\fP option of \fBncollectdctl graph\fP.
+.It \fI@CMAKE_INSTALL_FULL_LOCALSTATEDIR@/lib/ncollectd/graph\fP
+Where the templates are by default.
+.El
+.Sh EXAMPLES
+The CPU of a host by state, stacked, with fixed colors for some of them:
+.Bd -literal -offset indent
+title: CPU of ${host}
+start: end-${range}
+
+params:
+  host:
+  range: 1h
+
+timeseries:
+  axis:
+    left:
+      label: CPUs
+      min: 0
+  legend:
+    stats:
+      - avg
+      - max
+      - last
+  draw:
+    - area: sum on (state) (system_cpu_all_usage_seconds_total{hostname=${host:quote},state!="idle"}[rate(1m)])
+      legend: "{{state}}"
+      stack: cpu
+      colors:
+        user: "#257de0"
+        system: "#f47230"
+.Ed
+.Pp
+The same template in JSON:
+.Bd -literal -offset indent
+{
+  "title": "CPU of ${host}",
+  "start": "end-${range}",
+  "params": {"host": "", "range": "1h"},
+  "timeseries": {
+    "axis": {"left": {"label": "CPUs", "min": 0}},
+    "legend": {"stats": ["avg", "max", "last"]},
+    "draw": [
+      {"area": "sum on (state) (system_cpu_all_usage_seconds_total{hostname=${host:quote},state!=\e"idle\e"}[rate(1m)])",
+       "legend": "{{state}}",
+       "stack": "cpu",
+       "colors": {"user": "#257de0", "system": "#f47230"}}
+    ]
+  }
+}
+.Ed
+.Pp
+The value of every host in a row, with the color between 0 and 100:
+.Bd -literal -offset indent
+title: CPU used
+heatmap:
+  query: system_cpu_usage{state="user"}
+  buckets:
+    label: hostname
+  axis:
+    left:
+      label: Host
+  color:
+    palette: heat
+    min: 0
+    max: 100
+.Ed
+.Pp
+To draw them:
+.Bd -literal -offset indent
+ncollectdctl graph cpu host=web1 range=6h -O cpu.png
+ncollectdctl graph cpu --params
+.Ed
+.Sh "SEE ALSO"
+.Xr ncollectdctl 1 ,
+.Xr strftime 3 ,
+.Xr ncollectd-mql 5
