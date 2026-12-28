@@ -244,19 +244,20 @@ static XVG_FT_Error ft_stroke_border_grow(XVG_FT_StrokeBorder border, XVG_FT_UIn
 
         XVG_FT_Vector *new_pts = realloc(border->points, cur_max * sizeof(XVG_FT_Vector));
         if (new_pts == NULL) {
-            error = -3;
+            error = XVG_FT_ERR_OUT_OF_MEMORY;
             goto exit;
         }
+        /* the old points are already released, also if there is no memory for the tags */
+        border->points = new_pts;
 
         XVG_FT_Byte *new_tags = realloc(border->tags, cur_max * sizeof(XVG_FT_Byte));
         if (new_tags == NULL) {
-            error = -3;
+            error = XVG_FT_ERR_OUT_OF_MEMORY;
             goto exit;
         }
+        border->tags = new_tags;
 
         border->max_points = cur_max;
-        border->points  = new_pts;
-        border->tags = new_tags;
     }
 
 exit:
@@ -538,6 +539,10 @@ fail:
 
 static void ft_stroke_border_export(XVG_FT_StrokeBorder border, XVG_FT_Outline *outline)
 {
+    /* a border without points has no memory: memcpy does not take NULL */
+    if (border->num_points == 0)
+        return;
+
     /* copy point locations */
     memcpy(outline->points + outline->n_points, border->points,
            border->num_points * sizeof(XVG_FT_Vector));
@@ -620,6 +625,8 @@ XVG_FT_Error XVG_FT_Stroker_New(XVG_FT_Stroker *astroker)
     if (stroker) {
         ft_stroke_border_init(&stroker->borders[0]);
         ft_stroke_border_init(&stroker->borders[1]);
+    } else {
+        error = XVG_FT_ERR_OUT_OF_MEMORY;
     }
 
     *astroker = stroker;

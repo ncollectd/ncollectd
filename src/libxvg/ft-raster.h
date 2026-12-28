@@ -397,6 +397,6 @@ typedef struct  XVG_FT_Raster_Params_ {
     XVG_FT_BBox      clip_box;
 } XVG_FT_Raster_Params;
 
-void XVG_FT_Raster_Render(const XVG_FT_Raster_Params *params);
+XVG_FT_Error XVG_FT_Raster_Render(const XVG_FT_Raster_Params *params);
 
 #endif // XVG_FT_RASTER_H

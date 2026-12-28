@@ -334,6 +334,11 @@ void xvg_svg_destroy(xvg_svg_t *svg)
     free(svg);
 }
 
+bool xvg_svg_failed(const xvg_svg_t *svg)
+{
+    return svg->defs.error || svg->body.error;
+}
+
 void xvg_svg_clear(xvg_svg_t *svg, const xvg_color_t *color)
 {
     /* The definitions are kept, a canvas can still reference its clip paths. */
@@ -364,7 +369,7 @@ static void svg_write_chunks(xvg_write_func_t write_func, void *closure,
 
 bool xvg_svg_write(const xvg_svg_t *svg, xvg_write_func_t write_func, void *closure)
 {
-    if ((svg == NULL) || svg->defs.error || svg->body.error)
+    if ((svg == NULL) || xvg_svg_failed(svg))
         return false;
 
     svg_buf_t head = {0};
@@ -474,7 +479,8 @@ static void svg_png_write(void *closure, void *data, int size)
 /* Returns the id of the <image> definition with the pixels of the surface. */
 static int svg_image(xvg_svg_t *svg, const xvg_surface_t *surface)
 {
-    if ((surface == NULL) || (surface->type != XVG_SURFACE_IMAGE) || (surface->data == NULL))
+    if ((surface == NULL) || (surface->type != XVG_SURFACE_IMAGE) || (surface->data == NULL) ||
+        (surface->width <= 0) || (surface->height <= 0))
         return 0;
 
     uint32_t hash = 2166136261u;
@@ -492,7 +498,10 @@ static int svg_image(xvg_svg_t *svg, const xvg_surface_t *surface)
     }
 
     svg_buf_t png = {0};
-    if (!xvg_surface_write_to_png_stream(surface, svg_png_write, &png) || png.error) {
+    if (!xvg_surface_write_to_png_stream(surface, svg_png_write, &png) || png.error ||
+        !xvg_array_ensure(svg->images, 1)) {
+        /* there was no memory: without its image the document is not complete */
+        svg->defs.error = true;
         svg_buf_destroy(&png);
         return 0;
     }
@@ -508,9 +517,7 @@ static int svg_image(xvg_svg_t *svg, const xvg_surface_t *surface)
     svg_buf_puts(&svg->defs, "\"/>\n");
     svg_buf_destroy(&png);
 
-    xvg_array_ensure(svg->images, 1);
     svg->images.data[svg->images.size++] = image;
-
     return image.id;
 }
 
@@ -760,6 +767,8 @@ static void svg_draw(xvg_canvas_t *canvas, svg_shape_t shape)
         int depth = svg_clip_begin(&svg->body, svg, state);
         svg_shape_open(&svg->body, svg, canvas, shape);
         svg_paint_attributes(&svg->body, &ref, stroke);
+        if (!state->antialias)
+            svg_buf_puts(&svg->body, " shape-rendering=\"crispEdges\"");
         svg_buf_puts(&svg->body, "/>");
         svg_clip_end(&svg->body, depth);
         return;
@@ -807,8 +816,12 @@ void xvg_svg_clip(xvg_canvas_t *canvas)
     if (svg == NULL)
         return;
 
+    if (!xvg_array_ensure(svg->clips, 1)) {
+        svg->defs.error = true;
+        return;
+    }
+
     /* The new clip is the intersection with the clip that is already set. */
-    xvg_array_ensure(svg->clips, 1);
     svg->clips.data[svg->clips.size++] = state->clipping ? state->clip_id : 0;
     int id = svg->clips.size;
 

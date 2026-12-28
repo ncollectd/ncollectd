@@ -91,6 +91,8 @@ xvg_surface_t *xvg_surface_image_create_for_data(unsigned char *data, int width,
                                                  int stride)
 {
     xvg_surface_t *surface = malloc(sizeof(xvg_surface_t));
+    if (surface == NULL)
+        return NULL;
     xvg_init_reference(surface);
     surface->type = XVG_SURFACE_IMAGE;
     surface->width = width;
@@ -272,13 +274,46 @@ bool xvg_surface_write_to_sixel(const xvg_surface_t *surface, const char *filena
     return success;
 }
 
-#if 0
-bool xvg_surface_write_to_sixel_stream(const xvg_surface_t *surface, xvg_write_func_t write_func, void *closure)
+typedef struct {
+    xvg_write_func_t write_func;
+    void *closure;
+} xvg_sixel_stream_t;
+
+static int xvg_sixel_stream_write(char *data, int size, void *priv)
 {
-
-
+    xvg_sixel_stream_t *stream = priv;
+    stream->write_func(stream->closure, data, size);
+    return 0;
 }
-#endif
+
+bool xvg_surface_write_to_sixel_stream(const xvg_surface_t *surface, xvg_write_func_t write_func,
+                                       void *closure)
+{
+    if (surface->type != XVG_SURFACE_IMAGE)
+        return false;
+
+    /* as in xvg_surface_write_to_sixel: the dithering modifies the pixels */
+    const size_t row_size = (size_t)surface->width * 4;
+    unsigned char *pixels = malloc(row_size * surface->height);
+    if (pixels == NULL)
+        return false;
+    for (int y = 0; y < surface->height; y++)
+        memcpy(pixels + row_size * y, surface->data + (size_t)surface->stride * y, row_size);
+
+    xvg_sixel_stream_t stream = {.write_func = write_func, .closure = closure};
+    sixel_output_t *output = sixel_output_new(xvg_sixel_stream_write, &stream);
+    sixel_dither_t *dither = sixel_dither_new();
+
+    bool success = false;
+    if ((output != NULL) && (dither != NULL))
+        success = sixel_encode(pixels, surface->width, surface->height, dither, output) == 0;
+
+    sixel_output_free(output);
+    sixel_dither_free(dither);
+    free(pixels);
+
+    return success;
+}
 
 
 void xvg_convert_argb_to_rgba(unsigned char *dst, const unsigned char *src, int width, int height,

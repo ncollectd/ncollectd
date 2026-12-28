@@ -289,19 +289,9 @@ end:
 
 static int sixel_node_new(sixel_node_t **np)
 {
-    int status = SIXEL_FALSE;
-
+    /* the message is of who calls the encoder: the standard output can be the image */
     *np = (sixel_node_t *)malloc(sizeof(sixel_node_t));
-    if (np == NULL) {
-        printf("sixel_node_new: malloc() failed.");
-        status = SIXEL_BAD_ALLOCATION;
-        goto end;
-    }
-
-    status = SIXEL_OK;
-
-end:
-    return status;
+    return *np == NULL ? SIXEL_BAD_ALLOCATION : SIXEL_OK;
 }
 
 static void sixel_node_del(sixel_output_t *output, sixel_node_t *np)
@@ -538,7 +528,6 @@ static int sixel_encode_body(sixel_index_t *pixels, int width, int height, unsig
 
     char *map = (char *)calloc((size_t)len, sizeof(char));
     if (map == NULL) {
-        printf("sixel_encode_body: calloc() failed.");
         status = SIXEL_BAD_ALLOCATION;
         goto end;
     }
@@ -729,12 +718,15 @@ static int sixel_encode_body(sixel_index_t *pixels, int width, int height, unsig
     status = SIXEL_OK;
 
 end:
-    /* free nodes */
+    /* free nodes: after an error there are some that were not written */
+    while ((np = output->node_top) != NULL) {
+        output->node_top = np->next;
+        free(np);
+    }
     while ((np = output->node_free) != NULL) {
         output->node_free = np->next;
         free(np);
     }
-    output->node_top = NULL;
 
     free(map);
 
@@ -993,6 +985,7 @@ static int sixel_encode_highcolor(argb_t *pixels, int width, int height,
 
     sixel_index_t *paletted_pixels = malloc((size_t)whole_size);
     if (paletted_pixels == NULL) {
+        status = SIXEL_BAD_ALLOCATION;
         goto error;
     }
     unsigned char *rgbhit = paletted_pixels + width * height;
@@ -1166,10 +1159,8 @@ void sixel_output_free(sixel_output_t *output)
 sixel_output_t *sixel_output_new(sixel_write_function fn_write, void *priv)
 {
     sixel_output_t *output = malloc(sizeof(sixel_output_t) + SIXEL_OUTPUT_PACKET_SIZE * 2);
-    if (output == NULL) {
-        printf("sixel_output_new: sixel_allocator_malloc() failed.");
+    if (output == NULL)
         return NULL;
-    }
 
     output->has_8bit_control = 0;
     output->has_sdm_glitch = 0;
@@ -1204,10 +1195,8 @@ sixel_dither_t *sixel_dither_new(void)
 
     /* zeroed: the definitions of all the palette entries are written, also the unused ones */
     sixel_dither_t *ppdither = calloc(1, sizeof(sixel_dither_t) + (ncolors * 3));
-    if (ppdither == NULL) {
-        printf("sixel_dither_new: sixel_allocator_malloc() failed.");
+    if (ppdither == NULL)
         return NULL;
-    }
 
     ppdither->ncolors = SIXEL_PALETTE_MAX;
     ppdither->bodyonly = 0;

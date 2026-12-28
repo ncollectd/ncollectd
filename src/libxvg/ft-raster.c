@@ -1637,7 +1637,9 @@ static int gray_raster_render(RAS_ARG_ void *buffer, long buffer_size,
     return gray_convert_glyph(RAS_VAR);
 }
 
-void XVG_FT_Raster_Render(const XVG_FT_Raster_Params *params)
+/* The only error is XVG_FT_ERR_OUT_OF_MEMORY: some spans are missing. An outline that is wrong,
+ * or too complex for the largest pool, is rendered as far as possible. */
+XVG_FT_Error XVG_FT_Raster_Render(const XVG_FT_Raster_Params *params)
 {
     char stack[XVG_FT_MINIMUM_POOL_SIZE];
     size_t length = XVG_FT_MINIMUM_POOL_SIZE;
@@ -1652,11 +1654,13 @@ void XVG_FT_Raster_Render(const XVG_FT_Raster_Params *params)
             break;
         void *heap = malloc(length);
         if (heap == NULL)
-            break;
+            return XVG_FT_ERR_OUT_OF_MEMORY;
         if(worker.skip_spans < 0)
             rendered_spans += -worker.skip_spans;
         worker.skip_spans = rendered_spans;
         error = gray_raster_render(&worker, heap, length, params);
         free(heap);
     }
+
+    return 0;
 }

@@ -5,6 +5,7 @@
 #ifndef XVG_UTILS_H
 #define XVG_UTILS_H
 
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -34,25 +35,42 @@
         (array).capacity = 0; \
     } while(0)
 
-#define xvg_array_ensure(array, count) \
-    do { \
-        if((array).size + (count) > (array).capacity) { \
-            int capacity = (array).size + (count); \
-            int newcapacity = (array).capacity == 0 ? 8 : (array).capacity; \
-            while(newcapacity < capacity) { newcapacity *= 2; } \
-            (array).data = realloc((array).data, newcapacity * sizeof((array).data[0])); \
-            (array).capacity = newcapacity; \
-        } \
-    } while(0)
+/* Returns the data with room for count items more. Without memory it is the same data, and
+ * the capacity does not change. */
+static inline void *xvg_array_grow(void *data, int size, int count, size_t item_size,
+                                   int *capacity)
+{
+    if (count <= *capacity - size)
+        return data;
 
+    int64_t wanted = (int64_t)size + count;
+    int64_t newcapacity = *capacity == 0 ? 8 : *capacity;
+    while (newcapacity < wanted)
+        newcapacity *= 2;
+    if ((newcapacity > INT_MAX) || ((uint64_t)newcapacity > SIZE_MAX / item_size))
+        return data;
+
+    void *newdata = realloc(data, (size_t)newcapacity * item_size);
+    if (newdata == NULL)
+        return data;
+    *capacity = (int)newcapacity;
+    return newdata;
+}
+
+/* Make room for count items more. It is false if there is no memory: the array is as it was,
+ * and nothing can be added. */
+#define xvg_array_ensure(array, count) \
+    ((array).data = xvg_array_grow((array).data, (array).size, count, \
+                                   sizeof((array).data[0]), &(array).capacity), \
+     (count) <= (array).capacity - (array).size)
+
+/* It is false if there is no memory: nothing is added. The new data can be the one of the same
+ * array: it is read after making room for it. */
 #define xvg_array_append_data(array, newdata, count) \
-    do { \
-        if(newdata && count > 0) { \
-            xvg_array_ensure(array, count); \
-            memcpy((array).data + (array).size, newdata, (count) * sizeof((newdata)[0])); \
-            (array).size += count; \
-        } \
-    } while(0)
+    (((newdata) == NULL) || ((count) <= 0) || \
+     (xvg_array_ensure(array, count) && \
+      (memcpy((array).data + (array).size, newdata, (count) * sizeof((newdata)[0])), \
+       (array).size += (count), true)))
 
 #define xvg_array_append(array, other) xvg_array_append_data(array, (other).data, (other).size)
 #define xvg_array_clear(array) ((array).size = 0)

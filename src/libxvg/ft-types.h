@@ -119,6 +119,9 @@ typedef unsigned char  XVG_FT_Bool;
 /*                                                                       */
 typedef int  XVG_FT_Error;
 
+/* There was no memory: the other errors are of the outline */
+#define XVG_FT_ERR_OUT_OF_MEMORY -3
+
 
 /*************************************************************************/
 /*                                                                       */

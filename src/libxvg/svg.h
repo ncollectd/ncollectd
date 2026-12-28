@@ -9,6 +9,9 @@
 xvg_svg_t *xvg_svg_create(int width, int height);
 void xvg_svg_destroy(xvg_svg_t *svg);
 
+/* True if there was no memory for some part of the document: it is not written. */
+bool xvg_svg_failed(const xvg_svg_t *svg);
+
 /* Drops everything drawn so far and optionally paints a background color. */
 void xvg_svg_clear(xvg_svg_t *svg, const xvg_color_t *color);
 

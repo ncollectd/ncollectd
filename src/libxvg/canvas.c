@@ -11,6 +11,8 @@
 static xvg_state_t *xvg_state_create(void)
 {
     xvg_state_t *state = malloc(sizeof(xvg_state_t));
+    if (state == NULL)
+        return NULL;
     state->paint = NULL;
     state->font_face = NULL;
     state->color = XVG_BLACK_COLOR;
@@ -25,6 +27,7 @@ static xvg_state_t *xvg_state_create(void)
     state->font_tracking = 0.0f;
     state->font_width_scaling = 1.0f;
     state->opacity = 1.f;
+    state->antialias = true;
     state->clipping = false;
     state->clip_id = 0;
     state->next = NULL;
@@ -49,11 +52,13 @@ static void xvg_state_reset(xvg_state_t *state)
     state->font_tracking = 0.0f;
     state->font_width_scaling = 1.0f;
     state->opacity = 1.f;
+    state->antialias = true;
     state->clipping = false;
     state->clip_id = 0;
 }
 
-static void xvg_state_copy(xvg_state_t *state, const xvg_state_t *source)
+/* Returns false if there is no memory for the dashes or for the clip */
+static bool xvg_state_copy(xvg_state_t *state, const xvg_state_t *source)
 {
     state->paint = xvg_paint_reference(source->paint);
     state->font_face = xvg_font_face_reference(source->font_face);
@@ -62,16 +67,19 @@ static void xvg_state_copy(xvg_state_t *state, const xvg_state_t *source)
     state->stroke.style = source->stroke.style;
     state->stroke.dash.offset = source->stroke.dash.offset;
     xvg_array_clear(state->stroke.dash.array);
-    xvg_array_append(state->stroke.dash.array, source->stroke.dash.array);
-    xvg_span_buffer_copy(&state->clip_spans, &source->clip_spans);
+    bool copied = xvg_array_append(state->stroke.dash.array, source->stroke.dash.array);
+    if (!xvg_span_buffer_copy(&state->clip_spans, &source->clip_spans))
+        copied = false;
     state->winding = source->winding;
     state->op = source->op;
     state->font_size = source->font_size;
     state->font_tracking = source->font_tracking;
     state->font_width_scaling = source->font_width_scaling;
     state->opacity = source->opacity;
+    state->antialias = source->antialias;
     state->clipping = source->clipping;
     state->clip_id = source->clip_id;
+    return copied;
 }
 
 static void xvg_state_destroy(xvg_state_t *state)
@@ -85,11 +93,25 @@ static void xvg_state_destroy(xvg_state_t *state)
 
 xvg_canvas_t *xvg_canvas_create(xvg_surface_t *surface)
 {
+    if (surface == NULL)
+        return NULL;
+
     xvg_canvas_t *canvas = malloc(sizeof(xvg_canvas_t));
+    xvg_path_t *path = xvg_path_create();
+    xvg_state_t *state = xvg_state_create();
+    if (canvas == NULL || path == NULL || state == NULL) {
+        if (state != NULL)
+            xvg_state_destroy(state);
+        xvg_path_destroy(path);
+        free(canvas);
+        return NULL;
+    }
+
     xvg_init_reference(canvas);
+    canvas->failed = false;
     canvas->surface = xvg_surface_reference(surface);
-    canvas->path = xvg_path_create();
-    canvas->state = xvg_state_create();
+    canvas->path = path;
+    canvas->state = state;
     canvas->freed_state = NULL;
     canvas->face_cache = NULL;
     canvas->clip_rect = XVG_MAKE_RECT(0, 0, surface->width, surface->height);
@@ -133,6 +155,21 @@ int xvg_canvas_get_reference_count(const xvg_canvas_t *canvas)
     return xvg_get_reference_count(canvas);
 }
 
+bool xvg_canvas_failed(const xvg_canvas_t *canvas)
+{
+    return canvas->failed || canvas->path->failed ||
+           (canvas->surface->svg != NULL && xvg_svg_failed(canvas->surface->svg));
+}
+
+/* Returns false if nothing can be drawn. The canvas remembers it: the mark of the path, or the
+ * one of the surface, can be removed. */
+static bool xvg_canvas_check(xvg_canvas_t *canvas)
+{
+    if (xvg_canvas_failed(canvas))
+        canvas->failed = true;
+    return !canvas->failed;
+}
+
 xvg_surface_t *xvg_canvas_get_surface(const xvg_canvas_t *canvas)
 {
     return canvas->surface;
@@ -145,7 +182,13 @@ void xvg_canvas_save(xvg_canvas_t *canvas)
         new_state = xvg_state_create();
     else
         canvas->freed_state = new_state->next;
-    xvg_state_copy(new_state, canvas->state);
+    if (new_state == NULL) {
+        /* the restore of this save restores another one: nothing is drawn with it */
+        canvas->failed = true;
+        return;
+    }
+    if (!xvg_state_copy(new_state, canvas->state))
+        canvas->failed = true;
     new_state->next = canvas->state;
     canvas->state = new_state;
 }
@@ -177,14 +220,24 @@ void xvg_canvas_set_color(xvg_canvas_t *canvas, const xvg_color_t *color)
     xvg_canvas_set_rgba(canvas, color->r, color->g, color->b, color->a);
 }
 
+/* Sets a paint that was just created, that is NULL without memory */
+static void xvg_canvas_set_new_paint(xvg_canvas_t *canvas, xvg_paint_t *paint)
+{
+    if (paint == NULL) {
+        canvas->failed = true;
+        return;
+    }
+    xvg_canvas_set_paint(canvas, paint);
+    xvg_paint_destroy(paint);
+}
+
 void xvg_canvas_set_linear_gradient(xvg_canvas_t *canvas, float x1, float y1, float x2, float y2,
                                     xvg_spread_method_t spread, const xvg_gradient_stop_t *stops,
                                     int nstops, const xvg_matrix_t *matrix)
 {
     xvg_paint_t *paint = xvg_paint_create_linear_gradient(x1, y1, x2, y2, spread, stops, nstops,
                                                           matrix);
-    xvg_canvas_set_paint(canvas, paint);
-    xvg_paint_destroy(paint);
+    xvg_canvas_set_new_paint(canvas, paint);
 }
 
 void xvg_canvas_set_radial_gradient(xvg_canvas_t *canvas, float cx, float cy, float cr, float fx,
@@ -194,16 +247,14 @@ void xvg_canvas_set_radial_gradient(xvg_canvas_t *canvas, float cx, float cy, fl
 {
     xvg_paint_t *paint = xvg_paint_create_radial_gradient(cx, cy, cr, fx, fy, fr, spread, stops,
                                                           nstops, matrix);
-    xvg_canvas_set_paint(canvas, paint);
-    xvg_paint_destroy(paint);
+    xvg_canvas_set_new_paint(canvas, paint);
 }
 
 void xvg_canvas_set_texture(xvg_canvas_t *canvas, xvg_surface_t *surface, xvg_texture_type_t type,
                             float opacity, const xvg_matrix_t *matrix)
 {
     xvg_paint_t *paint = xvg_paint_create_texture(surface, type, opacity, matrix);
-    xvg_canvas_set_paint(canvas, paint);
-    xvg_paint_destroy(paint);
+    xvg_canvas_set_new_paint(canvas, paint);
 }
 
 void xvg_canvas_set_paint(xvg_canvas_t *canvas, xvg_paint_t *paint)
@@ -237,7 +288,9 @@ void xvg_canvas_add_font_face(xvg_canvas_t *canvas, const char *family, bool bol
 {
     if (canvas->face_cache == NULL)
         canvas->face_cache = xvg_font_face_cache_create();
-    xvg_font_face_cache_add(canvas->face_cache, family, bold, italic, face);
+    if (canvas->face_cache == NULL ||
+        !xvg_font_face_cache_add(canvas->face_cache, family, bold, italic, face))
+        canvas->failed = true;
 }
 
 bool xvg_canvas_add_font_file(xvg_canvas_t *canvas, const char *family, bool bold, bool italic,
@@ -245,6 +298,8 @@ bool xvg_canvas_add_font_file(xvg_canvas_t *canvas, const char *family, bool bol
 {
     if (canvas->face_cache == NULL)
         canvas->face_cache = xvg_font_face_cache_create();
+    if (canvas->face_cache == NULL)
+        return false;
     return xvg_font_face_cache_add_file(canvas->face_cache, family, bold, italic, filename, ttcindex);
 }
 
@@ -378,6 +433,16 @@ float xvg_canvas_get_miter_limit(const xvg_canvas_t *canvas)
     return canvas->state->stroke.style.miter_limit;
 }
 
+void xvg_canvas_set_antialias(xvg_canvas_t *canvas, bool antialias)
+{
+    canvas->state->antialias = antialias;
+}
+
+bool xvg_canvas_get_antialias(const xvg_canvas_t *canvas)
+{
+    return canvas->state->antialias;
+}
+
 void xvg_canvas_set_dash(xvg_canvas_t *canvas, float offset, const float *dashes, int ndashes)
 {
     xvg_canvas_set_dash_offset(canvas, offset);
@@ -397,7 +462,8 @@ float xvg_canvas_get_dash_offset(const xvg_canvas_t *canvas)
 void xvg_canvas_set_dash_array(xvg_canvas_t *canvas, const float *dashes, int ndashes)
 {
     xvg_array_clear(canvas->state->stroke.dash.array);
-    xvg_array_append_data(canvas->state->stroke.dash.array, dashes, ndashes);
+    if (!xvg_array_append_data(canvas->state->stroke.dash.array, dashes, ndashes))
+        canvas->failed = true;
 }
 
 int xvg_canvas_get_dash_array(const xvg_canvas_t *canvas, const float **dashes)
@@ -522,6 +588,7 @@ void xvg_canvas_add_path(xvg_canvas_t *canvas, const xvg_path_t *path)
 
 void xvg_canvas_new_path(xvg_canvas_t *canvas)
 {
+    xvg_canvas_check(canvas);
     xvg_path_reset(canvas->path);
 }
 
@@ -540,17 +607,25 @@ xvg_path_t *xvg_canvas_get_path(const xvg_canvas_t *canvas)
     return canvas->path;
 }
 
+/* Makes the spans of the path without the clip, for the queries. Without memory there are
+ * none. */
+static void xvg_canvas_path_spans(xvg_canvas_t *canvas, const xvg_stroke_data_t *stroke,
+                                  xvg_fill_rule_t winding)
+{
+    if (!xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix, NULL, stroke,
+                       winding))
+        canvas->failed = true;
+}
+
 bool xvg_canvas_fill_contains(xvg_canvas_t *canvas, float x, float y)
 {
-    xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix, NULL, NULL,
-                  canvas->state->winding);
+    xvg_canvas_path_spans(canvas, NULL, canvas->state->winding);
     return xvg_span_buffer_contains(&canvas->fill_spans, x, y);
 }
 
 bool xvg_canvas_stroke_contains(xvg_canvas_t *canvas, float x, float y)
 {
-    xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix, NULL, NULL,
-                  canvas->state->winding);
+    xvg_canvas_path_spans(canvas, NULL, canvas->state->winding);
     return xvg_span_buffer_contains(&canvas->fill_spans, x, y);
 }
 
@@ -570,15 +645,13 @@ bool xvg_canvas_clip_contains(xvg_canvas_t *canvas, float x, float y)
 
 void xvg_canvas_fill_extents(xvg_canvas_t *canvas, xvg_rect_t *extents)
 {
-    xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix, NULL, NULL,
-                  canvas->state->winding);
+    xvg_canvas_path_spans(canvas, NULL, canvas->state->winding);
     xvg_span_buffer_extents(&canvas->fill_spans, extents);
 }
 
 void xvg_canvas_stroke_extents(xvg_canvas_t *canvas, xvg_rect_t *extents)
 {
-    xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix, NULL,
-                  &canvas->state->stroke, XVG_FILL_RULE_NON_ZERO);
+    xvg_canvas_path_spans(canvas, &canvas->state->stroke, XVG_FILL_RULE_NON_ZERO);
     xvg_span_buffer_extents(&canvas->fill_spans, extents);
 }
 
@@ -614,6 +687,9 @@ void xvg_canvas_clip(xvg_canvas_t *canvas)
 
 void xvg_canvas_paint(xvg_canvas_t *canvas)
 {
+    if (!xvg_canvas_check(canvas))
+        return;
+
     if (canvas->surface->type != XVG_SURFACE_IMAGE) {
         if (canvas->surface->type == XVG_SURFACE_SVG)
             xvg_svg_paint(canvas);
@@ -622,26 +698,59 @@ void xvg_canvas_paint(xvg_canvas_t *canvas)
 
     if (canvas->state->clipping) {
         xvg_blend(canvas, &canvas->state->clip_spans);
-    } else {
-        xvg_span_buffer_init_rect(&canvas->clip_spans, 0, 0, canvas->surface->width,
-                                  canvas->surface->height);
+    } else if (xvg_span_buffer_init_rect(&canvas->clip_spans, 0, 0, canvas->surface->width,
+                                         canvas->surface->height)) {
         xvg_blend(canvas, &canvas->clip_spans);
+    } else {
+        canvas->failed = true;
     }
+}
+
+/* Leave the pixels that are, about, half covered or more, and completely */
+static void xvg_spans_without_antialias(xvg_span_buffer_t *span_buffer)
+{
+    int num = 0;
+    for (int i = 0; i < span_buffer->spans.size; i++) {
+        if (span_buffer->spans.data[i].coverage < 120)
+            continue;
+        span_buffer->spans.data[num] = span_buffer->spans.data[i];
+        span_buffer->spans.data[num++].coverage = 255;
+    }
+    span_buffer->spans.size = num;
+}
+
+/* Draws the path in an image: its stroke, or filled if it is NULL */
+static void xvg_canvas_draw_path(xvg_canvas_t *canvas, const xvg_stroke_data_t *stroke,
+                                 xvg_fill_rule_t winding)
+{
+    const xvg_span_buffer_t *spans = &canvas->fill_spans;
+    if (!xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix,
+                       &canvas->clip_rect, stroke, winding)) {
+        canvas->failed = true;
+        return;
+    }
+
+    if (!canvas->state->antialias)
+        xvg_spans_without_antialias(&canvas->fill_spans);
+    if (canvas->state->clipping) {
+        if (!xvg_span_buffer_intersect(&canvas->clip_spans, &canvas->fill_spans,
+                                       &canvas->state->clip_spans)) {
+            canvas->failed = true;
+            return;
+        }
+        spans = &canvas->clip_spans;
+    }
+    xvg_blend(canvas, spans);
 }
 
 void xvg_canvas_fill_preserve(xvg_canvas_t *canvas)
 {
+    if (!xvg_canvas_check(canvas))
+        return;
+
     switch(canvas->surface->type) {
     case XVG_SURFACE_IMAGE:
-        xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix, &canvas->clip_rect,
-                      NULL, canvas->state->winding);
-        if (canvas->state->clipping) {
-            xvg_span_buffer_intersect(&canvas->clip_spans, &canvas->fill_spans,
-                                      &canvas->state->clip_spans);
-            xvg_blend(canvas, &canvas->clip_spans);
-        } else {
-            xvg_blend(canvas, &canvas->fill_spans);
-        }
+        xvg_canvas_draw_path(canvas, NULL, canvas->state->winding);
         break;
     case XVG_SURFACE_SVG:
         xvg_svg_fill(canvas);
@@ -655,17 +764,21 @@ void xvg_canvas_fill_preserve(xvg_canvas_t *canvas)
 
 void xvg_canvas_stroke_preserve(xvg_canvas_t *canvas)
 {
+    if (!xvg_canvas_check(canvas))
+        return;
+
+    xvg_stroke_data_t stroke = canvas->state->stroke;
+    if (!canvas->state->antialias) {
+        /* a thinner line could cover no pixel */
+        const xvg_matrix_t *matrix = &canvas->state->matrix;
+        float scale = sqrtf(fabsf(matrix->a * matrix->d - matrix->b * matrix->c));
+        if ((scale > 0.f) && (stroke.style.width * scale < 1.f))
+            stroke.style.width = 1.f / scale;
+    }
+
     switch(canvas->surface->type) {
     case XVG_SURFACE_IMAGE:
-        xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix, &canvas->clip_rect,
-                      &canvas->state->stroke, XVG_FILL_RULE_NON_ZERO);
-        if (canvas->state->clipping) {
-            xvg_span_buffer_intersect(&canvas->clip_spans, &canvas->fill_spans,
-                                      &canvas->state->clip_spans);
-            xvg_blend(canvas, &canvas->clip_spans);
-        } else {
-            xvg_blend(canvas, &canvas->fill_spans);
-        }
+        xvg_canvas_draw_path(canvas, &stroke, XVG_FILL_RULE_NON_ZERO);
         break;
     case XVG_SURFACE_SVG:
         xvg_svg_stroke(canvas);
@@ -679,22 +792,28 @@ void xvg_canvas_stroke_preserve(xvg_canvas_t *canvas)
 
 void xvg_canvas_clip_preserve(xvg_canvas_t *canvas)
 {
+    if (!xvg_canvas_check(canvas))
+        return;
+
     /* The clip of a vector surface must be recorded before the state is updated. */
     if (canvas->surface->type == XVG_SURFACE_SVG)
         xvg_svg_clip(canvas);
 
     /* The spans are kept for all the surfaces, they answer the clip queries. */
+    bool clipped;
     if (canvas->state->clipping) {
-        xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix,
-                      &canvas->clip_rect, NULL, canvas->state->winding);
-        xvg_span_buffer_intersect(&canvas->clip_spans, &canvas->fill_spans,
-                                  &canvas->state->clip_spans);
-        xvg_span_buffer_copy(&canvas->state->clip_spans, &canvas->clip_spans);
+        clipped = xvg_rasterize(&canvas->fill_spans, canvas->path, &canvas->state->matrix,
+                                &canvas->clip_rect, NULL, canvas->state->winding) &&
+                  xvg_span_buffer_intersect(&canvas->clip_spans, &canvas->fill_spans,
+                                            &canvas->state->clip_spans) &&
+                  xvg_span_buffer_copy(&canvas->state->clip_spans, &canvas->clip_spans);
     } else {
-        xvg_rasterize(&canvas->state->clip_spans, canvas->path, &canvas->state->matrix,
-                      &canvas->clip_rect, NULL, canvas->state->winding);
+        clipped = xvg_rasterize(&canvas->state->clip_spans, canvas->path, &canvas->state->matrix,
+                                &canvas->clip_rect, NULL, canvas->state->winding);
         canvas->state->clipping = true;
     }
+    if (!clipped)
+        canvas->failed = true;
 }
 
 void xvg_canvas_fill_rect(xvg_canvas_t *canvas, float x, float y, float w, float h)
@@ -787,7 +906,8 @@ static bool xvg_canvas_draw_text(xvg_canvas_t *canvas, const void *text, int len
                                                          text, length, encoding,
                                                          state->font_tracking,
                                                          state->font_width_scaling, NULL);
-    if (!xvg_svg_text(canvas, text, length, encoding, x, y, stroke, *advance_width))
+    if (xvg_canvas_check(canvas) &&
+        !xvg_svg_text(canvas, text, length, encoding, x, y, stroke, *advance_width))
         return false;
 
     xvg_canvas_new_path(canvas);
