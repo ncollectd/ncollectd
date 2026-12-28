@@ -203,6 +203,9 @@ check_nan()
 include(CheckFP)
 check_fp()
 
+include(CheckLinkerWrap)
+check_linker_wrap()
+
 include(CheckLargeFiles)
 check_large_files(CHECK_LARGEFILES)
 if(NEED_LARGEFILE_SOURCE)
