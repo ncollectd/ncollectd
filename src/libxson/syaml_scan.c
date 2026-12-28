@@ -56,9 +56,9 @@ static inline bool is_document_marker(const unsigned char *p, size_t n, unsigned
 
 static inline void buf_reset(json_buf_t *buf)
 {
+    json_buf_clear(buf);
     /* ensure that the buffer has data even if nothing is appended */
     json_buf_ensure_available(buf, 1);
-    json_buf_clear(buf);
 }
 
 static void buf_append_breaks(json_buf_t *buf, size_t n)
@@ -78,6 +78,8 @@ static syaml_tok_t scan_error(syaml_scanner_t *s, syaml_scan_error_t error, size
 static syaml_tok_t scan_scalar(syaml_scanner_t *s, const unsigned char **out_buf, size_t *out_len)
 {
     s->mode = SYAML_SCAN_MODE_BLOCK;
+    if (json_buf_failed(&s->buf))
+        return scan_error(s, SYAML_SCAN_NO_MEMORY, 0);
     s->tok_line = s->scalar_line;
     s->tok_col = s->scalar_col;
     *out_buf = json_buf_data(&s->buf);
@@ -170,6 +172,8 @@ const char *syaml_scan_error_to_string(syaml_scan_error_t error)
         return "unexpected characters after a quoted scalar";
     case SYAML_SCAN_GARBAGE_AFTER_DOCUMENT_END:
         return "unexpected characters after the document end marker";
+    case SYAML_SCAN_NO_MEMORY:
+        return "out of memory";
     }
     return "unknown error code";
 }
@@ -495,6 +499,8 @@ static syaml_tok_t scan_quoted_line(syaml_scanner_t *s, bool first_line,
                     return scan_error(s, SYAML_SCAN_MULTILINE_KEY, pos);
                 if (s->line_has_key)
                     return scan_error(s, SYAML_SCAN_MAPPING_NOT_ALLOWED, pos);
+                if (json_buf_failed(&s->buf))
+                    return scan_error(s, SYAML_SCAN_NO_MEMORY, pos);
                 s->line_has_key = true;
                 s->line_pos = pos + 1;
                 s->parent_indent = (int)s->scalar_col;
@@ -541,6 +547,10 @@ static syaml_tok_t scan_quoted_line(syaml_scanner_t *s, bool first_line,
         if (last > start)
             mark = len + (last - start);
     }
+
+    /* the text up to the mark can be missing */
+    if (json_buf_failed(&s->buf))
+        return scan_error(s, SYAML_SCAN_NO_MEMORY, pos);
 
     /* the scalar continues in the next line */
     json_buf_truncate(&s->buf, mark);
@@ -912,6 +922,9 @@ syaml_tok_t syaml_scan(syaml_scanner_t *s, const unsigned char *txt, size_t txt_
                 return SYAML_TOK_STREAM_END;
 
             line_status_t status = fetch_line(s, txt, txt_len, offset);
+            /* the line is not whole */
+            if (json_buf_failed(&s->line_buf))
+                return scan_error(s, SYAML_SCAN_NO_MEMORY, 0);
             if (status == LINE_NEED_MORE)
                 return SYAML_TOK_EOF;
 

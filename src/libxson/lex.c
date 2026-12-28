@@ -565,7 +565,11 @@ lexed:
         json_buf_append(&lexer->buf, json_txt + start_offset, *offset - start_offset);
         lexer->buff_offset = 0;
 
-        if (tok != JSON_TOK_EOF) {
+        if (json_buf_failed(&lexer->buf)) {
+            /* the token is not whole */
+            lexer->error = JSON_LEX_NO_MEMORY;
+            tok = JSON_TOK_ERROR;
+        } else if (tok != JSON_TOK_EOF) {
             *out_buf = json_buf_data(&lexer->buf);
             *out_len = json_buf_len(&lexer->buf);
             lexer->buf_in_use = 0;
@@ -621,6 +625,8 @@ const char *json_lex_error_to_string(json_lex_error_t error)
             return "malformed number, a digit is required after the decimal point.";
         case JSON_LEX_MISSING_INTEGER_AFTER_MINUS:
             return "malformed number, a digit is required after the minus sign.";
+        case JSON_LEX_NO_MEMORY:
+            return "out of memory";
     }
     return "unknown error code";
 }

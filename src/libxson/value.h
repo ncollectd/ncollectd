@@ -59,6 +59,7 @@ static inline xson_value_t *xson_value_alloc(xson_type_t type)
 void xson_value_free (xson_value_t *v);
 void xson_value_clear (xson_value_t *v);
 
+/* Returns NULL without memory: the copy has all or it is not made. */
 xson_value_t *xson_value_clone(xson_value_t *val);
 
 static inline xson_type_t xson_value_type(xson_value_t *val)
@@ -68,12 +69,15 @@ static inline xson_type_t xson_value_type(xson_value_t *val)
 
 const char *xson_value_type_name(xson_value_t *val);
 
+/* Without memory it returns -1 and the value is as it was: it is never a string
+ * without text. */
 static inline int xson_value_set_string(xson_value_t *val, const char *string)
 {
-    val->type = XSON_TYPE_STRING;
-    val->string = strdup(string);
-    if (val->string == NULL)
+    char *copy = strdup(string);
+    if (copy == NULL)
         return -1;
+    val->type = XSON_TYPE_STRING;
+    val->string = copy;
     return 0;
 }
 

@@ -207,90 +207,67 @@ xson_value_t *xson_value_object_append(xson_value_t *val, char *name)
     return v;
 }
 
-static int xson_value_clone_array(xson_value_t *src, xson_value_t *dst);
-static int xson_value_clone_object(xson_value_t *src, xson_value_t *dst);
+static int xson_value_clone_value(xson_value_t *src, xson_value_t *dst);
 
+/* The new elements are nulls until they are copied. Without memory these functions return
+ * -1 and dst has only a part, but it can be freed. */
 static int xson_value_clone_array(xson_value_t *src, xson_value_t *dst)
 {
-    dst->type = XSON_TYPE_ARRAY;
+    xson_value_set_array(dst);
+    if (src->array.len == 0)
+        return 0;
+
+    dst->array.values = calloc(src->array.len, sizeof(src->array.values[0]));
+    if (dst->array.values == NULL)
+        return -1;
     dst->array.len = src->array.len;
 
-    if (src->array.len > 0) {
-        dst->array.values = calloc(src->array.len, sizeof(src->array.values[0]));
-        if (dst->array.values == NULL)
+    for (size_t i = 0; i < src->array.len; i++) {
+        if (xson_value_clone_value(&src->array.values[i], &dst->array.values[i]) != 0)
             return -1;
-    }
-
-    for (size_t i=0 ; i < src->array.len ; i++) {
-        xson_value_t *src_val = &src->array.values[i];
-        xson_value_t *dst_val = &dst->array.values[i];
-        switch (src_val->type) {
-        case XSON_TYPE_STRING:
-            xson_value_set_string(dst_val, src_val->string);
-            break;
-        case XSON_TYPE_NUMBER:
-            xson_value_set_number(dst_val, src_val->number);
-            break;
-        case XSON_TYPE_OBJECT:
-            xson_value_clone_object(src_val, dst_val);
-            break;
-        case XSON_TYPE_ARRAY:
-            xson_value_clone_array(src_val, dst_val);
-            break;
-        case XSON_TYPE_TRUE:
-            xson_value_set_true(dst_val);
-            break;
-        case XSON_TYPE_FALSE:
-            xson_value_set_false(dst_val);
-            break;
-        case XSON_TYPE_NULL:
-            xson_value_set_null(dst_val);
-            break;
-        }
     }
     return 0;
 }
 
 static int xson_value_clone_object(xson_value_t *src, xson_value_t *dst)
 {
-    dst->type = XSON_TYPE_OBJECT;
+    xson_value_set_object(dst);
+    if (src->object.len == 0)
+        return 0;
+
+    dst->object.keyval = calloc(src->object.len, sizeof(src->object.keyval[0]));
+    if (dst->object.keyval == NULL)
+        return -1;
     dst->object.len = src->object.len;
 
-    if (src->object.len > 0) {
-        dst->object.keyval = calloc(src->object.len, sizeof(src->object.keyval[0]));
-        if (dst->object.keyval == NULL)
-            return -1;
-    }
-
-    for (size_t i=0 ; i < src->object.len ; i++) {
+    for (size_t i = 0; i < src->object.len; i++) {
         dst->object.keyval[i].key = strdup(src->object.keyval[i].key);
         if (dst->object.keyval[i].key == NULL)
-            continue;
-        xson_value_t *src_val = &src->object.keyval[i].value;
-        xson_value_t *dst_val = &dst->object.keyval[i].value;
-        switch (src_val->type) {
-        case XSON_TYPE_STRING:
-            xson_value_set_string(dst_val, src_val->string);
-            break;
-        case XSON_TYPE_NUMBER:
-            xson_value_set_number(dst_val, src_val->number);
-            break;
-        case XSON_TYPE_OBJECT:
-            xson_value_clone_object(src_val, dst_val);
-            break;
-        case XSON_TYPE_ARRAY:
-            xson_value_clone_array(src_val, dst_val);
-            break;
-        case XSON_TYPE_TRUE:
-            xson_value_set_true(dst_val);
-            break;
-        case XSON_TYPE_FALSE:
-            xson_value_set_false(dst_val);
-            break;
-        case XSON_TYPE_NULL:
-            xson_value_set_null(dst_val);
-            break;
-        }
+            return -1;
+        if (xson_value_clone_value(&src->object.keyval[i].value,
+                                   &dst->object.keyval[i].value) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+static int xson_value_clone_value(xson_value_t *src, xson_value_t *dst)
+{
+    switch (src->type) {
+    case XSON_TYPE_STRING:
+        return xson_value_set_string(dst, src->string);
+    case XSON_TYPE_NUMBER:
+        return xson_value_set_number(dst, src->number);
+    case XSON_TYPE_OBJECT:
+        return xson_value_clone_object(src, dst);
+    case XSON_TYPE_ARRAY:
+        return xson_value_clone_array(src, dst);
+    case XSON_TYPE_TRUE:
+        return xson_value_set_true(dst);
+    case XSON_TYPE_FALSE:
+        return xson_value_set_false(dst);
+    case XSON_TYPE_NULL:
+        return xson_value_set_null(dst);
     }
     return 0;
 }
@@ -304,30 +281,9 @@ xson_value_t *xson_value_clone(xson_value_t *src)
     if (dst == NULL)
         return NULL;
 
-    switch (src->type) {
-    case XSON_TYPE_STRING:
-        xson_value_set_string(dst, src->string);
-        break;
-    case XSON_TYPE_NUMBER:
-        xson_value_set_number(dst, src->number);
-        break;
-    case XSON_TYPE_OBJECT:
-        xson_value_set_object(dst);
-        xson_value_clone_object(src, dst);
-        break;
-    case XSON_TYPE_ARRAY:
-        xson_value_set_array(dst);
-        xson_value_clone_array(src, dst);
-        break;
-    case XSON_TYPE_TRUE:
-        xson_value_set_true(dst);
-        break;
-    case XSON_TYPE_FALSE:
-        xson_value_set_false(dst);
-        break;
-    case XSON_TYPE_NULL:
-        xson_value_set_null(dst);
-        break;
+    if (xson_value_clone_value(src, dst) != 0) {
+        xson_value_free(dst);
+        return NULL;
     }
 
     return dst;

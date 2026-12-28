@@ -21,6 +21,13 @@ static json_status_t parse_error(bson_parser_t *hand, const char *error)
     return JSON_STATUS_ERROR;
 }
 
+/* a parser without a state is also in error: bson_parser_init had no memory for it */
+static bool parse_failed(const bson_parser_t *hand)
+{
+    return json_bs_empty(hand->state_stack) ||
+           (json_bs_current(hand->state_stack) == BSON_PARSER_STATE_PARSE_ERROR);
+}
+
 /* check for client cancellation */
 #define _CC_CHK(x)                                                              \
     if (!(x)) {                                                                 \
@@ -250,7 +257,8 @@ static json_status_t parse_element(bson_parser_t *hand)
             _CC_CHK(hand->callbacks->xson_start_array(hand->ctx));
         }
         parse_got_value(hand);
-        json_bs_push(hand->state_stack, BSON_PARSER_STATE_ARRAY_NEED_VAL);
+        if (!json_bs_push(&hand->state_stack, BSON_PARSER_STATE_ARRAY_NEED_VAL))
+            return parse_error(hand, "out of memory");
         break;
     case BSON_TYPE_MAP:
         /* the number of elements is ignored, the map finish with the map end */
@@ -258,7 +266,8 @@ static json_status_t parse_element(bson_parser_t *hand)
             _CC_CHK(hand->callbacks->xson_start_map(hand->ctx));
         }
         parse_got_value(hand);
-        json_bs_push(hand->state_stack, BSON_PARSER_STATE_MAP_NEED_KEY);
+        if (!json_bs_push(&hand->state_stack, BSON_PARSER_STATE_MAP_NEED_KEY))
+            return parse_error(hand, "out of memory");
         break;
     case BSON_TYPE_ARRAY_END:
         if (hand->callbacks && hand->callbacks->xson_end_array) {
@@ -282,7 +291,7 @@ static json_status_t bson_do_parse(bson_parser_t *hand, const unsigned char *dat
     size_t *offset = &(hand->bytes_consumed);
     json_status_t status = JSON_STATUS_OK;
 
-    if (json_bs_current(hand->state_stack) == BSON_PARSER_STATE_PARSE_ERROR)
+    if (parse_failed(hand))
         return JSON_STATUS_ERROR;
 
     hand->total_consumed += *offset;
@@ -337,6 +346,8 @@ static json_status_t bson_do_parse(bson_parser_t *hand, const unsigned char *dat
             } else {
                 size_t len = avail < hand->string_len ? avail : (size_t)hand->string_len;
                 json_buf_append(&hand->buf, data + *offset, len);
+                if (json_buf_failed(&hand->buf))
+                    return parse_error(hand, "out of memory");
                 hand->string_len -= len;
                 *offset += len;
                 if (hand->string_len == 0) {
@@ -353,7 +364,7 @@ static json_status_t bson_do_parse(bson_parser_t *hand, const unsigned char *dat
 
 static json_status_t bson_do_finish(bson_parser_t *hand)
 {
-    if (json_bs_current(hand->state_stack) == BSON_PARSER_STATE_PARSE_ERROR)
+    if (parse_failed(hand))
         return JSON_STATUS_ERROR;
 
     hand->total_consumed += hand->bytes_consumed;
@@ -383,7 +394,7 @@ static unsigned char *bson_render_error_string(bson_parser_t *hand, const unsign
     const char *error_text = NULL;
     char text[128];
 
-    if (json_bs_current(hand->state_stack) == BSON_PARSER_STATE_PARSE_ERROR) {
+    if (parse_failed(hand)) {
         error_type = "parse";
         error_text = hand->parse_error;
     }
@@ -426,7 +437,8 @@ void bson_parser_init(bson_parser_t *hand, unsigned int flags,
     hand->flags = flags;
     hand->read = BSON_PARSER_READ_TYPE;
     JSON_BS_INIT(hand->state_stack);
-    json_bs_push(hand->state_stack, BSON_PARSER_STATE_START);
+    if (!json_bs_push(&hand->state_stack, BSON_PARSER_STATE_START))
+        hand->parse_error = "out of memory";
 }
 
 void bson_parser_free(bson_parser_t *handle)
