@@ -218,6 +218,31 @@ static int handle_query(httpd_request_t *request,
     return 0;
 }
 
+/* A time of the query, in seconds since the epoch */
+static int parse_timestamp(const char *str, cdtime_t *ts)
+{
+    char *end = NULL;
+    double value = strtod(str, &end);
+    if ((end == str) || (*end != '\0') || !isfinite(value) || (value <= 0) || (value >= 1e10))
+        return -1;
+
+    *ts = DOUBLE_TO_CDTIME_T(value);
+    return 0;
+}
+
+/* The step of the query: seconds or a duration like 5m */
+static int parse_step(const char *str, cdtime_t *step)
+{
+    int64_t ms = 0;
+    if ((mql_parse_duration(str, &ms) == 0) && (ms > 0)) {
+        *step = MS_TO_CDTIME_T(ms);
+        return 0;
+    }
+
+    if (parse_timestamp(str, step) != 0)
+        return -1;
+    return *step > 0 ? 0 : -1;
+}
 
 static int handle_query_range(httpd_request_t *request,
                               char *query_str, strbuf_t *buf)
@@ -262,15 +287,20 @@ static int handle_query_range(httpd_request_t *request,
         httpd_response_text(request, 400, NULL, "missing query");
         return 0;
     }
+
     if (step == NULL) {
         step_ts = TIME_T_TO_CDTIME_T(10);
-        // FIXME
-    } else {
-
+    } else if (parse_step(step, &step_ts) != 0) {
+        httpd_response_text(request, 400, NULL, "invalid step");
+        return 0;
     }
-    
+
     if ((start != NULL) && (end != NULL)) {
-        
+        if ((parse_timestamp(start, &start_ts) != 0) || (parse_timestamp(end, &end_ts) != 0) ||
+            (start_ts > end_ts)) {
+            httpd_response_text(request, 400, NULL, "invalid start or end");
+            return 0;
+        }
     } else if ((start == NULL) && (end == NULL)) {
         end_ts = cdtime();
         start_ts = end_ts - TIME_T_TO_CDTIME_T(60*60);

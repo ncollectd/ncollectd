@@ -56,7 +56,7 @@ interval  5
 #            above 90
 #            for 2m
 #        }
-#        annotation summary "{{mountpoint}} of {{hostname}} is {{value}}% full"
+#        annotation summary "{{{mountpoint}}} of {{{hostname}}} is {{{value}}}% full"
 #        match '{mountpoint="/home"}' {
 #            failure {
 #                above 95

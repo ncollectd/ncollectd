@@ -9,6 +9,7 @@
 #include "libconfig/config.h"
 #include "libmetric/notification.h"
 #include "libmdb/mdb.h"
+#include "libxson/tree.h"
 #include "libmql/mql.h"
 #include "libtest/testing.h"
 
@@ -492,6 +493,77 @@ DEF_TEST(missing)
 
     eval(1110);
     EXPECT_EQ_INT(0, sent_num);
+
+    return 0;
+}
+
+/* The string of a key of a JSON object, or NULL. */
+static const char *json_get(const xson_value_t *json, const char *key)
+{
+    if ((json == NULL) || (json->type != XSON_TYPE_OBJECT))
+        return NULL;
+    for (size_t i = 0; i < json->object.len; i++) {
+        const xson_keyval_t *kv = &json->object.keyval[i];
+        if ((strcmp(kv->key, key) == 0) && (kv->value.type == XSON_TYPE_STRING))
+            return kv->value.string;
+    }
+    return NULL;
+}
+
+/* In an annotation {{x}} is escaped for a JSON string and {{{x}}} is not. In a
+ * label nothing is escaped. */
+DEF_TEST(template_escape)
+{
+    static const char *values[] = {
+        "plain text/with ñ & <tags>",
+        "said \"no\"",
+        "dev-disk\\x2dhome",
+        "C:\\",
+        "one\ntwo\tthree\r\x01",
+        "x\",\"state\":\"ok",
+    };
+
+    OK(setup("notification-rules system {\n"
+             "    label group_copy \"{{msg}}\"\n"
+             "    rule r {\n"
+             "        expr 'load > 1'\n"
+             "        label copy \"{{msg}}\"\n"
+             "        label raw \"{{{msg}}}\"\n"
+             "        annotation text \"{{{msg}}}\"\n"
+             "        annotation ampersand \"{{&msg}}\"\n"
+             "        annotation json '{\"m\":\"{{msg}}\",\"l\":{\"m\":\"{{labels.msg}}\"},"
+                                     "\"s\":\"{{#msg}}<{{msg}}>{{/msg}}\",\"v\":\"{{value}}\"}'\n"
+             "    }\n"
+             "}\n") == 0);
+
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(values); i++) {
+        put("load", "msg", values[i], 1000, 9);
+    }
+    eval(1000);
+    EXPECT_EQ_INT(STATIC_ARRAY_SIZE(values), sent_num);
+
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(values); i++) {
+        notification_t *n = sent_find("msg", values[i]);
+        OK(n != NULL);
+        EXPECT_EQ_STR(values[i], notification_label_get(n, "group_copy"));
+        EXPECT_EQ_STR(values[i], notification_label_get(n, "copy"));
+        EXPECT_EQ_STR(values[i], notification_label_get(n, "raw"));
+        EXPECT_EQ_STR(values[i], notification_annotation_get(n, "text"));
+        EXPECT_EQ_STR(values[i], notification_annotation_get(n, "ampersand"));
+
+        /* The JSON is valid and has the same value. */
+        char error[256];
+        xson_value_t *json = xson_tree_parser(notification_annotation_get(n, "json"),
+                                              error, sizeof(error));
+        OK(json != NULL);
+        EXPECT_EQ_INT(4, json->object.len);
+        EXPECT_EQ_STR(values[i], json_get(json, "m"));
+        char section[64];
+        snprintf(section, sizeof(section), "<%s>", values[i]);
+        EXPECT_EQ_STR(section, json_get(json, "s"));
+        EXPECT_EQ_STR("9", json_get(json, "v"));
+        xson_value_free(json);
+    }
 
     return 0;
 }
@@ -985,6 +1057,28 @@ DEF_TEST(config_errors)
               "    }\n"
               "}\n") != 0, "invalid template");
 
+    /* The same rule with a valid template, and with a partial: there are no
+     * partials to include, so it is an error and not an empty text. */
+    OK1(setup("notification-rules a {\n"
+              "    rule r {\n"
+              "        expr 'load > 1'\n"
+              "        annotation summary \"{{#a}}closed{{/a}}\"\n"
+              "        failure {\n"
+              "            above 1\n"
+              "        }\n"
+              "    }\n"
+              "}\n") == 0, "valid template");
+
+    OK1(setup("notification-rules a {\n"
+              "    rule r {\n"
+              "        expr 'load > 1'\n"
+              "        annotation summary \"{{#a}}{{>part}}{{/a}}\"\n"
+              "        failure {\n"
+              "            above 1\n"
+              "        }\n"
+              "    }\n"
+              "}\n") != 0, "template with a partial");
+
     OK1(setup("notification-rules a {\n"
               "    rule r {\n"
               "        expr 'load > 1'\n"
@@ -1051,6 +1145,7 @@ int main(void)
     RUN_TEST(hysteresis);
     RUN_TEST(keep_firing_and_refresh);
     RUN_TEST(missing);
+    RUN_TEST(template_escape);
     RUN_TEST(condition);
     RUN_TEST(error);
     RUN_TEST(interval);
