@@ -343,13 +343,12 @@ strlist_t *client_get_metric_label_values(client_t *client, char *metric, char *
     return NULL;
 }
 
-mdb_values_list_t *client_post_query_range(client_t *client, char *query, char *start,
-                                                             char *end, char *step)
+static int client_query_range(client_t *client, const char *query, const char *start,
+                              const char *end, const char *step, const char *consolidation,
+                              char **response, size_t *response_length)
 {
-    if (client == NULL)
-        return NULL;
-    if (query == NULL)
-        return NULL;
+    if ((client == NULL) || (query == NULL))
+        return -1;
 
     strbuf_t buf = STRBUF_CREATE;
 
@@ -368,27 +367,53 @@ mdb_values_list_t *client_post_query_range(client_t *client, char *query, char *
         strbuf_puturlencode(&buf, step);
     }
 
-    char *response= NULL;
-    size_t response_length = 0;
+    if (consolidation != NULL) {
+        strbuf_putstr(&buf, "&consolidation=");
+        strbuf_puturlencode(&buf, consolidation);
+    }
 
     int status = client_http_post(client, "/api/v1/query_range",
                                           "application/x-www-form-urlencoded",
-                                          buf.ptr, strbuf_len(&buf), &response, &response_length);
-    if (status != 0) {
-        strbuf_destroy(&buf);
-        return NULL;
-    }
-
+                                          buf.ptr, strbuf_len(&buf), response, response_length);
     strbuf_destroy(&buf);
 
-    if ((response_length > 0) && (response != NULL)) {
-        mdb_values_list_t *vl = mdb_values_list_parse(response, response_length);
-        free(response);
-        if (vl != NULL)
-            return vl;
-    }
+    if (status != 0)
+        return -1;
 
-    return NULL;
+    if ((*response == NULL) || (*response_length == 0))
+        return -1;
+
+    return 0;
+}
+
+mdb_values_list_t *client_post_query_range(client_t *client, char *query, char *start,
+                                                             char *end, char *step)
+{
+    char *response = NULL;
+    size_t response_length = 0;
+
+    if (client_query_range(client, query, start, end, step, NULL, &response, &response_length) != 0)
+        return NULL;
+
+    mdb_values_list_t *vl = mdb_values_list_parse(response, response_length);
+    free(response);
+    return vl;
+}
+
+mql_value_t *client_post_query_range_value(client_t *client, const char *query,
+                                           const char *start, const char *end, const char *step,
+                                           const char *consolidation)
+{
+    char *response = NULL;
+    size_t response_length = 0;
+
+    if (client_query_range(client, query, start, end, step, consolidation, &response,
+                           &response_length) != 0)
+        return NULL;
+
+    mql_value_t *value = mql_value_parse(response, response_length);
+    free(response);
+    return value;
 }
 
 mdb_values_list_t *client_post_query(client_t *client, char *query, char *time)
