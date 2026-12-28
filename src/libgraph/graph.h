@@ -2,72 +2,43 @@
 #pragma once
 
 #include <stdbool.h>
-
-#define MAX_VNAME_LEN 64
-#define DS_NAM_SIZE   64
+#include <stdint.h>
 
 #include "libxvg/xvg.h"
 
-typedef double rrd_value_t;
+/* A time, in milliseconds since 1970 in UTC, or a duration in milliseconds. It has a
+ * sign: the times before 1970 are negative. */
+typedef int64_t graph_ms_t;
+
+#define GRAPH_MS_PER_S 1000
+/* No time: what the functions that make one return when they can not */
+#define GRAPH_MS_NONE INT64_MIN
 
 typedef enum {
-    CF_AVERAGE = 0,    /* data consolidation functions */
-    CF_MINIMUM,
-    CF_MAXIMUM,
-    CF_LAST,
-    CF_HWPREDICT,
-    /* An array of predictions using the seasonal
-     * Holt-Winters algorithm. Requires an RRA of type
-     * CF_SEASONAL for this data source. */
-    CF_SEASONAL,
-    /* An array of seasonal effects. Requires an RRA of
-     * type CF_HWPREDICT for this data source. */
-    CF_DEVPREDICT,
-    /* An array of deviation predictions based upon
-     * smoothed seasonal deviations. Requires an RRA of
-     * type CF_DEVSEASONAL for this data source. */
-    CF_DEVSEASONAL,
-    /* An array of smoothed seasonal deviations. Requires
-     * an RRA of type CF_HWPREDICT for this data source.
-     * */
-    CF_FAILURES,
-    /* HWPREDICT that follows a moving baseline */
-    CF_MHWPREDICT
-        /* new entries must come last !!! */
+    GRAPH_CF_AVERAGE = 0,    /* how the values of an element are joined in the legend */
+    GRAPH_CF_MINIMUM,
+    GRAPH_CF_MAXIMUM,
+    GRAPH_CF_LAST
 } cf_t;
 
+#define GRAPH_ALTYGRID           0x01    /* use alternative y grid algorithm */
+#define GRAPH_ALTAUTOSCALE       0x02    /* use alternative algorithm to find lower and upper bounds */
+#define GRAPH_ALTAUTOSCALE_MIN   0x04    /* use alternative algorithm to find lower bounds */
+#define GRAPH_ALTAUTOSCALE_MAX   0x08    /* use alternative algorithm to find upper bounds */
+#define GRAPH_NOLEGEND           0x10    /* use no legend */
+#define GRAPH_NOMINOR            0x20    /* Turn off minor gridlines */
+#define GRAPH_ONLY_GRAPH         0x40    /* use only graph */
+#define GRAPH_FORCE_RULES_LEGEND 0x80    /* force printing of HRULE and VRULE legend */
 
-typedef union rrd_infoval {
-    unsigned long u_cnt;
-    rrd_value_t u_val;
-    char     *u_str;
-    int       u_int;
-} rrd_infoval_t;
+#define GRAPH_FORCE_UNITS_SI     0x100   /* force use of SI units in Y axis (no effect in linear graph, SI instead of E in log graph) */
 
-///////////
+#define GRAPH_FULL_SIZE_MODE     0x200   /* -width and -height indicate the total size of the image */
+#define GRAPH_FORCE_UTC_TIME     0x1000  /* Work in UTC timezone instead of localtime */
 
-#define ALTYGRID           0x01    /* use alternative y grid algorithm */
-#define ALTAUTOSCALE       0x02    /* use alternative algorithm to find lower and upper bounds */
-#define ALTAUTOSCALE_MIN   0x04    /* use alternative algorithm to find lower bounds */
-#define ALTAUTOSCALE_MAX   0x08    /* use alternative algorithm to find upper bounds */
-#define NOLEGEND           0x10    /* use no legend */
-#define NOMINOR            0x20    /* Turn off minor gridlines */
-#define ONLY_GRAPH         0x40    /* use only graph */
-#define FORCE_RULES_LEGEND 0x80    /* force printing of HRULE and VRULE legend */
-
-#define FORCE_UNITS        0x100   /* mask for all FORCE_UNITS_* flags */
-#define FORCE_UNITS_SI     0x100   /* force use of SI units in Y axis (no effect in linear graph, SI instead of E in log graph) */
-
-#define FULL_SIZE_MODE     0x200   /* -width and -height indicate the total size of the image */
-#define NO_RRDTOOL_TAG     0x400   /* disable the rrdtool tag */
-#define ALLOW_MISSING_DS   0x800   /* missing DS is not fatal */
-#define FORCE_JSONTIME     0x2000  /* add jsontime to graphv output */
-#define FORCE_UTC_TIME     0x1000  /* Work in UTC timezone instead of localtimg */
-
-#define gdes_fetch_key(x)  sprintf_alloc("%s:%s:%d:%d:%d:%d:%d:%d",x.rrd,x.daemon,x.cf,x.cf_reduce,x.start_orig,x.end_orig,x.step_orig,x.step)
 
 typedef enum {
-    TMT_SECOND = 0,
+    TMT_MILLISECOND = 0,
+    TMT_SECOND,
     TMT_MINUTE,
     TMT_HOUR,
     TMT_DAY,
@@ -90,12 +61,11 @@ enum grc_en {
     GRC_MAX
 };
 
-#define MGRIDWIDTH 0.6
-#define GRIDWIDTH  0.4
+#define GRAPH_MGRIDWIDTH 0.6
+#define GRAPH_GRIDWIDTH  0.4
 
 typedef enum {
-    GF_PRINT = 0,
-    GF_GPRINT,
+    GF_GPRINT = 0,  /* value in the legend, of the element vidx */
     GF_COMMENT,
     GF_HRULE,
     GF_VRULE,
@@ -103,36 +73,17 @@ typedef enum {
     GF_AREA,
     GF_TICK,
     GF_TEXTALIGN,
-    GF_DEF,
-    GF_CDEF,
-    GF_VDEF,
-    GF_SHIFT,
-    GF_XPORT,
-    GF_XAXIS,
-    GF_YAXIS
+    GF_BAND,     /* horizontal band, from yrule to yrule_high */
+    GF_COLORBAR, /* the colors of a heatmap in the legend, as wide as its text */
+    GF_STATE     /* a state of a state timeline: it is only in the legend */
 } gf_t;
 
 typedef enum {
-    TXA_LEFT = 0,
-    TXA_RIGHT,
-    TXA_CENTER,
-    TXA_JUSTIFIED
+    GRAPH_TXA_LEFT = 0,
+    GRAPH_TXA_RIGHT,
+    GRAPH_TXA_CENTER,
+    GRAPH_TXA_JUSTIFIED
 } txa_t;
-
-enum vdef_op_en {
-    VDEF_MAXIMUM = 0, /* like the MAX in (G)PRINT */
-    VDEF_MINIMUM,     /* like the MIN in (G)PRINT */
-    VDEF_AVERAGE,     /* like the AVERAGE in (G)PRINT */
-    VDEF_STDEV,       /* the standard deviation */
-    VDEF_PERCENT,     /* Nth percentile */
-    VDEF_TOTAL,       /* average multiplied by time */
-    VDEF_FIRST,       /* first non-unknown value and time */
-    VDEF_LAST,        /* last  non-unknown value and time */
-    VDEF_LSLSLOPE,    /* least squares line slope */
-    VDEF_LSLINT,      /* least squares line y_intercept */
-    VDEF_LSLCORREL,   /* least squares line correlation coefficient */
-    VDEF_PERCENTNAN,  /* Nth percentile ignoring NAN*/
-};
 
 enum text_prop_en {
     TEXT_PROP_DEFAULT = 0,  /* default settings */
@@ -145,71 +96,37 @@ enum text_prop_en {
 };
 
 typedef enum {
-    GFX_H_NULL = 0,
-    GFX_H_LEFT,
-    GFX_H_RIGHT,
-    GFX_H_CENTER
+    GRAPH_GFX_H_NULL = 0,
+    GRAPH_GFX_H_LEFT,
+    GRAPH_GFX_H_RIGHT,
+    GRAPH_GFX_H_CENTER
 } gfx_h_align_t;
 
 typedef enum {
-    GFX_V_NULL = 0,
-    GFX_V_TOP,
-    GFX_V_BOTTOM,
-    GFX_V_CENTER
+    GRAPH_GFX_V_NULL = 0,
+    GRAPH_GFX_V_TOP,
+    GRAPH_GFX_V_BOTTOM,
+    GRAPH_GFX_V_CENTER
 } gfx_v_align_t;
 
 enum legend_pos {
-    NORTH = 0,
-    WEST,
-    SOUTH,
-    EAST
+    GRAPH_NORTH = 0,
+    GRAPH_WEST,
+    GRAPH_SOUTH,
+    GRAPH_EAST
 };
 
 enum legend_direction {
-    TOP_DOWN = 0,
-    BOTTOM_UP,
-    BOTTOM_UP2
-};
-
-enum gfx_if_en {
-    IF_PNG = 0,
-    IF_SVG,
-    IF_EPS,
-    IF_PDF,
-    IF_XML=128,
-    IF_CSV=129,
-    IF_TSV=130,
-    IF_SSV=131,
-    IF_JSON=132,
-    IF_XMLENUM=133,
-    IF_JSONTIME=134
-};
-
-enum gfx_en {
-    GFX_LINE = 0,
-    GFX_AREA,
-    GFX_TEXT
-};
-
-enum gfx_type_en {
-    GTYPE_TIME=0,
-    GTYPE_XY=1
+    GRAPH_TOP_DOWN = 0,
+    GRAPH_BOTTOM_UP,
+    GRAPH_BOTTOM_UP2
 };
 
 typedef struct text_prop_t {
     float size;
     char  **font;
     char  *font_desc;
-//    PangoFontDescription *font_desc;
 } text_prop_t;
-
-typedef struct vdef_t {
-//    vdef_op_t op;
-    double    param;  /* parameter for function, if applicable */
-    double    val;    /* resulting value */
-    time_t    when;   /* timestamp, if applicable */
-    int       never;  /* boolean, indicate that when value mean never */
-} vdef_t;
 
 typedef struct {
     double minsec;  /* minimum sec per pix */
@@ -227,7 +144,8 @@ typedef struct {
 typedef struct {  /* y axis grid scaling info */
     double gridstep;
     int    labfact;
-    char   labfmt[64];
+    int    labwidth;    /* of the numbers of the alternative grid */
+    int    labprecision;
 } ygrid_scale_t;
 
 /* sensible y label intervals ...*/
@@ -240,64 +158,58 @@ typedef struct ylab_t {
 enum value_formatter_en {
     VALUE_FORMATTER_NUMERIC,    /* printf */
     VALUE_FORMATTER_TIMESTAMP,  /* strftime */
-    VALUE_FORMATTER_DURATION,   /* strfduration */
+    VALUE_FORMATTER_DURATION,   /* graph_strfduration */
 };
 
 /* this structure describes the elements which can make up a graph.
    because they are quite diverse, not all elements will use all the
    possible parts of the structure. */
-#ifdef HAVE_SNPRINTF
-#define FMT_LEG_LEN 200
-#else
-#define FMT_LEG_LEN 2000
-#endif
 
-#define MAX_AXIS 4
-#define MAX_IMAGE_TITLE_LINES 3
+/* A legend has 200 characters at most, of 4 bytes at most in UTF-8, the place of the
+ * mark of its color and a control code; a format, the name of a value and one of 64. */
+#define GRAPH_LEGEND_SIZE 1024
+#define GRAPH_FORMAT_SIZE 128
+
+/* a unit like B, b/s or % */
+#define GRAPH_UNIT_SIZE 16
+
+/* Lines of a title: the ones that it has written, and the ones that are made when it
+ * is wider than the image */
+#define GRAPH_MAX_IMAGE_TITLE_LINES 3
+#define GRAPH_MAX_IMAGE_TITLE_LINES_AUTO 2
 
 typedef struct {
     gf_t      gf;       /* graphing function */
 
-    long      vidx;      /* gdes reference */
+    long      vidx;      /* item reference */
 
-    bool      stack;
-    bool      debug;
-    bool      skipscale;
+    bool      stack;      /* drawn over the element stack_over, that is before it */
+    long      stack_over;
+    double    stack_sum;  /* for graph_data_proc: the sum in the pixel */
 
-    char      rrd[1024];    /* name of the rrd_file containing data */
-    char      ds_nam[DS_NAM_SIZE];  /* data source name */
-    long      ds;       /* data source number */
-    char      daemon[256];
-
-    cf_t cf;      /* consolidation function */
-    cf_t cf_reduce;   /* consolidation function for rrd_reduce_data() */
-    int        cf_reduce_set; /* is the cf_reduce option set */
-    xvg_color_t col, col2; /* graph color */
-    double    gradheight;
-    char      format[FMT_LEG_LEN + 5];  /* format for PRINT AND GPRINT */
-    char      legend[FMT_LEG_LEN + 5];  /* legend */
-    int       strftm;   /* should the VDEF legend be the time component formatted with strftime */
-    enum value_formatter_en vformatter; /* what value formatter to use (if !strftm) */
+    cf_t cf;      /* consolidation function of a value of the legend, and in an item
+                     with data how the values of the steps of a pixel are joined */
+    xvg_color_t col;    /* graph color */
+    char      format[GRAPH_FORMAT_SIZE];  /* format for GPRINT */
+    /* GF_GPRINT without a format of its own: format is the name of the value, that is
+       written with the unit of the axis in columns of the same width */
+    int       stat_auto;
+    int       stat_prefix;  /* with the prefixes of the unit: k, M ... */
+    int       stat_end;     /* it is the last one of its row */
+    char      legend[GRAPH_LEGEND_SIZE];  /* legend, that can end with a control code */
+    char      text[GRAPH_LEGEND_SIZE];    /* the legend as it is drawn, set when it is placed */
     double    leg_x, leg_y; /* location of legend */
-    double    yrule;    /* value for y rule line and for VDEF */
-    time_t    xrule;    /* time for x rule line and for VDEF */
-    vdef_t    vf;       /* instruction for VDEF function */
+    double    yrule;    /* value for y rule line, lower limit of a band, height of a tick */
+    bool      rule_hidden; /* the legend of the rule, out of the graph, was not placed */
+    double    yrule_high; /* upper limit of a band */
+    graph_ms_t xrule;   /* time for x rule line */
 
-    /* SHIFT implementation */
-    int       shidx;    /* gdes reference for offset (-1 --> constant) */
-    time_t    shval;    /* offset if shidx is -1 */
-    time_t    shift;    /* current shift applied */
-
-    /* description of data fetched for the graph element */
-    time_t    start, end;   /* timestamps for first and last data element */
-    time_t    start_orig, end_orig; /* timestamps for first and last data element */
-    unsigned long step; /* time between samples */
-    unsigned long step_orig;    /* time between samples */
-    unsigned long ds_cnt;   /* how many data sources are there in the fetch */
-    long      data_first;   /* first pointer to this data */
-    char    **ds_namv;  /* name of datasources  in the fetch. */
-    rrd_value_t *data;  /* the raw data drawn from the rrd */
-    rrd_value_t *p_data;    /* processed data, xsize elements */
+    /* the data of the element, a value for every step */
+    graph_ms_t start, end;  /* times of the first data element and after the last one */
+    graph_ms_t step;    /* time between samples */
+    long      data_first;   /* the data is of this element, that frees it */
+    double   *data;     /* the values */
+    double   *p_data;   /* processed data, xsize elements */
     double    linewidth;    /* linewidth */
 
     /* dashed line stuff */
@@ -308,17 +220,57 @@ typedef struct {
 
 
     txa_t  txtalign;   /* change default alignment strategy for text */
+} graph_item_t;
 
-    /* the axis to use for this graph in x and y*/
-    int xaxisidx;
-    int yaxisidx;
-} graph_desc_t;
+typedef enum {
+    HEATMAP_COLOR_LINEAR = 0,
+    HEATMAP_COLOR_SQRT,
+    HEATMAP_COLOR_LOG
+} heatmap_color_scale_t;
+
+/* The cells of a heatmap: a row for every bucket of values and a column for every
+ * step of time. */
+typedef struct {
+    size_t    rows, cols;
+    double   *cells;        /* rows * cols values, the first row is the lowest one;
+                               NAN: the cell is not drawn */
+    double   *bounds;       /* rows + 1 limits of the rows in the axis of values, or
+                               NULL: the rows have a name and the same height */
+    char    **labels;       /* names of the rows if they have no bounds */
+    bool      named_rows;   /* the rows are the series by a label, not buckets of values:
+                               without data neither has bounds. The names are where the
+                               axis has its numbers: it is drawn without grid, nor
+                               logarithmic, and with the place of the longest name */
+    int       labels_width; /* characters of the longest name, at least 1 */
+    bool      label_at_edge;    /* the name is the upper limit of the row */
+    char     *notice;       /* a text for the legend, NULL: none */
+    size_t    colors_num;
+    xvg_color_t *colors;    /* from the lowest value to the highest */
+    heatmap_color_scale_t color_scale;
+    double    color_min, color_max; /* values of the first and of the last color */
+    double    gap;          /* pixels between the cells */
+    cf_t      cf;           /* how the steps that are in the same pixel are joined */
+    bool      not_positive; /* it has values that are not over zero, that are not counted
+                               in a logarithmic axis */
+} graph_heatmap_t;
+
+/* The rows of a state timeline, with a state in every step of time */
+typedef struct {
+    size_t    rows, cols;
+    int      *cells;        /* rows * cols indexes of the states, the first row is the
+                               lowest one; -1: it has no state, and it is not drawn */
+    char    **labels;       /* names of the rows */
+    int       labels_width; /* characters of the longest name, at least 1 */
+    size_t    states_num;
+    char    **states;       /* names of the states, in the order of the legend */
+    xvg_color_t *colors;    /* of every state */
+    double    height;       /* part of the height of the row that is drawn */
+    bool      show_value;   /* write the name of the state where it fits */
+} graph_states_t;
 
 /* configuration of graph */
-typedef struct image_desc_t {
+typedef struct {
 
-    char      *graphfile;   /* filename for graphic */
-    enum      gfx_type_en graph_type; /* type of the graph */
     long      xsize, ysize; /* graph area size in pixels */
     xvg_color_t graph_col[GRC_MAX];  /* real colors for the graph */
     text_prop_t text_prop[TEXT_PROP_MAX];  /* text properties */
@@ -332,7 +284,10 @@ typedef struct image_desc_t {
     unsigned int dynamic_labels; /* pick the label shape according to the line drawn */
     float     grid_dash[2];
     xlab_t    xlab_user;    /* user defined labeling for xaxis */
-    char      *xlab_form;   /* format for the label on the xaxis */
+    char      *week_format; /* strftime format of the labels of weeks, NULL: the default */
+    int       graph_mono;   /* draw the shapes without smoothing */
+    int       font_mono;    /* draw the texts without smoothing */
+    double    font_smoothing_threshold; /* and the ones up to this size */
     double    second_axis_scale; /* relative to the first axis (0 to disable) */
     double    second_axis_shift; /* how much is it shifted vs the first axis */
     char      *second_axis_legend; /* label to put on the second axis */
@@ -342,79 +297,98 @@ typedef struct image_desc_t {
     enum value_formatter_en primary_axis_formatter; /* How to format axis values */
     double    ygridstep;    /* user defined step for y grid */
     int       ylabfact; /* every how many y grid shall a label be written ? */
-    double    tabwidth; /* tabwidth */
-    time_t    start, end;   /* what time does the graph cover */
-    unsigned long step; /* any preference for the default step ? */
-    rrd_value_t minval, maxval; /* extreme values in the data */
+    graph_ms_t start, end;  /* what time does the graph cover */
+    graph_ms_t step;    /* the time between the values of the data */
+    /* the limits of the left axis that were set, NAN: the ones of the data */
+    double    minval_set, maxval_set;
+    /* the limits of the drawing: graph_prepare makes them from the ones set */
+    double    minval, maxval;
     int       rigid;    /* do not expand range even with values outside */
     int       allow_shrink; /* less "rigid" --rigid */
     ygrid_scale_t ygrid_scale;  /* calculated y axis grid info */
-    int       gridfit;  /* adjust y-axis range etc so all
-                           grindlines falls in integer pixel values */
-    char     *imginfo;  /* construct an <IMG ... tag and return as first retval */
-    enum gfx_if_en imgformat;   /* image format */
-    char     *daemon_addr;  /* rrdcached connection string */
-    int       lazy;     /* only update the image if there is
-                           reasonable probability that the
-                           existing one is out of date */
     int       slopemode;    /* connect the dots of the curve directly, not using a stair */
     enum legend_pos legendposition; /* the position of the legend: north, west, south or east */
     enum legend_direction legenddirection; /* The direction of the legend topdown or bottomup */
     int       logarithmic;  /* scale the yaxis logarithmic */
-    double    force_scale_min;  /* Force a scale--min */
-    double    force_scale_max;  /* Force a scale--max */
 
     /* status information */
-    int       with_markup;
     long      xorigin, yorigin; /* where is (0,0) of the graph */
-    long      xOriginTitle, yOriginTitle; /* where is the origin of the title */
     long      xOriginLegendY, yOriginLegendY; /* where is the origin of the y legend */
     long      xOriginLegendY2, yOriginLegendY2; /* where is the origin of the second y legend */
     long      xOriginLegend, yOriginLegend; /* where is the origin of the legend */
     long      ximg, yimg;   /* total size of the image */
+    /* in full size mode xsize and ysize are changed to the graph area: the size of
+       the image that was set, and the area that was made with it */
+    long      full_xsize, full_ysize;
+    long      full_xmain, full_ymain;
     long      legendwidth, legendheight; /* the calculated height and width of the legend */
-    size_t    rendered_image_size;
     double    zoom;
     double    magfact;  /* numerical magnitude */
     long      base;     /* 1000 or 1024 depending on what we graph */
-    char      symbol;   /* magnitude symbol for y-axis */
-    float     viewfactor;   /* how should the numbers on the y-axis be scaled for viewing ? */
-    int       unitsexponent;    /* 10*exponent for units on y-axis */
+    char      unit[GRAPH_UNIT_SIZE]; /* unit of the values, after the prefix */
+    int       unit_whole;   /* it has no parts: there are no prefixes for less than one */
+    char      symbol;   /* magnitude symbol for y-axis, '?' beyond the prefixes */
+    int       viewdigits; /* power of the base of the prefix of the y-axis */
+    double    viewfactor;   /* how should the numbers on the y-axis be scaled for viewing ?
+                               In float it was infinite or zero beyond 1e38 or 1e-38 */
+    int       unitsexponent;    /* power of 10 of the numbers of the y-axis, from -24 to 24:
+                                   9999 is the one of the values */
     int       unitslength;  /* width of the yaxis labels */
+    int       grid_unitslength; /* set by graph_prepare: the width that the labels of the
+                                   alternative grid need, 0 without it. It does not change
+                                   unitslength */
+    int       unit_length;  /* set by graph_def_check: the characters of the unit after the
+                               prefix, that the labels have more than unitslength */
+    bool      unit_no_prefix; /* set by graph_def_check: the unit has no prefixes, and
+                                 without unitsexponent it is 0 */
+    int       labels_needed; /* set by graph_draw: the characters that the labels of the
+                                left axis need, if they are more than the ones of the
+                                options. 0: the ones of the options */
     int       forceleftspace;   /* do not kill the space to the left of the y-axis if there is no grid */
 
     int       extra_flags;  /* flags for boolean options */
     /* data elements */
 
-    unsigned char *rendered_image;
-    long      prt_c;    /* number of print elements */
-    long      gdes_c;   /* number of graphics elements */
-    graph_desc_t *gdes; /* points to an array of graph elements */
-//    cairo_surface_t *surface;   /* graphics library */
-//    cairo_t  *cr;       /* drawing context */
-//    cairo_font_options_t *font_options; /* cairo font options */
-//    cairo_antialias_t graph_antialias;  /* antialiasing for the graph */
-//    PangoLayout *layout; /* the pango layout we use for writing fonts */
-//    rrd_info_t *grinfo; /* root pointer to extra graph info */
-//    rrd_info_t *grinfo_current; /* pointing to current entry */
-//    GHashTable* gdef_map;  /* a map of all *def gdef entries for quick access */
-//    GHashTable* rrd_map;  /* a map of all rrd files in use for gdef entries */
-    double x_pixie; /* scale for X (see xtr() for reference) */
-    double y_pixie; /* scale for Y (see ytr() for reference) */
-    double last_tabwidth; /* (see gfx_prep_text() for reference) */
-} image_desc_t;
+    long      items_num;    /* number of items */
+    graph_item_t *items;    /* what is drawn and what is in the legend, in order */
+    graph_heatmap_t *heatmap;   /* NULL: it is not a heatmap */
+    graph_states_t *states;     /* NULL: it is not a state timeline */
+    int       no_data;  /* set by graph_prepare: the queries have nothing to draw (1), or
+                           in a logarithmic axis they have no value over zero (2) */
+    double y_pixie; /* scale for Y (see graph_ytr() for reference) */
+    long prepared_xsize; /* set by graph_prepare: the width of the values of the pixels of
+                            the items, that graph_paint needs to be xsize */
+} graph_image_t;
 
-typedef struct image_title_t
-{
-    char **lines;
+typedef struct {
+    char **lines;   /* every one in its own memory, and a NULL after the last */
     int count;
-} image_title_t;
+    bool failed;    /* there was no memory for the lines, and there are none */
+} graph_title_t;
 
-void graph_init(image_desc_t *im);
-void graph_free(image_desc_t *im);
-int gdes_alloc(image_desc_t *im);
+void graph_image_init(graph_image_t *im);
+void graph_image_free(graph_image_t *im);
+/* Remove the items, for the image to be built again */
+void graph_items_reset(graph_image_t *im);
+/* Set again the limits of the values that were set, if the last drawing changed them */
+void graph_limits_restore(graph_image_t *im);
+void graph_heatmap_free(graph_heatmap_t *heatmap);
+void graph_states_free(graph_states_t *states);
+int graph_item_alloc(graph_image_t *im);
 
 
-int graph_size_location(image_desc_t *im, xvg_font_face_cache_t *font_face_cache, int elements);
-int graph_paint(image_desc_t *im, xvg_canvas_t *canvas);
+/* An image is drawn in three steps, that can be done again: the place of its parts,
+ * the limits and the grid of the values, that need the size of the graph area, and
+ * the drawing. On error the first two leave a message in errbuf, of GRAPH_ERROR_SIZE
+ * bytes, and the drawing fails only without memory, or if the graph area is not the one
+ * of the last graph_prepare. The drawing changes the values of the pixels:
+ * graph_prepare has to be before every graph_paint. graph_prepare checks
+ * what the drawing needs: an end after the start, a graph area, a step in the items with
+ * data, a base of 1000 or 1024, limits over zero in a logarithmic axis, and grids of
+ * values and of time with units and steps that fit in the pixels. The
+ * three use the locale C for the numbers, and leave the one of the thread as it was. */
+int graph_size_location(graph_image_t *im, xvg_font_face_cache_t *font_face_cache, int elements,
+                        char *errbuf);
+int graph_prepare(graph_image_t *im, char *errbuf);
+int graph_paint(graph_image_t *im, xvg_canvas_t *canvas);
 
