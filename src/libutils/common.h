@@ -22,11 +22,14 @@
 #    include <arpa/inet.h>
 #endif
 
-#define sfree(ptr)                                                             \
-  do {                                                                         \
-    free(ptr);                                                                 \
-    (ptr) = NULL;                                                              \
-  } while (0)
+#define sfree(pp)    do {                                                     \
+        __auto_type sfree_pp_ = (pp);                                         \
+        _Static_assert(__builtin_classify_type(*sfree_pp_) == 5,              \
+                      "sfree() expects the address of a pointer: sfree(&p)"); \
+        void *sfree_tmp_ = *sfree_pp_;                                        \
+        *sfree_pp_ = NULL;                                                    \
+        free(sfree_tmp_);                                                     \
+    } while (0)
 
 #define STATIC_ARRAY_SIZE(a) (sizeof(a) / sizeof(*(a)))
 
