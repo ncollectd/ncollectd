@@ -751,22 +751,54 @@ To use the default values the block can be omitted:
 
 > **max-size** *size*
 
-> > Maximum size on disk of the elements pending to be processed by the plugins.
-> > The default is **1GiB**.
-> > This limit is not enforced yet: the journal grows while there is a plugin
-> > that has not processed its elements.
+> > Maximum size on disk of the journal: of the elements pending to be processed
+> > by the plugins.
+> > A plugin that does not process its elements, or that is slower than the
+> > elements arrive, keeps all the segments from the one that it is processing.
+> > When a segment is started and the journal, counting that segment with
+> > **segment-size**, is bigger than this size, the oldest segments are removed
+> > until it is not, also if there are plugins that have not processed their
+> > elements.
+> > Those elements are discarded for those plugins, which continue with the
+> > oldest segment that is left, and a warning is logged.
+> > The segment that is being written and the previous one are never removed by
+> > this limit, so that a plugin that is not behind does not lose elements: it
+> > should be several times **segment-size**.
+> > If it is set to zero the size of the journal is not limited.
+> > The default is **100MiB**.
 
 > **max-age** *seconds*
 
 > > Maximum age of the elements pending to be processed by the plugins.
+> > A segment whose last element is older than this is removed, also if there
+> > are plugins that have not processed its elements, which are discarded for
+> > those plugins as with **max-size**.
+> > The segment that is being written is never removed.
+> > The age is checked when the daemon starts and when elements are written to
+> > the journal.
+
+> > It is also the time that a plugin has to register after the daemon is started.
+> > The position of every plugin in the journal is kept when the daemon stops, and
+> > a plugin can register when the daemon is already running, so the journal also
+> > keeps, within its limits, the elements pending for a plugin that is not
+> > registered: it may be one that is not configured anymore.
+> > A plugin that has not registered when the daemon has been running for this
+> > time is forgotten: its position is removed, with the segments that only it had
+> > to process, and if it registers later it only receives the elements written
+> > from then on.
+> > The time is counted again every time that the daemon is started, and a plugin
+> > that has been registered since then is not forgotten if it unregisters.
+
+> > If it is set to zero the age of the elements is not limited and the plugins
+> > are not forgotten.
 > > The default is **86400** seconds.
-> > This limit is not enforced yet.
 
 > **segment-size** *size*
 
 > > Size of a segment file of the journal, when a segment reaches this
 > > size a new one is started.
-> > A segment is removed when all the plugins have processed its elements.
+> > A segment is removed when all the plugins have processed its elements, or
+> > before that by **max-size** and **max-age**.
 > > It must be greater than zero and less than **4GiB**,
 > > the default is **10MiB**.
 

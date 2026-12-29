@@ -62,6 +62,11 @@ target_link_libraries(test_plugin_read libtest libmetric libutils m Threads::Thr
 add_dependencies(build_tests test_plugin_read)
 add_test(NAME test_plugin_read COMMAND test_plugin_read)
 
+add_executable(test_journal EXCLUDE_FROM_ALL journal_test.c)
+target_link_libraries(test_journal libtest libmetric libutils libcompress m Threads::Threads)
+add_dependencies(build_tests test_journal)
+add_test(NAME test_journal COMMAND test_journal)
+
 # if BUILD_FEATURE_DAEMON
 # ncollectd_CPPFLAGS += -DPIDFILE='"${localstatedir}/run/${PACKAGE_NAME}.pid"'
 # endif

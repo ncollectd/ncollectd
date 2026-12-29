@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "plugin_internal.h"
 #include "libutils/avltree.h"
 #include "libutils/complain.h"
 
@@ -113,6 +114,22 @@ typedef struct {
     c_avl_tree_t *files;
 
     c_complain_t complaint;
+    /* Serializes the removal of the segments that are over max_size or
+     * max_age, and protects limits_next_check: the next time that max_age is
+     * checked by a write that does not start a segment. */
+    pthread_mutex_t limits_lock;
+    cdtime_t limits_next_check;
+    /* When the journal was created in this process, journal_new(), in a
+     * clock that does not jump: a subscriber that has not been added or
+     * opened max_age after it is forgotten. */
+    cdtime_t start;
+    /* File names of the checkpoints of the subscribers that have been added
+     * or opened in this process, protected by limits_lock. If one of them
+     * could not be stored the list is not complete, and no subscriber is
+     * forgotten. */
+    char **subscribers;
+    size_t subscribers_num;
+    bool subscribers_incomplete;
     pthread_mutex_t lock;
     pthread_cond_t cond;
     /* journal_thread_start_all() has been called: the threads appended from
@@ -147,6 +164,9 @@ typedef struct {
     char     *subscriber_name;
     int       last_error;
     int       last_errno;
+    /* Limits the warnings of a subscriber that loses elements because their
+     * segments were removed by the limits of the journal. */
+    complain_t discarded;
 
     /**
      * Store the last read message in the case of use_compression == 1.
@@ -225,6 +245,21 @@ int journal_init(journal_t *j);
  * is opened. */
 int journal_config_compress(journal_t *j, journal_compression_t compress);
 int journal_config_safety(journal_t *j, journal_safety_t safety);
+/* Limits of the journal, zero is no limit. A segment is removed when all the
+ * subscribers have read it, so without limits a subscriber that does not read
+ * keeps all the segments from its checkpoint. With them the oldest segments
+ * are also removed if there are subscribers that have not read them, and
+ * their elements are discarded for those subscribers:
+ *  - max_size: when a segment is started and the journal, with the size
+ *    reserved for that segment, is bigger. The last segment that was closed
+ *    is kept, a subscriber that is not behind does not lose elements.
+ *  - max_age: when the last element of the segment is older. It is checked
+ *    when the writer is opened and when it writes.
+ * The segment that is being written is never removed.
+ * max_age is also the time that a subscriber has to be added or opened,
+ * counted from journal_new(): after it the checkpoints of the subscribers
+ * that nobody has asked for in this process are removed, and with them the
+ * segments that only they had to read. */
 int journal_config_max_size(journal_t *j, uint64_t max_size);
 int journal_config_max_age(journal_t *j, cdtime_t max_age);
 int journal_config_segment_size(journal_t *j, uint64_t segment_size);
