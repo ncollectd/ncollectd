@@ -167,7 +167,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "system_cgroups_cpu_max_seconds{hostname=\"${hostname}\",cgroup=\"${cgroup}\"}[$__rate_interval]",
+          "expr": "system_cgroups_cpu_max_cpus{hostname=\"${hostname}\",cgroup=\"${cgroup}\"}",
           "hide": false,
           "instant": false,
           "legendFormat": "max",
@@ -1677,10 +1677,10 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(system_cgroups_io_discarted_bytes_total{hostname=\"${hostname}\",cgroup=\"${cgroup}\"}[$__rate_interval])",
+          "expr": "rate(system_cgroups_io_discarded_bytes_total{hostname=\"${hostname}\",cgroup=\"${cgroup}\"}[$__rate_interval])",
           "hide": false,
           "instant": false,
-          "legendFormat": "discarted {{major}}:{{minor}}",
+          "legendFormat": "discarded {{major}}:{{minor}}",
           "range": true,
           "refId": "C"
         }
@@ -1802,10 +1802,10 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(system_cgroups_io_discarted_ios_total{hostname=\"${hostname}\",cgroup=\"${cgroup}\"}[$__rate_interval])",
+          "expr": "rate(system_cgroups_io_discarded_ios_total{hostname=\"${hostname}\",cgroup=\"${cgroup}\"}[$__rate_interval])",
           "hide": false,
           "instant": false,
-          "legendFormat": "discarted {{major}}:{{minor}}",
+          "legendFormat": "discarded {{major}}:{{minor}}",
           "range": true,
           "refId": "C"
         }

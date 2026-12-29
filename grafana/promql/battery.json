@@ -161,7 +161,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "100 * system_battery_capacity_charged{hostname=\"${hostname}\",battery=\"${battery}\"} / system_battery_capacity_design{hostname=\"${hostname}\",battery=\"${battery}\"}",
+          "expr": "100 * system_battery_capacity_charged_watt_hours{hostname=\"${hostname}\",battery=\"${battery}\"} / system_battery_capacity_design_watt_hours{hostname=\"${hostname}\",battery=\"${battery}\"}",
           "instant": false,
           "legendFormat": "charged",
           "range": true,
@@ -173,7 +173,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "100 * (system_battery_capacity_full{hostname=\"${hostname}\",battery=\"${battery}\"} - system_battery_capacity_charged{hostname=\"${hostname}\",battery=\"${battery}\"}) / system_battery_capacity_design{hostname=\"${hostname}\",battery=\"${battery}\"}",
+          "expr": "100 * (system_battery_capacity_full_watt_hours{hostname=\"${hostname}\",battery=\"${battery}\"} - system_battery_capacity_charged_watt_hours{hostname=\"${hostname}\",battery=\"${battery}\"}) / system_battery_capacity_design_watt_hours{hostname=\"${hostname}\",battery=\"${battery}\"}",
           "hide": false,
           "instant": false,
           "legendFormat": "discharged",
@@ -186,7 +186,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "100 * (system_battery_capacity_design{hostname=\"${hostname}\",battery=\"${battery}\"} - system_battery_capacity_full{hostname=\"${hostname}\",battery=\"${battery}\"}) / system_battery_capacity_design{hostname=\"${hostname}\",battery=\"${battery}\"}",
+          "expr": "100 * (system_battery_capacity_design_watt_hours{hostname=\"${hostname}\",battery=\"${battery}\"} - system_battery_capacity_full_watt_hours{hostname=\"${hostname}\",battery=\"${battery}\"}) / system_battery_capacity_design_watt_hours{hostname=\"${hostname}\",battery=\"${battery}\"}",
           "hide": false,
           "instant": false,
           "legendFormat": "degraded",
@@ -289,7 +289,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "system_battery_voltage{hostname=\"${hostname}\",battery=\"${battery}\"}",
+          "expr": "system_battery_voltage_volts{hostname=\"${hostname}\",battery=\"${battery}\"}",
           "instant": false,
           "legendFormat": "voltage",
           "range": true,
@@ -391,7 +391,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "system_battery_current{hostname=\"${hostname}\",battery=\"${battery}\"}",
+          "expr": "system_battery_current_amperes{hostname=\"${hostname}\",battery=\"${battery}\"}",
           "instant": false,
           "legendFormat": "current",
           "range": true,
@@ -466,7 +466,7 @@
           "type": "prometheus",
           "uid": "${datasource}"
         },
-        "definition": "label_values(system_battery_capacity{hostname=\"$hostname\"},battery)",
+        "definition": "label_values(system_battery_capacity_charged_watt_hours{hostname=\"$hostname\"},battery)",
         "hide": 0,
         "includeAll": false,
         "label": "Battery",
@@ -475,7 +475,7 @@
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values(system_battery_capacity{hostname=\"$hostname\"},battery)",
+          "query": "label_values(system_battery_capacity_charged_watt_hours{hostname=\"$hostname\"},battery)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 1,

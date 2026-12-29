@@ -432,10 +432,10 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "mysql_threads_created{hostname=\"${hostname}\",instance=\"${instance}\"}",
+          "expr": "rate(mysql_threads_created_total{hostname=\"${hostname}\",instance=\"${instance}\"}[$__rate_interval])",
           "hide": false,
           "instant": false,
-          "legendFormat": "created",
+          "legendFormat": "created/s",
           "range": true,
           "refId": "B"
         }

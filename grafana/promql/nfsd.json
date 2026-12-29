@@ -218,9 +218,9 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "system_nfsd_file_handles_stale_total{hostname=\"${hostname}\"}[$__rate_interval]",
+          "expr": "rate(system_nfsd_file_handles_stale_total{hostname=\"${hostname}\"}[$__rate_interval])",
           "instant": false,
-          "legendFormat": "file handles stale",
+          "legendFormat": "file handles stale/s",
           "range": true,
           "refId": "A"
         }
@@ -1183,7 +1183,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "system_nfsd_read_ahead_cache_size_blocks{hostname=\"${hostname}\"}[$__rate_interval]",
+          "expr": "system_nfsd_read_ahead_cache_size_blocks{hostname=\"${hostname}\"}",
           "instant": false,
           "legendFormat": "blocks",
           "range": true,
@@ -1285,7 +1285,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(system_nfsd_read_ahead_cache_not_found{hostname=\"${hostname}\"}[$__rate_interval])",
+          "expr": "rate(system_nfsd_read_ahead_cache_not_found_total{hostname=\"${hostname}\"}[$__rate_interval])",
           "instant": false,
           "legendFormat": "not founds/s",
           "range": true,

@@ -530,7 +530,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(apache_bytes_total{hostname=\"${hostname}\",instance=\"${instance}\"}[$__rate_interval])",
+          "expr": "rate(apache_send_bytes_total{hostname=\"${hostname}\",instance=\"${instance}\"}[$__rate_interval])",
           "instant": false,
           "legendFormat": "bytes/s",
           "range": true,
