@@ -3,6 +3,7 @@
 #include "ncollectd.h"
 #include "libutils/common.h"
 #include "libutils/strbuf.h"
+#include "libmetric/metric_chars.h"
 #include "libxson/tree.h"
 
 #include <sys/stat.h>
@@ -46,7 +47,6 @@ typedef struct graph_setter {
         SET_LONG,
         SET_INT,
         SET_REAL,
-        SET_TWO,    /* two float */
         SET_NAME,
         SET_CUSTOM
     } type;
@@ -96,6 +96,15 @@ static const graph_name_t units_names[] = {
     {"si", GRAPH_FORCE_UNITS_SI}, {NULL, 0}
 };
 
+static const graph_name_t axis_names[] = {
+    {"left", 0}, {"right", 1}, {NULL, 0}
+};
+
+static const graph_name_t unit_prefixes_names[] = {
+    {"si", GRAPH_UNIT_PREFIXES_SI}, {"count", GRAPH_UNIT_PREFIXES_COUNT},
+    {"none", GRAPH_UNIT_PREFIXES_NONE}, {NULL, 0}
+};
+
 static const graph_name_t stats_names[] = {
     {"avg", GRAPH_CF_AVERAGE}, {"min", GRAPH_CF_MINIMUM}, {"max", GRAPH_CF_MAXIMUM}, {"last", GRAPH_CF_LAST}, {NULL, 0}
 };
@@ -116,22 +125,32 @@ static const graph_name_t font_parts[] = {
     {"watermark", TEXT_PROP_WATERMARK}, {NULL, 0}
 };
 
-/* Units with a meaning, any other text is only written after the values */
+/* The units, with their meaning. A text that is not one of them is not a unit: it is
+ * unit-text, that is only written after the values, with the prefixes of unit-prefixes.
+ * In the same key a unit with other letters, as Bytes, was a text, with the prefixes of
+ * 1000. */
 static const struct {
     const char *name;
     const char *symbol;
     long base;
     bool prefix;    /* with the prefixes k, M, G ... */
     bool whole;     /* but not the ones of less than one: there are no parts of it */
+    bool parts;     /* but not the ones of more than one: there are no kiloseconds */
+    double factor;  /* the values by it are of the unit of the symbol: the milliseconds
+                       are written as seconds, 7200 of them are 7.2 s and not 7.2 kms, and
+                       the ratios as percentages, 0.47 is 47% */
+    const char *raw;    /* symbol of the values as they are, NULL: the same one */
 } units[] = {
-    {"none",    "",    1000, false, false},
-    {"percent", "%",   1000, false, false},
-    {"%",       "%",   1000, false, false},
-    {"bytes",   "B",   1024, true,  true},
-    {"bytes/s", "B/s", 1024, true,  true},
-    {"bits",    "b",   1000, true,  true},
-    {"bits/s",  "b/s", 1000, true,  true},
-    {"seconds", "s",   1000, true,  false},
+    {"none",         "",    1000, false, false, false, 1,     NULL},
+    {"percent",      "%",   1000, false, false, false, 1,     NULL},
+    {"%",            "%",   1000, false, false, false, 1,     NULL},
+    {"ratio",        "%",   1000, false, false, false, 100,   ""},
+    {"bytes",        "B",   1024, true,  true,  false, 1,     NULL},
+    {"bytes/s",      "B/s", 1024, true,  true,  false, 1,     NULL},
+    {"bits",         "b",   1000, true,  true,  false, 1,     NULL},
+    {"bits/s",       "b/s", 1000, true,  true,  false, 1,     NULL},
+    {"seconds",      "s",   1000, true,  false, true,  1,     NULL},
+    {"milliseconds", "s",   1000, true,  false, true,  0.001, "ms"},
 };
 
 static int set_string(char **dst, const char *value)
@@ -276,7 +295,9 @@ static bool stats_format_is_valid(const char *format)
     return format_is_valid(format, 64) && (strchr(format, '\\') == NULL);
 }
 
-/* A color, or the number of a color of the palette */
+/* A color, or the number of a color of the palette. The numbers have one or two digits
+ * and the colors in hexadecimal their #: the digits alone were one or the other by how
+ * many they were, 111 a color of the palette and 111111 a gray. */
 static int check_color(const char *value, char *errbuf)
 {
     if (value[0] == '\0') {
@@ -284,11 +305,23 @@ static int check_color(const char *value, char *errbuf)
         return -2;
     }
     /* the number of a color of the palette, as get_color of build.c reads it */
-    size_t len = strlen(value);
-    if ((len <= 3) && (strspn(value, "0123456789") == len))
-        return atoi(value) >= 1 ? 0 : -1;
+    if (graph_palette_number(value) >= 1)
+        return 0;
     xvg_color_t color;
-    return graph_color_parse(value, &color) == 0 ? 0 : -1;
+    if (graph_color_parse(value, &color) == 0)
+        return 0;
+    if (value[strspn(value, "0123456789")] == '\0') {
+        graph_error(errbuf, "invalid color '%.100s': the colors of the palette are from 1 to %d, "
+                            "and a color in hexadecimal starts with #, that in YAML needs quotes",
+                            value, GRAPH_PALETTE_NUMBER_MAX);
+        return -2;
+    }
+    if (graph_color_without_hash(value)) {
+        graph_error(errbuf, "invalid color '%.100s': a color in hexadecimal starts with #, that "
+                            "in YAML needs quotes", value);
+        return -2;
+    }
+    return -1;
 }
 
 static int parse_stats(const char *value, unsigned int *stats)
@@ -397,8 +430,10 @@ static int set_color_part(graph_def_t *def, const char *part_name, const char *v
     }
 
     if (graph_color_parse(value, &def->im.graph_col[part]) != 0) {
-        graph_error(errbuf, "invalid color '%.100s' of '%.100s'%s", value, part_name, value[0] == '\0' ?
-                            ": in YAML a color that starts with # needs quotes" : "");
+        graph_error(errbuf, "invalid color '%.100s' of '%.100s'%s", value, part_name,
+                            value[0] == '\0' ? ": in YAML a color that starts with # needs quotes" :
+                            graph_color_without_hash(value) ?
+                            ": a color in hexadecimal starts with #, that in YAML needs quotes" : "");
         return -2;
     }
 
@@ -453,22 +488,34 @@ static int x_grid_number(const char **str, long *number)
     return 0;
 }
 
+/* The units of the times of the grid of time: their name in a program and in a template,
+ * the milliseconds of the longest one of every unit, for the limit of a step, and the
+ * seconds of the time of a label, where the months and the years are the usual ones */
+static const struct {
+    const char *name;
+    const char *suffix;
+    long long milliseconds;
+    long long seconds;
+} x_grid_units[] = {
+    [TMT_MILLISECOND] = {"millisecond", "ms", 1, 0},
+    [TMT_SECOND] = {"second", "s", 1000, 1},
+    [TMT_MINUTE] = {"minute", "m", 60000, 60},
+    [TMT_HOUR] = {"hour", "h", 3600000, 3600},
+    [TMT_DAY] = {"day", "d", 86400000LL, 86400},
+    [TMT_WEEK] = {"week", "w", 7 * 86400000LL, 7 * 86400},
+    [TMT_MONTH] = {"month", "mon", 31 * 86400000LL, 30 * 86400},
+    [TMT_YEAR] = {"year", "y", 366 * 86400000LL, 365 * 86400},
+};
+
+/* The grid of time of a program, in one value: none, or
+ * UNIT:NUM:UNIT:NUM:UNIT:NUM:SPAN:FORMAT, the lines, the major lines and the labels,
+ * with units as MINUTE. A template has it in a map: set_x_grid_part. */
 static int set_x_grid(graph_def_t *def, const char *value, char *errbuf)
 {
-    static const graph_name_t names[] = {
-        {"millisecond", TMT_MILLISECOND}, {"second", TMT_SECOND}, {"minute", TMT_MINUTE},
-        {"hour", TMT_HOUR}, {"day", TMT_DAY}, {"week", TMT_WEEK}, {"month", TMT_MONTH},
-        {"year", TMT_YEAR}, {NULL, 0}
-    };
-    /* the milliseconds of the longest one of every unit */
-    static const long long milliseconds[] = {
-        [TMT_MILLISECOND] = 1, [TMT_SECOND] = 1000, [TMT_MINUTE] = 60000,
-        [TMT_HOUR] = 3600000, [TMT_DAY] = 86400000LL, [TMT_WEEK] = 7 * 86400000LL,
-        [TMT_MONTH] = 31 * 86400000LL, [TMT_YEAR] = 366 * 86400000LL,
-    };
-
+    /* it is all the grid: not the parts of the one of the template */
     if (strcasecmp(value, "none") == 0) {
         def->im.draw_x_grid = 0;
+        def->x_grid_parts = 0;
         return 0;
     }
 
@@ -488,8 +535,13 @@ static int set_x_grid(graph_def_t *def, const char *value, char *errbuf)
 
     int unit[3];
     for (size_t i = 0; i < 3; i++) {
-        if ((parse_name(name[i], names, &unit[i]) != 0) || (num[i] <= 0) ||
-            (num[i] > GRAPH_X_GRID_STEP_MAX / milliseconds[unit[i]]))
+        unit[i] = -1;
+        for (size_t n = 0; n < STATIC_ARRAY_SIZE(x_grid_units); n++) {
+            if (strcasecmp(name[i], x_grid_units[n].name) == 0)
+                unit[i] = (int)n;
+        }
+        if ((unit[i] < 0) || (num[i] <= 0) ||
+            (num[i] > GRAPH_X_GRID_STEP_MAX / x_grid_units[unit[i]].milliseconds))
             return -1;
     }
     if ((value[pos] == '\0') || (precision < 0) ||
@@ -500,6 +552,7 @@ static int set_x_grid(graph_def_t *def, const char *value, char *errbuf)
         return -2;
 
     def->im.draw_x_grid = 1;
+    def->x_grid_parts = 0;
     def->im.xlab_user = (xlab_t){
         .minsec = 1, /* not -1: the grid is not automatic */
         .gridtm = unit[0], .gridst = num[0],
@@ -511,7 +564,190 @@ static int set_x_grid(graph_def_t *def, const char *value, char *errbuf)
     return 0;
 }
 
-static int set_y_grid(graph_def_t *def, const char *value, __attribute__((unused)) char *errbuf)
+/* The grid of time of a template is a map: the parts that are set, that are a grid when
+ * the definition is checked. It was one value with eight fields, the last one with
+ * colons, and any error in it was an invalid value. */
+enum {
+    X_GRID_LINES  = 1u << 0,
+    X_GRID_MAJOR  = 1u << 1,
+    X_GRID_LABELS = 1u << 2,
+    X_GRID_FORMAT = 1u << 3,
+    X_GRID_SPAN   = 1u << 4,
+};
+
+/* A time of the grid: a number and a unit, as the ones of the times, 10m or 1mon, or a
+ * number of seconds. It is not a duration of any units: the lines are at the times of
+ * the clock that are multiples of it, and the months and the years are not the same. */
+static int x_grid_time(const char *value, int *unit, long *num, char *errbuf)
+{
+    size_t digits = strspn(value, "0123456789");
+    const char *suffix = value + digits;
+
+    *unit = suffix[0] == '\0' ? TMT_SECOND : -1;
+    for (size_t n = 0; (*unit < 0) && (n < STATIC_ARRAY_SIZE(x_grid_units)); n++) {
+        if (strcmp(suffix, x_grid_units[n].suffix) == 0)
+            *unit = (int)n;
+    }
+    if ((digits == 0) || (*unit < 0)) {
+        graph_error(errbuf, "invalid time '%.100s': it is a number and a unit, ms s m h d w "
+                            "mon or y, as 10m, or a number of seconds", value);
+        return -2;
+    }
+
+    errno = 0;
+    long long number = strtoll(value, NULL, 10);
+    if (number <= 0) {
+        graph_error(errbuf, "invalid time '%.100s': it is more than zero", value);
+        return -2;
+    }
+    if ((errno != 0) || (number > GRAPH_X_GRID_STEP_MAX / x_grid_units[*unit].milliseconds)) {
+        graph_error(errbuf, "invalid time '%.100s': it is more than a hundred years", value);
+        return -2;
+    }
+    *num = (long)number;
+    return 0;
+}
+
+static int set_x_grid_part(graph_def_t *def, unsigned int part, const char *value, char *errbuf)
+{
+    int unit = 0;
+    long num = 0;
+    if (x_grid_time(value, &unit, &num, errbuf) != 0)
+        return -2;
+
+    xlab_t *grid = &def->im.xlab_user;
+    if (part == X_GRID_LINES) {
+        grid->gridtm = unit;
+        grid->gridst = num;
+    } else if (part == X_GRID_MAJOR) {
+        grid->mgridtm = unit;
+        grid->mgridst = num;
+    } else {
+        grid->labtm = unit;
+        grid->labst = num;
+    }
+    def->x_grid_parts |= part;
+    return 0;
+}
+
+static int set_x_grid_lines(graph_def_t *def, const char *value, char *errbuf)
+{
+    return set_x_grid_part(def, X_GRID_LINES, value, errbuf);
+}
+
+static int set_x_grid_major(graph_def_t *def, const char *value, char *errbuf)
+{
+    return set_x_grid_part(def, X_GRID_MAJOR, value, errbuf);
+}
+
+static int set_x_grid_labels(graph_def_t *def, const char *value, char *errbuf)
+{
+    return set_x_grid_part(def, X_GRID_LABELS, value, errbuf);
+}
+
+static int set_x_grid_format(graph_def_t *def, const char *value, char *errbuf)
+{
+    if (value[0] == '\0') {
+        graph_error(errbuf, "the format of the labels is empty");
+        return -2;
+    }
+    if (set_text(&def->x_grid_format, value, errbuf) != 0)
+        return -2;
+    def->x_grid_parts |= X_GRID_FORMAT;
+    return 0;
+}
+
+/* The time that a label is of: it is in the middle of it, as the name of a day in its
+ * day. 0 is none, the label is at its line, as an hour. */
+static int set_x_grid_span(graph_def_t *def, const char *value, char *errbuf)
+{
+    long long seconds = 0;
+    if (strcmp(value, "0") != 0) {
+        int unit = 0;
+        long num = 0;
+        if (x_grid_time(value, &unit, &num, errbuf) != 0)
+            return -2;
+        if (unit == TMT_MILLISECOND) {
+            graph_error(errbuf, "invalid time '%.100s': the one of a label is of seconds at "
+                                "least", value);
+            return -2;
+        }
+        seconds = (long long)num * x_grid_units[unit].seconds;
+        if (seconds > GRAPH_X_GRID_PRECISION_MAX) {
+            graph_error(errbuf, "invalid time '%.100s': it is more than a hundred years", value);
+            return -2;
+        }
+    }
+    def->im.xlab_user.precis = (long)seconds;
+    def->x_grid_parts |= X_GRID_SPAN;
+    return 0;
+}
+
+/* In a template the grid of time is none, or a map with its parts */
+static int set_x_grid_none(graph_def_t *def, const char *value, char *errbuf)
+{
+    if (strcasecmp(value, "none") != 0) {
+        graph_error(errbuf, "invalid grid '%.100s': it is none, or a map with 'lines', "
+                            "'labels' and 'format'", value);
+        return -2;
+    }
+    def->im.draw_x_grid = 0;
+    def->x_grid_parts = 0;
+    return 0;
+}
+
+/* The milliseconds of a time of the grid, the longest ones that it can be */
+static long long x_grid_ms(int unit, long num)
+{
+    return (long long)num * x_grid_units[unit].milliseconds;
+}
+
+/* The grid of time of the template, when all its parts are read: the ones that it needs,
+ * and the default ones of the others */
+static int check_x_grid(graph_def_t *def, char *errbuf)
+{
+    static const struct {
+        unsigned int part;
+        const char *key;
+    } needed[] = {
+        {X_GRID_LINES, "lines"}, {X_GRID_LABELS, "labels"}, {X_GRID_FORMAT, "format"},
+    };
+    xlab_t *grid = &def->im.xlab_user;
+
+    if (def->x_grid_parts == 0)
+        return 0;
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(needed); i++) {
+        if ((def->x_grid_parts & needed[i].part) == 0) {
+            graph_error(errbuf, "the grid of the bottom axis has no '%s': it is a map with "
+                                "'lines', 'labels' and 'format'", needed[i].key);
+            return -1;
+        }
+    }
+
+    long long lines = x_grid_ms(grid->gridtm, grid->gridst);
+    /* the major lines are the ones of the labels, if they are not more than the lines */
+    if ((def->x_grid_parts & X_GRID_MAJOR) == 0) {
+        bool labels = x_grid_ms(grid->labtm, grid->labst) >= lines;
+        grid->mgridtm = labels ? grid->labtm : grid->gridtm;
+        grid->mgridst = labels ? grid->labst : grid->gridst;
+    }
+    /* a major line is one of the lines: with more of them all the lines were major */
+    if (x_grid_ms(grid->mgridtm, grid->mgridst) < lines) {
+        graph_error(errbuf, "the major lines of the grid of the bottom axis, every %ld%s, are "
+                            "more than its lines, every %ld%s", grid->mgridst,
+                            x_grid_units[grid->mgridtm].suffix, grid->gridst,
+                            x_grid_units[grid->gridtm].suffix);
+        return -1;
+    }
+    if ((def->x_grid_parts & X_GRID_SPAN) == 0)
+        grid->precis = 0;
+    grid->minsec = 1;   /* not -1: the grid is not automatic */
+    grid->stst = def->x_grid_format;
+    def->im.draw_x_grid = 1;
+    return 0;
+}
+
+static int set_y_grid(graph_def_t *def, const char *value, char *errbuf)
 {
     if (strcasecmp(value, "none") == 0) {
         def->im.draw_y_grid = 0;
@@ -522,12 +758,33 @@ static int set_y_grid(graph_def_t *def, const char *value, __attribute__((unused
     double labels = 0;
     /* the lines between two labels are a whole number: 2.5 was 2 */
     if ((parse_two(value, &step, &labels) != 0) || (step <= 0) || (labels < 1) ||
-        (labels > 1000) || (labels != floor(labels)))
-        return -1;
+        (labels > 1000) || (labels != floor(labels))) {
+        graph_error(errbuf, "invalid grid '%.100s': it is none, or STEP:LABELS, the values "
+                            "between two lines, more than zero, and the lines between two "
+                            "labels, a whole number from 1 to 1000", value);
+        return -2;
+    }
 
     def->im.draw_y_grid = 1;
     def->im.ygridstep = step;
     def->im.ylabfact = (int)labels;
+    return 0;
+}
+
+/* The dashes of the grid, of a pixel at least: smaller ones are drawn as millions of them */
+static int set_grid_dash(graph_def_t *def, const char *value, char *errbuf)
+{
+    double on = 0;
+    double off = 0;
+    if ((parse_two(value, &on, &off) != 0) || (on < 0) || (off < 0) || (on > GRAPH_DASH_MAX) ||
+        (off > GRAPH_DASH_MAX) || ((on + off > 0) && (on + off < 1))) {
+        graph_error(errbuf, "invalid dashes '%.100s': they are ON:OFF, the pixels of a dash "
+                            "and of the place after it, from 0 to %d, and 1 at least in both "
+                            "or 0:0 for a line", value, GRAPH_DASH_MAX);
+        return -2;
+    }
+    def->im.grid_dash[0] = (float)on;
+    def->im.grid_dash[1] = (float)off;
     return 0;
 }
 
@@ -550,16 +807,110 @@ static int set_base(graph_def_t *def, const char *value, __attribute__((unused))
     return 0;
 }
 
-static int set_unit(graph_def_t *def, const char *value, char *errbuf)
+/* The unit of an axis in the definition: the one of the left axis, or of the right one */
+typedef struct {
+    char **unit;
+    bool *text;
+    int *prefixes;
+} unit_fields_t;
+
+static unit_fields_t left_unit(graph_def_t *def)
 {
-    bool known = false;
-    for (size_t i = 0; !known && (i < STATIC_ARRAY_SIZE(units)); i++)
-        known = strcmp(value, units[i].name) == 0;
+    return (unit_fields_t){&def->unit, &def->unit_text, &def->unit_prefixes};
+}
+
+static unit_fields_t right_unit(graph_def_t *def)
+{
+    return (unit_fields_t){&def->right_unit, &def->right_unit_text, &def->right_unit_prefixes};
+}
+
+/* One of the units, as the other names of the templates with any letters: it is kept
+ * with the name of the list */
+static int unit_set(unit_fields_t axis, const char *value, char *errbuf)
+{
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(units); i++) {
+        if (strcasecmp(value, units[i].name) != 0)
+            continue;
+        if (set_text(axis.unit, units[i].name, errbuf) != 0)
+            return -2;
+        *axis.text = false;
+        /* the unit has its prefixes: the ones of the text that it was are not for it */
+        *axis.prefixes = GRAPH_UNIT_PREFIXES_UNSET;
+        return 0;
+    }
+
+    int pos = graph_error(errbuf, "unknown unit '%.100s', the units are:", value);
+    for (size_t i = 0; (i < STATIC_ARRAY_SIZE(units)) && (pos >= 0) && (pos < GRAPH_ERROR_SIZE); i++) {
+        if (strcmp(units[i].name, "%") != 0)
+            pos += snprintf(errbuf + pos, GRAPH_ERROR_SIZE - pos, " %s", units[i].name);
+    }
+    if ((pos >= 0) && (pos < GRAPH_ERROR_SIZE))
+        snprintf(errbuf + pos, GRAPH_ERROR_SIZE - pos, ". A text that is not one of them is "
+                                                       "'unit-text'");
+    return -2;
+}
+
+/* A text after the values, that is not one of the units: its prefixes are the ones of
+ * unit-prefixes */
+static int unit_set_text(unit_fields_t axis, const char *value, char *errbuf)
+{
     /* the unit ends in a format of printf and in the legend, where these
      * characters have a meaning */
-    if (!known && ((strlen(value) >= GRAPH_UNIT_SIZE) || (strpbrk(value, "%\\") != NULL)))
+    if ((strlen(value) >= GRAPH_UNIT_SIZE) || (strpbrk(value, "%\\") != NULL))
         return -1;
-    return set_text(&def->unit, value, errbuf);
+    if (set_text(axis.unit, value, errbuf) != 0)
+        return -2;
+    *axis.text = true;
+    return 0;
+}
+
+/* The prefixes of the text after the values, or of the values without unit. A unit of
+ * the list has its own ones: the bytes are not written without them. */
+static int unit_set_prefixes(unit_fields_t axis, const char *value, char *errbuf)
+{
+    int prefixes = 0;
+    if (parse_name(value, unit_prefixes_names, &prefixes) != 0) {
+        graph_error(errbuf, "unknown prefixes '%.100s', they are: count si none", value);
+        return -2;
+    }
+    if ((*axis.unit != NULL) && !*axis.text) {
+        graph_error(errbuf, "the unit '%s' has its prefixes: 'unit-prefixes' is for "
+                            "'unit-text', or for the values without unit", *axis.unit);
+        return -2;
+    }
+    *axis.prefixes = prefixes;
+    return 0;
+}
+
+static int set_unit(graph_def_t *def, const char *value, char *errbuf)
+{
+    return unit_set(left_unit(def), value, errbuf);
+}
+
+static int set_unit_text(graph_def_t *def, const char *value, char *errbuf)
+{
+    return unit_set_text(left_unit(def), value, errbuf);
+}
+
+static int set_unit_prefixes(graph_def_t *def, const char *value, char *errbuf)
+{
+    return unit_set_prefixes(left_unit(def), value, errbuf);
+}
+
+/* The unit of the right axis: the one of the elements that are in it, and of its labels */
+static int set_right_unit(graph_def_t *def, const char *value, char *errbuf)
+{
+    return unit_set(right_unit(def), value, errbuf);
+}
+
+static int set_right_unit_text(graph_def_t *def, const char *value, char *errbuf)
+{
+    return unit_set_text(right_unit(def), value, errbuf);
+}
+
+static int set_right_unit_prefixes(graph_def_t *def, const char *value, char *errbuf)
+{
+    return unit_set_prefixes(right_unit(def), value, errbuf);
 }
 
 static int set_units_length(graph_def_t *def, const char *value,
@@ -587,7 +938,23 @@ static int set_units_exponent(graph_def_t *def, const char *value,
 static int set_right_axis(graph_def_t *def, const char *value,
                           __attribute__((unused)) char *errbuf)
 {
-    return parse_two(value, &def->im.second_axis_scale, &def->im.second_axis_shift);
+    if (parse_two(value, &def->im.second_axis_scale, &def->im.second_axis_shift) != 0)
+        return -1;
+    def->im.second_axis_auto = 0;
+    return 0;
+}
+
+/* A factor that is set is not the one that the values of the elements of the right axis
+ * had before */
+static int set_right_factor(graph_def_t *def, const char *value,
+                            __attribute__((unused)) char *errbuf)
+{
+    double factor = 0;
+    if (parse_real(value, &factor) != 0)
+        return -1;
+    def->im.second_axis_scale = factor;
+    def->im.second_axis_auto = 0;
+    return 0;
 }
 
 static int set_consolidation(char **dst, const char *value, char *errbuf)
@@ -626,7 +993,6 @@ static int set_graph_stats_format(graph_def_t *def, const char *value, char *err
 #define LONG(field, lo, hi)  &(const graph_setter_t){.type = SET_LONG, AT(field), .min = (lo), .max = (hi)}
 #define INT(field, lo, hi)   &(const graph_setter_t){.type = SET_INT, AT(field), .min = (lo), .max = (hi)}
 #define REAL(field, lo, hi)  &(const graph_setter_t){.type = SET_REAL, AT(field), .min = (lo), .max = (hi)}
-#define TWO(field)           &(const graph_setter_t){.type = SET_TWO, AT(field)}
 #define NAME(field, list)    &(const graph_setter_t){.type = SET_NAME, AT(field), .names = (list)}
 #define CUSTOM(function)     &(const graph_setter_t){.type = SET_CUSTOM, .custom = (function)}
 
@@ -636,6 +1002,22 @@ static int set_graph_stats_format(graph_def_t *def, const char *value, char *err
 
 #define FLAG  GRAPH_ARG_FLAG
 #define VALUE GRAPH_ARG_VALUE
+
+/* The grid of time of a type of graph: none, or a map with these keys */
+#define X_GRID_KEYS(type) \
+    {NULL, type "axis.bottom.grid", 0, VALUE, "none, or a map with the grid of time", \
+           CUSTOM(set_x_grid_none)}, \
+    {NULL, type "axis.bottom.grid.lines", 0, VALUE, \
+           "Time between the lines of the grid, as 10m", CUSTOM(set_x_grid_lines)}, \
+    {NULL, type "axis.bottom.grid.major", 0, VALUE, \
+           "Time between its major lines (the one of the labels)", CUSTOM(set_x_grid_major)}, \
+    {NULL, type "axis.bottom.grid.labels", 0, VALUE, \
+           "Time between its labels, as 1h", CUSTOM(set_x_grid_labels)}, \
+    {NULL, type "axis.bottom.grid.format", 0, VALUE, \
+           "Format of the labels, as in strftime", CUSTOM(set_x_grid_format)}, \
+    {NULL, type "axis.bottom.grid.span", 0, VALUE, \
+           "Time that a label is of, to be in its middle (0: at its line)", \
+           CUSTOM(set_x_grid_span)},
 
 const graph_option_t graph_options[] = {
     {"start",                "start", 's', VALUE, "Start of the graph (end-1h)", STRING(start)},
@@ -662,8 +1044,14 @@ const graph_option_t graph_options[] = {
     {"vertical-label",       TS "axis.left.label", 'v', VALUE, "Label of the left axis",
                              STRING(im.ylegend)},
     {"unit",                 TS "axis.left.unit", 0, VALUE,
-                             "Unit of the values: none, percent, bytes, bytes/s, bits, bits/s, "
-                             "seconds or any text", CUSTOM(set_unit)},
+                             "Unit of the values: none, percent, ratio, bytes, bytes/s, bits, "
+                             "bits/s, seconds or milliseconds", CUSTOM(set_unit)},
+    {"unit-text",            TS "axis.left.unit-text", 0, VALUE,
+                             "Text after the values, that is not one of the units",
+                             CUSTOM(set_unit_text)},
+    {"unit-prefixes",        TS "axis.left.unit-prefixes", 0, VALUE,
+                             "Prefixes of that text: si (1.5 kW), count (1.5 k errors) or none",
+                             CUSTOM(set_unit_prefixes)},
     {"upper-limit",          TS "axis.left.max", 'u', VALUE, "Upper limit of the left axis",
                              REAL(im.maxval_set, -INFINITY, INFINITY)},
     {"lower-limit",          TS "axis.left.min", 'l', VALUE, "Lower limit of the left axis",
@@ -707,7 +1095,7 @@ const graph_option_t graph_options[] = {
                              CUSTOM(set_right_axis)},
     {NULL,                   TS "axis.right.factor", 0, VALUE,
                              "The right axis is the left one by this factor",
-                             REAL(im.second_axis_scale, -INFINITY, INFINITY)},
+                             CUSTOM(set_right_factor)},
     {NULL,                   TS "axis.right.shift", 0, VALUE, "and plus this value",
                              REAL(im.second_axis_shift, -INFINITY, INFINITY)},
     {"right-axis-label",     TS "axis.right.label", 0, VALUE, "Label of the right axis",
@@ -718,8 +1106,19 @@ const graph_option_t graph_options[] = {
     {"right-axis-format",    TS "axis.right.format", 0, VALUE,
                              "Format of the labels of the right axis",
                              STRING(im.second_axis_format)},
-    {"x-grid",               TS "axis.bottom.grid", 'x', VALUE, "none, or the grid as in rrdtool",
-                             CUSTOM(set_x_grid)},
+    {"right-axis-unit",      TS "axis.right.unit", 0, VALUE,
+                             "Unit of the right axis and of its elements, as the one of the "
+                             "left axis", CUSTOM(set_right_unit)},
+    {"right-axis-unit-text", TS "axis.right.unit-text", 0, VALUE,
+                             "Text after its values, that is not one of the units",
+                             CUSTOM(set_right_unit_text)},
+    {"right-axis-unit-prefixes", TS "axis.right.unit-prefixes", 0, VALUE,
+                             "Prefixes of that text: si, count or none",
+                             CUSTOM(set_right_unit_prefixes)},
+    {"x-grid",               NULL, 'x', VALUE,
+                             "Grid of time: none, or LINES:N:MAJOR:N:LABELS:N:SPAN:FORMAT, with "
+                             "units as MINUTE and the span in seconds", CUSTOM(set_x_grid)},
+    X_GRID_KEYS(TS)
 
     {"week-fmt",             TS "axis.bottom.week-format", 0, VALUE,
                              "Format of the labels of weeks, as in strftime (Week %V)",
@@ -782,6 +1181,12 @@ const graph_option_t graph_options[] = {
                              STRING(im.ylegend)},
     {NULL,                   HM "axis.left.unit", 0, VALUE, "Unit of the values of the axis",
                              CUSTOM(set_unit)},
+    {NULL,                   HM "axis.left.unit-text", 0, VALUE,
+                             "Text after the values, that is not one of the units",
+                             CUSTOM(set_unit_text)},
+    {NULL,                   HM "axis.left.unit-prefixes", 0, VALUE,
+                             "Prefixes of that text: si, count or none",
+                             CUSTOM(set_unit_prefixes)},
     {NULL,                   HM "axis.left.max", 0, VALUE, "Upper limit of the buckets",
                              REAL(im.maxval_set, -INFINITY, INFINITY)},
     {NULL,                   HM "axis.left.min", 0, VALUE, "Lower limit of the buckets",
@@ -792,8 +1197,7 @@ const graph_option_t graph_options[] = {
                              "Base of the unit prefixes: 1000 or 1024", CUSTOM(set_base)},
     {NULL,                   HM "axis.left.width", 0, VALUE, "Width of the labels of the axis",
                              CUSTOM(set_units_length)},
-    {NULL,                   HM "axis.bottom.grid", 0, VALUE, "none, or the grid as in rrdtool",
-                             CUSTOM(set_x_grid)},
+    X_GRID_KEYS(HM)
     {NULL,                   HM "axis.bottom.week-format", 0, VALUE,
                              "Format of the labels of weeks, as in strftime (Week %V)",
                              STRING(im.week_format)},
@@ -820,8 +1224,7 @@ const graph_option_t graph_options[] = {
                              BOOL(state.show_value)},
     {NULL,                   ST "axis.left.label", 0, VALUE, "Label of the left axis",
                              STRING(im.ylegend)},
-    {NULL,                   ST "axis.bottom.grid", 0, VALUE, "none, or the grid as in rrdtool",
-                             CUSTOM(set_x_grid)},
+    X_GRID_KEYS(ST)
     {NULL,                   ST "axis.bottom.week-format", 0, VALUE,
                              "Format of the labels of weeks, as in strftime (Week %V)",
                              STRING(im.week_format)},
@@ -845,7 +1248,7 @@ const graph_option_t graph_options[] = {
     {"border",               "theme.border", 0, VALUE, "Width of the border in pixels",
                              INT(im.draw_3d_border, 0, 100)},
     {"grid-dash",            "theme.grid-dash", 0, VALUE, "Dashes of the grid: ON:OFF",
-                             TWO(im.grid_dash)},
+                             CUSTOM(set_grid_dash)},
     {NULL, NULL, 0, FLAG, NULL, NULL}
 };
 
@@ -855,6 +1258,8 @@ const graph_option_t graph_options[] = {
 #define T_BAND    (1u << GRAPH_ELEM_BAND)
 #define T_RULE    ((1u << GRAPH_ELEM_HRULE) | (1u << GRAPH_ELEM_VRULE))
 #define T_QUERY   (T_LINE | T_AREA | T_TICK)
+/* the ones with values of an axis: a tick has none, and a vrule is at a time */
+#define T_VALUE   (T_LINE | T_AREA | T_BAND | (1u << GRAPH_ELEM_HRULE))
 #define T_COLOR   (T_QUERY | T_BAND | T_RULE)
 
 const graph_elem_option_t graph_elem_types[] = {
@@ -880,6 +1285,7 @@ const graph_elem_option_t graph_elem_options[] = {
     {"stats",         VALUE, "Values in the legend: min avg max last, or none", T_LINE | T_AREA},
     {"stats-format",  VALUE, "Format of these values, like %6.2lf%s", T_LINE | T_AREA},
     {"consolidation", VALUE, "Consolidation of the query of the element", T_QUERY},
+    {"axis",          VALUE, "Axis of its values: left or right", T_VALUE},
     {NULL, FLAG, NULL, 0}
 };
 
@@ -927,17 +1333,6 @@ static int option_set(graph_def_t *def, const graph_option_t *option, const char
             return -1;
         memcpy(field, &real, sizeof(real));
         return 0;
-    case SET_TWO: {
-        double other = 0;
-        /* dashes of a pixel at least: smaller ones are drawn as millions of them */
-        if ((parse_two(value, &real, &other) != 0) || (real < 0) || (other < 0) ||
-            (real > GRAPH_DASH_MAX) || (other > GRAPH_DASH_MAX) ||
-            ((real + other > 0) && (real + other < 1)))
-            return -1;
-        float two[2] = {(float)real, (float)other};
-        memcpy(field, two, sizeof(two));
-        return 0;
-    }
     case SET_NAME:
         if (parse_name(value, setter->names, &integer) != 0)
             return -1;
@@ -976,6 +1371,39 @@ int graph_def_set(graph_def_t *def, const char *name, const char *value, char *e
     return result;
 }
 
+const char *graph_color_key_label(const char *key, size_t *name_len)
+{
+    size_t len = label_valid_name_len(key);
+    if ((len == 0) || (key[len] != '='))
+        return NULL;
+    if (name_len != NULL)
+        *name_len = len;
+    return key + len + 1;
+}
+
+/* A key LABEL=VALUE has a value, that is the text after the =: the quotes of a selector
+ * of a query would be a part of it, and the key would not be the one of any series */
+static int check_color_key(const char *key, char *errbuf)
+{
+    size_t name_len = 0;
+    const char *value = graph_color_key_label(key, &name_len);
+    if (value == NULL)
+        return 0;
+    size_t len = strlen(value);
+    if (len == 0) {
+        graph_error(errbuf, "the key '%.100s' of colors has no value of the label after the '='",
+                            key);
+        return -1;
+    }
+    if ((len >= 2) && (value[0] == '"') && (value[len - 1] == '"')) {
+        graph_error(errbuf, "the key '%.100s' of colors has quotes: the value of the label "
+                            "is written without them, as %.*s=%.*s", key, (int)name_len, key,
+                            len - 2 > 100 ? 100 : (int)(len - 2), value + 1);
+        return -1;
+    }
+    return 0;
+}
+
 int graph_def_set_color(graph_def_t *def, graph_elem_t *elem, const char *key,
                         const char *color, char *errbuf)
 {
@@ -983,6 +1411,9 @@ int graph_def_set_color(graph_def_t *def, graph_elem_t *elem, const char *key,
         graph_error(errbuf, "the key of a color is empty");
         return -1;
     }
+    /* the keys of a state timeline are the names of its states, with any text */
+    if ((def->type != GRAPH_TYPE_STATE_TIMELINE) && (check_color_key(key, errbuf) != 0))
+        return -1;
     if ((elem != NULL) && !graph_elem_has_query(elem)) {
         graph_error(errbuf, "the element has no 'colors': it has no query");
         return -1;
@@ -1126,7 +1557,6 @@ int graph_def_init(graph_def_t *def)
     def->im.xsize = 600;
     def->im.ysize = 150;
     def->heatmap.cumulative = -1;
-    def->heatmap.count = 20;
     def->heatmap.color_min = NAN;
     def->heatmap.color_max = NAN;
     def->heatmap.gap = 1;
@@ -1152,6 +1582,7 @@ void graph_def_reset(graph_def_t *def)
     free(def->step);
     free(def->consolidation);
     free(def->unit);
+    free(def->right_unit);
     free(def->stats_format);
     free(def->x_grid_format);
     free(def->heatmap.query);
@@ -1332,6 +1763,14 @@ static int elem_set(graph_elem_t *elem, const char *name, const char *value, cha
     if (strcmp(name, "consolidation") == 0)
         return set_consolidation(&elem->consolidation, value, errbuf);
 
+    if (strcmp(name, "axis") == 0) {
+        int right = 0;
+        if (parse_name(value, axis_names, &right) != 0)
+            return -1;
+        elem->right = right != 0;
+        return 0;
+    }
+
     return -1;
 }
 static int graph_def_elem_set_c(graph_elem_t *elem, const char *name, const char *value, char *errbuf)
@@ -1391,31 +1830,77 @@ int graph_band_parse(const char *value, double *min, double *max)
     return result;
 }
 
-/* Apply the unit, that says the defaults of other options */
-static void apply_unit(graph_def_t *def)
+/* The unit of an axis, as it is written: the one of the list with that name, or a text
+ * with its prefixes. raw is the symbol of the values as they are. */
+static graph_unit_t unit_of(const char *name, bool text, int prefixes, const char **raw)
 {
-    graph_image_t *im = &def->im;
-    const char *symbol = def->unit != NULL ? def->unit : "";
-    long base = 1000;
+    const char *symbol = name != NULL ? name : "";
+    graph_unit_t unit = {.base = 1000, .factor = 1};
     bool prefix = true;
-    bool whole = false;
 
-    for (size_t i = 0; (def->unit != NULL) && (i < STATIC_ARRAY_SIZE(units)); i++) {
-        if (strcmp(def->unit, units[i].name) == 0) {
+    *raw = NULL;
+    /* a text is not one of the units, also with the name of one */
+    for (size_t i = 0; (name != NULL) && !text && (i < STATIC_ARRAY_SIZE(units)); i++) {
+        if (strcmp(name, units[i].name) == 0) {
             symbol = units[i].symbol;
-            base = units[i].base;
+            unit.base = units[i].base;
             prefix = units[i].prefix;
-            whole = units[i].whole;
+            unit.whole = units[i].whole;
+            unit.parts = units[i].parts;
+            unit.factor = units[i].factor;
+            *raw = units[i].raw;
             break;
         }
     }
-    im->unit_whole = whole;
-    sstrncpy(im->unit, symbol, sizeof(im->unit));
-    im->base = def->base != 0 ? def->base : base;
+    /* A text, or no unit: the prefixes are the ones that were asked for. A text is the
+     * name of what is counted more times than the symbol of a unit: it has no parts, and
+     * it is a word after the prefix. Without unit they are all, as they were. */
+    if ((name == NULL) || text) {
+        if (prefixes == GRAPH_UNIT_PREFIXES_UNSET)
+            prefixes = name != NULL ? GRAPH_UNIT_PREFIXES_COUNT : GRAPH_UNIT_PREFIXES_SI;
+        prefix = prefixes != GRAPH_UNIT_PREFIXES_NONE;
+        unit.whole = prefixes == GRAPH_UNIT_PREFIXES_COUNT;
+        /* only the symbol of a unit is joined to its prefix, and a text that starts
+         * with a slash, as /s: 1.5 k/s. A text without prefixes has one with an
+         * exponent of the axis. */
+        unit.apart = (prefixes != GRAPH_UNIT_PREFIXES_SI) && (symbol[0] != '\0') &&
+                     (symbol[0] != '/');
+    }
+    unit.no_prefix = !prefix;
+    sstrncpy(unit.text, symbol, sizeof(unit.text));
+    if (*raw == NULL)
+        *raw = symbol;
+    return unit;
+}
+
+/* Apply the units, that say the defaults of other options */
+static void apply_unit(graph_def_t *def)
+{
+    graph_image_t *im = &def->im;
+    const char *raw = NULL;
+    graph_unit_t unit = unit_of(def->unit, def->unit_text, def->unit_prefixes, &raw);
+
+    im->unit_whole = unit.whole;
+    im->unit_parts = unit.parts;
+    im->unit_apart = unit.apart;
+    im->unit_factor = unit.factor;
+    sstrncpy(im->unit, unit.text, sizeof(im->unit));
+    sstrncpy(im->unit_raw, raw, sizeof(im->unit_raw));
+    im->base = def->base != 0 ? def->base : unit.base;
     /* without prefixes the exponent is 0 (graph_axis_units_exponent), and with them the
      * labels have place for the unit after the prefix (graph_axis_labels_length) */
-    im->unit_no_prefix = !prefix;
-    im->unit_length = !im->forceleftspace && prefix ? (int)graph_utf8_chars(symbol) : 0;
+    im->unit_no_prefix = unit.no_prefix;
+    im->unit_length = !im->forceleftspace && !unit.no_prefix
+                      ? (int)graph_utf8_chars(unit.text) + unit.apart : 0;
+
+    /* The right axis without a unit of its own is as it was: numbers with the prefixes
+     * of the left one, that are of its base, and without its text and its factor. */
+    if ((def->right_unit == NULL) && (def->right_unit_prefixes == GRAPH_UNIT_PREFIXES_UNSET))
+        im->right_unit = (graph_unit_t){.base = im->base, .whole = im->unit_whole,
+                                        .parts = im->unit_parts, .factor = 1};
+    else
+        im->right_unit = unit_of(def->right_unit, def->right_unit_text,
+                                 def->right_unit_prefixes, &raw);
 }
 
 /* The query of a heatmap or of a state timeline is the one of an element, with a legend
@@ -1623,6 +2108,9 @@ enum {
     CHECK_START          = 1u << 12,
     CHECK_END            = 1u << 13,
     CHECK_STEP           = 1u << 14,
+    /* the options of the axes of values that can not be together: the checks of all of
+     * them, that read flags and values of options without a field */
+    CHECK_AXIS           = 1u << 15,
 };
 
 /* The fields of the options that the checks read */
@@ -1651,14 +2139,19 @@ static const struct {
 static unsigned int option_checks(const graph_option_t *option)
 {
     const graph_setter_t *setter = option->setter;
-    /* the bits and the custom ones have no field: none of them is checked */
+    /* any option of an axis of values is read by the checks of the ones that can not be
+     * together */
+    unsigned int axis = (option->key != NULL) && ((strstr(option->key, "axis.left.") != NULL) ||
+                                                  (strstr(option->key, "axis.right.") != NULL))
+                        ? CHECK_AXIS : 0;
+    /* the bits and the custom ones have no field: none of the other checks is of them */
     if ((setter->type == SET_BIT) || (setter->type == SET_NOBIT) || (setter->type == SET_CUSTOM))
-        return 0;
+        return axis;
     for (size_t i = 0; i < STATIC_ARRAY_SIZE(checked_fields); i++) {
         if (checked_fields[i].offset == setter->offset)
-            return checked_fields[i].checks;
+            return checked_fields[i].checks | axis;
     }
-    return 0;
+    return axis;
 }
 
 /* None of the checks is skipped */
@@ -1718,6 +2211,33 @@ static int check_heatmap(const graph_def_t *def, unsigned int skip, char *errbuf
         graph_error(errbuf, "with a logarithmic axis the upper limit has to be more than zero");
         return -1;
     }
+
+    /* What is for the other rows is an error, as the names of the values of a state
+     * timeline with the label of the states. It was not used and there was no error:
+     * the heatmap was not the one of the template. With a label the rows are its names:
+     * there are no buckets where the values are counted, nor an axis of values, with
+     * limits, a scale and prefixes. Without it the rows are not the ones of a histogram.
+     * It does not depend on the values: it is an error of the template also with
+     * parameters. */
+    if (heatmap->label != NULL) {
+        const char *key = heatmap->count != 0 ? "buckets.count"
+                        : !isnan(def->im.minval_set) ? "axis.left.min"
+                        : !isnan(def->im.maxval_set) ? "axis.left.max"
+                        : def->im.logarithmic ? "axis.left.scale"
+                        : def->base != 0 ? "axis.left.base"
+                        : def->unit_prefixes != GRAPH_UNIT_PREFIXES_UNSET ? "axis.left.unit-prefixes"
+                        : NULL;
+        if (key != NULL) {
+            graph_error(errbuf, "'%s' can not be together with 'buckets.label': it is for "
+                                "the buckets where the values are counted and for their axis, "
+                                "and the rows of a label are its names", key);
+            return -1;
+        }
+    } else if (heatmap->cumulative >= 0) {
+        graph_error(errbuf, "'buckets.cumulative' needs 'buckets.label': it is for the rows "
+                            "of a label, and without it the values are counted in buckets");
+        return -1;
+    }
     return 0;
 }
 
@@ -1747,6 +2267,189 @@ static int check_state(const graph_def_t *def, unsigned int skip, char *errbuf)
     return 0;
 }
 
+/* A format of strftime, with %L for the milliseconds: all its conversions are of it,
+ * with the flags, the width and the modifiers that they can have. strftime writes what
+ * is not one of them as it is: with a format of printf, as %6.2lf, all the labels of the
+ * axis were that text. */
+static bool strftime_format_is_valid(const char *format)
+{
+    for (const char *f = format; *f != '\0'; f++) {
+        if (*f != '%')
+            continue;
+        f++;
+        if (*f == 'L')
+            continue;
+        while ((*f != '\0') && (strchr("_-0^#", *f) != NULL))
+            f++;
+        while (isdigit((unsigned char)*f))
+            f++;
+        if ((*f == 'E') || (*f == 'O'))
+            f++;
+        if ((*f == '\0') || (strchr("aAbBcCdDeFgGhHIjklmMnpPrRsStTuUVwWxXyYzZ+%", *f) == NULL))
+            return false;
+    }
+    return true;
+}
+
+/* The values of a formatter of time are times: their unit, if they have one, is of
+ * time, or none, that is only written without prefixes */
+static bool unit_of_time(const char *unit, bool text, int prefixes)
+{
+    if (unit == NULL)
+        return prefixes == GRAPH_UNIT_PREFIXES_UNSET;
+    return !text && ((strcmp(unit, "seconds") == 0) || (strcmp(unit, "milliseconds") == 0) ||
+                     (strcmp(unit, "none") == 0));
+}
+
+static const char *formatter_name(enum value_formatter_en formatter)
+{
+    return formatter == VALUE_FORMATTER_TIMESTAMP ? "timestamp" : "duration";
+}
+
+/* The options of the axes of values that can not be together. One that is for other
+ * scale, or for other unit, was not used and there was no error, as the SI units out of
+ * a logarithmic axis, or it was used with what it is not for: a base of 1024 made the
+ * milliseconds 1/1024 of a second, and the values of a date had the unit of the axis in
+ * the legend. It is after apply_unit: it reads the prefixes of the unit. */
+static int check_axes(const graph_def_t *def, char *errbuf)
+{
+    const graph_image_t *im = &def->im;
+    bool timeseries = def->type == GRAPH_TYPE_TIMESERIES;
+    bool log = im->logarithmic != 0;
+    bool time = timeseries && (im->primary_axis_formatter != VALUE_FORMATTER_NUMERIC);
+    bool grid_step = !isnan(im->ygridstep);
+    const char *together = NULL;    /* the other option */
+    const char *key = NULL;
+    const char *reason = NULL;
+
+    /* the base of the prefixes: of a unit that has them, and that are not of 1000 */
+    if ((def->base != 0) && (def->type != GRAPH_TYPE_STATE_TIMELINE)) {
+        /* the one that the seconds have is not other */
+        bool seconds = (def->unit != NULL) && !def->unit_text && (def->base != 1000) &&
+                       ((strcmp(def->unit, "seconds") == 0) ||
+                        (strcmp(def->unit, "milliseconds") == 0));
+        if (time) {
+            graph_error(errbuf, "'axis.left.base' can not be together with the formatter '%s': "
+                                "the labels of the axis are times, without prefixes",
+                                formatter_name(im->primary_axis_formatter));
+            return -1;
+        }
+        if (im->unit_no_prefix || seconds) {
+            graph_error(errbuf, "'axis.left.base' can not be together with %s%s%s: %s",
+                                def->unit != NULL ? "the unit '" : "'unit-prefixes' none",
+                                def->unit != NULL ? def->unit : "", def->unit != NULL ? "'" : "",
+                                seconds ? "the prefixes of the seconds are of 1000"
+                                        : "it has no prefixes");
+            return -1;
+        }
+    }
+    if (!timeseries)
+        return 0;
+
+    /* what is of a scale that the axis has not */
+    if (im->extra_flags & GRAPH_FORCE_UNITS_SI) {
+        if (!log) {
+            graph_error(errbuf, "'axis.left.si-units' needs 'axis.left.scale' log: it is for the "
+                                "labels of a logarithmic axis, and the ones of the other have "
+                                "their prefixes always");
+            return -1;
+        }
+    }
+    if (im->unitsexponent != 9999) {
+        key = "axis.left.exponent";
+        if (log) {
+            together = "'axis.left.scale' log";
+            reason = "the labels of a logarithmic axis have no prefix";
+        } else if (time) {
+            together = "a formatter of time";
+            reason = "the labels of the axis are times, without prefixes";
+        }
+    }
+    if ((together == NULL) && grid_step && log) {
+        key = "axis.left.grid";
+        together = "'axis.left.scale' log";
+        reason = "a logarithmic axis has its own lines";
+    }
+
+    /* the alternative scales are one or the other: with two of them only one was used,
+     * the first one of this list, and there was no error. They are for the limits that
+     * are made round: the ones of a logarithmic axis, of a grid and the rigid ones are
+     * not. */
+    static const struct {
+        unsigned int flag;
+        const char *key;
+    } scales[] = {
+        {GRAPH_ALTAUTOSCALE, "alt-autoscale"}, {GRAPH_ALTAUTOSCALE_MIN, "alt-autoscale-min"},
+        {GRAPH_ALTAUTOSCALE_MAX, "alt-autoscale-max"},
+    };
+    const char *scale = NULL;
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(scales); i++) {
+        if ((im->extra_flags & scales[i].flag) == 0)
+            continue;
+        if (scale != NULL) {
+            graph_error(errbuf, "'%s' and '%s' can not be together: 'alt-autoscale' is the "
+                                "margin at both limits of the axis, and the others at one "
+                                "of them", scale, scales[i].key);
+            return -1;
+        }
+        scale = scales[i].key;
+    }
+    char scale_key[64] = "";
+    if ((together == NULL) && (scale != NULL)) {
+        ssnprintf(scale_key, sizeof(scale_key), "axis.left.%s", scale);
+        key = scale_key;
+        reason = "it is a margin for the limits of the values, and the axis has not them";
+        if (log)
+            together = "'axis.left.scale' log";
+        else if (grid_step)
+            together = "'axis.left.grid'";
+        else if (im->rigid && !im->allow_shrink)
+            together = "'axis.left.rigid' without 'axis.left.allow-shrink'";
+    }
+    if ((together == NULL) && (im->extra_flags & GRAPH_ALTYGRID)) {
+        key = "axis.left.alt-grid";
+        reason = "it is other way to place the lines of the grid, and the axis has not them";
+        if (log)
+            together = "'axis.left.scale' log";
+        else if (grid_step || !im->draw_y_grid)
+            together = "'axis.left.grid'";
+    }
+    if (together != NULL) {
+        graph_error(errbuf, "'%s' can not be together with %s: %s", key, together, reason);
+        return -1;
+    }
+
+    if (im->allow_shrink && !im->rigid) {
+        graph_error(errbuf, "'axis.left.allow-shrink' needs 'axis.left.rigid': it is for the "
+                            "limits that are not made wider for the values");
+        return -1;
+    }
+
+    /* the values of a formatter of time are times, in seconds or in milliseconds */
+    const struct {
+        const char *axis;
+        enum value_formatter_en formatter;
+        const char *unit;
+        bool text;
+        int prefixes;
+    } times[] = {
+        {"left", im->primary_axis_formatter, def->unit, def->unit_text, def->unit_prefixes},
+        {"right", im->second_axis_formatter, def->right_unit, def->right_unit_text,
+         def->right_unit_prefixes},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(times); i++) {
+        if ((times[i].formatter == VALUE_FORMATTER_NUMERIC) ||
+            unit_of_time(times[i].unit, times[i].text, times[i].prefixes))
+            continue;
+        graph_error(errbuf, "the unit of the %s axis can not be together with its formatter "
+                            "'%s': the values are times, and their unit is seconds, "
+                            "milliseconds or none", times[i].axis,
+                            formatter_name(times[i].formatter));
+        return -1;
+    }
+    return 0;
+}
+
 /* The checks of skip are not done */
 static int graph_def_check_c(graph_def_t *def, unsigned int skip, char *errbuf)
 {
@@ -1765,15 +2468,22 @@ static int graph_def_check_c(graph_def_t *def, unsigned int skip, char *errbuf)
         if (!check(skip, axes[i].check) || (axes[i].format == NULL) ||
             (axes[i].format[0] == '\0'))
             continue;
-        /* the one of a time is of strftime, that takes any text */
+        /* the one of a timestamp is of strftime, that takes any text: what is not one
+         * of its conversions is written as it is */
         char label[512];
         bool valid = true;
-        if (axes[i].formatter == VALUE_FORMATTER_NUMERIC)
+        const char *hint = "";
+        if (axes[i].formatter == VALUE_FORMATTER_NUMERIC) {
             valid = format_is_valid(axes[i].format, 64);
-        else if (axes[i].formatter == VALUE_FORMATTER_DURATION)
+        } else if (axes[i].formatter == VALUE_FORMATTER_DURATION) {
             valid = graph_strfduration(label, sizeof(label), axes[i].format, 90061001.0) >= 0;
+        } else {
+            valid = strftime_format_is_valid(axes[i].format);
+            hint = ": with the formatter timestamp it is one of strftime, as %H:%M";
+        }
         if (!valid) {
-            graph_error(errbuf, "invalid format '%.200s' of the %s axis", axes[i].format, axes[i].name);
+            graph_error(errbuf, "invalid format '%.200s' of the %s axis%s", axes[i].format,
+                                axes[i].name, hint);
             return -1;
         }
     }
@@ -1803,15 +2513,52 @@ static int graph_def_check_c(graph_def_t *def, unsigned int skip, char *errbuf)
         return -1;
     }
 
+    if (check_x_grid(def, errbuf) != 0)
+        return -1;
+
+    /* The elements of a stack are in the same axis: the values of the right one are
+     * drawn where they are in the left one, and they are not added to the ones of it. */
+    bool right_elems = false;
+    for (size_t i = 0; i < def->elems_num; i++) {
+        const graph_elem_t *elem = &def->elems[i];
+        right_elems = right_elems || elem->right;
+        for (size_t j = 0; (elem->stack != NULL) && (j < i); j++) {
+            const graph_elem_t *other = &def->elems[j];
+            if ((other->stack != NULL) && (strcmp(other->stack, elem->stack) == 0) &&
+                (other->right != elem->right)) {
+                graph_error(errbuf, "the elements %zu and %zu of draw are in the stack '%.100s' "
+                                    "and in different axes: a stack is of one axis", j + 1, i + 1,
+                                    elem->stack);
+                return -1;
+            }
+        }
+    }
+
+    /* The factor that was the one of the values is not one that was set: it is made
+     * again, or there is none if there are no elements in the right axis now */
+    if (im->second_axis_auto) {
+        im->second_axis_scale = 0;
+        im->second_axis_auto = 0;
+    }
     /* Any of its options shows the right axis, that is as the left one without a factor.
-     * With only a format or a formatter they did nothing. */
-    if ((im->second_axis_scale == 0) &&
-        ((im->second_axis_shift != 0) || (im->second_axis_legend != NULL) ||
-         ((im->second_axis_format != NULL) && (im->second_axis_format[0] != '\0')) ||
-         (im->second_axis_formatter != VALUE_FORMATTER_NUMERIC)))
+     * With only a format or a formatter they did nothing. With elements in it and
+     * without a factor it is the one of their values: graph_data_proc. */
+    if ((im->second_axis_scale == 0) && right_elems) {
+        im->second_axis_scale = 1;
+        im->second_axis_auto = 1;
+    } else if ((im->second_axis_scale == 0) &&
+               ((im->second_axis_shift != 0) || (im->second_axis_legend != NULL) ||
+                ((im->second_axis_format != NULL) && (im->second_axis_format[0] != '\0')) ||
+                (im->second_axis_formatter != VALUE_FORMATTER_NUMERIC) ||
+                (def->right_unit != NULL) ||
+                (def->right_unit_prefixes != GRAPH_UNIT_PREFIXES_UNSET)))
         im->second_axis_scale = 1;
 
     apply_unit(def);
+
+    /* with their units: the ones that have prefixes, and the ones of time */
+    if (check(skip, CHECK_AXIS) && (check_axes(def, errbuf) != 0))
+        return -1;
 
     return 0;
 }
@@ -2475,7 +3222,7 @@ static int parse_colors(graph_parser_t *parser, const xson_value_t *node, graph_
     char *errbuf = parser->errbuf;
 
     if (node->type != XSON_TYPE_OBJECT) {
-        graph_error(errbuf, "'colors' has to be a map of label values to colors");
+        graph_error(errbuf, "'colors' has to be a map of legends, or of LABEL=VALUE, to colors");
         return -1;
     }
 
@@ -2517,6 +3264,15 @@ static int parse_colors(graph_parser_t *parser, const xson_value_t *node, graph_
             graph_error(errbuf, "the key '%.100s' of colors is empty", entry->key);
             status = -1;
             break;
+        }
+        /* the value of a label can be the one of a parameter. The keys of a state
+         * timeline are the names of its states, with any text. */
+        if ((parser->def->type != GRAPH_TYPE_STATE_TIMELINE) &&
+            (check_color_key(name, errbuf) != 0)) {
+            status = deferred(parser, -1);
+            if (status != 0)
+                break;
+            continue;
         }
         /* two keys can be the same one with the values of the parameters: the one that
          * has them can be this one or the one that is in the map, with any order */
@@ -2891,6 +3647,28 @@ static int parse_group(graph_parser_t *parser, const xson_value_t *node, const c
         return -1;
     }
 
+    /* the last one would be the unit, whatever the other is */
+    bool unit = false;
+    bool unit_text = false;
+    bool unit_prefixes = false;
+    for (size_t i = 0; i < node->object.len; i++) {
+        unit = unit || (strcmp(node->object.keyval[i].key, "unit") == 0);
+        unit_text = unit_text || (strcmp(node->object.keyval[i].key, "unit-text") == 0);
+        unit_prefixes = unit_prefixes ||
+                        (strcmp(node->object.keyval[i].key, "unit-prefixes") == 0);
+    }
+    if (unit && unit_text) {
+        graph_error(errbuf, "%s has 'unit' and 'unit-text': the unit is one of the list or a text",
+                            path);
+        return -1;
+    }
+    /* and the unit before the prefixes was an error, and after them it was not */
+    if (unit && unit_prefixes) {
+        graph_error(errbuf, "%s has 'unit' and 'unit-prefixes': a unit of the list has its "
+                            "prefixes, the ones of 'unit-prefixes' are for 'unit-text'", path);
+        return -1;
+    }
+
     for (size_t i = 0; i < node->object.len; i++) {
         const xson_keyval_t *kv = &node->object.keyval[i];
         /* a key with dots would be another name of the one inside the maps, and then a
@@ -2909,7 +3687,11 @@ static int parse_group(graph_parser_t *parser, const xson_value_t *node, const c
                ((option->key == NULL) || (strcmp(option->key, key) != 0)))
             option++;
 
-        if (option->help != NULL) {
+        /* a key that is a value or a map, as the grid of time, that is none or its
+         * parts: the map is a group */
+        if ((option->help != NULL) && (kv->value.type == XSON_TYPE_OBJECT) && is_group(key)) {
+            status = parse_group(parser, &kv->value, key);
+        } else if (option->help != NULL) {
             bool list = (kv->value.type == XSON_TYPE_ARRAY) &&
                         ((strcmp(key, TS "palette") == 0) || (strcmp(key, TS "legend.stats") == 0) ||
                          (strcmp(key, HM "color.palette") == 0) || (strcmp(key, ST "palette") == 0));

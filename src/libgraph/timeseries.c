@@ -99,10 +99,11 @@ static double clip_values(const graph_image_t *im, graph_item_t *item)
             item->p_data[ii] = minlimit;
     }
 
-    double areazero = 0.0;
-    if (im->minval > 0.0)
+    /* the zero of the right axis, that with a shift is not the one of the left axis */
+    double areazero = item->right ? graph_right_to_left(im, 0.0) : 0.0;
+    if (!(areazero >= im->minval))
         areazero = im->minval;
-    if (im->maxval < 0.0)
+    if (areazero > im->maxval)
         areazero = im->maxval;
     return areazero;
 }

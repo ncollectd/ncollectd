@@ -733,10 +733,17 @@ DEF_TEST(heatmap)
     EXPECT_EQ_INT(1, def.im.draw_y_grid);   /* the drawing is without it, not the image */
     reset(&def, &series);
 
-    /* the rows with names are drawn without the logarithmic axis, that the image keeps
-     * for buckets */
-    EXPECT_EQ_INT_STR(0, heatmap(&def, &series, "a:1,b:2", "name",
-                                 "  axis:\n    left:\n      scale: log\n"), errbuf);
+    /* The rows with names are drawn without the logarithmic axis, that the image keeps
+     * for buckets. A definition with both is an error of its check, that said nothing:
+     * one that is not checked again is drawn as it was. */
+    EXPECT_EQ_INT_STR(0, heatmap(&def, &series, "a:1,b:2", "name", ""), errbuf);
+    CHECK_ZERO(graph_def_set(&def, "logarithmic", "true", errbuf));
+    EXPECT_EQ_INT(-1, graph_def_check(&def, errbuf));
+    OK1(strstr(errbuf, "'axis.left.scale' can not be together with 'buckets.label'") != NULL,
+        errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, draw_built(&def), errbuf);
+    OK(def.im.heatmap->named_rows);
     EXPECT_EQ_INT(1, def.im.logarithmic);
     graph_series_reset(&series);
     free(def.heatmap.label);
@@ -1054,7 +1061,7 @@ DEF_TEST(axis)
         {"unit", "percent", "line a:50 stats=avg"},
         {"unit", "bytes/s", "line a:5000 stats=avg"},
         {"unit", "none", "line a:5000 stats=avg"},
-        {"unit", "req/s", "band 10: ;line a:5000"},
+        {"unit-text", "req/s", "band 10: ;line a:5000"},
     };
 
     for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
@@ -2231,16 +2238,28 @@ DEF_TEST(legend_side)
 }
 
 /* The values of the legend of an element, as they are drawn: [text][text]... */
-static const char *stats_of(const char *elem, const char *unit, const char *stats,
-                            const char *format)
+/* The option of a unit: the ones of the list are "unit", and a text that is not one of
+ * them is "unit-text" */
+static const char *unit_option(const char *unit)
+{
+    static const char *const names[] = {"none", "percent", "ratio", "bytes", "bytes/s", "bits",
+                                        "bits/s", "seconds", "milliseconds"};
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(names); i++) {
+        if (strcmp(unit, names[i]) == 0)
+            return "unit";
+    }
+    return "unit-text";
+}
+
+static const char *stats_with(const char *elem, const char *const options[][2], size_t num,
+                              const char *stats, const char *format)
 {
     static char texts[512];
-    const char *const options[][2] = {{"unit", unit}};
     graph_def_t def;
     graph_series_t series;
 
     texts[0] = '\0';
-    if ((resolve_with(&def, &series, elem, options, 1) != 0) ||
+    if ((resolve_with(&def, &series, elem, options, num) != 0) ||
         (graph_def_elem_set(&def.elems[0], "stats", stats, errbuf) != 0) ||
         ((format != NULL) &&
          (graph_def_elem_set(&def.elems[0], "stats-format", format, errbuf) != 0)) ||
@@ -2255,6 +2274,24 @@ static const char *stats_of(const char *elem, const char *unit, const char *stat
     }
     reset(&def, &series);
     return texts;
+}
+
+static const char *stats_of(const char *elem, const char *unit, const char *stats,
+                            const char *format)
+{
+    const char *const options[][2] = {{unit_option(unit), unit}};
+    return stats_with(elem, options, 1, stats, format);
+}
+
+/* The ones of a text after the values with those prefixes: without a text, NULL, the
+ * prefixes are the ones of the values, and without prefixes they are the ones of the
+ * text */
+static const char *stats_text(const char *elem, const char *text, const char *prefixes)
+{
+    const char *const options[][2] = {{text != NULL ? "unit-text" : "unit-prefixes",
+                                       text != NULL ? text : prefixes},
+                                      {"unit-prefixes", prefixes}};
+    return stats_with(elem, options, (text != NULL) && (prefixes != NULL) ? 2 : 1, "avg", NULL);
 }
 
 /* The characters of the legend of an element, before its stats */
@@ -2304,7 +2341,8 @@ DEF_TEST(stats)
     EXPECT_EQ_STR("[Avg   4.88 kB]", stats_of("line a:5000", "bytes", "avg", NULL));
     EXPECT_EQ_STR("[Avg  50.00%]", stats_of("line a:50", "percent", "avg", NULL));
     EXPECT_EQ_STR("[Avg   5.00 k]", stats_of("line a:5000", "", "avg", NULL));
-    EXPECT_EQ_STR("[Avg   5.00 kreq/s]", stats_of("line a:5000", "req/s", "avg", NULL));
+    /* a text is a word, apart from the prefix: it was kreq/s */
+    EXPECT_EQ_STR("[Avg   5.00 k req/s]", stats_of("line a:5000", "req/s", "avg", NULL));
 
     /* the columns have the same width in all the rows */
     EXPECT_EQ_STR("[Min 500.00 B ][Max 500.00 B][Min   4.88 kB][Max   4.88 kB]",
@@ -2671,7 +2709,7 @@ DEF_TEST(heatmap_check_again)
     series = (graph_series_t){0};
     CHECK_ZERO(graph_def_parse(&def, "start: 1700000000\nend: 1700003600\nstep: 10m\n"
                                       "heatmap:\n  query: \"1:1,22:3\"\n  buckets:\n"
-                                      "    label: name\n  axis:\n    left:\n      unit: B\n",
+                                      "    label: name\n  axis:\n    left:\n      unit-text: B\n",
                                &params, errbuf));
     CHECK_ZERO(graph_def_check(&def, errbuf));
     int axis = def.im.unitslength;
@@ -2686,13 +2724,15 @@ DEF_TEST(heatmap_check_again)
         EXPECT_EQ_INT(axis, def.im.unitslength);
     }
 
-    /* what is changed between two builds is kept, also with names in the rows */
+    /* what is changed between two builds is kept, also with names in the rows: the
+     * logarithmic axis is of the buckets, after the label */
     CHECK_ZERO(graph_def_set(&def, "units-length", "12", errbuf));
-    CHECK_ZERO(graph_def_set(&def, "logarithmic", "true", errbuf));
     CHECK_ZERO(graph_def_check(&def, errbuf));
     EXPECT_EQ_INT_STR(0, graph_def_resolve(&def, &source, &series, errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
     free(def.heatmap.label);
     def.heatmap.label = NULL;
+    CHECK_ZERO(graph_def_set(&def, "logarithmic", "true", errbuf));
     CHECK_ZERO(graph_def_check(&def, errbuf));
     EXPECT_EQ_INT_STR(0, graph_def_resolve(&def, &source, &series, errbuf), errbuf);
     EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
@@ -5054,7 +5094,7 @@ DEF_TEST(cumulative_notice)
  * bytes, the one of a series without values was wider than the others */
 DEF_TEST(stats_unit_utf8)
 {
-    static const char *const options[][2] = {{"unit", "\xc2\xb0""C"}};
+    static const char *const options[][2] = {{"unit-text", "\xc2\xb0""C"}};
     graph_def_t def;
     graph_series_t series;
 
@@ -5073,8 +5113,9 @@ DEF_TEST(stats_unit_utf8)
         values++;
     }
     EXPECT_EQ_INT(6, values);
-    /* and the labels of the axis have place for its characters, not for its bytes */
-    EXPECT_EQ_INT(def.im.unitslength + 2, graph_axis_labels_length(&def.im));
+    /* and the labels of the axis have place for its characters, not for its bytes, and
+     * for the space between the prefix and it */
+    EXPECT_EQ_INT(def.im.unitslength + 2 + 1, graph_axis_labels_length(&def.im));
     reset(&def, &series);
 
     return 0;
@@ -5113,6 +5154,1079 @@ DEF_TEST(duration_parts)
         wrong += strcmp(expected, text) != 0;
     }
     EXPECT_EQ_INT(0, wrong);
+
+    return 0;
+}
+
+/* The colors of the map of the graph for the series of a query: a graph of these keys */
+static int resolve_colors(graph_def_t *def, graph_series_t *series, const char *query,
+                          const char *legend, const char *const colors[][2], size_t num)
+{
+    const graph_source_t source = {.query = fake_query};
+
+    graph_def_init(def);
+    *series = (graph_series_t){0};
+    graph_def_set(def, "start", "1700000000", errbuf);
+    graph_def_set(def, "end", "1700003600", errbuf);
+    graph_elem_t *elem = graph_def_elem_append(def, "line", query, errbuf);
+    if (elem == NULL)
+        return -1;
+    if ((legend != NULL) && (graph_def_elem_set(elem, "legend", legend, errbuf) != 0))
+        return -1;
+    for (size_t i = 0; i < num; i++) {
+        if (graph_def_set_color(def, NULL, colors[i][0], colors[i][1], errbuf) != 0)
+            return -1;
+    }
+    if (graph_def_check(def, errbuf) != 0)
+        return -1;
+    return graph_def_resolve(def, &source, series, errbuf);
+}
+
+/* A key of colors is the legend of a series or LABEL=VALUE. It was also the value of any
+ * label: the color of the state user was the one of the host with that name. */
+DEF_TEST(color_keys)
+{
+    static const char query[] = "user@web1:1,idle@user:2,wait@db:3,user@user:4";
+    const uint32_t red = 0xff0000ff;
+    const uint32_t blue = 0x0000ffff;
+    const uint32_t green = 0x00ff00ff;
+    graph_def_t def;
+    graph_series_t series;
+
+    /* the label of the key, not another one with that value */
+    static const char *const name[][2] = {{"name=user", "#ff0000"}};
+    EXPECT_EQ_INT_STR(0, resolve_colors(&def, &series, query, NULL, name, 1), errbuf);
+    EXPECT_EQ_UINT64(red, color_of(&series, "web1 user"));
+    EXPECT_EQ_UINT64(red, color_of(&series, "user user"));
+    OK(color_of(&series, "user idle") != red);
+    OK(color_of(&series, "db wait") != red);
+    reset(&def, &series);
+
+    /* the value of a label alone is not a key: it is only a legend */
+    static const char *const value[][2] = {{"user", "#ff0000"}};
+    EXPECT_EQ_INT_STR(0, resolve_colors(&def, &series, query, NULL, value, 1), errbuf);
+    for (size_t i = 0; i < series.num; i++)
+        OK1(xvg_color_to_rgba32(&series.ptr[i].color) != red, series.ptr[i].legend);
+    reset(&def, &series);
+    EXPECT_EQ_INT_STR(0, resolve_colors(&def, &series, "user@web1:1,idle@user:2", "{{name}}",
+                                        value, 1), errbuf);
+    EXPECT_EQ_UINT64(red, color_of(&series, "user"));
+    OK(color_of(&series, "idle") != red);
+    reset(&def, &series);
+
+    /* a series with the labels of two keys has the color of the first one of the map */
+    static const char *const first[][2] = {{"name=user", "#ff0000"}, {"host=user", "#0000ff"}};
+    EXPECT_EQ_INT_STR(0, resolve_colors(&def, &series, query, NULL, first, 2), errbuf);
+    EXPECT_EQ_UINT64(red, color_of(&series, "web1 user"));
+    EXPECT_EQ_UINT64(blue, color_of(&series, "user idle"));
+    EXPECT_EQ_UINT64(red, color_of(&series, "user user"));
+    reset(&def, &series);
+    static const char *const second[][2] = {{"host=user", "#0000ff"}, {"name=user", "#ff0000"}};
+    EXPECT_EQ_INT_STR(0, resolve_colors(&def, &series, query, NULL, second, 2), errbuf);
+    EXPECT_EQ_UINT64(red, color_of(&series, "web1 user"));
+    EXPECT_EQ_UINT64(blue, color_of(&series, "user user"));
+    reset(&def, &series);
+
+    /* and the one of its legend before them, wherever it is */
+    static const char *const legend[][2] = {{"name=user", "#ff0000"}, {"user user", "#00ff00"},
+                                            {"host=user", "#0000ff"}};
+    EXPECT_EQ_INT_STR(0, resolve_colors(&def, &series, query, NULL, legend, 3), errbuf);
+    EXPECT_EQ_UINT64(green, color_of(&series, "user user"));
+    EXPECT_EQ_UINT64(red, color_of(&series, "web1 user"));
+    EXPECT_EQ_UINT64(blue, color_of(&series, "user idle"));
+    reset(&def, &series);
+
+    /* the name of the metric is __name__, as in the legends, and the value has what is
+     * after the first = */
+    static const char *const metric[][2] = {{"__name__=other", "#ff0000"},
+                                            {"name=a=b", "#0000ff"}};
+    EXPECT_EQ_INT_STR(0, resolve_colors(&def, &series, "other/x:1,y:2,a=b:3", "{{name}}",
+                                        metric, 2), errbuf);
+    EXPECT_EQ_UINT64(red, color_of(&series, "x"));
+    OK(color_of(&series, "y") != red);
+    EXPECT_EQ_UINT64(blue, color_of(&series, "a=b"));
+    reset(&def, &series);
+
+    /* the map of an element is before the one of the graph */
+    static const char *const graph[][2] = {{"name=user", "#ff0000"}};
+    const graph_source_t source = {.query = fake_query};
+    EXPECT_EQ_INT_STR(0, resolve_colors(&def, &series, query, NULL, graph, 1), errbuf);
+    graph_series_reset(&series);
+    CHECK_ZERO(graph_def_set_color(&def, &def.elems[0], "host=web1", "#0000ff", errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_resolve(&def, &source, &series, errbuf), errbuf);
+    EXPECT_EQ_UINT64(blue, color_of(&series, "web1 user"));
+    EXPECT_EQ_UINT64(red, color_of(&series, "user user"));
+    reset(&def, &series);
+
+    return 0;
+}
+
+/* The seconds have the prefixes of less than one, and no kiloseconds: two hours were
+ * 7.20 ks in the legend and in the axis */
+DEF_TEST(unit_seconds)
+{
+    EXPECT_EQ_STR("[Avg 7200.00 s]", stats_of("line a:7200", "seconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg   7.20 ms]", stats_of("line a:0.0072", "seconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg  72.00 us]", stats_of("line a:0.000072", "seconds", "avg", NULL));
+    /* the next prefix of a number that is written with four digits is not over one */
+    EXPECT_EQ_STR("[Avg 1000.00 s]", stats_of("line a:999.999", "seconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg   1.00 s]", stats_of("line a:0.9999999", "seconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 2600000.00 s]", stats_of("line a:2600000", "seconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 1.00e+16 s]", stats_of("line a:1e16", "seconds", "avg", NULL));
+    /* in columns, as the other units */
+    EXPECT_EQ_STR("[Min 7200.00 s ][Max 7200.00 s][Min    7.20 ms][Max    7.20 ms]",
+                  stats_of("line a:7200,b:0.0072", "seconds", "min max", NULL));
+    /* a format has no prefix where there is none */
+    EXPECT_EQ_STR("[Avg 7200.0  s]", stats_of("line a:7200", "seconds", "avg", "%.1lf %ss"));
+    EXPECT_EQ_STR("[Avg 7.2 ms]", stats_of("line a:0.0072", "seconds", "avg", "%.1lf %ss"));
+    /* the other units have them, also a text with the name of a unit */
+    EXPECT_EQ_STR("[Avg   7.20 k]", stats_of("line a:7200", "", "avg", NULL));
+    EXPECT_EQ_STR("[Avg   7.20 k s]", stats_of("line a:7200", "s", "avg", NULL));
+    static const char *const text[][2] = {{"unit-text", "none"}};
+    graph_def_t named;
+    graph_series_t named_series;
+    EXPECT_EQ_INT_STR(0, resolve_with(&named, &named_series, "line a:7200", text, 1), errbuf);
+    CHECK_ZERO(graph_def_elem_set(&named.elems[0], "stats", "avg", errbuf));
+    EXPECT_EQ_INT_STR(0, draw(&named, &named_series), errbuf);
+    bool found = false;
+    for (long i = 0; i < named.im.items_num; i++) {
+        if (named.im.items[i].gf == GF_GPRINT) {
+            EXPECT_EQ_STR("Avg   7.20 k none", named.im.items[i].text);
+            found = true;
+        }
+    }
+    OK(found);
+    reset(&named, &named_series);
+
+    /* the labels of the axis: the number of seconds, or their parts */
+    static const struct { const char *elem; int viewdigits; char symbol; } cases[] = {
+        {"line a:5000", 0, ' '}, {"line a:5000000", 0, ' '}, {"line a:5", 0, ' '},
+        {"line a:0.005", -1, 'm'}, {"line a:0.000005", -2, 'u'},
+    };
+    static const char *const seconds[][2] = {{"unit", "seconds"}};
+    graph_def_t def;
+    graph_series_t series;
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
+        EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, cases[i].elem, seconds, 1), errbuf);
+        EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+        EXPECT_EQ_INT(cases[i].viewdigits, def.im.viewdigits);
+        EXPECT_EQ_INT(cases[i].symbol, def.im.symbol);
+        reset(&def, &series);
+    }
+    /* the bytes are as they were, and an exponent that is set is the one of the axis */
+    static const char *const bytes[][2] = {{"unit", "bytes"}};
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:5000", bytes, 1), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_INT(1, def.im.viewdigits);
+    reset(&def, &series);
+    static const char *const exponent[][2] = {{"unit", "seconds"}, {"units-exponent", "3"}};
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:5000", exponent, 2), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_INT(1, def.im.viewdigits);
+    reset(&def, &series);
+
+    return 0;
+}
+
+/* The values of an axis of durations are seconds, as the ones of a timestamp and of the
+ * unit seconds: they were milliseconds, and 5000 seconds were 0:00:05 */
+DEF_TEST(duration_seconds)
+{
+    static const char *const left[][2] = {{"left-axis-formatter", "duration"},
+                                          {"left-axis-format", "%S"}};
+    static const char *const right[][2] = {{"right-axis", "1:0"}, {"left-axis-format", "%.0lf"},
+                                           {"unit", "none"}, {"units-exponent", "3"},
+                                           {"right-axis-formatter", "duration"},
+                                           {"right-axis-format", "%S"}};
+    static const char *const log_left[][2] = {{"left-axis-formatter", "duration"},
+                                              {"left-axis-format", "%S"}, {"logarithmic", "true"}};
+    static const struct { const char *const (*options)[2]; size_t num; } cases[] = {
+        {left, 2}, {right, 6}, {log_left, 3},
+    };
+    graph_def_t def;
+    graph_series_t series;
+
+    xvg_font_face_cache_t *cache = xvg_font_face_cache_create();
+    xvg_font_face_cache_load_sys(cache);
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
+        EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:5000", cases[i].options,
+                                          cases[i].num), errbuf);
+        EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
+        xvg_surface_t *surface = graph_def_draw(&def, cache, false, errbuf);
+        CHECK_NOT_NULL(surface);
+        xvg_surface_destroy(surface);
+        /* 5000, that as milliseconds was 5 */
+        if (graph_text_width(cache, def.im.text_prop[TEXT_PROP_AXIS].font, 8, "0") > 0)
+            EXPECT_EQ_INT(4, graph_left_labels_length(&def.im, cache));
+        reset(&def, &series);
+    }
+    xvg_font_face_cache_destroy(cache);
+
+    return 0;
+}
+
+/* The milliseconds are written as seconds, with the prefixes of the seconds: as a text
+ * 7200 of them were 7.20 kms, and less than one were mms */
+DEF_TEST(unit_milliseconds)
+{
+    EXPECT_EQ_STR("[Avg   7.20 s]", stats_of("line a:7200", "milliseconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 250.00 ms]", stats_of("line a:250", "milliseconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 450.00 us]", stats_of("line a:0.45", "milliseconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 7200.00 s]", stats_of("line a:7200000", "milliseconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg   1.00 s]", stats_of("line a:1000", "milliseconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg   1.00 s]", stats_of("line a:999.9999", "milliseconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 1000.00 s]", stats_of("line a:999999", "milliseconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg   0.00 s]", stats_of("line a:0", "milliseconds", "avg", NULL));
+    EXPECT_EQ_STR("[Avg  -7.20 s]", stats_of("line a:-7200", "milliseconds", "avg", NULL));
+    /* beyond the prefixes the number is the one of seconds */
+    EXPECT_EQ_STR("[Avg 1.00e-33 s]", stats_of("line a:1e-30", "milliseconds", "avg", NULL));
+    EXPECT_EQ_STR("[Min   7.20 s ][Max   7.20 s][Min 450.00 us][Max 450.00 us]",
+                  stats_of("line a:7200,b:0.45", "milliseconds", "min max", NULL));
+    /* a format has the number of its prefix, and without it the value as it is */
+    EXPECT_EQ_STR("[Avg 7.2  s]", stats_of("line a:7200", "milliseconds", "avg", "%.1lf %ss"));
+    EXPECT_EQ_STR("[Avg 450.0 us]", stats_of("line a:0.45", "milliseconds", "avg", "%.1lf %ss"));
+    EXPECT_EQ_STR("[Avg 7.2  s][Avg 0.4  s]",
+                  stats_of("line a:7200,b:400", "milliseconds", "avg", "%.1lf %Ss"));
+    EXPECT_EQ_STR("[Avg 7200 ms]", stats_of("line a:7200", "milliseconds", "avg", "%.0lf ms"));
+    /* the seconds are as they were */
+    EXPECT_EQ_STR("[Avg   7.20 ms]", stats_of("line a:0.0072", "seconds", "avg", NULL));
+
+    /* the labels of the axis: the prefix of the seconds, and the number with it */
+    static const struct {
+        const char *elem;
+        const char *exponent;
+        int viewdigits;
+        char symbol;
+        double value;
+        double label;
+    } cases[] = {
+        {"line a:5000", NULL, 0, ' ', 5000, 5}, {"line a:5", NULL, -1, 'm', 5, 5},
+        {"line a:0.005", NULL, -2, 'u', 0.005, 5}, {"line a:5000000", NULL, 0, ' ', 5e6, 5000},
+        {"line a:900", NULL, -1, 'm', 900, 900}, {"line a:1500", NULL, 0, ' ', 1500, 1.5},
+        /* an exponent that is set is the one of the seconds */
+        {"line a:5000", "-3", -1, 'm', 5000, 5000}, {"line a:5", "0", 0, ' ', 5, 0.005},
+    };
+    graph_def_t def;
+    graph_series_t series;
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
+        const char *const options[][2] = {{"unit", "milliseconds"},
+                                          {"units-exponent", cases[i].exponent}};
+        EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, cases[i].elem, options,
+                                          cases[i].exponent != NULL ? 2 : 1), errbuf);
+        EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+        EXPECT_EQ_INT(cases[i].viewdigits, def.im.viewdigits);
+        EXPECT_EQ_INT(cases[i].symbol, def.im.symbol);
+        double label = cases[i].value / def.im.magfact * def.im.viewfactor;
+        OK1(fabs(label - cases[i].label) <= 1e-9 * cases[i].label, cases[i].elem);
+        /* the limits of the axis are of the values, not of what is written */
+        OK1(def.im.maxval >= cases[i].value, cases[i].elem);
+        reset(&def, &series);
+    }
+
+    /* a rule and the limits of the axis are values of the metric: milliseconds */
+    static const char *const limits[][2] = {{"unit", "milliseconds"}, {"upper-limit", "8000"},
+                                            {"lower-limit", "0"}, {"rigid", "true"}};
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:5000", limits, 4), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(8000.0, def.im.maxval);
+    EXPECT_EQ_DOUBLE(0.0, def.im.minval);
+    reset(&def, &series);
+
+    /* durations and the right axis: the seconds that are written in the left one */
+    static const char *const left[][2] = {{"unit", "milliseconds"},
+                                          {"left-axis-formatter", "duration"},
+                                          {"left-axis-format", "%S"}};
+    static const char *const log_left[][2] = {{"unit", "milliseconds"}, {"logarithmic", "true"},
+                                              {"left-axis-formatter", "duration"},
+                                              {"left-axis-format", "%S"}};
+    static const char *const right[][2] = {{"unit", "milliseconds"}, {"right-axis", "1:0"},
+                                           {"left-axis-formatter", "duration"},
+                                           {"left-axis-format", "%S"},
+                                           {"right-axis-formatter", "duration"},
+                                           {"right-axis-format", "%S"}};
+    static const char *const log_right[][2] = {{"unit", "milliseconds"}, {"right-axis", "1:0"},
+                                               {"logarithmic", "true"},
+                                               {"left-axis-formatter", "duration"},
+                                               {"left-axis-format", "%S"},
+                                               {"right-axis-formatter", "duration"},
+                                               {"right-axis-format", "%S"}};
+    static const char *const mirror[][2] = {{"unit", "milliseconds"}, {"right-axis", "1:0"},
+                                            {"left-axis-format", "%.0lf"},
+                                            {"right-axis-format", "%.0lf"}};
+    static const struct { const char *const (*options)[2]; size_t num; } axes[] = {
+        {left, 3}, {log_left, 4}, {right, 6}, {log_right, 7}, {mirror, 4},
+    };
+    xvg_font_face_cache_t *cache = xvg_font_face_cache_create();
+    xvg_font_face_cache_load_sys(cache);
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(axes); i++) {
+        EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:5000000", axes[i].options,
+                                          axes[i].num), errbuf);
+        EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
+        xvg_surface_t *surface = graph_def_draw(&def, cache, false, errbuf);
+        CHECK_NOT_NULL(surface);
+        xvg_surface_destroy(surface);
+        /* 5000 seconds, not the 5000000 of the values */
+        if (graph_text_width(cache, def.im.text_prop[TEXT_PROP_AXIS].font, 8, "0") > 0)
+            EXPECT_EQ_INT(4, graph_left_labels_length(&def.im, cache));
+        reset(&def, &series);
+    }
+    xvg_font_face_cache_destroy(cache);
+
+    /* the names of the rows of a heatmap are the values as they are, with their unit */
+    const graph_source_t source = {.query = fake_query};
+    graph_pairs_t params = {0};
+    graph_def_init(&def);
+    series = (graph_series_t){0};
+    CHECK_ZERO(graph_def_parse(&def, "start: 1700000000\nend: 1700003600\nstep: 10m\n"
+                                      "heatmap:\n  query: \"1:1,2500:3\"\n  buckets:\n"
+                                      "    label: name\n  axis:\n    left:\n"
+                                      "      unit: milliseconds\n", &params, errbuf));
+    CHECK_ZERO(graph_def_check(&def, errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_resolve(&def, &source, &series, errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
+    CHECK_NOT_NULL(def.im.heatmap);
+    EXPECT_EQ_INT(2, (int)def.im.heatmap->rows);
+    EXPECT_EQ_STR("1 ms", def.im.heatmap->labels[0]);
+    EXPECT_EQ_STR("2500 ms", def.im.heatmap->labels[1]);
+    reset(&def, &series);
+
+    return 0;
+}
+
+/* The ratios are written as percentages: with the unit percent 0.47 was 0.47%, and the
+ * queries had to be by 100, with their rules and the limits of the axis */
+DEF_TEST(unit_ratio)
+{
+    EXPECT_EQ_STR("[Avg  47.00%]", stats_of("line a:0.47", "ratio", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 100.00%]", stats_of("line a:1", "ratio", "avg", NULL));
+    /* more than the whole, as the cores of the seconds of CPU by second */
+    EXPECT_EQ_STR("[Avg 250.00%]", stats_of("line a:2.5", "ratio", "avg", NULL));
+    EXPECT_EQ_STR("[Avg   0.00%]", stats_of("line a:0", "ratio", "avg", NULL));
+    EXPECT_EQ_STR("[Avg  -5.00%]", stats_of("line a:-0.05", "ratio", "avg", NULL));
+    EXPECT_EQ_STR("[Avg   0.50%]", stats_of("line a:0.005", "ratio", "avg", NULL));
+    /* no prefixes, and the exponent of the percentage in a number that would be zeros */
+    EXPECT_EQ_STR("[Avg 150000.00%]", stats_of("line a:1500", "ratio", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 1.00e-03%]", stats_of("line a:0.00001", "ratio", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 1.00e+17%]", stats_of("line a:1e15", "ratio", "avg", NULL));
+    /* in columns */
+    EXPECT_EQ_STR("[Min  47.00%][Max  47.00%][Min 100.00%][Max 100.00%]",
+                  stats_of("line a:0.47,b:1", "ratio", "min max", NULL));
+    /* a format has the value as it is, as with the milliseconds, and with the prefix
+     * the number that is written */
+    EXPECT_EQ_STR("[Avg 0.47]", stats_of("line a:0.47", "ratio", "avg", "%.2lf"));
+    EXPECT_EQ_STR("[Avg 47.0 x]", stats_of("line a:0.47", "ratio", "avg", "%.1lf%sx"));
+    /* the percentages are as they were */
+    EXPECT_EQ_STR("[Avg   0.47%]", stats_of("line a:0.47", "percent", "avg", NULL));
+    EXPECT_EQ_STR("[Avg  47.00%]", stats_of("line a:47", "percent", "avg", NULL));
+
+    /* the labels of the axis: the percentage, without prefix */
+    static const struct { const char *elem; double value; double label; } cases[] = {
+        {"line a:0.47", 0.47, 47}, {"line a:2.5", 2.5, 250}, {"line a:0.0005", 0.0005, 0.05},
+        {"line a:1500", 1500, 150000}, {"line a:1", 1, 100},
+    };
+    static const char *const unit[][2] = {{"unit", "ratio"}};
+    graph_def_t def;
+    graph_series_t series;
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
+        EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, cases[i].elem, unit, 1), errbuf);
+        EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+        EXPECT_EQ_INT(0, def.im.viewdigits);
+        EXPECT_EQ_INT(' ', def.im.symbol);
+        EXPECT_EQ_STR("%", def.im.unit);
+        double label = cases[i].value / def.im.magfact * def.im.viewfactor;
+        OK1(fabs(label - cases[i].label) <= 1e-9 * cases[i].label, cases[i].elem);
+        /* the limits of the axis are of the values, not of what is written */
+        OK1(def.im.maxval >= cases[i].value, cases[i].elem);
+        OK1(def.im.maxval < cases[i].value * 50, cases[i].elem);
+        reset(&def, &series);
+    }
+
+    /* a rule and the limits of the axis are values of the metric: 1 is the whole */
+    static const char *const limits[][2] = {{"unit", "ratio"}, {"upper-limit", "1"},
+                                            {"lower-limit", "0"}, {"rigid", "true"}};
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:0.47", limits, 4), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(1.0, def.im.maxval);
+    EXPECT_EQ_DOUBLE(0.0, def.im.minval);
+    reset(&def, &series);
+
+    /* the labels of the axes, the ones of the right one too: up to 100, not up to 1 */
+    static const char *const left[][2] = {{"unit", "ratio"}, {"upper-limit", "1"},
+                                          {"lower-limit", "0"}, {"rigid", "true"},
+                                          {"left-axis-format", "%.0lf"}};
+    static const char *const mirror[][2] = {{"unit", "ratio"}, {"upper-limit", "1"},
+                                            {"lower-limit", "0"}, {"rigid", "true"},
+                                            {"left-axis-format", "%.0lf"},
+                                            {"right-axis", "1:0"}, {"right-axis-format", "%.0lf"}};
+    static const char *const plain[][2] = {{"unit", "ratio"}, {"upper-limit", "1"},
+                                           {"lower-limit", "0"}, {"rigid", "true"}};
+    static const char *const percent[][2] = {{"unit", "percent"}, {"upper-limit", "100"},
+                                             {"lower-limit", "0"}, {"rigid", "true"}};
+    static const struct { const char *const (*options)[2]; size_t num; const char *elem;
+                          int chars; } axes[] = {
+        {left, 5, "line a:0.47", 3}, {mirror, 7, "line a:0.47", 3},
+        /* 100%: the same ones as the percentages */
+        {plain, 4, "line a:0.47", 4}, {percent, 4, "line a:47", 4},
+    };
+    xvg_font_face_cache_t *cache = xvg_font_face_cache_create();
+    xvg_font_face_cache_load_sys(cache);
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(axes); i++) {
+        EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, axes[i].elem, axes[i].options,
+                                          axes[i].num), errbuf);
+        EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
+        xvg_surface_t *surface = graph_def_draw(&def, cache, false, errbuf);
+        CHECK_NOT_NULL(surface);
+        xvg_surface_destroy(surface);
+        if (graph_text_width(cache, def.im.text_prop[TEXT_PROP_AXIS].font, 8, "0") > 0)
+            EXPECT_EQ_INT(axes[i].chars, graph_left_labels_length(&def.im, cache));
+        reset(&def, &series);
+    }
+    xvg_font_face_cache_destroy(cache);
+
+    /* the names of the rows of a heatmap are the values as they are: they are not
+     * percentages */
+    const graph_source_t source = {.query = fake_query};
+    graph_pairs_t params = {0};
+    graph_def_init(&def);
+    series = (graph_series_t){0};
+    CHECK_ZERO(graph_def_parse(&def, "start: 1700000000\nend: 1700003600\nstep: 10m\n"
+                                      "heatmap:\n  query: \"0.25:1,0.5:3\"\n  buckets:\n"
+                                      "    label: name\n  axis:\n    left:\n"
+                                      "      unit: ratio\n", &params, errbuf));
+    CHECK_ZERO(graph_def_check(&def, errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_resolve(&def, &source, &series, errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
+    CHECK_NOT_NULL(def.im.heatmap);
+    EXPECT_EQ_INT(2, (int)def.im.heatmap->rows);
+    EXPECT_EQ_STR("0.25", def.im.heatmap->labels[0]);
+    EXPECT_EQ_STR("0.5", def.im.heatmap->labels[1]);
+    reset(&def, &series);
+
+    return 0;
+}
+
+/* A text after the values is a word that is counted, or the symbol of a unit, or a unit
+ * without prefixes. It was always as the symbol: 1.5 kerrors/s, 250 merrors/s, 2.5 mppm
+ * and 1.4 krpm. */
+DEF_TEST(unit_prefixes)
+{
+    /* what is counted: the prefix apart, and no thousandths */
+    EXPECT_EQ_STR("[Avg   5.00 k req/s]", stats_text("line a:5000", "req/s", NULL));
+    EXPECT_EQ_STR("[Avg   5.00 k req/s]", stats_text("line a:5000", "req/s", "count"));
+    EXPECT_EQ_STR("[Avg   1.50 M errors/s]", stats_text("line a:1500000", "errors/s", NULL));
+    EXPECT_EQ_STR("[Avg 850.00 k errors/s]", stats_text("line a:850000", "errors/s", NULL));
+    EXPECT_EQ_STR("[Avg 999.00 errors/s]", stats_text("line a:999", "errors/s", NULL));
+    EXPECT_EQ_STR("[Avg   0.25 errors/s]", stats_text("line a:0.25", "errors/s", NULL));
+    EXPECT_EQ_STR("[Avg   0.00 errors/s]", stats_text("line a:0", "errors/s", NULL));
+    EXPECT_EQ_STR("[Avg  -5.00 k errors/s]", stats_text("line a:-5000", "errors/s", NULL));
+    /* a number that would be zeros has its exponent */
+    EXPECT_EQ_STR("[Avg 3.30e-03 errors/s]", stats_text("line a:0.0033", "errors/s", NULL));
+    /* a slash is joined to the prefix, and not to the number */
+    EXPECT_EQ_STR("[Avg   5.00 k/s]", stats_text("line a:5000", "/s", NULL));
+    EXPECT_EQ_STR("[Avg   0.25 /s]", stats_text("line a:0.25", "/s", NULL));
+
+    /* the symbol of a unit: all the prefixes, joined to it */
+    EXPECT_EQ_STR("[Avg   5.00 kW]", stats_text("line a:5000", "W", "si"));
+    EXPECT_EQ_STR("[Avg 250.00 mW]", stats_text("line a:0.25", "W", "si"));
+    EXPECT_EQ_STR("[Avg   3.20 GHz]", stats_text("line a:3200000000", "Hz", "si"));
+    EXPECT_EQ_STR("[Avg   5.00 kreq/s]", stats_text("line a:5000", "req/s", "si"));
+
+    /* a unit without them: the number as it is */
+    EXPECT_EQ_STR("[Avg 1350.00 rpm]", stats_text("line a:1350", "rpm", "none"));
+    EXPECT_EQ_STR("[Avg 1500000.00 rpm]", stats_text("line a:1500000", "rpm", "none"));
+    EXPECT_EQ_STR("[Avg   0.25 ppm]", stats_text("line a:0.25", "ppm", "none"));
+    EXPECT_EQ_STR("[Avg 2.50e-03 ppm]", stats_text("line a:0.0025", "ppm", "none"));
+    EXPECT_EQ_STR("[Avg  45.00 \xc2\xb0""C]", stats_text("line a:45", "\xc2\xb0""C", "none"));
+
+    /* without unit: all of them, as they were, or the ones that are asked for */
+    EXPECT_EQ_STR("[Avg 250.00 m]", stats_with("line a:0.25", NULL, 0, "avg", NULL));
+    EXPECT_EQ_STR("[Avg 250.00 m]", stats_text("line a:0.25", NULL, "si"));
+    EXPECT_EQ_STR("[Avg   0.25]", stats_text("line a:0.25", NULL, "count"));
+    EXPECT_EQ_STR("[Avg   5.00 k]", stats_text("line a:5000", NULL, "count"));
+    EXPECT_EQ_STR("[Avg 5000.00]", stats_text("line a:5000", NULL, "none"));
+    /* and an empty text is what is counted, without its name */
+    EXPECT_EQ_STR("[Avg   0.25]", stats_text("line a:0.25", "", NULL));
+    EXPECT_EQ_STR("[Avg   5.00 k]", stats_text("line a:5000", "", NULL));
+
+    /* in columns, with the place of the widest unit */
+    static const char *const text[][2] = {{"unit-text", "req/s"}};
+    EXPECT_EQ_STR("[Min   5.00 req/s  ][Max   5.00 req/s][Min   5.00 k req/s][Max   5.00 k req/s]",
+                  stats_with("line a:5,b:5000", text, 1, "min max", NULL));
+    /* a format has the prefix, and the text is the one that it writes */
+    EXPECT_EQ_STR("[Avg 5.0 k req/s]", stats_with("line a:5000", text, 1, "avg", "%.1lf %s req/s"));
+    static const char *const rpm[][2] = {{"unit-text", "rpm"}, {"unit-prefixes", "none"}};
+    EXPECT_EQ_STR("[Avg 1350 rpm]", stats_with("line a:1350", rpm, 2, "avg", "%.0lf rpm"));
+
+    /* the units of the list are as they were: no parts of a byte, and the number that
+     * would be zeros has its exponent too */
+    EXPECT_EQ_STR("[Avg   4.88 kB]", stats_of("line a:5000", "bytes", "avg", NULL));
+    EXPECT_EQ_STR("[Avg   0.25 B]", stats_of("line a:0.25", "bytes", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 4.00e-04 B]", stats_of("line a:0.0004", "bytes", "avg", NULL));
+    EXPECT_EQ_STR("[Avg 5000.00]", stats_of("line a:5000", "none", "avg", NULL));
+
+    /* the labels of the axis: the prefix, the number with it, and the place of the text
+     * after the prefix, with its space */
+    static const struct {
+        const char *elem;
+        const char *text;
+        const char *prefixes;
+        int viewdigits;
+        char symbol;
+        double value;
+        double label;
+        int unit_length;
+    } cases[] = {
+        {"line a:5000", "req/s", NULL, 1, 'k', 5000, 5, 6},
+        {"line a:5000", "req/s", "count", 1, 'k', 5000, 5, 6},
+        {"line a:0.25", "req/s", NULL, 0, ' ', 0.25, 0.25, 6},
+        {"line a:5000", "/s", NULL, 1, 'k', 5000, 5, 2},
+        {"line a:5000", "", NULL, 1, 'k', 5000, 5, 0},
+        {"line a:5000", "W", "si", 1, 'k', 5000, 5, 1},
+        {"line a:0.25", "W", "si", -1, 'm', 0.25, 250, 1},
+        {"line a:5000", "rpm", "none", 0, ' ', 5000, 5000, 0},
+        {"line a:0.0025", "ppm", "none", 0, ' ', 0.0025, 0.0025, 0},
+        {"line a:0.25", NULL, "count", 0, ' ', 0.25, 0.25, 0},
+        {"line a:5000", NULL, "count", 1, 'k', 5000, 5, 0},
+        {"line a:0.25", NULL, "si", -1, 'm', 0.25, 250, 0},
+        {"line a:5000", NULL, "none", 0, ' ', 5000, 5000, 0},
+    };
+    graph_def_t def;
+    graph_series_t series;
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
+        const char *const options[][2] = {
+            {cases[i].text != NULL ? "unit-text" : "unit-prefixes",
+             cases[i].text != NULL ? cases[i].text : cases[i].prefixes},
+            {"unit-prefixes", cases[i].prefixes},
+        };
+        size_t num = (cases[i].text != NULL) && (cases[i].prefixes != NULL) ? 2 : 1;
+        EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, cases[i].elem, options, num), errbuf);
+        EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+        EXPECT_EQ_INT(cases[i].viewdigits, def.im.viewdigits);
+        EXPECT_EQ_INT(cases[i].symbol, def.im.symbol);
+        double label = cases[i].value / def.im.magfact * def.im.viewfactor;
+        OK1(fabs(label - cases[i].label) <= 1e-9 * cases[i].label, cases[i].elem);
+        EXPECT_EQ_INT(cases[i].unit_length, def.im.unit_length);
+        reset(&def, &series);
+    }
+
+    /* the labels that are drawn: 5.0 k req/s, 5.0 kreq/s and 5000 req/s */
+    static const char *const count[][2] = {{"unit-text", "req/s"}};
+    static const char *const si[][2] = {{"unit-text", "req/s"}, {"unit-prefixes", "si"}};
+    static const char *const none[][2] = {{"unit-text", "req/s"}, {"unit-prefixes", "none"}};
+    static const char *const slash[][2] = {{"unit-text", "/s"}};
+    static const struct { const char *const (*options)[2]; size_t num; int chars; } axes[] = {
+        {count, 1, 11}, {si, 2, 10}, {none, 2, 10}, {slash, 1, 7},
+    };
+    xvg_font_face_cache_t *cache = xvg_font_face_cache_create();
+    xvg_font_face_cache_load_sys(cache);
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(axes); i++) {
+        EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:5000", axes[i].options,
+                                          axes[i].num), errbuf);
+        EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
+        xvg_surface_t *surface = graph_def_draw(&def, cache, false, errbuf);
+        CHECK_NOT_NULL(surface);
+        xvg_surface_destroy(surface);
+        if (graph_text_width(cache, def.im.text_prop[TEXT_PROP_AXIS].font, 8, "0") > 0)
+            EXPECT_EQ_INT(axes[i].chars, graph_left_labels_length(&def.im, cache));
+        reset(&def, &series);
+    }
+    xvg_font_face_cache_destroy(cache);
+
+    return 0;
+}
+
+/* A graph with those elements, "TYPE QUERY OPTION=VALUE ...;...", and those options, that
+ * is drawn */
+static int axes_graph(graph_def_t *def, graph_series_t *series, const char *elems,
+                      const char *const options[][2], size_t num)
+{
+    if (resolve(def, series, elems, NULL) != 0)
+        return -1;
+    for (size_t i = 0; i < num; i++) {
+        if (graph_def_set(def, options[i][0], options[i][1], errbuf) != 0)
+            return -1;
+    }
+    if (graph_def_check(def, errbuf) != 0)
+        return -1;
+    return draw(def, series);
+}
+
+/* The values of its legend, as they are drawn: [text][text]... */
+static const char *legend_stats(const graph_def_t *def)
+{
+    static char texts[512];
+    texts[0] = '\0';
+    for (long i = 0; i < def->im.items_num; i++) {
+        if (def->im.items[i].gf == GF_GPRINT)
+            ssnprintf(texts + strlen(texts), sizeof(texts) - strlen(texts), "[%s]",
+                      def->im.items[i].text);
+    }
+    return texts;
+}
+
+/* The item of the image with the values of the series n, the first one is 0: the line
+ * over an area, that is other item, is not one */
+static const graph_item_t *serie_item(const graph_def_t *def, size_t n)
+{
+    for (long i = 0; i < def->im.items_num; i++) {
+        const graph_item_t *item = &def->im.items[i];
+        bool outline = (item->gf == GF_LINE) && item->stack && (item->stack_over == i - 1) &&
+                       (def->im.items[i - 1].gf == GF_AREA) && (item->cf == GRAPH_CF_MAXIMUM);
+        if (((item->gf == GF_LINE) || (item->gf == GF_AREA)) && (item->data != NULL) &&
+            !outline && (n-- == 0))
+            return item;
+    }
+    return NULL;
+}
+
+static const graph_item_t *rule_item(const graph_def_t *def, gf_t gf)
+{
+    for (long i = 0; i < def->im.items_num; i++) {
+        if (def->im.items[i].gf == gf)
+            return &def->im.items[i];
+    }
+    return NULL;
+}
+
+/* The elements of the right axis. The axis was only the left one with other numbers:
+ * requests and latency were drawn together with the latency by a number in its query,
+ * and its legend was that number with the unit of the requests. An element says that
+ * its values are the ones of the right axis, that has its unit: it is drawn where they
+ * are in the left one, and its legend has its values. */
+DEF_TEST(right_axis)
+{
+    static const char *const units[][2] = {{"unit-text", "req/s"}, {"right-axis-unit", "seconds"}};
+    graph_def_t def;
+    graph_series_t series;
+
+    /* the factor is the one of the values: the right axis has the height of the left
+     * one, and its labels are round numbers */
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:200,c:1800 stats=avg;"
+                                    "line b:0.4 axis=right stats=avg", units, 2), errbuf);
+    EXPECT_EQ_INT(1, def.im.second_axis_auto);
+    EXPECT_EQ_DOUBLE(1800.0, def.im.maxval);
+    EXPECT_EQ_DOUBLE(0.0005, def.im.second_axis_scale);
+    const graph_item_t *left = serie_item(&def, 0);
+    const graph_item_t *right = serie_item(&def, 2);
+    CHECK_NOT_NULL(left);
+    CHECK_NOT_NULL(right);
+    EXPECT_EQ_INT(0, left->right);
+    EXPECT_EQ_INT(1, right->right);
+    /* it is drawn where 0.4 is in the left axis, and its data are as they were */
+    EXPECT_EQ_DOUBLE(200.0, left->p_data[0]);
+    EXPECT_EQ_DOUBLE(800.0, right->p_data[0]);
+    EXPECT_EQ_DOUBLE(0.4, right->data[0]);
+    /* the legend has its values, with the unit of its axis */
+    EXPECT_EQ_STR("[Avg 200.00 req/s][Avg   1.80 k req/s][Avg 400.00 ms]", legend_stats(&def));
+    /* drawn again it is the same: the values are not changed twice */
+    EXPECT_EQ_INT_STR(0, draw_built(&def), errbuf);
+    EXPECT_EQ_DOUBLE(0.0005, def.im.second_axis_scale);
+    EXPECT_EQ_DOUBLE(800.0, serie_item(&def, 2)->p_data[0]);
+    EXPECT_EQ_DOUBLE(1800.0, def.im.maxval);
+    /* and checked again the factor is not one that was set */
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(1, def.im.second_axis_auto);
+    EXPECT_EQ_DOUBLE(1.0, def.im.second_axis_scale);
+    EXPECT_EQ_INT_STR(0, draw_built(&def), errbuf);
+    EXPECT_EQ_DOUBLE(0.0005, def.im.second_axis_scale);
+    /* one that is set is the one of the axis */
+    CHECK_ZERO(graph_def_set(&def, "right-axis", "0.001:0", errbuf));
+    EXPECT_EQ_INT(0, def.im.second_axis_auto);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(0, def.im.second_axis_auto);
+    EXPECT_EQ_INT_STR(0, draw_built(&def), errbuf);
+    EXPECT_EQ_DOUBLE(0.001, def.im.second_axis_scale);
+    EXPECT_EQ_DOUBLE(400.0, serie_item(&def, 2)->p_data[0]);
+    reset(&def, &series);
+
+    /* the factors: 1, 2 or 5 by a power of ten, for the values to be in the axis */
+    static const struct { const char *left; const char *right; double factor; } factors[] = {
+        {"a:200,c:1800", "b:0.4", 0.0005}, {"a:200,c:1800", "b:0.36", 0.0002},
+        {"a:200,c:1800", "b:0.18", 0.0001}, {"a:200,c:1800", "b:0.9", 0.0005},
+        {"a:200,c:1800", "b:0.91", 0.001}, {"a:200,c:1800", "b:1800", 1},
+        {"a:200,c:1800", "b:9000000", 5000}, {"a:0.2,c:0.8", "b:4000", 5000},
+        /* the values below zero too, and the ones of both sides */
+        {"a:200,c:1800", "b:-0.4", 0.0005}, {"a:-1800,c:-200", "b:0.4", 0.0005},
+        {"a:200,c:1800", "b:-0.4,d:0.1", 0.0005},
+        /* without values, or with zeros, it is 1 */
+        {"a:200,c:1800", "b:x", 1}, {"a:200,c:1800", "b:0", 1},
+        /* without values in the left axis its limits are 0 and 1 */
+        {"a:x", "b:0.4", 0.5}, {"a:x", "b:40", 50},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(factors); i++) {
+        char elems[256];
+        ssnprintf(elems, sizeof(elems), "line %s;line %s axis=right", factors[i].left,
+                  factors[i].right);
+        EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, elems, units, 2), errbuf);
+        OK1(fabs(def.im.second_axis_scale - factors[i].factor) <= 1e-9 * factors[i].factor, elems);
+        reset(&def, &series);
+    }
+
+    /* the values below zero of the right axis are in the graph: the left one has them */
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:200,c:1800;line b:-0.4 axis=right",
+                                    units, 2), errbuf);
+    EXPECT_EQ_DOUBLE(-800.0, serie_item(&def, 2)->p_data[0]);
+    OK(def.im.minval <= -800.0);
+    EXPECT_EQ_DOUBLE(1800.0, def.im.maxval);
+    reset(&def, &series);
+
+    /* the limits of the left axis that are set are the height of the right one */
+    static const char *const rigid[][2] = {{"unit-text", "req/s"}, {"right-axis-unit", "seconds"},
+                                           {"lower-limit", "0"}, {"upper-limit", "4000"},
+                                           {"rigid", "true"}};
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:200,c:1800;line b:0.4 axis=right",
+                                    rigid, 5), errbuf);
+    EXPECT_EQ_DOUBLE(0.0001, def.im.second_axis_scale);
+    EXPECT_EQ_DOUBLE(4000.0, serie_item(&def, 2)->p_data[0]);
+    EXPECT_EQ_DOUBLE(0.0, def.im.minval);
+    EXPECT_EQ_DOUBLE(4000.0, def.im.maxval);
+    reset(&def, &series);
+
+    /* a logarithmic axis: twice its values */
+    static const char *const log[][2] = {{"unit-text", "req/s"}, {"right-axis-unit", "seconds"},
+                                         {"logarithmic", "true"}};
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:200,c:1800;line b:0.4 axis=right",
+                                    log, 3), errbuf);
+    EXPECT_EQ_DOUBLE(0.0002, def.im.second_axis_scale);
+    EXPECT_EQ_DOUBLE(2000.0, serie_item(&def, 2)->p_data[0]);
+    reset(&def, &series);
+
+    /* the unit of the right axis has its factor: 450 milliseconds are 0.45 s. With bytes
+     * in the left axis its labels are of 1024: the megabyte is 0.2 s, and not 0.2097 */
+    static const char *const bytes[][2] = {{"unit", "bytes/s"}, {"right-axis-unit", "milliseconds"}};
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "area a:1048576,c:4194304 stats=avg;"
+                                    "line b:450 axis=right stats=avg", bytes, 2), errbuf);
+    OK(fabs(1048576.0 * def.im.second_axis_scale - 0.2) <= 1e-12);
+    OK(fabs(serie_item(&def, 2)->p_data[0] - 0.45 / 0.2 * 1048576.0) <= 1e-6);
+    EXPECT_EQ_STR("[Avg   1.00 MB/s][Avg   4.00 MB/s][Avg 450.00 ms]", legend_stats(&def));
+    reset(&def, &series);
+
+    /* a stack of the right axis: the sum is drawn where it is, not the sum of where its
+     * parts are, that with a shift is other */
+    static const char *const ratio[][2] = {{"unit-text", "req/s"}, {"right-axis-unit", "ratio"}};
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:200,c:1800;"
+                                    "area b:0.2 axis=right stack=s stats=avg;"
+                                    "area d:0.3 axis=right stack=s stats=avg", ratio, 2), errbuf);
+    EXPECT_EQ_DOUBLE(0.05, def.im.second_axis_scale);    /* 50% in 1800 */
+    EXPECT_EQ_STR("[Avg  20.00%][Avg  30.00%]", legend_stats(&def));
+    reset(&def, &series);
+    static const char *const shift[][2] = {{"unit-text", "\xc2\xb0""C"}, {"unit-prefixes", "none"},
+                                           {"right-axis-unit-text", "\xc2\xb0""F"},
+                                           {"right-axis-unit-prefixes", "none"},
+                                           {"right-axis", "1.8:32"}};
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:10,c:45 stats=avg;"
+                                    "line b:113 axis=right stats=avg;"
+                                    "area e:50 axis=right stack=s line-width=0;"
+                                    "area g:36 axis=right stack=s line-width=0", shift, 5), errbuf);
+    EXPECT_EQ_INT(0, def.im.second_axis_auto);
+    EXPECT_EQ_DOUBLE(45.0, serie_item(&def, 2)->p_data[0]);     /* 113 F */
+    EXPECT_EQ_DOUBLE(10.0, serie_item(&def, 3)->p_data[0]);     /* 50 F */
+    EXPECT_EQ_DOUBLE(30.0, serie_item(&def, 4)->p_data[0]);     /* 86 F, not 10 + 2.22 */
+    EXPECT_EQ_STR("[Avg  10.00 \xc2\xb0""C][Avg  45.00 \xc2\xb0""C][Avg 113.00 \xc2\xb0""F]",
+                  legend_stats(&def));
+    /* the areas of the right axis start at its zero, that is in the graph */
+    OK(def.im.minval <= -32.0 / 1.8);
+    reset(&def, &series);
+
+    /* the rules and the bands of the right axis are written with its values */
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:200,c:1800;line b:0.4 axis=right;"
+                                    "hrule 0.3 axis=right;band 0.1:0.2 axis=right;hrule 500",
+                                    units, 2), errbuf);
+    const graph_item_t *rule = rule_item(&def, GF_HRULE);
+    const graph_item_t *band = rule_item(&def, GF_BAND);
+    CHECK_NOT_NULL(rule);
+    CHECK_NOT_NULL(band);
+    EXPECT_EQ_DOUBLE(600.0, rule->yrule);
+    EXPECT_EQ_DOUBLE(0.3, rule->right_yrule);
+    EXPECT_EQ_DOUBLE(200.0, band->yrule);
+    EXPECT_EQ_DOUBLE(400.0, band->yrule_high);
+    /* and the ones of the left axis are as they were */
+    EXPECT_EQ_DOUBLE(500.0, def.im.items[def.im.items_num - 1].yrule);
+    EXPECT_EQ_INT(0, def.im.items[def.im.items_num - 1].right);
+    reset(&def, &series);
+    /* a factor that is less than zero turns the band over */
+    static const char *const negative[][2] = {{"right-axis", "-0.001:0"}};
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:-900,c:900;band 0.1:0.2 axis=right",
+                                    negative, 1), errbuf);
+    band = rule_item(&def, GF_BAND);
+    CHECK_NOT_NULL(band);
+    EXPECT_EQ_DOUBLE(-200.0, band->yrule);
+    EXPECT_EQ_DOUBLE(-100.0, band->yrule_high);
+    reset(&def, &series);
+    /* without values in the right axis its factor is the one of its rules: the axis has
+     * their numbers, and not the ones of the left one */
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:200,c:1800;line b:x axis=right;"
+                                    "hrule 0.3 axis=right", units, 2), errbuf);
+    EXPECT_EQ_DOUBLE(0.0002, def.im.second_axis_scale);
+    EXPECT_EQ_DOUBLE(1500.0, rule_item(&def, GF_HRULE)->yrule);
+    EXPECT_EQ_INT(0, def.im.no_data);
+    reset(&def, &series);
+
+    /* the right axis without unit has the prefixes of the left one, as it was: the ones
+     * of what is counted, that has no thousandths */
+    static const char *const no_unit[][2] = {{"unit-text", "req/s"}};
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:200,c:1800;"
+                                    "line b:0.4 axis=right stats=avg", no_unit, 1), errbuf);
+    EXPECT_EQ_STR("[Avg   0.40]", legend_stats(&def));
+    reset(&def, &series);
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series, "line a:200,c:1800;"
+                                    "line b:0.4 axis=right stats=avg", NULL, 0), errbuf);
+    EXPECT_EQ_STR("[Avg 400.00 m]", legend_stats(&def));
+    reset(&def, &series);
+
+    /* a format has the prefix of the unit of its axis, and %S the one of the first value
+     * of that axis */
+    EXPECT_EQ_INT_STR(0, axes_graph(&def, &series,
+                                    "line a:200,c:1800 stats=avg stats-format=%.1lf%Sreq;"
+                                    "line b:0.4,d:0.0004 axis=right stats=avg stats-format=%.1lf%Ss",
+                                    units, 2), errbuf);
+    EXPECT_EQ_STR("[Avg 200.0 req][Avg 1800.0 req][Avg 400.0ms][Avg 0.4ms]", legend_stats(&def));
+    reset(&def, &series);
+
+    /* the labels of the right axis have its unit, and the place of the widest one */
+    static const char *const wide[][2] = {{"right-axis-unit-text", "milliseconds"},
+                                          {"right-axis-unit-prefixes", "none"}};
+    static const char *const narrow[][2] = {{"right-axis", "1:0"}};
+    xvg_font_face_cache_t *cache = xvg_font_face_cache_create();
+    xvg_font_face_cache_load_sys(cache);
+    int chars[2] = {0, 0};
+    for (size_t i = 0; i < 2; i++) {
+        EXPECT_EQ_INT_STR(0, resolve(&def, &series, i == 0 ? "line a:200,c:1800;line b:400 axis=right"
+                                                           : "line a:200,c:1800", NULL), errbuf);
+        CHECK_ZERO(graph_def_set(&def, i == 0 ? wide[0][0] : narrow[0][0],
+                                 i == 0 ? wide[0][1] : narrow[0][1], errbuf));
+        if (i == 0)
+            CHECK_ZERO(graph_def_set(&def, wide[1][0], wide[1][1], errbuf));
+        CHECK_ZERO(graph_def_check(&def, errbuf));
+        EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
+        xvg_surface_t *surface = graph_def_draw(&def, cache, false, errbuf);
+        CHECK_NOT_NULL(surface);
+        xvg_surface_destroy(surface);
+        chars[i] = graph_left_labels_length(&def.im, cache);
+        reset(&def, &series);
+    }
+    if (chars[1] > 0) {
+        OK(chars[0] >= 16);     /* 400 milliseconds */
+        OK(chars[1] < 10);      /* 1.5 k */
+    }
+    xvg_font_face_cache_destroy(cache);
+
+    return 0;
+}
+
+/* The grid of time of a template, that is a map, is the one of the value of a program:
+ * it is drawn the same, and it has its checks */
+DEF_TEST(time_grid_map)
+{
+    const graph_source_t source = {.query = fake_query};
+    static const char *const same[][2] = {{"x-grid", "MINUTE:10:MINUTE:30:HOUR:1:3600:%H h"}};
+    graph_pairs_t params = {0};
+    graph_def_t def;
+    graph_def_t other;
+    graph_series_t series = {0};
+    graph_series_t other_series;
+
+    graph_def_init(&def);
+    CHECK_ZERO(graph_def_parse(&def, "start: 1700000000\nend: 1700003600\n"
+                                      "timeseries:\n  axis:\n    bottom:\n      grid:\n"
+                                      "        lines: 10m\n        major: 30m\n"
+                                      "        labels: 1h\n        span: 1h\n"
+                                      "        format: \"%H h\"\n"
+                                      "  draw:\n    - line: \"a:1\"\n", &params, errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_resolve(&def, &source, &series, errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_INT_STR(0, resolve_with(&other, &other_series, "line a:1", same, 1), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&other, &other_series), errbuf);
+    const xlab_t *map = &def.im.xlab_user;
+    const xlab_t *value = &other.im.xlab_user;
+    EXPECT_EQ_INT(value->gridtm, map->gridtm);
+    EXPECT_EQ_INT((int)value->gridst, (int)map->gridst);
+    EXPECT_EQ_INT(value->mgridtm, map->mgridtm);
+    EXPECT_EQ_INT((int)value->mgridst, (int)map->mgridst);
+    EXPECT_EQ_INT(value->labtm, map->labtm);
+    EXPECT_EQ_INT((int)value->labst, (int)map->labst);
+    EXPECT_EQ_INT((int)value->precis, (int)map->precis);
+    EXPECT_EQ_STR(value->stst, map->stst);
+    EXPECT_EQ_DOUBLE(value->minsec, map->minsec);
+    EXPECT_EQ_INT(other.im.draw_x_grid, def.im.draw_x_grid);
+    reset(&def, &series);
+    reset(&other, &other_series);
+
+    /* it can not have more lines than pixels, as the other */
+    graph_def_init(&def);
+    series = (graph_series_t){0};
+    CHECK_ZERO(graph_def_parse(&def, "start: 1700000000\nend: 1700003600\n"
+                                      "timeseries:\n  axis:\n    bottom:\n      grid:\n"
+                                      "        lines: 1s\n        labels: 10m\n"
+                                      "        format: \"%H:%M\"\n"
+                                      "  draw:\n    - line: \"a:1\"\n", &params, errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(-1, graph_def_resolve(&def, &source, &series, errbuf));
+    EXPECT_EQ_STR("the grid of the bottom axis, every 1 seconds, has more lines than the "
+                  "600 pixels of the graph", errbuf);
+    reset(&def, &series);
+
+    /* in a heatmap and in a state timeline */
+    EXPECT_EQ_INT_STR(0, heatmap(&def, &series, "a:1,b:2", "name",
+                                 "  axis:\n    bottom:\n      grid:\n        lines: 10m\n"
+                                 "        labels: 30m\n        format: \"%H:%M\"\n"), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_INT(TMT_MINUTE, def.im.xlab_user.labtm);
+    EXPECT_EQ_INT(30, (int)def.im.xlab_user.labst);
+    reset(&def, &series);
+
+    return 0;
+}
+
+/* The axis of the dates of a formatter timestamp. Its limits were the round numbers of
+ * a value of the size of 1700000000, that are of years: the dates of an hour were a flat
+ * line from 2017 to 2027. They are the ones of the values, and the lines of the grid are
+ * at times of the clock. */
+DEF_TEST(timestamp_axis)
+{
+    static const char *const dates[][2] = {{"left-axis-formatter", "timestamp"}};
+    static const char *const both[][2] = {{"left-axis-formatter", "timestamp"},
+                                          {"alt-autoscale", "true"}};
+    static const char *const top[][2] = {{"left-axis-formatter", "timestamp"},
+                                         {"alt-autoscale-max", "true"}};
+    static const char *const bottom[][2] = {{"left-axis-formatter", "timestamp"},
+                                            {"alt-autoscale-min", "true"}};
+    static const char *const number[][2] = {{"left-axis-formatter", "numeric"}};
+    static const char *const duration[][2] = {{"left-axis-formatter", "duration"}};
+    const double first = 1700000000;
+    const double last = 1700003600;
+    graph_def_t def;
+    graph_series_t series;
+
+    /* an hour: a tenth of it more at both sides, and a line every ten minutes */
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000,b:1700003600", dates, 1),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(first - 360, def.im.minval);
+    EXPECT_EQ_DOUBLE(last + 360, def.im.maxval);
+    EXPECT_EQ_DOUBLE(600.0, def.im.ygrid_scale.gridstep);
+    OK(def.im.ygrid_scale.labfact >= 1);
+    reset(&def, &series);
+    /* the alternative scale is the same one: without its least amplitude, of months */
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000,b:1700003600", both, 2),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(first - 360, def.im.minval);
+    EXPECT_EQ_DOUBLE(last + 360, def.im.maxval);
+    reset(&def, &series);
+    /* and the ones of a limit have the margin at it */
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000,b:1700003600", top, 2),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(first, def.im.minval);
+    EXPECT_EQ_DOUBLE(last + 360, def.im.maxval);
+    reset(&def, &series);
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000,b:1700003600", bottom, 2),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(first - 360, def.im.minval);
+    EXPECT_EQ_DOUBLE(last, def.im.maxval);
+    reset(&def, &series);
+
+    /* the numbers and the durations are as they were: round limits of their size */
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000,b:1700003600", number, 1),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    OK(def.im.minval <= 1.6e9);
+    OK(def.im.maxval >= 1.8e9);
+    reset(&def, &series);
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000,b:1700003600", duration, 1),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    OK(def.im.minval <= 1.6e9);
+    reset(&def, &series);
+
+    /* the steps of the grid: seconds, minutes, hours and days, a dozen lines at most */
+    static const struct { const char *elem; double step; } steps[] = {
+        {"line a:1700000000,b:1700000010", 1}, {"line a:1700000000,b:1700000060", 10},
+        {"line a:1700000000,b:1700000300", 30}, {"line a:1700000000,b:1700003600", 600},
+        {"line a:1700000000,b:1700021600", 3600}, {"line a:1700000000,b:1700086400", 10800},
+        {"line a:1700000000,b:1700172800", 21600}, {"line a:1700000000,b:1700604800", 86400},
+        {"line a:1700000000,b:1702592000", 604800},
+        /* more than some months: days by 1, 2 or 5 by a power of ten */
+        {"line a:1700000000,b:1731536000", 50 * 86400.0},
+        {"line a:1000000000,b:1700000000", 1000 * 86400.0},
+        /* and less than some seconds, the same of seconds */
+        {"line a:1700000000,b:1700000002", 0.2}, {"line a:1700000000.1,b:1700000000.2", 0.01},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(steps); i++) {
+        EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, steps[i].elem, dates, 1), errbuf);
+        EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+        OK1(fabs(def.im.ygrid_scale.gridstep - steps[i].step) <= 1e-9 * steps[i].step,
+            steps[i].elem);
+        /* a dozen, with the error of the range of dates that are near */
+        double lines = (def.im.maxval - def.im.minval) / def.im.ygrid_scale.gridstep;
+        OK1((lines >= 4) && (lines <= 12.01), steps[i].elem);
+        reset(&def, &series);
+    }
+
+    /* the dates in milliseconds: the lines are of the same times */
+    static const char *const ms[][2] = {{"left-axis-formatter", "timestamp"},
+                                        {"unit", "milliseconds"}};
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000000,b:1700003600000", ms, 2),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(600000.0, def.im.ygrid_scale.gridstep);
+    EXPECT_EQ_DOUBLE(first * 1000 - 360000, def.im.minval);
+    reset(&def, &series);
+
+    /* a date that does not change has the time of the graph around it: a hundredth of
+     * its value, as the one of a number, was half a year */
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700001800", dates, 1), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(first - 360, def.im.minval);
+    EXPECT_EQ_DOUBLE(last + 360, def.im.maxval);
+    EXPECT_EQ_DOUBLE(600.0, def.im.ygrid_scale.gridstep);
+    reset(&def, &series);
+    /* at the side of the limit that was not set */
+    static const char *const from[][2] = {{"left-axis-formatter", "timestamp"},
+                                          {"lower-limit", "1700001800"}, {"rigid", "true"}};
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700001800", from, 3), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(1700001800.0, def.im.minval);
+    EXPECT_EQ_DOUBLE(1700001800.0 + 3600, def.im.maxval);
+    reset(&def, &series);
+    /* the number that does not change is as it was */
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700001800", number, 1), errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    OK(def.im.maxval - def.im.minval > 1e6);
+    reset(&def, &series);
+
+    /* the limits and the grid that are set are the ones of the axis */
+    static const char *const limits[][2] = {{"left-axis-formatter", "timestamp"},
+                                            {"lower-limit", "1699999000"},
+                                            {"upper-limit", "1700005000"}, {"rigid", "true"}};
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000,b:1700003600", limits, 4),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(1699999000.0, def.im.minval);
+    EXPECT_EQ_DOUBLE(1700005000.0, def.im.maxval);
+    EXPECT_EQ_DOUBLE(600.0, def.im.ygrid_scale.gridstep);
+    reset(&def, &series);
+    static const char *const grid[][2] = {{"left-axis-formatter", "timestamp"},
+                                          {"y-grid", "900:2"}};
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000,b:1700003600", grid, 2),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(900.0, def.im.ygrid_scale.gridstep);
+    EXPECT_EQ_INT(2, def.im.ygrid_scale.labfact);
+    reset(&def, &series);
+    /* and the other grid, of the powers of ten of the range, if it is asked for */
+    static const char *const alt[][2] = {{"left-axis-formatter", "timestamp"},
+                                         {"alt-y-grid", "true"}};
+    EXPECT_EQ_INT_STR(0, resolve_with(&def, &series, "line a:1700000000,b:1700003600", alt, 2),
+                      errbuf);
+    EXPECT_EQ_INT_STR(0, draw(&def, &series), errbuf);
+    EXPECT_EQ_DOUBLE(200.0, def.im.ygrid_scale.gridstep);     /* a label every 1000 */
+    EXPECT_EQ_INT(5, def.im.ygrid_scale.labfact);
+    EXPECT_EQ_DOUBLE(first - 360, def.im.minval);
+    reset(&def, &series);
 
     return 0;
 }
@@ -5184,6 +6298,15 @@ int main(void)
     RUN_TEST(cumulative_notice);
     RUN_TEST(stats_unit_utf8);
     RUN_TEST(duration_parts);
+    RUN_TEST(color_keys);
+    RUN_TEST(unit_seconds);
+    RUN_TEST(duration_seconds);
+    RUN_TEST(unit_milliseconds);
+    RUN_TEST(unit_ratio);
+    RUN_TEST(unit_prefixes);
+    RUN_TEST(right_axis);
+    RUN_TEST(time_grid_map);
+    RUN_TEST(timestamp_axis);
 
     END_TEST;
 }

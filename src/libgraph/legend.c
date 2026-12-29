@@ -60,26 +60,42 @@ static void stat_text(graph_image_t *im, const graph_item_t *item, char *number,
         return;
     }
 
-    /* Beyond the prefixes the number has its exponent, and no prefix. Without prefixes
-     * also the numbers that would have too many digits, or that would be zero. */
+    /* the unit is the one of the axis of the values: they are the ones of the series
+     * as they are, also the ones that are drawn in the right axis */
+    graph_unit_t axis = graph_axis_unit(im, im->items[item->vidx].right != 0);
+
+    /* The number is the one of the unit that is written after it: with its prefix, or
+     * with its factor only, as the percentage of a ratio, that had none and was 0.47%. */
     double number_value = value;
-    if (item->stat_prefix &&
-        !graph_auto_scale(im, &number_value, symbol_buf, sizeof(symbol_buf), &magfact)) {
-        snprintf(number, number_size, "%.2e", value);
+    bool prefixed = true;
+    if (item->stat_prefix)
+        prefixed = graph_unit_scale(&axis, &number_value, symbol_buf, sizeof(symbol_buf),
+                                    &magfact);
+    else
+        number_value = value * axis.factor;
+
+    /* Beyond the prefixes the number has its exponent, and no prefix. Also the numbers
+     * that would have too many digits, or that would be zero: the ones without prefixes,
+     * and the ones of a unit that has not the prefixes of less than one, or of more. */
+    if (!prefixed) {
+        snprintf(number, number_size, "%.2e", value * axis.factor);
         symbol_buf[0] = '\0';
-    } else if (!item->stat_prefix && (value != 0) && isfinite(value) &&
-               ((fabs(value) >= 1e15) || (fabs(value) < 0.005))) {
-        snprintf(number, number_size, "%.2e", value);
+    } else if ((number_value != 0) && isfinite(number_value) &&
+               ((fabs(number_value) >= 1e15) || (fabs(number_value) < 0.005))) {
+        snprintf(number, number_size, "%.2e", number_value);
     } else {
         snprintf(number, number_size, "%.2f", number_value);
     }
 
     /* the place of the prefix that is not there is not kept */
     symbol += strspn(symbol, " ");
-    if (strcmp(im->unit, "%") == 0)
+    if (strcmp(axis.text, "%") == 0) {
         snprintf(unit, unit_size, "%%");
-    else if ((symbol[0] != '\0') || (im->unit[0] != '\0'))
-        snprintf(unit, unit_size, " %s%s", symbol, im->unit);
+    } else if ((symbol[0] != '\0') || (axis.text[0] != '\0')) {
+        char text[GRAPH_UNIT_SIZE + GRAPH_SI_SYMBOL_SIZE + 1];
+        graph_unit_text(&axis, symbol, text, sizeof(text));
+        snprintf(unit, unit_size, " %s", text);
+    }
 }
 
 /* The text of a format of printf when there is no value: a dash where the number is,
@@ -132,9 +148,10 @@ static void format_no_value(const char *format, char *text, size_t size)
 /* Write the values of the legend (GF_GPRINT) */
 void graph_print_calc(graph_image_t *im)
 {
-    /* the prefix of %S, that is the same in all the legend: %s has one of every value */
-    double common_magfact = -1;
-    char common_symb[GRAPH_SI_SYMBOL_SIZE] = "";
+    /* the prefix of %S, that is the same in all the values of an axis of the legend: %s
+     * has one of every value */
+    double common_magfacts[2] = {-1, -1};
+    char common_symbs[2][GRAPH_SI_SYMBOL_SIZE] = {"", ""};
     char number[64];
     char unit[GRAPH_UNIT_SIZE + 8];
 
@@ -178,22 +195,27 @@ void graph_print_calc(graph_image_t *im)
             int prefix = graph_format_prefix(format);
             double magfact = 1;
             char si_symb[GRAPH_SI_SYMBOL_SIZE] = "";
+            /* the prefix is of the unit of the axis of the values */
+            int right = im->items[item->vidx].right != 0;
+            graph_unit_t axis = graph_axis_unit(im, right);
 
             if (prefix == 'S') {
                 /* %S: all the values of the legend have the unit prefix of the first one
-                 * that is not zero nor infinite, that have none. common_magfact is less
-                 * than 0 until it is known. */
-                if (common_magfact < 0.0) {
-                    graph_auto_scale(im, &printval, common_symb, sizeof(common_symb),
-                                     &common_magfact);
+                 * of their axis that is not zero nor infinite, that have none.
+                 * common_magfact is less than 0 until it is known. */
+                double *common_magfact = &common_magfacts[right];
+                char *common_symb = common_symbs[right];
+                if (*common_magfact < 0.0) {
+                    graph_unit_scale(&axis, &printval, common_symb, GRAPH_SI_SYMBOL_SIZE,
+                                     common_magfact);
                     if ((printval == 0.0) || !isfinite(printval))
-                        common_magfact = -1.0;
+                        *common_magfact = -1.0;
                 } else {
-                    printval /= common_magfact;
+                    printval /= *common_magfact;
                 }
                 snprintf(si_symb, sizeof(si_symb), "%s", common_symb);
             } else if (prefix == 's') {
-                graph_auto_scale(im, &printval, si_symb, sizeof(si_symb), &magfact);
+                graph_unit_scale(&axis, &printval, si_symb, sizeof(si_symb), &magfact);
             }
 
             /* the format of the template, that is checked when it is set */

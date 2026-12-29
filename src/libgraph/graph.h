@@ -173,6 +173,18 @@ enum value_formatter_en {
 /* a unit like B, b/s or % */
 #define GRAPH_UNIT_SIZE 16
 
+/* The unit of the values of an axis, as it is written after them: the one of the left
+ * axis is in the image, in its fields unit*, and the one of the right axis is this */
+typedef struct {
+    char   text[GRAPH_UNIT_SIZE];   /* after the prefix */
+    long   base;        /* of the prefixes: 1000 or 1024 */
+    int    whole;       /* there are no prefixes for less than one */
+    int    parts;       /* there are no prefixes for more than one */
+    int    apart;       /* the prefix is apart from the text, that is a word */
+    int    no_prefix;   /* there are no prefixes */
+    double factor;      /* the values by it are the ones that are written */
+} graph_unit_t;
+
 /* Lines of a title: the ones that it has written, and the ones that are made when it
  * is wider than the image */
 #define GRAPH_MAX_IMAGE_TITLE_LINES 3
@@ -202,6 +214,12 @@ typedef struct {
     double    yrule;    /* value for y rule line, lower limit of a band, height of a tick */
     bool      rule_hidden; /* the legend of the rule, out of the graph, was not placed */
     double    yrule_high; /* upper limit of a band */
+    /* An element of the right axis: its values are the ones of that axis, and it is
+     * drawn where they are in the left one, that is the only scale of the graph. The data
+     * are not changed, they are the ones of the legend: the values of the pixels are. */
+    int       right;
+    double    right_yrule;      /* the values of a rule or of a band, as they were written: */
+    double    right_yrule_high; /* yrule and yrule_high are set by graph_data_proc */
     graph_ms_t xrule;   /* time for x rule line */
 
     /* the data of the element, a value for every step */
@@ -290,6 +308,11 @@ typedef struct {
     double    font_smoothing_threshold; /* and the ones up to this size */
     double    second_axis_scale; /* relative to the first axis (0 to disable) */
     double    second_axis_shift; /* how much is it shifted vs the first axis */
+    int       second_axis_auto;  /* set by graph_def_check: there are elements in the right
+                                    axis and no factor. graph_data_proc sets the scale,
+                                    with the values of both axes */
+    graph_unit_t right_unit;     /* set by graph_def_check: the unit of the right axis.
+                                    Without one it has the prefixes of the left one. */
     char      *second_axis_legend; /* label to put on the second axis */
     char      *second_axis_format; /* format for the numbers on the second axis */
     enum value_formatter_en second_axis_formatter;  /* How to format axis values */
@@ -327,6 +350,15 @@ typedef struct {
     long      base;     /* 1000 or 1024 depending on what we graph */
     char      unit[GRAPH_UNIT_SIZE]; /* unit of the values, after the prefix */
     int       unit_whole;   /* it has no parts: there are no prefixes for less than one */
+    int       unit_parts;   /* it has only parts: there are no prefixes for more than one,
+                               as the ones of the seconds, that have no kiloseconds */
+    int       unit_apart;   /* the prefix is apart from the unit, that is a word and not a
+                               symbol: 1.5 k errors, not 1.5 kerrors */
+    double    unit_factor;  /* the values by it are the ones of the unit that is written:
+                               0.001 for the milliseconds, that are written as seconds, and
+                               100 for the ratios, that are written as percentages */
+    char      unit_raw[GRAPH_UNIT_SIZE]; /* unit of the values as they are, where they are
+                                            written without the factor: ms */
     char      symbol;   /* magnitude symbol for y-axis, '?' beyond the prefixes */
     int       viewdigits; /* power of the base of the prefix of the y-axis */
     double    viewfactor;   /* how should the numbers on the y-axis be scaled for viewing ?

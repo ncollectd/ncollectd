@@ -12,9 +12,40 @@ static void right_axis_label(const graph_image_t *im, char *label, size_t size, 
     char format[GRAPH_FORMAT_SIZE];
     snprintf(format, sizeof(format), "%s", im->second_axis_format);
     graph_format_prefix(format);
+    /* the number has no prefix: the %s after it is the unit of the axis, if it has one */
     GRAPH_FORMAT_CHECKED_BEGIN
-    snprintf(label, size, format, value, "");
+    snprintf(label, size, format, value, im->right_unit.text);
     GRAPH_FORMAT_CHECKED_END
+}
+
+/* The unit of the numbers of the right axis: they are the ones that are written, with
+ * the factor of the unit of the axis already. Without its prefixes they have none. */
+static bool right_unit_scale(const graph_image_t *im, double *value, char *symbol,
+                             size_t symbol_size, double *magfact)
+{
+    graph_unit_t unit = im->right_unit;
+    unit.factor = 1;
+    if (unit.no_prefix) {
+        *magfact = 1;
+        snprintf(symbol, symbol_size, " ");
+        return true;
+    }
+    return graph_unit_scale(&unit, value, symbol, symbol_size, magfact);
+}
+
+/* A number of the right axis with its prefix and the unit of the axis: without unit
+ * it is as it was, the number and the prefix, that is a space if there is none */
+static void right_unit_label(const graph_image_t *im, char *label, size_t size, const char *number,
+                             const char *symbol)
+{
+    if (im->right_unit.text[0] == '\0') {
+        snprintf(label, size, "%s %s", number, symbol);
+        return;
+    }
+    char text[GRAPH_UNIT_SIZE + GRAPH_SI_SYMBOL_SIZE + 1];
+    graph_unit_text(&im->right_unit, symbol, text, sizeof(text));
+    /* as in the left axis: the % is joined to the number */
+    snprintf(label, size, "%s%s%s", number, strcmp(text, "%") != 0 ? " " : "", text);
 }
 
 /* The digits that a double has exactly */
@@ -55,13 +86,15 @@ static int grid_exponent_digits(double biggest, double step)
 static void left_axis_label(const graph_image_t *im, char *label, size_t size, double value,
                             bool zero, int decimals, int exponent)
 {
-    /* the prefix of the unit and the unit, like kB */
-    char unit[sizeof(im->unit) + GRAPH_SI_SYMBOL_SIZE] = "";
+    /* the prefix of the unit and the unit, like kB, or like k errors if the unit is a
+     * word that is apart from it */
+    char unit[sizeof(im->unit) + GRAPH_SI_SYMBOL_SIZE + 1] = "";
     char prefix[GRAPH_SI_SYMBOL_SIZE] = "";
     if (!zero && (graph_si_prefix(im->base, im->viewdigits, prefix, sizeof(prefix))) &&
         (prefix[0] == ' '))
         prefix[0] = '\0';
-    snprintf(unit, sizeof(unit), "%s%s", prefix, im->unit);
+    snprintf(unit, sizeof(unit), "%s%s%s", prefix,
+             im->unit_apart && (prefix[0] != '\0') ? " " : "", im->unit);
 
     if ((im->primary_axis_format != NULL) && (im->primary_axis_format[0] != '\0')) {
         /* the format can have a %s after the number, or a %S that is the same */
@@ -88,7 +121,10 @@ static void left_axis_label(const graph_image_t *im, char *label, size_t size, d
     snprintf(label, size, "%s%s%s", number, space ? " " : "", unit);
 }
 
-/* Label of a value that is a time or a duration: the format is not one of printf */
+/* Label of a value that is a time or a duration: the format is not one of printf. The
+ * values are seconds in both, as the ones of the unit seconds: a duration was of
+ * milliseconds, and an hour of a metric in seconds was 0:00:03. The ones of the left axis
+ * are given with the factor of their unit, that makes seconds of the milliseconds. */
 static void time_axis_label(const graph_image_t *im, enum value_formatter_en formatter,
                             const char *format, char *label, size_t size, double value)
 {
@@ -103,7 +139,7 @@ static void time_axis_label(const graph_image_t *im, enum value_formatter_en for
                                 &tm, ms) == 0)
             label[0] = '\0';
     } else if (graph_strfduration(label, size, has_format ? format : GRAPH_DEFAULT_DURATION_FMT,
-                                  value) < 0) {
+                                  value * GRAPH_MS_PER_S) < 0) {
         label[0] = '\0';
     }
 }
@@ -204,7 +240,7 @@ static void left_grid_label(const graph_image_t *im, const value_grid_t *grid, c
     double line = (double) grid->line;
     if (im->primary_axis_formatter != VALUE_FORMATTER_NUMERIC) {
         time_axis_label(im, im->primary_axis_formatter, im->primary_axis_format, label, size,
-                        im->ygrid_scale.gridstep * line);
+                        im->ygrid_scale.gridstep * line * im->unit_factor);
         return;
     }
 
@@ -218,6 +254,15 @@ static void left_grid_label(const graph_image_t *im, const value_grid_t *grid, c
                     exponent);
 }
 
+/* The value of the right axis where the left one has that one: the right axis is the
+ * left one, in the unit that is written in it, by its factor and plus its shift. The
+ * milliseconds are written as seconds: with a factor of 1 both axes have the same
+ * numbers, and not the thousands of the values in the right one. */
+static double right_axis_value(const graph_image_t *im, double value)
+{
+    return value * im->unit_factor * im->second_axis_scale + im->second_axis_shift;
+}
+
 /* Label of the line in the right axis. Without a format it has the prefix of the biggest
  * value of the axis, that is found once in magfact and symbol: 0 and "" before the first
  * label. It was the one of the middle of the axis, that in an axis around zero is zero:
@@ -225,8 +270,7 @@ static void left_grid_label(const graph_image_t *im, const value_grid_t *grid, c
 static void right_grid_label(graph_image_t *im, const value_grid_t *grid, double *magfact,
                              char *symbol, size_t symbol_size, char *label, size_t size)
 {
-    double sval = im->ygrid_scale.gridstep * (double) grid->line * im->second_axis_scale +
-                  im->second_axis_shift;
+    double sval = right_axis_value(im, im->ygrid_scale.gridstep * (double) grid->line);
     if (im->second_axis_formatter != VALUE_FORMATTER_NUMERIC) {
         time_axis_label(im, im->second_axis_formatter, im->second_axis_format, label, size, sval);
         return;
@@ -236,11 +280,11 @@ static void right_grid_label(graph_image_t *im, const value_grid_t *grid, double
         return;
     }
 
-    double biggest = fmax(fabs(im->minval * im->second_axis_scale + im->second_axis_shift),
-                          fabs(im->maxval * im->second_axis_scale + im->second_axis_shift));
+    double biggest = fmax(fabs(right_axis_value(im, im->minval)),
+                          fabs(right_axis_value(im, im->maxval)));
     if (!(*magfact != 0)) {
         double dummy = biggest;
-        graph_auto_scale(im, &dummy, symbol, symbol_size, magfact);
+        right_unit_scale(im, &dummy, symbol, symbol_size, magfact);
         if (!(*magfact != 0) || !isfinite(*magfact))
             *magfact = 1;
     }
@@ -248,10 +292,14 @@ static void right_grid_label(graph_image_t *im, const value_grid_t *grid, double
 
     /* the labels of the right axis are different as the ones of the left one */
     double right_step = im->ygrid_scale.gridstep * value_grid_label_lines(im, grid) *
-                        fabs(im->second_axis_scale) / *magfact;
+                        fabs(im->unit_factor * im->second_axis_scale) / *magfact;
+    /* a decimal at least in the numbers of less than ten, as in the left axis: they are
+     * the ones of this axis, that with the highest one of the left were 250.0 ms */
     int right_decimals = grid_decimals(biggest / *magfact, right_step,
-                                       grid->highest < 10 ? 1 : 0);
-    snprintf(label, size, "%5.*f %s", right_decimals, sval, symbol);
+                                       fabs(biggest / *magfact) < 10 ? 1 : 0);
+    char number[64];
+    snprintf(number, sizeof(number), "%5.*f", right_decimals, sval);
+    right_unit_label(im, label, size, number, symbol);
 }
 
 /* The major lines of a logarithmic axis. In every decade, or in every exfrac ones, they
@@ -380,44 +428,63 @@ static void log_grid_next(log_grid_t *grid)
 static void log_left_label(const graph_image_t *im, const log_grid_t *grid, double value,
                            char *label, size_t size)
 {
+    /* A logarithmic axis has no prefix of its own (graph_prepare): the values are
+     * written in their unit, with its factor, as the seconds of the milliseconds */
+    double shown = value * im->unit_factor;
+    /* the prefix of the decade, and the one of the factor of the unit */
+    int scale = floor(grid->val_exp / 3.0) + (int)lround(log10(im->unit_factor) / 3.0);
+    /* The unit has to have that prefix: the percentages and the texts without prefixes
+     * have none, the bytes and what is counted have not the ones of less than one, and
+     * the seconds have not the ones of more. Without it the label is the one of an axis
+     * without the SI units, 1e+03 s and not 1 ks. */
+    bool has_prefix = !im->unit_no_prefix && !(im->unit_whole && (scale < 0)) &&
+                      !(im->unit_parts && (scale > 0));
     if (im->primary_axis_formatter != VALUE_FORMATTER_NUMERIC) {
         time_axis_label(im, im->primary_axis_formatter, im->primary_axis_format, label, size,
-                        value);
+                        shown);
     } else if ((im->primary_axis_format != NULL) && (im->primary_axis_format[0] != '\0')) {
-        left_axis_label(im, label, size, value, false, 0, -1);
-    } else if (im->extra_flags & GRAPH_FORCE_UNITS_SI) {
+        left_axis_label(im, label, size, shown, false, 0, -1);
+    } else if ((im->extra_flags & GRAPH_FORCE_UNITS_SI) && has_prefix) {
         double    pvalue;
         char      symbol[GRAPH_SI_SYMBOL_SIZE];
 
-        int scale = floor(grid->val_exp / 3.0);
         if (value >= 1.0)
             pvalue = pow(10.0, grid->val_exp % 3);
         else
             pvalue = pow(10.0, ((grid->val_exp + 1) % 3) + 2);
         pvalue *= yloglab[grid->mid][grid->flab];
         graph_si_prefix(1000, scale, symbol, sizeof(symbol));
-        snprintf(label, size, "%3.0f %s%s", pvalue, symbol, im->unit);
+        /* a unit that is a word is apart from its prefix, that without one is a space */
+        bool apart = im->unit_apart && (symbol[0] != ' ');
+        snprintf(label, size, "%3.0f %s%s%s", pvalue, symbol, apart ? " " : "", im->unit);
     } else {
-        snprintf(label, size, "%3.0e%s%s", value, im->unit[0] != '\0' ? " " : "", im->unit);
+        /* as in an axis that is not logarithmic: the % is joined to the number */
+        bool space = (im->unit[0] != '\0') && (strcmp(im->unit, "%") != 0);
+        snprintf(label, size, "%3.0e%s%s", shown, space ? " " : "", im->unit);
     }
 }
 
 /* The one of the right axis */
 static void log_right_label(graph_image_t *im, double value, char *label, size_t size)
 {
-    double sval = value * im->second_axis_scale + im->second_axis_shift;
+    double sval = right_axis_value(im, value);
     if (im->second_axis_formatter != VALUE_FORMATTER_NUMERIC) {
         /* its format is one of strftime or of durations, not checked for printf */
         time_axis_label(im, im->second_axis_formatter, im->second_axis_format, label, size, sval);
     } else if ((im->second_axis_format == NULL) || (im->second_axis_format[0] == '\0')) {
-        if (im->extra_flags & GRAPH_FORCE_UNITS_SI) {
+        char number[64];
+        if ((im->extra_flags & GRAPH_FORCE_UNITS_SI) && !im->right_unit.no_prefix) {
             double    mfac = 1;
             char      symb[GRAPH_SI_SYMBOL_SIZE] = "";
 
-            graph_auto_scale(im, &sval, symb, sizeof(symb), &mfac);
-            snprintf(label, size, "%4.0f %s", sval, symb);
-        } else {
+            right_unit_scale(im, &sval, symb, sizeof(symb), &mfac);
+            snprintf(number, sizeof(number), "%4.0f", sval);
+            right_unit_label(im, label, size, number, symb);
+        } else if (im->right_unit.text[0] == '\0') {
             snprintf(label, size, "%3.0e", sval);
+        } else {
+            snprintf(number, sizeof(number), "%3.0e", sval);
+            right_unit_label(im, label, size, number, "");
         }
     } else {
         right_axis_label(im, label, size, sval);

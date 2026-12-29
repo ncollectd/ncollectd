@@ -115,6 +115,17 @@ graph_item_t *graph_item_add(graph_image_t *im, gf_t gf);
 bool graph_si_prefix(long base, int sindex, char *buf, size_t size);
 bool graph_auto_scale(graph_image_t *im, double *value, char *symbol_buf, size_t symbol_size,
                       double *magfact);
+/* The unit of the left axis or of the right one, the text of a unit after a prefix, and
+ * the prefix of a value of that unit */
+graph_unit_t graph_axis_unit(const graph_image_t *im, bool right);
+void graph_unit_text(const graph_unit_t *unit, const char *prefix, char *buf, size_t size);
+bool graph_unit_scale(const graph_unit_t *unit, double *value, char *symbol_buf,
+                      size_t symbol_size, double *magfact);
+/* Where a value of the right axis is in the left one, that is the scale of the graph */
+double graph_right_to_left(const graph_image_t *im, double value);
+/* The prefix of the values of the left axis and its limits made round, after
+ * graph_data_proc: the last part of the limits of the axis */
+void graph_axis_limits(graph_image_t *im);
 void graph_si_unit(graph_image_t *im);
 /* The power of base of a prefix, limited for it to be a number that is not zero nor
  * infinite; beyond graph_si_symbol it has no symbol */
