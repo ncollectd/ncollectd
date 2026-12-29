@@ -12,6 +12,7 @@
 #include <sys/un.h>
 
 static int pidfile_fd = -1;
+static char *pidfile_path;
 
 static void sig_int_handler(int __attribute__((unused)) signal)
 {
@@ -77,19 +78,30 @@ static int pidfile_create(void)
         return 1;
     }
 
+    pidfile_path = strdup(file);
+    if (pidfile_path == NULL) {
+        ERROR("strdup failed.");
+        unlink(file);
+        close(pidfile_fd);
+        pidfile_fd = -1;
+        return 1;
+    }
+
     return 0;
 }
 
 static void pidfile_remove(void)
 {
-    const char *file = global_option_get("pid-file");
-    if ((file == NULL) || (file[0] == '\0') || (pidfile_fd < 0))
+    if (pidfile_path == NULL)
         return;
+
+    if (unlink(pidfile_path) != 0)
+        ERROR("unlink('%s') failed: %s", pidfile_path, STRERRNO);
 
     close(pidfile_fd);
     pidfile_fd = -1;
 
-    unlink(file);
+    sfree(&pidfile_path);
 }
 
 #ifdef KERNEL_LINUX
@@ -226,18 +238,21 @@ int main(int argc, char **argv)
         int status = open("/dev/null", O_RDWR);
         if (status != 0) {
             ERROR("Error: Could not connect 'STDIN' to '/dev/null' (status %d)", status);
+            pidfile_remove();
             return 1;
         }
 
         status = dup(0);
         if (status != 1) {
             ERROR("Error: Could not connect 'STDOUT' to '/dev/null' (status %d)", status);
+            pidfile_remove();
             return 1;
         }
 
         status = dup(0);
         if (status != 2) {
             ERROR("Error: Could not connect 'STDERR' to '/dev/null', (status %d)", status);
+            pidfile_remove();
             return 1;
         }
 
@@ -254,6 +269,7 @@ int main(int argc, char **argv)
     sigemptyset(&sig_int_action.sa_mask);
     if (sigaction(SIGINT, &sig_int_action, NULL) != 0) {
         ERROR("Error: Failed to install a signal handler for signal INT: %s", STRERRNO);
+        pidfile_remove();
         return 1;
     }
 
@@ -261,6 +277,7 @@ int main(int argc, char **argv)
     sigemptyset(&sig_term_action.sa_mask);
     if (sigaction(SIGTERM, &sig_term_action, NULL) != 0) {
         ERROR("Error: Failed to install a signal handler for signal TERM: %s", STRERRNO);
+        pidfile_remove();
         return 1;
     }
 
@@ -275,8 +292,7 @@ int main(int argc, char **argv)
 
     int exit_status = run_loop(config.test_readall, notify_func);
 
-    if (config.daemonize)
-        pidfile_remove();
+    pidfile_remove();
 
     return exit_status;
 }
