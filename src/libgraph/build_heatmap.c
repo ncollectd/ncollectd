@@ -221,10 +221,12 @@ static int heatmap_rows(const graph_def_t *def, const graph_series_t *series,
         }
     }
 
+    /* the names are the numbers of the series as they are: their unit is not the one
+     * that is written with a prefix, as the ms of the milliseconds and not the s */
     char unit[GRAPH_UNIT_SIZE + 1] = "";
-    if (numbers && (def->im.unit[0] != '\0'))
-        ssnprintf(unit, sizeof(unit), "%s%s", strcmp(def->im.unit, "%") != 0 ? " " : "",
-                  def->im.unit);
+    if (numbers && (def->im.unit_raw[0] != '\0'))
+        ssnprintf(unit, sizeof(unit), "%s%s", strcmp(def->im.unit_raw, "%") != 0 ? " " : "",
+                  def->im.unit_raw);
     for (size_t n = 0; (status == 0) && (n < num); n++) {
         heatmap->labels[n] = graph_row_label(&def->im, rows[n].name, unit);
         if (heatmap->labels[n] == NULL) {
@@ -314,7 +316,7 @@ static int heatmap_buckets(const graph_def_t *def, const graph_series_t *series,
         return -1;
     }
 
-    size_t rows = (size_t)def->heatmap.count;
+    size_t rows = def->heatmap.count > 0 ? (size_t)def->heatmap.count : GRAPH_HEATMAP_BUCKETS;
     if (!log_scale && !fixed) {
         /* Round limits, if the size of the buckets is a number that can be rounded. With
          * them there can be some more buckets, a quarter at most: if not, the next round

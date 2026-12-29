@@ -64,6 +64,9 @@ static bool parses(const char *text)
     return status == 0;
 }
 
+/* A template that is loaded, with the checks that do not depend on its parameters */
+static bool loads(const char *text);
+
 /* The query of a template with that param */
 static bool query_is(const char *param, const char *value, const char *query, const char *expected)
 {
@@ -128,7 +131,7 @@ DEF_TEST(template)
         "      legend: \"{{hostname}}\"\n"
         "      stats: min last\n"
         "      colors:\n"
-        "        db1: 00ff00\n"
+        "        hostname=db1: \"#00ff00\"\n"
         "    - hrule: 10\n"
         "    - band:\n"
         "        min: 80\n",
@@ -141,7 +144,8 @@ DEF_TEST(template)
         " \"palette\": [\"red\", \"#00f\"], \"colors\": {\"web2\": \"red\"}, \"draw\": ["
         " {\"area\": \"load{hostname=${host:quote}}\", \"stack\": \"load\","
         "  \"legend\": \"{{hostname}}\", \"stats\": [\"min\", \"last\"],"
-        "  \"colors\": {\"db1\": \"00ff00\"}}, {\"hrule\": 10}, {\"band\": {\"min\": 80}}]}}"
+        "  \"colors\": {\"hostname=db1\": \"#00ff00\"}}, {\"hrule\": 10},"
+        " {\"band\": {\"min\": 80}}]}}"
     };
 
     for (size_t i = 0; i < STATIC_ARRAY_SIZE(texts); i++) {
@@ -172,7 +176,7 @@ DEF_TEST(template)
         EXPECT_EQ_STR("{{hostname}}", def.elems[0].legend);
         EXPECT_EQ_STR("load", def.elems[0].stack);
         EXPECT_EQ_INT((1 << GRAPH_CF_MINIMUM) | (1 << GRAPH_CF_LAST), (int)def.elems[0].stats);
-        EXPECT_EQ_STR("00ff00", graph_pairs_get(&def.elems[0].colors, "db1"));
+        EXPECT_EQ_STR("#00ff00", graph_pairs_get(&def.elems[0].colors, "hostname=db1"));
         EXPECT_EQ_INT(GRAPH_ELEM_HRULE, def.elems[1].type);
         EXPECT_EQ_STR("10", def.elems[1].value);
         EXPECT_EQ_INT(GRAPH_ELEM_BAND, def.elems[2].type);
@@ -454,6 +458,87 @@ DEF_TEST(heatmap)
     EXPECT_EQ_INT(5, def.heatmap.count);
     OK(!graph_heatmap_cumulative(&def));
     EXPECT_EQ_INT(1, def.heatmap.palette.scale);
+    graph_def_reset(&def);
+    /* without a number of buckets it is not set: they are the default ones */
+    EXPECT_EQ_INT(0, parse(&def, "heatmap:\n  query: m\n", NULL, NULL));
+    EXPECT_EQ_INT(0, def.heatmap.count);
+    graph_def_reset(&def);
+
+    /* What is for the other rows is an error: it was not used, and the heatmap was
+     * not the one of the template. With a label the rows are its names: there are no
+     * buckets, nor an axis of values. */
+    static const struct { const char *keys; const char *key; } unused[] = {
+        {"    count: 5\n", "buckets.count"},
+        {"    count: 20\n", "buckets.count"},
+        {"  axis:\n    left:\n      min: 0\n", "axis.left.min"},
+        {"  axis:\n    left:\n      max: 10\n", "axis.left.max"},
+        {"  axis:\n    left:\n      min: 1\n      max: 10\n", "axis.left.min"},
+        {"  axis:\n    left:\n      scale: log\n", "axis.left.scale"},
+        {"  axis:\n    left:\n      scale: LOG\n      unit: seconds\n", "axis.left.scale"},
+        {"  axis:\n    left:\n      base: 1024\n", "axis.left.base"},
+        {"  axis:\n    left:\n      unit: bytes\n      base: 1000\n", "axis.left.base"},
+        {"  axis:\n    left:\n      unit-prefixes: none\n", "axis.left.unit-prefixes"},
+        {"  axis:\n    left:\n      unit-text: rpm\n      unit-prefixes: si\n",
+         "axis.left.unit-prefixes"},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(unused); i++) {
+        char text[256];
+        char message[128];
+        ssnprintf(text, sizeof(text), "heatmap:\n  query: m\n  buckets:\n    label: le\n%s",
+                  unused[i].keys);
+        ssnprintf(message, sizeof(message), "'%s' can not be together with 'buckets.label'",
+                  unused[i].key);
+        OK1(fails_with(text, message), unused[i].keys);
+        /* and without the label it is of the buckets where the values are counted */
+        ssnprintf(text, sizeof(text), "heatmap:\n  query: m\n%s%s",
+                  strncmp(unused[i].keys, "    ", 4) == 0 ? "  buckets:\n" : "", unused[i].keys);
+        OK1(parses(text), unused[i].keys);
+    }
+    /* what the rows with names have */
+    static const char *const used[] = {
+        "  axis:\n    left:\n      unit: seconds\n",
+        "  axis:\n    left:\n      unit-text: rpm\n",
+        "  axis:\n    left:\n      label: Time\n      width: 12\n",
+        "  axis:\n    left:\n      scale: linear\n",   /* the one that there is */
+        "    cumulative: false\n",
+        "    cumulative: true\n",
+        "  color:\n    scale: log\n    min: 1\n    max: 10\n",
+        "  cells:\n    gap: 0\n",
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(used); i++) {
+        char text[256];
+        ssnprintf(text, sizeof(text), "heatmap:\n  query: m\n  buckets:\n    label: le\n%s",
+                  used[i]);
+        OK1(parses(text), used[i]);
+    }
+    /* and the buckets that are counted are not the ones of a histogram */
+    OK(fails_with("heatmap:\n  query: m\n  buckets:\n    cumulative: true\n",
+                  "'buckets.cumulative' needs 'buckets.label'"));
+    OK(fails_with("heatmap:\n  query: m\n  buckets:\n    count: 5\n    cumulative: false\n",
+                  "'buckets.cumulative' needs 'buckets.label'"));
+    OK(fails_with("{\"heatmap\": {\"query\": \"m\", \"buckets\": {\"label\": \"le\", "
+                  "\"count\": 5}}}", "'buckets.count' can not be together with 'buckets.label'"));
+    /* it does not depend on the values: with parameters it is an error of the template */
+    OK(!loads("params:\n  n: 5\nheatmap:\n  query: m\n  buckets:\n    label: le\n"
+              "    count: ${n}\n"));
+    OK1(strstr(errbuf, "'buckets.count' can not be together with 'buckets.label'") != NULL,
+        errbuf);
+    OK(!loads("params:\n  l: le\nheatmap:\n  query: m\n  buckets:\n    label: ${l}\n"
+              "  axis:\n    left:\n      max: 10\n"));
+    OK1(strstr(errbuf, "'axis.left.max' can not be together with 'buckets.label'") != NULL,
+        errbuf);
+    OK(loads("params:\n  l: le\n  n: 5\nheatmap:\n  query: m{a=${l:quote}}\n  buckets:\n"
+             "    count: ${n}\n"));
+    /* with the options of a program too, and the label that is taken away leaves them */
+    CHECK_ZERO(graph_def_init(&def));
+    CHECK_ZERO(graph_def_set(&def, "upper-limit", "10", errbuf));
+    CHECK_ZERO(graph_def_set_heatmap(&def, "m", "le", errbuf));
+    EXPECT_EQ_INT(-1, graph_def_check(&def, errbuf));
+    OK1(strstr(errbuf, "'axis.left.max' can not be together with 'buckets.label'") != NULL,
+        errbuf);
+    CHECK_ZERO(graph_def_set_heatmap(&def, "m", NULL, errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_DOUBLE(10.0, def.im.maxval_set);
     graph_def_reset(&def);
 
     /* a label that is not le is not cumulative */
@@ -774,7 +859,14 @@ DEF_TEST(options)
         {"y-grid", "0.5:2", 0}, {"y-grid", "0:2", -1}, {"y-grid", "none", 0},
         {"font", "title:12", 0}, {"font", "default:0:DejaVu Sans", 0}, {"font", "x:1", -1},
         {"font", "title", -1},
-        {"unit", "bytes/s", 0}, {"unit", "req/s", 0}, {"unit", "100%", -1}, {"unit", "a\\l", -1},
+        /* a unit is one of the list, with any letters, and a text is unit-text */
+        {"unit", "bytes/s", 0}, {"unit", "Bytes", 0}, {"unit", "SECONDS", 0}, {"unit", "%", 0},
+        {"unit", "req/s", -1}, {"unit", "byte", -1}, {"unit", "milliseconds", 0}, {"unit", "", -1},
+        {"unit", "Milliseconds", 0}, {"unit", "ms", -1}, {"unit", "microseconds", -1},
+        {"unit", "100%", -1}, {"unit", "a\\l", -1},
+        {"unit-text", "req/s", 0}, {"unit-text", "bytes", 0}, {"unit-text", "", 0},
+        {"unit-text", "100%", -1}, {"unit-text", "a\\l", -1},
+        {"unit-text", "0123456789abcde", 0}, {"unit-text", "0123456789abcdef", -1},
         {"consolidation", "max", 0}, {"consolidation", "rate", -1}, {"output", "x", -1},
         {"color", "canvas#fff", 0}, {"color", "back#red", 0}, {"color", "x#fff", -1},
         {"right-axis", "2:1", 0}, {"right-axis", "2", -1}, {"grid-dash", "1:3", 0},
@@ -1197,8 +1289,15 @@ DEF_TEST(check_again)
 {
     graph_def_t def;
 
-    EXPECT_EQ_INT_STR(0, parse(&def, "timeseries:\n  axis:\n    left:\n      unit: bytes\n"
+    /* the format of a formatter is checked again, with the unit of its times */
+    EXPECT_EQ_INT_STR(0, parse(&def, "timeseries:\n  axis:\n    left:\n      unit: seconds\n"
                                "      formatter: duration\n      format: \"%H:%02m:%05.2s\"\n"
+                               "  draw:\n    - line: a\n", NULL, NULL), errbuf);
+    CHECK_ZERO(graph_def_check(&def, errbuf));
+    CHECK_ZERO(graph_def_check(&def, errbuf));
+    graph_def_reset(&def);
+
+    EXPECT_EQ_INT_STR(0, parse(&def, "timeseries:\n  axis:\n    left:\n      unit: bytes\n"
                                "  draw:\n    - line: a\n", NULL, NULL), errbuf);
     /* the options are not changed: the axis has the unit added to them */
     EXPECT_EQ_INT(6, def.im.unitslength);
@@ -1237,10 +1336,9 @@ DEF_TEST(check_again)
     graph_def_reset(&def);
 
     /* the element of the query of a heatmap is not added again */
-    EXPECT_EQ_INT_STR(0, parse(&def, "heatmap:\n  query: m\n  buckets:\n    label: le\n"
-                               "  axis:\n    left:\n      scale: log\n", NULL, NULL), errbuf);
+    EXPECT_EQ_INT_STR(0, parse(&def, "heatmap:\n  query: m\n  buckets:\n    label: le\n",
+                               NULL, NULL), errbuf);
     EXPECT_EQ_INT(1, (int)def.elems_num);
-    EXPECT_EQ_INT(1, def.im.logarithmic);   /* the build draws the rows with names without it */
     CHECK_ZERO(graph_def_check(&def, errbuf));
     EXPECT_EQ_INT(1, (int)def.elems_num);
     EXPECT_EQ_STR("m", def.elems[0].value);
@@ -1429,7 +1527,14 @@ DEF_TEST(review)
     OK(fails_with(DRAW("line: a\n      color: \"0003\"\n"), "color"));
     OK(fails_with(DRAW("line: a\n      color: \"0\"\n"), "color"));
     OK(parses(DRAW("line: a\n      color: \"3\"\n")));
-    OK(parses(DRAW("line: a\n      color: \"003\"\n")));
+    OK(parses(DRAW("line: a\n      color: \"03\"\n")));
+    OK(parses(DRAW("line: a\n      color: 99\n")));
+    /* of one or two digits: three are not a number of the palette nor a color without
+     * its #, that 111 could be */
+    OK(fails_with(DRAW("line: a\n      color: \"003\"\n"), "the colors of the palette are from 1 to 99"));
+    OK(fails_with(DRAW("line: a\n      color: 100\n"), "the colors of the palette are from 1 to 99"));
+    OK(fails_with(DRAW("line: a\n      color: 111\n"), "a color in hexadecimal starts with #"));
+    OK(fails_with(DRAW("line: a\n      color: \"00\"\n"), "the colors of the palette are from 1 to 99"));
 
     /* the limits of a band are not cut */
     graph_def_t def;
@@ -2045,7 +2150,7 @@ DEF_TEST(options_ignored)
         if (grids[i].valid)
             OK1(parses(text), grids[i].grid);
         else
-            OK1(fails_with(text, "invalid value"), grids[i].grid);
+            OK1(fails_with(text, "timeseries.axis.left.grid: invalid grid '"), grids[i].grid);
     }
 
     /* the upper limit of a logarithmic axis: it was an error of the values, when the graph
@@ -2057,10 +2162,10 @@ DEF_TEST(options_ignored)
     OK(fails_with(text, "with a logarithmic axis the upper limit has to be more than zero"));
     ssnprintf(text, sizeof(text), "heatmap:\n  query: m\n%s5\n", log_axis);
     OK(parses(text));
-    /* with names in the rows the limits are not used */
+    /* with names in the rows there are no limits: they were not used, without an error */
     ssnprintf(text, sizeof(text), "heatmap:\n  query: m\n  buckets:\n    label: le\n%s0\n",
               log_axis);
-    OK(parses(text));
+    OK(fails_with(text, "' can not be together with 'buckets.label'"));
 
     /* the consolidation that was set is not the default one of the type */
     CHECK_ZERO(graph_def_init(&def));
@@ -2096,6 +2201,1100 @@ DEF_TEST(state_values_limit)
     return 0;
 }
 
+#define COLORS_TS(keys) "timeseries:\n  colors:\n" keys "  draw:\n    - line: a\n"
+
+/* The keys of colors are the legend of a series, or LABEL=VALUE: the value of a label
+ * alone was the one of any label */
+DEF_TEST(color_keys)
+{
+    static const struct { const char *key; const char *value; size_t name_len; } keys[] = {
+        {"state=user", "user", 5}, {"__name__=cpu", "cpu", 8}, {"a=b=c", "b=c", 1},
+        {"host=web 1", "web 1", 4}, {"state=", "", 5}, {"_x9=1", "1", 3},
+        /* a legend: it has no name of a label before the = */
+        {"user", NULL, 0}, {"user web1", NULL, 0}, {"=x", NULL, 0}, {"9a=x", NULL, 0},
+        {"a b=c", NULL, 0}, {"a-b=c", NULL, 0}, {"", NULL, 0},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(keys); i++) {
+        size_t name_len = 0;
+        const char *value = graph_color_key_label(keys[i].key, &name_len);
+        if (keys[i].value == NULL) {
+            OK1(value == NULL, keys[i].key);
+        } else {
+            CHECK_NOT_NULL(value);
+            EXPECT_EQ_STR(keys[i].value, value);
+            EXPECT_EQ_INT((int)keys[i].name_len, (int)name_len);
+        }
+    }
+    OK(graph_color_key_label("state=user", NULL) != NULL);
+
+    /* the keys are kept as they are written, in the order of the map */
+    graph_def_t def;
+    EXPECT_EQ_INT_STR(0, parse(&def, "timeseries:\n  colors:\n    state=user: red\n"
+                                     "    __name__=cpu: blue\n    user web1: green\n"
+                                     "    a=b=c: \"#fff\"\n  draw:\n    - line: a\n"
+                                     "      colors:\n        hostname=web 1: \"#00ff00\"\n",
+                               NULL, NULL), errbuf);
+    EXPECT_EQ_INT(4, (int)def.colors.num);
+    EXPECT_EQ_STR("state=user", def.colors.ptr[0].key);
+    EXPECT_EQ_STR("__name__=cpu", def.colors.ptr[1].key);
+    EXPECT_EQ_STR("green", graph_pairs_get(&def.colors, "user web1"));
+    EXPECT_EQ_STR("#fff", graph_pairs_get(&def.colors, "a=b=c"));
+    EXPECT_EQ_STR("#00ff00", graph_pairs_get(&def.elems[0].colors, "hostname=web 1"));
+    graph_def_reset(&def);
+    OK(parses("{\"timeseries\": {\"colors\": {\"state=user\": \"red\"},"
+              " \"draw\": [{\"line\": \"a\"}]}}"));
+
+    /* a label has a value, without the quotes of a selector */
+    OK(fails_with(COLORS_TS("    state=: red\n"),
+                  "timeseries.colors: the key 'state=' of colors has no value of the label"));
+    OK(fails_with(COLORS_TS("    state=\"user\": red\n"),
+                  "has quotes: the value of the label is written without them, as state=user"));
+    OK(fails_with(DRAW("line: a\n      colors:\n        state=: red\n"), "has no value of the label"));
+    OK(fails_with("{\"timeseries\": {\"colors\": {\"state=\\\"user\\\"\": \"red\"},"
+                  " \"draw\": [{\"line\": \"a\"}]}}", "as state=user"));
+    /* but a quote that is a part of it, or of a legend */
+    OK(parses(COLORS_TS("    state=\"user: red\n")));
+    OK(parses(COLORS_TS("    le=\"0.5\" of x: red\n")));
+    OK(parses(COLORS_TS("    the \"a\": red\n")));
+
+    /* the keys of a state timeline are the names of its states, that are any text */
+    EXPECT_EQ_INT_STR(0, parse(&def, "state-timeline:\n  query: up\n  colors:\n    a=: red\n"
+                                     "    b=\"c\": blue\n", NULL, NULL), errbuf);
+    EXPECT_EQ_STR("red", graph_pairs_get(&def.colors, "a="));
+    EXPECT_EQ_STR("blue", graph_pairs_get(&def.colors, "b=\"c\""));
+    graph_def_reset(&def);
+
+    /* with the API */
+    CHECK_ZERO(graph_def_init(&def));
+    graph_elem_t *elem = graph_def_elem_append(&def, "line", "a", errbuf);
+    CHECK_NOT_NULL(elem);
+    EXPECT_EQ_INT_STR(0, graph_def_set_color(&def, NULL, "state=user", "red", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_set_color(&def, elem, "state=user", "3", errbuf), errbuf);
+    EXPECT_EQ_INT(-1, graph_def_set_color(&def, NULL, "state=", "red", errbuf));
+    EXPECT_EQ_STR("the key 'state=' of colors has no value of the label after the '='", errbuf);
+    EXPECT_EQ_INT(-1, graph_def_set_color(&def, elem, "state=\"user\"", "red", errbuf));
+    EXPECT_EQ_INT(1, (int)def.colors.num);
+    EXPECT_EQ_INT(1, (int)elem->colors.num);
+    graph_def_reset(&def);
+
+    /* the value of the label can be the one of a parameter: it is checked with the values
+     * of every request */
+    static const char param[] = "params:\n  h:\n" COLORS_TS("    hostname=${h}: red\n");
+    EXPECT_EQ_INT_STR(0, parse(&def, param, "h", "web1"), errbuf);
+    EXPECT_EQ_STR("red", graph_pairs_get(&def.colors, "hostname=web1"));
+    graph_def_reset(&def);
+    EXPECT_EQ_INT_STR(0, parse(&def, param, "h", "a=b"), errbuf);
+    EXPECT_EQ_STR("red", graph_pairs_get(&def.colors, "hostname=a=b"));
+    graph_def_reset(&def);
+    OK(loads(param));
+    EXPECT_EQ_INT(-1, load_with(param, "h", "\"web1\""));
+    OK1(strstr(errbuf, "as hostname=web1") != NULL, errbuf);
+    static const char quoted[] = "params:\n  h: '\"web1\"'\n" COLORS_TS("    hostname=${h}: red\n");
+    OK(loads(quoted));
+    EXPECT_EQ_INT(-1, load_with(quoted, NULL, NULL));
+    EXPECT_EQ_INT_STR(0, load_with(quoted, "h", "web1"), errbuf);
+
+    return 0;
+}
+
+/* A color in hexadecimal has its #, and the number of a color of the palette one or two
+ * digits. Without the # six digits were a color and three were a number of the palette,
+ * or an error. */
+DEF_TEST(color_values)
+{
+    static const char *const colors[] = {"\"#ff0000\"", "'#fff'", "\"#ff000080\"", "\"#f008\"",
+                                         "red", "rgb(1, 2, 3)", "hsl(120, 50%, 50%)", "7", "42"};
+    char text[512];
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(colors); i++) {
+        ssnprintf(text, sizeof(text), DRAW("area: a\n      color: %s\n      border-color: %s\n"
+                                           "      colors:\n        x: %s\n"), colors[i], colors[i],
+                  colors[i]);
+        OK1(parses(text), colors[i]);
+    }
+
+    static const char hint[] = "a color in hexadecimal starts with #, that in YAML needs quotes";
+    static const char *const hex[] = {"ff0000", "fff", "decade", "ff000080", "f008", "00ff00",
+                                      "111", "123456", "FFF"};
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(hex); i++) {
+        xvg_color_t color;
+        EXPECT_EQ_INT(-1, graph_color_parse(hex[i], &color));
+        OK1(graph_color_without_hash(hex[i]), hex[i]);
+        ssnprintf(text, sizeof(text), DRAW("line: a\n      color: %s\n"), hex[i]);
+        OK1(fails_with(text, hint), hex[i]);
+        ssnprintf(text, sizeof(text), DRAW("area: a\n      border-color: %s\n"), hex[i]);
+        OK1(fails_with(text, hint), hex[i]);
+        ssnprintf(text, sizeof(text), DRAW("line: a\n      colors:\n        x: %s\n"), hex[i]);
+        OK1(fails_with(text, hint), hex[i]);
+        ssnprintf(text, sizeof(text), COLORS_TS("    x: %s\n"), hex[i]);
+        OK1(fails_with(text, hint), hex[i]);
+        ssnprintf(text, sizeof(text), "theme:\n  colors:\n    back: %s\n" DRAW("line: a\n"), hex[i]);
+        OK1(fails_with(text, hint), hex[i]);
+        ssnprintf(text, sizeof(text), "timeseries:\n  palette: red %s\n  draw:\n    - line: a\n",
+                  hex[i]);
+        OK1(fails_with(text, hint), hex[i]);
+        ssnprintf(text, sizeof(text), "heatmap:\n  query: m\n  color:\n    palette:\n      - %s\n"
+                                      "      - blue\n", hex[i]);
+        OK1(fails_with(text, hint), hex[i]);
+    }
+    OK(fails_with(DRAW("line: a\n      color: ff0000\n"),
+                  "element 1 of draw: invalid color 'ff0000': a color in hexadecimal"));
+    OK(fails_with(DRAW("line: a\n      colors:\n        x: fff\n"), "x: invalid color 'fff': a color"));
+    OK(fails_with("theme:\n  colors:\n    back: ffffff\n" DRAW("line: a\n"),
+                  "theme.colors: invalid color 'ffffff' of 'back': a color in hexadecimal"));
+    OK(fails_with("timeseries:\n  palette: ff0000 00ff00\n  draw:\n    - line: a\n",
+                  "invalid color 'ff0000' in the palette: a color in hexadecimal"));
+    OK(parses("timeseries:\n  palette: \"#ff0000 #00ff00\"\n  draw:\n    - line: a\n"));
+    /* other texts are not colors without their #, nor words of other digits */
+    static const char *const words[] = {"ff00", "12345", "ff00000", "fg0000", "bluish"};
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(words); i++)
+        OK1(!graph_color_without_hash(words[i]) || (strlen(words[i]) == 4), words[i]);
+    OK(fails_with(DRAW("line: a\n      color: bluish\n"), "invalid value 'bluish' of 'color'"));
+    OK(fails_with("timeseries:\n  palette: bluish\n", "unknown palette or color 'bluish'"));
+
+    /* the numbers of the palette, from 1 to 99 */
+    static const struct { const char *text; int number; } numbers[] = {
+        {"1", 1}, {"5", 5}, {"05", 5}, {"99", 99}, {"0", 0}, {"00", 0}, {"100", 0}, {"111", 0},
+        {"005", 0}, {"", 0}, {"5a", 0}, {"+5", 0}, {"-5", 0}, {" 5", 0}, {"5.0", 0},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(numbers); i++)
+        EXPECT_EQ_INT(numbers[i].number, graph_palette_number(numbers[i].text));
+    static const char range[] = "the colors of the palette are from 1 to 99";
+    OK(fails_with(DRAW("line: a\n      color: 100\n"), range));
+    OK(fails_with(DRAW("line: a\n      color: 12345\n"), range));
+    OK(fails_with(DRAW("line: a\n      color: \"0\"\n"), range));
+    /* a number of JSON is its text */
+    OK(parses("{\"timeseries\": {\"draw\": [{\"line\": \"a\", \"color\": 5}]}}"));
+    OK(fails_with("{\"timeseries\": {\"draw\": [{\"line\": \"a\", \"color\": 123456}]}}", range));
+    /* the palette has no numbers */
+    OK(fails_with("timeseries:\n  palette: 1 2\n  draw:\n    - line: a\n", "unknown palette or color"));
+
+    /* the option of the programs has the # between the part and the color */
+    graph_def_t def;
+    CHECK_ZERO(graph_def_init(&def));
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "color", "back#ff0000", errbuf), errbuf);
+    EXPECT_EQ_DOUBLE(1.0, def.im.graph_col[GRC_BACK].r);
+    EXPECT_EQ_DOUBLE(0.0, def.im.graph_col[GRC_BACK].g);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "color", "back#blue", errbuf), errbuf);
+    EXPECT_EQ_DOUBLE(1.0, def.im.graph_col[GRC_BACK].b);
+    graph_def_reset(&def);
+
+    return 0;
+}
+
+#define UNIT_TS(keys) "timeseries:\n  axis:\n    left:\n" keys "  draw:\n    - line: a\n"
+
+/* A unit is one of the list, and a text that is not one of them is unit-text. In the same
+ * key the unit Bytes was a text: kBytes, of 1000. The text has the prefixes of
+ * unit-prefixes: it is a word that is counted, and it had the ones of a symbol always. */
+DEF_TEST(units)
+{
+    static const struct {
+        const char *keys;
+        const char *unit;   /* NULL: there is none */
+        const char *symbol;
+        long base;
+        bool text;
+        bool whole;
+        bool parts;
+        bool no_prefix;
+        bool apart;
+    } cases[] = {
+        {"      unit: bytes\n", "bytes", "B", 1024, false, true, false, false, false},
+        {"      unit: Bytes\n", "bytes", "B", 1024, false, true, false, false, false},
+        {"      unit: BYTES/S\n", "bytes/s", "B/s", 1024, false, true, false, false, false},
+        {"      unit: Bits\n", "bits", "b", 1000, false, true, false, false, false},
+        {"      unit: seconds\n", "seconds", "s", 1000, false, false, true, false, false},
+        /* written as seconds */
+        {"      unit: milliseconds\n", "milliseconds", "s", 1000, false, false, true, false, false},
+        {"      unit: MilliSeconds\n", "milliseconds", "s", 1000, false, false, true, false, false},
+        {"      unit: Percent\n", "percent", "%", 1000, false, false, false, true, false},
+        {"      unit: \"%\"\n", "%", "%", 1000, false, false, false, true, false},
+        /* written as a percentage */
+        {"      unit: ratio\n", "ratio", "%", 1000, false, false, false, true, false},
+        {"      unit: Ratio\n", "ratio", "%", 1000, false, false, false, true, false},
+        {"      unit: None\n", "none", "", 1000, false, false, false, true, false},
+        {"      unit: bytes\n      base: 1000\n", "bytes", "B", 1000, false, true, false, false, false},
+        /* a text is what is counted, also with the name of a unit: the prefixes of 1000
+         * of more than one, and apart from it */
+        {"      unit-text: req/s\n", "req/s", "req/s", 1000, true, true, false, false, true},
+        {"      unit-text: Bytes\n", "Bytes", "Bytes", 1000, true, true, false, false, true},
+        {"      unit-text: bytes\n", "bytes", "bytes", 1000, true, true, false, false, true},
+        {"      unit-text: seconds\n", "seconds", "seconds", 1000, true, true, false, false, true},
+        {"      unit-text: milliseconds\n", "milliseconds", "milliseconds", 1000, true, true,
+         false, false, true},
+        {"      unit-text: none\n", "none", "none", 1000, true, true, false, false, true},
+        {"      unit-text: ratio\n", "ratio", "ratio", 1000, true, true, false, false, true},
+        {"      unit-text: \xc2\xb0""C\n", "\xc2\xb0""C", "\xc2\xb0""C", 1000, true, true, false,
+         false, true},
+        {"      unit-text: req/s\n      unit-prefixes: count\n", "req/s", "req/s", 1000, true,
+         true, false, false, true},
+        /* there is nothing to be apart from, and a slash is joined to the prefix: k/s */
+        {"      unit-text: \"\"\n", "", "", 1000, true, true, false, false, false},
+        {"      unit-text: /s\n", "/s", "/s", 1000, true, true, false, false, false},
+        {"      unit-text: /s\n      unit-prefixes: count\n", "/s", "/s", 1000, true, true,
+         false, false, false},
+        /* the symbol of a unit has all the prefixes, joined to it: in any order */
+        {"      unit-text: W\n      unit-prefixes: si\n", "W", "W", 1000, true, false, false,
+         false, false},
+        {"      unit-prefixes: SI\n      unit-text: W\n", "W", "W", 1000, true, false, false,
+         false, false},
+        {"      unit-text: Wh\n      unit-prefixes: si\n      base: 1024\n", "Wh", "Wh", 1024,
+         true, false, false, false, false},
+        /* and a unit that has none */
+        {"      unit-text: rpm\n      unit-prefixes: none\n", "rpm", "rpm", 1000, true, false,
+         false, true, true},
+        {"      unit-prefixes: None\n      unit-text: \xc2\xb0""C\n", "\xc2\xb0""C",
+         "\xc2\xb0""C", 1000, true, false, false, true, true},
+        {"      unit-text: /min\n      unit-prefixes: none\n", "/min", "/min", 1000, true,
+         false, false, true, false},
+        /* without unit: the values that are counted have no thousandths */
+        {"      unit-prefixes: count\n", NULL, "", 1000, false, true, false, false, false},
+        {"      unit-prefixes: none\n", NULL, "", 1000, false, false, false, true, false},
+        {"      unit-prefixes: si\n", NULL, "", 1000, false, false, false, false, false},
+        {"      label: x\n", NULL, "", 1000, false, false, false, false, false},
+    };
+    graph_def_t def;
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
+        char text[256];
+        ssnprintf(text, sizeof(text), UNIT_TS("%s"), cases[i].keys);
+        EXPECT_EQ_INT_STR(0, parse(&def, text, NULL, NULL), errbuf);
+        if (cases[i].unit != NULL)
+            EXPECT_EQ_STR(cases[i].unit, def.unit);
+        else
+            OK1(def.unit == NULL, cases[i].keys);
+        EXPECT_EQ_STR(cases[i].symbol, def.im.unit);
+        EXPECT_EQ_INT((int)cases[i].base, (int)def.im.base);
+        EXPECT_EQ_INT(cases[i].text, def.unit_text);
+        EXPECT_EQ_INT(cases[i].whole, def.im.unit_whole);
+        EXPECT_EQ_INT(cases[i].parts, def.im.unit_parts);
+        EXPECT_EQ_INT(cases[i].no_prefix, def.im.unit_no_prefix);
+        EXPECT_EQ_INT(cases[i].apart, def.im.unit_apart);
+        /* only the milliseconds and the ratios have a factor, and their own symbol
+         * where the values are written as they are: the ratios have none */
+        bool listed = !cases[i].text && (cases[i].unit != NULL);
+        bool ms = listed && (strcmp(cases[i].unit, "milliseconds") == 0);
+        bool ratio = listed && (strcmp(cases[i].unit, "ratio") == 0);
+        EXPECT_EQ_DOUBLE(ms ? 0.001 : ratio ? 100.0 : 1.0, def.im.unit_factor);
+        EXPECT_EQ_STR(ms ? "ms" : ratio ? "" : cases[i].symbol, def.im.unit_raw);
+        graph_def_reset(&def);
+    }
+    /* without a unit: the prefixes of 1000 */
+    EXPECT_EQ_INT_STR(0, parse(&def, DRAW("line: a\n"), NULL, NULL), errbuf);
+    OK(def.unit == NULL);
+    EXPECT_EQ_STR("", def.im.unit);
+    EXPECT_EQ_INT(0, def.im.unit_parts);
+    EXPECT_EQ_DOUBLE(1.0, def.im.unit_factor);
+    EXPECT_EQ_STR("", def.im.unit_raw);
+    graph_def_reset(&def);
+    /* the factor is the one of the last unit */
+    CHECK_ZERO(graph_def_init(&def));
+    EXPECT_EQ_DOUBLE(1.0, def.im.unit_factor);
+    CHECK_NOT_NULL(graph_def_elem_append(&def, "line", "a", errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit", "milliseconds", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_DOUBLE(0.001, def.im.unit_factor);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit", "bytes", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_DOUBLE(1.0, def.im.unit_factor);
+    EXPECT_EQ_STR("B", def.im.unit_raw);
+    graph_def_reset(&def);
+    OK(parses("heatmap:\n  query: m\n  axis:\n    left:\n      unit: milliseconds\n"));
+
+    /* a text in unit is an error that says what the units are */
+    static const char *const unknown[] = {"req/s", "byte", "Bytez", "microseconds", "ms", "s", "B",
+                                          "\"\"", "second", "millisecond"};
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(unknown); i++) {
+        char text[256];
+        ssnprintf(text, sizeof(text), UNIT_TS("      unit: %s\n"), unknown[i]);
+        OK1(fails_with(text, "the units are: none percent ratio bytes bytes/s bits bits/s "
+                             "seconds milliseconds. A text that is not one of them is "
+                             "'unit-text'"),
+            unknown[i]);
+    }
+    OK(fails_with(UNIT_TS("      unit: req/s\n"),
+                  "timeseries.axis.left.unit: unknown unit 'req/s', the units are:"));
+    OK(fails_with("heatmap:\n  query: m\n  axis:\n    left:\n      unit: reqs\n",
+                  "heatmap.axis.left.unit: unknown unit 'reqs'"));
+    /* the text is written in formats and in the legend */
+    OK(fails_with(UNIT_TS("      unit-text: 100%\n"), "unit-text: invalid value '100%'"));
+    OK(fails_with(UNIT_TS("      unit-text: 'a\\l'\n"), "unit-text: invalid value"));
+    OK(fails_with(UNIT_TS("      unit-text: 0123456789abcdef\n"), "unit-text: invalid value"));
+    /* an empty text is no unit, as without the key */
+    OK(parses(UNIT_TS("      unit-text:\n")));
+
+    /* the unit is one or the other, in any order */
+    OK(fails_with(UNIT_TS("      unit: bytes\n      unit-text: B\n"),
+                  "timeseries.axis.left has 'unit' and 'unit-text'"));
+    OK(fails_with(UNIT_TS("      unit-text: B\n      label: x\n      unit: bytes\n"),
+                  "timeseries.axis.left has 'unit' and 'unit-text'"));
+    OK(fails_with("heatmap:\n  query: m\n  axis:\n    left:\n      unit: bytes\n"
+                  "      unit-text: B\n", "heatmap.axis.left has 'unit' and 'unit-text'"));
+    OK(parses("heatmap:\n  query: m\n  axis:\n    left:\n      unit-text: req\n"));
+    OK(parses("{\"timeseries\": {\"axis\": {\"left\": {\"unit-text\": \"req/s\"}},"
+              " \"draw\": [{\"line\": \"a\"}]}}"));
+    OK(fails_with("state-timeline:\n  query: m\n  axis:\n    left:\n      unit-text: x\n",
+                  "unknown key 'unit-text' in state-timeline.axis.left"));
+    OK(fails_with("unit-text: x\n" DRAW("line: a\n"), "unknown key 'unit-text'"));
+
+    /* the prefixes are the ones of a text, or of the values without unit: a unit of the
+     * list has its own ones, in any order */
+    OK(fails_with(UNIT_TS("      unit: bytes\n      unit-prefixes: none\n"),
+                  "timeseries.axis.left has 'unit' and 'unit-prefixes'"));
+    OK(fails_with(UNIT_TS("      unit-prefixes: si\n      label: x\n      unit: none\n"),
+                  "timeseries.axis.left has 'unit' and 'unit-prefixes'"));
+    OK(fails_with("heatmap:\n  query: m\n  axis:\n    left:\n      unit: seconds\n"
+                  "      unit-prefixes: count\n",
+                  "heatmap.axis.left has 'unit' and 'unit-prefixes'"));
+    OK(parses("heatmap:\n  query: m\n  axis:\n    left:\n      unit-text: rpm\n"
+              "      unit-prefixes: none\n"));
+    OK(parses("{\"timeseries\": {\"axis\": {\"left\": {\"unit-text\": \"W\","
+              " \"unit-prefixes\": \"si\"}}, \"draw\": [{\"line\": \"a\"}]}}"));
+    static const char *const prefixes[] = {"kilo", "SI units", "1000", "\"\"", "true", "binary"};
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(prefixes); i++) {
+        char text[256];
+        ssnprintf(text, sizeof(text), UNIT_TS("      unit-text: W\n      unit-prefixes: %s\n"),
+                  prefixes[i]);
+        OK1(fails_with(text, "timeseries.axis.left.unit-prefixes: unknown prefixes '"),
+            prefixes[i]);
+        OK1(fails_with(text, "', they are: count si none"), prefixes[i]);
+    }
+    OK(fails_with("state-timeline:\n  query: m\n  axis:\n    left:\n      unit-prefixes: si\n",
+                  "unknown key 'unit-prefixes' in state-timeline.axis.left"));
+    OK(fails_with("unit-prefixes: si\n" DRAW("line: a\n"), "unknown key 'unit-prefixes'"));
+    /* the ones of a parameter are checked with its value */
+    static const char prefixes_param[] = "params:\n  p: si\n"
+                                         UNIT_TS("      unit-text: W\n      unit-prefixes: ${p}\n");
+    OK(loads(prefixes_param));
+    EXPECT_EQ_INT_STR(0, load_with(prefixes_param, "p", "None"), errbuf);
+    EXPECT_EQ_INT(-1, load_with(prefixes_param, "p", "kilo"));
+    OK1(strstr(errbuf, "unknown prefixes 'kilo'") != NULL, errbuf);
+
+    /* with the options of a program the last one is the unit */
+    CHECK_ZERO(graph_def_init(&def));
+    CHECK_NOT_NULL(graph_def_elem_append(&def, "line", "a", errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit-text", "bytes", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_STR("bytes", def.im.unit);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit", "BYTES", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_STR("B", def.im.unit);
+    EXPECT_EQ_INT(1024, (int)def.im.base);
+    EXPECT_EQ_INT(-1, graph_def_set(&def, "unit", "req", errbuf));
+    OK1(strstr(errbuf, "unknown unit 'req', the units are:") != NULL, errbuf);
+    EXPECT_EQ_STR("bytes", def.unit);   /* the one that it had */
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit-text", "req", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_STR("req", def.im.unit);
+    EXPECT_EQ_INT(1000, (int)def.im.base);
+    EXPECT_EQ_INT(1, def.im.unit_whole);
+    EXPECT_EQ_INT(1, def.im.unit_apart);
+    /* the prefixes are the ones of the text, before it or after it */
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit-prefixes", "si", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(0, def.im.unit_whole);
+    EXPECT_EQ_INT(0, def.im.unit_apart);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit-text", "W", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(0, def.im.unit_whole);
+    EXPECT_EQ_INT(-1, graph_def_set(&def, "unit-prefixes", "kilo", errbuf));
+    OK1(strstr(errbuf, "unknown prefixes 'kilo', they are: count si none") != NULL, errbuf);
+    EXPECT_EQ_INT(GRAPH_UNIT_PREFIXES_SI, def.unit_prefixes);
+    /* a unit of the list has its own ones: the ones of the text are not kept for the
+     * next text, and they can not be set for it */
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit", "bytes", errbuf), errbuf);
+    EXPECT_EQ_INT(GRAPH_UNIT_PREFIXES_UNSET, def.unit_prefixes);
+    EXPECT_EQ_INT(-1, graph_def_set(&def, "unit-prefixes", "none", errbuf));
+    OK1(strstr(errbuf, "the unit 'bytes' has its prefixes") != NULL, errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(1, def.im.unit_whole);
+    EXPECT_EQ_INT(0, def.im.unit_no_prefix);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit-text", "req", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "unit-prefixes", "none", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(1, def.im.unit_no_prefix);
+    graph_def_reset(&def);
+
+    /* the unit of a parameter is checked with its value */
+    static const char param[] = "params:\n  u: bytes\n" UNIT_TS("      unit: ${u}\n");
+    OK(loads(param));
+    EXPECT_EQ_INT_STR(0, load_with(param, "u", "Seconds"), errbuf);
+    EXPECT_EQ_INT(-1, load_with(param, "u", "req/s"));
+    OK1(strstr(errbuf, "unknown unit 'req/s'") != NULL, errbuf);
+    static const char required[] = "params:\n  u:\n" UNIT_TS("      unit: ${u}\n");
+    OK(loads(required));
+
+    return 0;
+}
+
+#define AXES_TS(right, draw) "timeseries:\n  axis:\n    left:\n      unit-text: req/s\n" \
+                             "    right:\n" right "  draw:\n" draw
+
+/* The elements of the right axis, and its unit: an element says that its values are the
+ * ones of that axis. The right axis was the left one with other numbers, without unit. */
+DEF_TEST(right_axis)
+{
+    graph_def_t def;
+
+    /* the axis of an element, in upper or lower case: the left one without it */
+    EXPECT_EQ_INT_STR(0, parse(&def, "timeseries:\n  draw:\n    - line: a\n    - line: b\n"
+                               "      axis: right\n    - area: c\n      axis: Left\n"
+                               "    - hrule: 5\n      axis: RIGHT\n    - band: \"1:2\"\n"
+                               "      axis: right\n", NULL, NULL), errbuf);
+    EXPECT_EQ_INT(5, (int)def.elems_num);
+    EXPECT_EQ_INT(0, def.elems[0].right);
+    EXPECT_EQ_INT(1, def.elems[1].right);
+    EXPECT_EQ_INT(0, def.elems[2].right);
+    EXPECT_EQ_INT(1, def.elems[3].right);
+    EXPECT_EQ_INT(1, def.elems[4].right);
+    /* without a factor it is the one of the values, when the graph is drawn: the axis
+     * is there, with the prefixes of the left one and without unit */
+    EXPECT_EQ_INT(1, def.im.second_axis_auto);
+    EXPECT_EQ_DOUBLE(1.0, def.im.second_axis_scale);
+    EXPECT_EQ_STR("", def.im.right_unit.text);
+    EXPECT_EQ_INT(1000, (int)def.im.right_unit.base);
+    EXPECT_EQ_DOUBLE(1.0, def.im.right_unit.factor);
+    /* checked again it is the same */
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(1, def.im.second_axis_auto);
+    EXPECT_EQ_DOUBLE(1.0, def.im.second_axis_scale);
+    /* a factor that is set is the one of the axis, and without it there is none again */
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "right-axis", "0.5:0", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(0, def.im.second_axis_auto);
+    EXPECT_EQ_DOUBLE(0.5, def.im.second_axis_scale);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "right-axis", "0:0", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(1, def.im.second_axis_auto);
+    /* with the option of a program too */
+    EXPECT_EQ_INT_STR(0, graph_def_elem_set(&def.elems[0], "axis", "right", errbuf), errbuf);
+    EXPECT_EQ_INT(1, def.elems[0].right);
+    EXPECT_EQ_INT_STR(0, graph_def_elem_set(&def.elems[0], "axis", "left", errbuf), errbuf);
+    EXPECT_EQ_INT(0, def.elems[0].right);
+    EXPECT_EQ_INT(-1, graph_def_elem_set(&def.elems[0], "axis", "top", errbuf));
+    OK1(strstr(errbuf, "invalid value 'top' of 'axis'") != NULL, errbuf);
+    EXPECT_EQ_INT(0, def.elems[0].right);
+    graph_def_reset(&def);
+
+    /* without elements in the right axis there is none, and no factor of the values */
+    EXPECT_EQ_INT_STR(0, parse(&def, "timeseries:\n  draw:\n    - line: a\n      axis: left\n",
+                               NULL, NULL), errbuf);
+    EXPECT_EQ_INT(0, def.im.second_axis_auto);
+    EXPECT_EQ_DOUBLE(0.0, def.im.second_axis_scale);
+    graph_def_reset(&def);
+    /* a factor of the template is the one of the axis, also with elements in it */
+    EXPECT_EQ_INT_STR(0, parse(&def, AXES_TS("      factor: 0.001\n      shift: 2\n",
+                                             "    - line: a\n    - line: b\n      axis: right\n"),
+                               NULL, NULL), errbuf);
+    EXPECT_EQ_INT(0, def.im.second_axis_auto);
+    EXPECT_EQ_DOUBLE(0.001, def.im.second_axis_scale);
+    EXPECT_EQ_DOUBLE(2.0, def.im.second_axis_shift);
+    graph_def_reset(&def);
+
+    /* the elements that have no values of an axis have not that option */
+    OK(fails_with("timeseries:\n  draw:\n    - tick: a\n      axis: right\n",
+                  "'tick' has no 'axis'"));
+    OK(fails_with("timeseries:\n  draw:\n    - line: a\n    - vrule: now\n      axis: right\n",
+                  "'vrule' has no 'axis'"));
+    OK(fails_with("timeseries:\n  draw:\n    - line: a\n    - comment: x\n      axis: left\n",
+                  "'comment' has no 'axis'"));
+    OK(fails_with("timeseries:\n  draw:\n    - line: a\n      axis: top\n",
+                  "element 1 of draw: invalid value 'top' of 'axis'"));
+    OK(fails_with("timeseries:\n  draw:\n    - line: a\n      axis:\n", "invalid value '' of 'axis'"));
+    OK(parses("{\"timeseries\": {\"draw\": [{\"line\": \"a\"}, {\"area\": \"b\", "
+              "\"axis\": \"right\"}]}}"));
+    /* the one of a parameter is checked with its value */
+    static const char axis_param[] = "params:\n  side: right\ntimeseries:\n  draw:\n"
+                                     "    - line: a\n    - line: b\n      axis: ${side}\n";
+    OK(loads(axis_param));
+    EXPECT_EQ_INT_STR(0, parse(&def, axis_param, "side", "left"), errbuf);
+    EXPECT_EQ_INT(0, def.elems[1].right);
+    EXPECT_EQ_INT(0, def.im.second_axis_auto);
+    graph_def_reset(&def);
+    EXPECT_EQ_INT_STR(0, parse(&def, axis_param, NULL, NULL), errbuf);
+    EXPECT_EQ_INT(1, def.elems[1].right);
+    EXPECT_EQ_INT(1, def.im.second_axis_auto);
+    graph_def_reset(&def);
+    EXPECT_EQ_INT(-1, parse(&def, axis_param, "side", "top"));
+    OK1(strstr(errbuf, "invalid value 'top' of 'axis'") != NULL, errbuf);
+    graph_def_reset(&def);
+
+    /* a stack is of one axis: the values of the right one are not added to the ones of
+     * the left one */
+    OK(fails_with("timeseries:\n  draw:\n    - area: a\n      stack: s\n    - area: b\n"
+                  "      stack: s\n      axis: right\n",
+                  "the elements 1 and 2 of draw are in the stack 's' and in different axes"));
+    OK(fails_with("timeseries:\n  draw:\n    - area: a\n      stack: true\n      axis: right\n"
+                  "    - line: x\n    - area: b\n      stack: yes\n",
+                  "the elements 1 and 3 of draw are in the stack 'true' and in different axes"));
+    OK(parses("timeseries:\n  draw:\n    - area: a\n      stack: s\n      axis: right\n"
+              "    - area: b\n      stack: s\n      axis: right\n    - area: c\n      stack: t\n"));
+
+    /* the unit of the right axis: the ones of the left one, with their prefixes */
+    static const struct {
+        const char *keys;
+        const char *unit;   /* NULL: there is none */
+        const char *symbol;
+        long base;
+        bool text;
+        bool whole;
+        bool parts;
+        bool no_prefix;
+        bool apart;
+        double factor;
+    } cases[] = {
+        {"      unit: seconds\n", "seconds", "s", 1000, false, false, true, false, false, 1},
+        {"      unit: Milliseconds\n", "milliseconds", "s", 1000, false, false, true, false,
+         false, 0.001},
+        {"      unit: ratio\n", "ratio", "%", 1000, false, false, false, true, false, 100},
+        {"      unit: percent\n", "percent", "%", 1000, false, false, false, true, false, 1},
+        {"      unit: bytes\n", "bytes", "B", 1024, false, true, false, false, false, 1},
+        {"      unit: none\n", "none", "", 1000, false, false, false, true, false, 1},
+        {"      unit-text: errors/s\n", "errors/s", "errors/s", 1000, true, true, false, false,
+         true, 1},
+        {"      unit-text: W\n      unit-prefixes: si\n", "W", "W", 1000, true, false, false,
+         false, false, 1},
+        {"      unit-prefixes: none\n      unit-text: rpm\n", "rpm", "rpm", 1000, true, false,
+         false, true, true, 1},
+        {"      unit-prefixes: si\n", NULL, "", 1000, false, false, false, false, false, 1},
+        {"      unit-prefixes: none\n", NULL, "", 1000, false, false, false, true, false, 1},
+        /* without unit: the prefixes of the left axis, the ones of what is counted */
+        {"      label: x\n", NULL, "", 1000, false, true, false, false, false, 1},
+        {"      factor: 2\n", NULL, "", 1000, false, true, false, false, false, 1},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(cases); i++) {
+        char text[512];
+        ssnprintf(text, sizeof(text), AXES_TS("%s", "    - line: a\n"), cases[i].keys);
+        EXPECT_EQ_INT_STR(0, parse(&def, text, NULL, NULL), errbuf);
+        if (cases[i].unit != NULL)
+            EXPECT_EQ_STR(cases[i].unit, def.right_unit);
+        else
+            OK1(def.right_unit == NULL, cases[i].keys);
+        EXPECT_EQ_INT(cases[i].text, def.right_unit_text);
+        const graph_unit_t *unit = &def.im.right_unit;
+        EXPECT_EQ_STR(cases[i].symbol, unit->text);
+        EXPECT_EQ_INT((int)cases[i].base, (int)unit->base);
+        EXPECT_EQ_INT(cases[i].whole, unit->whole);
+        EXPECT_EQ_INT(cases[i].parts, unit->parts);
+        EXPECT_EQ_INT(cases[i].no_prefix, unit->no_prefix);
+        EXPECT_EQ_INT(cases[i].apart, unit->apart);
+        EXPECT_EQ_DOUBLE(cases[i].factor, unit->factor);
+        /* any of its options shows the right axis, that without elements in it is the
+         * left one */
+        EXPECT_EQ_INT(0, def.im.second_axis_auto);
+        OK1(def.im.second_axis_scale != 0, cases[i].keys);
+        /* the unit of the left axis is its own */
+        EXPECT_EQ_STR("req/s", def.unit);
+        EXPECT_EQ_STR("req/s", def.im.unit);
+        graph_def_reset(&def);
+    }
+    /* the base of the left axis is the one of the right axis that has no unit, and not
+     * the one of the unit that it has */
+    EXPECT_EQ_INT_STR(0, parse(&def, "timeseries:\n  axis:\n    left:\n      unit: bytes\n"
+                               "    right:\n      label: x\n  draw:\n    - line: a\n", NULL, NULL),
+                      errbuf);
+    EXPECT_EQ_INT(1024, (int)def.im.right_unit.base);
+    EXPECT_EQ_INT(1, def.im.right_unit.whole);
+    EXPECT_EQ_STR("", def.im.right_unit.text);
+    graph_def_reset(&def);
+    EXPECT_EQ_INT_STR(0, parse(&def, "timeseries:\n  axis:\n    left:\n      unit: bytes\n"
+                               "    right:\n      unit: seconds\n  draw:\n    - line: a\n",
+                               NULL, NULL), errbuf);
+    EXPECT_EQ_INT(1000, (int)def.im.right_unit.base);
+    EXPECT_EQ_INT(1024, (int)def.im.base);
+    graph_def_reset(&def);
+
+    /* the same errors as the ones of the left axis */
+    OK(fails_with(AXES_TS("      unit: secs\n", "    - line: a\n"),
+                  "timeseries.axis.right.unit: unknown unit 'secs', the units are:"));
+    OK(fails_with(AXES_TS("      unit: seconds\n      unit-text: s\n", "    - line: a\n"),
+                  "timeseries.axis.right has 'unit' and 'unit-text'"));
+    OK(fails_with(AXES_TS("      unit-prefixes: none\n      unit: seconds\n", "    - line: a\n"),
+                  "timeseries.axis.right has 'unit' and 'unit-prefixes'"));
+    OK(fails_with(AXES_TS("      unit-text: W\n      unit-prefixes: kilo\n", "    - line: a\n"),
+                  "timeseries.axis.right.unit-prefixes: unknown prefixes 'kilo'"));
+    OK(fails_with(AXES_TS("      unit-text: 100%\n", "    - line: a\n"),
+                  "timeseries.axis.right.unit-text: invalid value '100%'"));
+    /* the left axis and the right one can have the same keys */
+    OK(parses(AXES_TS("      unit-text: req/s\n      unit-prefixes: count\n", "    - line: a\n")));
+    OK(fails_with("heatmap:\n  query: m\n  axis:\n    right:\n      unit: seconds\n",
+                  "unknown key 'right' in heatmap.axis"));
+    OK(fails_with("state-timeline:\n  query: m\n  axis:\n    right:\n      unit: seconds\n",
+                  "unknown key 'right' in state-timeline.axis"));
+    OK(fails_with("heatmap:\n  query: m\n  axis: right\n", "heatmap"));
+
+    /* with the options of a program: the last one is the unit, and the unit of the list
+     * has its prefixes */
+    CHECK_ZERO(graph_def_init(&def));
+    CHECK_NOT_NULL(graph_def_elem_append(&def, "line", "a", errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "right-axis-unit-text", "rpm", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "right-axis-unit-prefixes", "none", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_STR("rpm", def.im.right_unit.text);
+    EXPECT_EQ_INT(1, def.im.right_unit.no_prefix);
+    OK(def.unit == NULL);
+    EXPECT_EQ_INT(GRAPH_UNIT_PREFIXES_UNSET, def.unit_prefixes);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "right-axis-unit", "Seconds", errbuf), errbuf);
+    EXPECT_EQ_INT(GRAPH_UNIT_PREFIXES_UNSET, def.right_unit_prefixes);
+    EXPECT_EQ_INT(-1, graph_def_set(&def, "right-axis-unit-prefixes", "none", errbuf));
+    OK1(strstr(errbuf, "the unit 'seconds' has its prefixes") != NULL, errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_STR("s", def.im.right_unit.text);
+    EXPECT_EQ_INT(1, def.im.right_unit.parts);
+    EXPECT_EQ_INT(0, def.im.right_unit.no_prefix);
+    EXPECT_EQ_INT(-1, graph_def_set(&def, "right-axis-unit", "secs", errbuf));
+    OK1(strstr(errbuf, "unknown unit 'secs'") != NULL, errbuf);
+    graph_def_reset(&def);
+
+    return 0;
+}
+
+#define GRID_TS(keys) "timeseries:\n  axis:\n    bottom:\n      grid:\n" keys \
+                      "  draw:\n    - line: a\n"
+
+/* The grid of time of a template is a map. It was a value with eight fields, the last
+ * one with colons: MINUTE:10:HOUR:1:HOUR:1:0:%H:%M, where an error in any of them was
+ * an invalid value, and the times were not written as the other ones. */
+DEF_TEST(time_grid)
+{
+    graph_def_t def;
+
+    EXPECT_EQ_INT_STR(0, parse(&def, GRID_TS("        lines: 10m\n        labels: 1h\n"
+                                             "        format: \"%H:%M\"\n"), NULL, NULL), errbuf);
+    const xlab_t *grid = &def.im.xlab_user;
+    EXPECT_EQ_INT(1, def.im.draw_x_grid);
+    EXPECT_EQ_DOUBLE(1.0, grid->minsec);    /* it is not the automatic one */
+    EXPECT_EQ_INT(TMT_MINUTE, grid->gridtm);
+    EXPECT_EQ_INT(10, (int)grid->gridst);
+    EXPECT_EQ_INT(TMT_HOUR, grid->labtm);
+    EXPECT_EQ_INT(1, (int)grid->labst);
+    /* the major lines are the ones of the labels, that are at their lines */
+    EXPECT_EQ_INT(TMT_HOUR, grid->mgridtm);
+    EXPECT_EQ_INT(1, (int)grid->mgridst);
+    EXPECT_EQ_INT(0, (int)grid->precis);
+    EXPECT_EQ_STR("%H:%M", grid->stst);
+    /* checked again it is the same */
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(TMT_HOUR, def.im.xlab_user.mgridtm);
+    EXPECT_EQ_STR("%H:%M", def.im.xlab_user.stst);
+    /* the grid of a program is all of it, and not the parts of the template */
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "x-grid", "none", errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(0, def.im.draw_x_grid);
+    EXPECT_EQ_INT_STR(0, graph_def_set(&def, "x-grid", "SECOND:30:MINUTE:5:MINUTE:5:0:%M",
+                                       errbuf), errbuf);
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    EXPECT_EQ_INT(1, def.im.draw_x_grid);
+    EXPECT_EQ_INT(TMT_SECOND, def.im.xlab_user.gridtm);
+    EXPECT_EQ_INT(30, (int)def.im.xlab_user.gridst);
+    EXPECT_EQ_INT(TMT_MINUTE, def.im.xlab_user.labtm);
+    EXPECT_EQ_STR("%M", def.im.xlab_user.stst);
+    graph_def_reset(&def);
+
+    /* all its keys, in any order: the time of a label, that is in the middle of it */
+    EXPECT_EQ_INT_STR(0, parse(&def, GRID_TS("        span: 1d\n        format: \"%a\"\n"
+                                             "        labels: 1d\n        major: 12h\n"
+                                             "        lines: 6h\n"), NULL, NULL), errbuf);
+    EXPECT_EQ_INT(TMT_HOUR, def.im.xlab_user.gridtm);
+    EXPECT_EQ_INT(6, (int)def.im.xlab_user.gridst);
+    EXPECT_EQ_INT(TMT_HOUR, def.im.xlab_user.mgridtm);
+    EXPECT_EQ_INT(12, (int)def.im.xlab_user.mgridst);
+    EXPECT_EQ_INT(TMT_DAY, def.im.xlab_user.labtm);
+    EXPECT_EQ_INT(86400, (int)def.im.xlab_user.precis);
+    EXPECT_EQ_STR("%a", def.im.xlab_user.stst);
+    graph_def_reset(&def);
+
+    /* the units of the times, and a number of seconds */
+    static const struct { const char *time; int unit; long num; } times[] = {
+        {"100ms", TMT_MILLISECOND, 100}, {"30s", TMT_SECOND, 30}, {"30", TMT_SECOND, 30},
+        {"10m", TMT_MINUTE, 10}, {"90m", TMT_MINUTE, 90}, {"6h", TMT_HOUR, 6},
+        {"1d", TMT_DAY, 1}, {"2w", TMT_WEEK, 2}, {"3mon", TMT_MONTH, 3}, {"1y", TMT_YEAR, 1},
+        /* up to a hundred years, with the longest months and years */
+        {"100y", TMT_YEAR, 100}, {"1180mon", TMT_MONTH, 1180}, {"3162240000", TMT_SECOND, 3162240000L},
+        {"0010m", TMT_MINUTE, 10},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(times); i++) {
+        char text[512];
+        ssnprintf(text, sizeof(text), GRID_TS("        lines: %s\n        labels: %s\n"
+                                              "        format: x\n"), times[i].time, times[i].time);
+        EXPECT_EQ_INT_STR(0, parse(&def, text, NULL, NULL), errbuf);
+        EXPECT_EQ_INT(times[i].unit, def.im.xlab_user.gridtm);
+        OK1(def.im.xlab_user.gridst == times[i].num, times[i].time);
+        EXPECT_EQ_INT(times[i].unit, def.im.xlab_user.labtm);
+        graph_def_reset(&def);
+    }
+    static const char *const invalid[] = {
+        "10x", "1.5h", "-1h", "+1h", "h", "\"\"", "1h30m", "10M", "10 m", "10min", "1month",
+        "MINUTE:10", "ten",
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(invalid); i++) {
+        char text[512];
+        ssnprintf(text, sizeof(text), GRID_TS("        lines: %s\n        labels: 1h\n"
+                                              "        format: x\n"), invalid[i]);
+        OK1(fails_with(text, "timeseries.axis.bottom.grid.lines: invalid time '"), invalid[i]);
+        OK1(fails_with(text, "it is a number and a unit, ms s m h d w mon or y, as 10m, or a "
+                             "number of seconds"), invalid[i]);
+    }
+    OK(fails_with(GRID_TS("        lines: 0m\n        labels: 1h\n        format: x\n"),
+                  "grid.lines: invalid time '0m': it is more than zero"));
+    OK(fails_with(GRID_TS("        lines: 1m\n        labels: 101y\n        format: x\n"),
+                  "grid.labels: invalid time '101y': it is more than a hundred years"));
+    OK(fails_with(GRID_TS("        lines: 1181mon\n        labels: 1h\n        format: x\n"),
+                  "grid.lines: invalid time '1181mon': it is more than a hundred years"));
+    OK(fails_with(GRID_TS("        lines: 99999999999999999999s\n        labels: 1h\n"
+                          "        format: x\n"), "it is more than a hundred years"));
+    OK(fails_with(GRID_TS("        lines: 1m\n        major: 3162240001\n        labels: 1h\n"
+                          "        format: x\n"), "grid.major: invalid time '3162240001'"));
+
+    /* the time of a label: of seconds at least, and the months and the years are the
+     * usual ones, of 30 and of 365 days */
+    static const struct { const char *span; long seconds; } spans[] = {
+        {"0", 0}, {"1d", 86400}, {"1w", 604800}, {"1mon", 2592000}, {"1y", 31536000},
+        {"90s", 90}, {"3600", 3600}, {"2h", 7200},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(spans); i++) {
+        char text[512];
+        ssnprintf(text, sizeof(text), GRID_TS("        lines: 1h\n        labels: 1d\n"
+                                              "        format: x\n        span: %s\n"), spans[i].span);
+        EXPECT_EQ_INT_STR(0, parse(&def, text, NULL, NULL), errbuf);
+        OK1(def.im.xlab_user.precis == spans[i].seconds, spans[i].span);
+        graph_def_reset(&def);
+    }
+    OK(fails_with(GRID_TS("        lines: 1s\n        labels: 1s\n        format: x\n"
+                          "        span: 500ms\n"),
+                  "grid.span: invalid time '500ms': the one of a label is of seconds at least"));
+    OK(fails_with(GRID_TS("        lines: 1h\n        labels: 1d\n        format: x\n"
+                          "        span: 101y\n"), "grid.span: invalid time '101y'"));
+    OK(fails_with(GRID_TS("        lines: 1h\n        labels: 1d\n        format: x\n"
+                          "        span: day\n"), "grid.span: invalid time 'day'"));
+
+    /* the keys that a grid needs */
+    OK(fails_with(GRID_TS("        labels: 1h\n        format: x\n"),
+                  "the grid of the bottom axis has no 'lines': it is a map with 'lines', "
+                  "'labels' and 'format'"));
+    OK(fails_with(GRID_TS("        lines: 10m\n        format: x\n"),
+                  "the grid of the bottom axis has no 'labels'"));
+    OK(fails_with(GRID_TS("        lines: 10m\n        labels: 1h\n"),
+                  "the grid of the bottom axis has no 'format'"));
+    OK(fails_with(GRID_TS("        span: 1d\n"), "the grid of the bottom axis has no 'lines'"));
+    OK(fails_with(GRID_TS("        lines: 10m\n        labels: 1h\n        format: \"\"\n"),
+                  "grid.format: the format of the labels is empty"));
+    OK(fails_with(GRID_TS("        lines: 10m\n        labels: 1h\n        format: x\n"
+                          "        precision: 0\n"),
+                  "unknown key 'precision' in timeseries.axis.bottom.grid"));
+    /* a major line is one of the lines: with more of them all the lines were major. The
+     * labels can be more than the lines: the major lines are then the lines. */
+    OK(fails_with(GRID_TS("        lines: 1h\n        major: 10m\n        labels: 1h\n"
+                          "        format: x\n"),
+                  "the major lines of the grid of the bottom axis, every 10m, are more than "
+                  "its lines, every 1h"));
+    OK(parses(GRID_TS("        lines: 1h\n        major: 1h\n        labels: 1h\n"
+                      "        format: x\n")));
+    EXPECT_EQ_INT_STR(0, parse(&def, GRID_TS("        lines: 1h\n        labels: 30m\n"
+                                             "        format: x\n"), NULL, NULL), errbuf);
+    EXPECT_EQ_INT(TMT_HOUR, def.im.xlab_user.mgridtm);
+    EXPECT_EQ_INT(1, (int)def.im.xlab_user.mgridst);
+    EXPECT_EQ_INT(TMT_MINUTE, def.im.xlab_user.labtm);
+    graph_def_reset(&def);
+
+    /* without the grid, and the value that it was */
+    EXPECT_EQ_INT_STR(0, parse(&def, "timeseries:\n  axis:\n    bottom:\n      grid: None\n"
+                               "  draw:\n    - line: a\n", NULL, NULL), errbuf);
+    EXPECT_EQ_INT(0, def.im.draw_x_grid);
+    graph_def_reset(&def);
+    OK(fails_with("timeseries:\n  axis:\n    bottom:\n      grid: MINUTE:10:HOUR:1:HOUR:1:0:%H:%M\n"
+                  "  draw:\n    - line: a\n",
+                  "timeseries.axis.bottom.grid: invalid grid 'MINUTE:10:HOUR:1:HOUR:1:0:%H:%M': "
+                  "it is none, or a map with 'lines', 'labels' and 'format'"));
+    OK(fails_with("timeseries:\n  axis:\n    bottom:\n      grid: 10m\n  draw:\n    - line: a\n",
+                  "invalid grid '10m'"));
+    OK(fails_with("timeseries:\n  axis:\n    bottom:\n      grid:\n        - 10m\n"
+                  "  draw:\n    - line: a\n", "timeseries.axis.bottom.grid"));
+
+    /* in JSON, in the other types of graph and with parameters */
+    OK(parses("{\"timeseries\": {\"axis\": {\"bottom\": {\"grid\": {\"lines\": \"10m\", "
+              "\"labels\": \"1h\", \"format\": \"%H:%M\"}}}, \"draw\": [{\"line\": \"a\"}]}}"));
+    OK(parses("{\"timeseries\": {\"axis\": {\"bottom\": {\"grid\": \"none\"}}, "
+              "\"draw\": [{\"line\": \"a\"}]}}"));
+    OK(parses("heatmap:\n  query: m\n  axis:\n    bottom:\n      grid:\n        lines: 10m\n"
+              "        labels: 1h\n        format: \"%H:%M\"\n"));
+    OK(parses("state-timeline:\n  query: m\n  axis:\n    bottom:\n      grid:\n"
+              "        lines: 10m\n        labels: 1h\n        format: \"%H:%M\"\n"));
+    OK(fails_with("heatmap:\n  query: m\n  axis:\n    bottom:\n      grid:\n        lines: 10m\n",
+                  "the grid of the bottom axis has no 'labels'"));
+    OK(fails_with("state-timeline:\n  query: m\n  axis:\n    bottom:\n      grid: HOUR:1\n",
+                  "state-timeline.axis.bottom.grid: invalid grid 'HOUR:1'"));
+    static const char grid_param[] = "params:\n  every: 10m\n"
+                                     GRID_TS("        lines: ${every}\n        major: 1h\n"
+                                             "        labels: 1h\n        format: x\n");
+    OK(loads(grid_param));
+    EXPECT_EQ_INT_STR(0, parse(&def, grid_param, "every", "30s"), errbuf);
+    EXPECT_EQ_INT(TMT_SECOND, def.im.xlab_user.gridtm);
+    EXPECT_EQ_INT(30, (int)def.im.xlab_user.gridst);
+    graph_def_reset(&def);
+    EXPECT_EQ_INT(-1, parse(&def, grid_param, "every", "2h"));
+    OK1(strstr(errbuf, "the major lines of the grid of the bottom axis, every 1h, are more than "
+                       "its lines, every 2h") != NULL, errbuf);
+    graph_def_reset(&def);
+    EXPECT_EQ_INT(-1, parse(&def, grid_param, "every", "soon"));
+    OK1(strstr(errbuf, "invalid time 'soon'") != NULL, errbuf);
+    graph_def_reset(&def);
+
+    return 0;
+}
+
+/* The alternative scales of the left axis are one or the other. The three were taken
+ * together: with two of them only one was used, and there was no error. */
+DEF_TEST(alt_scales)
+{
+#define ALT_TS(keys) "timeseries:\n  axis:\n    left:\n" keys "  draw:\n    - line: a\n"
+    OK(parses(ALT_TS("      alt-autoscale: true\n")));
+    OK(parses(ALT_TS("      alt-autoscale-min: true\n")));
+    OK(parses(ALT_TS("      alt-autoscale-max: true\n")));
+    OK(fails_with(ALT_TS("      alt-autoscale-min: true\n      alt-autoscale-max: true\n"),
+                  "'alt-autoscale-min' and 'alt-autoscale-max' can not be together: "
+                  "'alt-autoscale' is the margin at both limits of the axis"));
+    OK(fails_with(ALT_TS("      alt-autoscale-max: true\n      alt-autoscale: true\n"),
+                  "'alt-autoscale' and 'alt-autoscale-max' can not be together"));
+    OK(fails_with(ALT_TS("      alt-autoscale: true\n      alt-autoscale-min: true\n"),
+                  "'alt-autoscale' and 'alt-autoscale-min' can not be together"));
+    OK(fails_with(ALT_TS("      alt-autoscale: true\n      alt-autoscale-min: true\n"
+                         "      alt-autoscale-max: true\n"),
+                  "'alt-autoscale' and 'alt-autoscale-min' can not be together"));
+    /* the ones that are not set are not there */
+    OK(parses(ALT_TS("      alt-autoscale: true\n      alt-autoscale-min: false\n"
+                     "      alt-autoscale-max: no\n")));
+    OK(parses(ALT_TS("      alt-autoscale: false\n      alt-autoscale-min: false\n"
+                     "      alt-autoscale-max: true\n      alt-grid: true\n")));
+    OK(fails_with("{\"timeseries\": {\"axis\": {\"left\": {\"alt-autoscale-min\": true, "
+                  "\"alt-autoscale-max\": true}}, \"draw\": [{\"line\": \"a\"}]}}",
+                  "can not be together"));
+    /* with parameters it is known with their values */
+    static const char alt_param[] = "params:\n  both: false\n"
+                                    ALT_TS("      alt-autoscale: ${both}\n"
+                                           "      alt-autoscale-max: true\n");
+    OK(loads(alt_param));
+    graph_def_t def;
+    EXPECT_EQ_INT_STR(0, parse(&def, alt_param, NULL, NULL), errbuf);
+    graph_def_reset(&def);
+    EXPECT_EQ_INT(-1, parse(&def, alt_param, "both", "true"));
+    OK1(strstr(errbuf, "'alt-autoscale' and 'alt-autoscale-max' can not be together") != NULL,
+        errbuf);
+    graph_def_reset(&def);
+    /* with the options of a program, when the definition is checked: the one that is
+     * taken away leaves the other */
+    CHECK_ZERO(graph_def_init(&def));
+    CHECK_NOT_NULL(graph_def_elem_append(&def, "line", "a", errbuf));
+    CHECK_ZERO(graph_def_set(&def, "alt-autoscale-min", "true", errbuf));
+    CHECK_ZERO(graph_def_set(&def, "alt-autoscale-max", "true", errbuf));
+    EXPECT_EQ_INT(-1, graph_def_check(&def, errbuf));
+    OK1(strstr(errbuf, "can not be together") != NULL, errbuf);
+    CHECK_ZERO(graph_def_set(&def, "alt-autoscale-min", "false", errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    graph_def_reset(&def);
+
+    /* the values with two fields say what they are */
+    OK(fails_with(ALT_TS("      grid: 10\n"),
+                  "timeseries.axis.left.grid: invalid grid '10': it is none, or STEP:LABELS, the "
+                  "values between two lines, more than zero, and the lines between two labels"));
+    OK(fails_with(ALT_TS("      grid: \"10:2.5\"\n"), "invalid grid '10:2.5'"));
+    OK(fails_with("theme:\n  grid-dash: 2\n" DRAW("line: a\n"),
+                  "theme.grid-dash: invalid dashes '2': they are ON:OFF, the pixels of a dash and "
+                  "of the place after it, from 0 to 100"));
+    OK(fails_with("theme:\n  grid-dash: \"0.5:0.2\"\n" DRAW("line: a\n"), "invalid dashes '0.5:0.2'"));
+    OK(parses("theme:\n  grid-dash: \"2:3\"\n" DRAW("line: a\n")));
+#undef ALT_TS
+
+    return 0;
+}
+
+#define LEFT_TS(keys) "timeseries:\n  axis:\n    left:\n" keys "  draw:\n    - line: a\n"
+
+/* The options of the axes that can not be together. They were all taken: the ones that
+ * are for other scale or for other unit were not used, and some were used with what
+ * they are not for. The unit percent with base 1024, exponent 4, si-units, the formatter
+ * timestamp and the format %6.2lf was a graph with that text in all the labels. */
+DEF_TEST(axis_conflicts)
+{
+    static const struct { const char *keys; const char *message; } errors[] = {
+        /* the base of the prefixes of a unit that has none, or that has the ones of 1000 */
+        {"      unit: percent\n      base: 1024\n",
+         "'axis.left.base' can not be together with the unit 'percent': it has no prefixes"},
+        {"      base: 1000\n      unit: ratio\n",
+         "'axis.left.base' can not be together with the unit 'ratio': it has no prefixes"},
+        {"      unit: none\n      base: 1024\n", "the unit 'none': it has no prefixes"},
+        {"      unit-text: rpm\n      unit-prefixes: none\n      base: 1024\n",
+         "the unit 'rpm': it has no prefixes"},
+        {"      unit-prefixes: none\n      base: 1024\n",
+         "'axis.left.base' can not be together with 'unit-prefixes' none: it has no prefixes"},
+        {"      unit: seconds\n      base: 1024\n",
+         "'axis.left.base' can not be together with the unit 'seconds': the prefixes of the "
+         "seconds are of 1000"},
+        {"      unit: milliseconds\n      base: 1024\n", "the unit 'milliseconds': the prefixes"},
+        {"      formatter: timestamp\n      base: 1024\n",
+         "'axis.left.base' can not be together with the formatter 'timestamp': the labels of "
+         "the axis are times"},
+        {"      formatter: duration\n      unit: seconds\n      base: 1000\n",
+         "'axis.left.base' can not be together with the formatter 'duration'"},
+        /* what is for a logarithmic axis, and what is not */
+        {"      si-units: true\n", "'axis.left.si-units' needs 'axis.left.scale' log"},
+        {"      scale: linear\n      si-units: yes\n", "'axis.left.si-units' needs"},
+        {"      scale: log\n      exponent: 3\n",
+         "'axis.left.exponent' can not be together with 'axis.left.scale' log: the labels of a "
+         "logarithmic axis have no prefix"},
+        {"      scale: log\n      grid: \"100:2\"\n",
+         "'axis.left.grid' can not be together with 'axis.left.scale' log: a logarithmic axis "
+         "has its own lines"},
+        {"      scale: log\n      alt-autoscale: true\n",
+         "'axis.left.alt-autoscale' can not be together with 'axis.left.scale' log"},
+        {"      scale: log\n      alt-autoscale-min: true\n",
+         "'axis.left.alt-autoscale-min' can not be together with 'axis.left.scale' log"},
+        {"      scale: log\n      alt-grid: true\n",
+         "'axis.left.alt-grid' can not be together with 'axis.left.scale' log"},
+        /* the margins of the limits that the axis has not */
+        {"      grid: \"100:2\"\n      alt-autoscale: true\n",
+         "'axis.left.alt-autoscale' can not be together with 'axis.left.grid': it is a margin"},
+        {"      grid: \"100:2\"\n      alt-autoscale-max: true\n",
+         "'axis.left.alt-autoscale-max' can not be together with 'axis.left.grid'"},
+        {"      min: 0\n      max: 10\n      rigid: true\n      alt-autoscale: true\n",
+         "'axis.left.alt-autoscale' can not be together with 'axis.left.rigid' without "
+         "'axis.left.allow-shrink'"},
+        {"      rigid: true\n      alt-autoscale-min: true\n",
+         "'axis.left.alt-autoscale-min' can not be together with 'axis.left.rigid'"},
+        /* the other lines of a grid that has its own, or that is not there */
+        {"      grid: \"100:2\"\n      alt-grid: true\n",
+         "'axis.left.alt-grid' can not be together with 'axis.left.grid': it is other way"},
+        {"      grid: none\n      alt-grid: true\n",
+         "'axis.left.alt-grid' can not be together with 'axis.left.grid'"},
+        {"      allow-shrink: true\n", "'axis.left.allow-shrink' needs 'axis.left.rigid'"},
+        {"      rigid: false\n      allow-shrink: true\n", "'axis.left.allow-shrink' needs"},
+        /* a formatter of time: its labels have no prefix, and its values are times */
+        {"      formatter: timestamp\n      exponent: 3\n",
+         "'axis.left.exponent' can not be together with a formatter of time"},
+        {"      formatter: duration\n      exponent: 0\n",
+         "'axis.left.exponent' can not be together with a formatter of time"},
+        {"      formatter: timestamp\n      unit: bytes\n",
+         "the unit of the left axis can not be together with its formatter 'timestamp': the "
+         "values are times, and their unit is seconds, milliseconds or none"},
+        {"      formatter: duration\n      unit: percent\n",
+         "the unit of the left axis can not be together with its formatter 'duration'"},
+        {"      formatter: duration\n      unit-text: s\n", "the unit of the left axis can not"},
+        {"      formatter: timestamp\n      unit-prefixes: count\n", "the unit of the left axis"},
+        /* the format of a timestamp is one of strftime: one of printf was the label */
+        {"      formatter: timestamp\n      format: \"%6.2lf\"\n",
+         "invalid format '%6.2lf' of the left axis: with the formatter timestamp it is one of "
+         "strftime, as %H:%M"},
+        {"      formatter: timestamp\n      format: \"%.1lf %s\"\n", "invalid format '%.1lf %s'"},
+        {"      formatter: timestamp\n      format: \"%H:%M %\"\n", "invalid format '%H:%M %'"},
+        {"      formatter: timestamp\n      format: \"%q\"\n", "invalid format '%q'"},
+        {"      formatter: timestamp\n      format: \"%5L\"\n", "invalid format '%5L'"},
+        /* the one of the review */
+        {"      unit: percent\n      base: 1024\n      exponent: 4\n      si-units: true\n"
+         "      formatter: timestamp\n      format: \"%6.2lf\"\n", "invalid format '%6.2lf'"},
+        {"      unit: percent\n      base: 1024\n      exponent: 4\n      si-units: true\n"
+         "      formatter: timestamp\n", "'axis.left.base' can not be together"},
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(errors); i++) {
+        char text[512];
+        ssnprintf(text, sizeof(text), LEFT_TS("%s"), errors[i].keys);
+        OK1(fails_with(text, errors[i].message), errors[i].keys);
+    }
+
+    static const char *const valid[] = {
+        /* the units with prefixes, of both bases */
+        "      unit: bytes\n      base: 1000\n", "      unit: bits/s\n      base: 1024\n",
+        "      unit-text: Wh\n      unit-prefixes: si\n      base: 1024\n",
+        "      unit-text: errors\n      base: 1024\n", "      base: 1024\n",
+        "      unit: seconds\n      base: 1000\n",
+        "      scale: log\n      si-units: true\n", "      scale: log\n      base: 1024\n",
+        "      scale: log\n      grid: none\n", "      scale: log\n      unit: bytes\n",
+        "      exponent: 3\n", "      exponent: 0\n      unit: percent\n",
+        "      exponent: 3\n      format: \"%.1lf %s\"\n",
+        "      alt-autoscale: true\n      alt-grid: true\n",
+        "      alt-autoscale-max: true\n      grid: none\n",
+        "      min: 0\n      max: 10\n      rigid: true\n      allow-shrink: true\n"
+        "      alt-autoscale: true\n",
+        "      min: 0\n      rigid: true\n", "      rigid: true\n",
+        "      grid: \"100:2\"\n      rigid: true\n",
+        /* the times, in seconds or in milliseconds, or without unit */
+        "      formatter: timestamp\n", "      formatter: timestamp\n      unit: seconds\n",
+        "      formatter: timestamp\n      unit: Milliseconds\n",
+        "      formatter: timestamp\n      unit: none\n",
+        "      formatter: duration\n      unit: milliseconds\n      scale: log\n",
+        "      formatter: timestamp\n      format: \"%H:%M\"\n",
+        "      formatter: timestamp\n      format: \"%Y-%m-%d %H:%M:%S.%L\"\n",
+        "      formatter: timestamp\n      format: \"%-d %b, %_5H h 100%%\"\n",
+        "      formatter: timestamp\n      format: \"%Ey %Om at noon\"\n",
+        "      formatter: timestamp\n      format: \"no conversions\"\n",
+        "      formatter: timestamp\n      alt-autoscale: true\n",
+        "      formatter: timestamp\n      grid: \"3600:1\"\n",
+    };
+    for (size_t i = 0; i < STATIC_ARRAY_SIZE(valid); i++) {
+        char text[512];
+        ssnprintf(text, sizeof(text), LEFT_TS("%s"), valid[i]);
+        OK1(parses(text), valid[i]);
+    }
+
+    /* the right axis: its formatter with its unit and with its format */
+    OK(fails_with("timeseries:\n  axis:\n    right:\n      formatter: timestamp\n"
+                  "      unit: bytes\n  draw:\n    - line: a\n",
+                  "the unit of the right axis can not be together with its formatter 'timestamp'"));
+    OK(fails_with("timeseries:\n  axis:\n    right:\n      formatter: timestamp\n"
+                  "      format: \"%6.2lf\"\n  draw:\n    - line: a\n",
+                  "invalid format '%6.2lf' of the right axis: with the formatter timestamp"));
+    OK(parses("timeseries:\n  axis:\n    left:\n      unit: bytes\n    right:\n"
+              "      formatter: duration\n      unit: milliseconds\n      format: \"%M:%S\"\n"
+              "  draw:\n    - line: a\n    - line: b\n      axis: right\n"));
+    /* the unit of the left axis is not the one of the times of the right one */
+    OK(parses("timeseries:\n  axis:\n    left:\n      unit: bytes\n      base: 1000\n"
+              "    right:\n      formatter: timestamp\n  draw:\n    - line: a\n"));
+
+    /* the base of a heatmap whose values are counted in buckets */
+    OK(fails_with("heatmap:\n  query: m\n  axis:\n    left:\n      unit: percent\n"
+                  "      base: 1024\n", "'axis.left.base' can not be together with the unit "
+                  "'percent'"));
+    OK(fails_with("heatmap:\n  query: m\n  axis:\n    left:\n      unit: seconds\n"
+                  "      base: 1024\n", "the prefixes of the seconds are of 1000"));
+    OK(parses("heatmap:\n  query: m\n  axis:\n    left:\n      unit: bytes\n      base: 1000\n"));
+
+    /* With parameters it is known with their values: it is not an error of the template
+     * that is loaded, also with a default that is one, as the others that depend on them */
+    static const char scale_param[] = "params:\n  scale:\n" LEFT_TS("      scale: ${scale}\n"
+                                                                    "      si-units: true\n");
+    OK(loads(scale_param));
+    graph_def_t def;
+    EXPECT_EQ_INT_STR(0, parse(&def, scale_param, "scale", "log"), errbuf);
+    graph_def_reset(&def);
+    EXPECT_EQ_INT(-1, parse(&def, scale_param, "scale", "linear"));
+    OK1(strstr(errbuf, "'axis.left.si-units' needs 'axis.left.scale' log") != NULL, errbuf);
+    graph_def_reset(&def);
+    static const char base_param[] = "params:\n  base: 1024\n" LEFT_TS("      unit: percent\n"
+                                                                       "      base: ${base}\n");
+    OK(loads(base_param));
+    EXPECT_EQ_INT(-1, parse(&def, base_param, NULL, NULL));
+    OK1(strstr(errbuf, "'axis.left.base' can not be together with the unit 'percent'") != NULL,
+        errbuf);
+    graph_def_reset(&def);
+    /* without parameters in the axes it is an error of the template */
+    OK(!loads("params:\n  host: a\n" LEFT_TS("      unit: percent\n      base: 1024\n")));
+    OK1(strstr(errbuf, "'axis.left.base' can not be together") != NULL, errbuf);
+
+    /* with the options of a program, when the definition is checked */
+    CHECK_ZERO(graph_def_init(&def));
+    CHECK_NOT_NULL(graph_def_elem_append(&def, "line", "a", errbuf));
+    CHECK_ZERO(graph_def_set(&def, "units", "si", errbuf));
+    EXPECT_EQ_INT(-1, graph_def_check(&def, errbuf));
+    OK1(strstr(errbuf, "'axis.left.si-units' needs 'axis.left.scale' log") != NULL, errbuf);
+    CHECK_ZERO(graph_def_set(&def, "logarithmic", "true", errbuf));
+    EXPECT_EQ_INT_STR(0, graph_def_check(&def, errbuf), errbuf);
+    CHECK_ZERO(graph_def_set(&def, "units-exponent", "3", errbuf));
+    EXPECT_EQ_INT(-1, graph_def_check(&def, errbuf));
+    OK1(strstr(errbuf, "'axis.left.exponent' can not be together with 'axis.left.scale' log")
+        != NULL, errbuf);
+    graph_def_reset(&def);
+
+    return 0;
+}
+
 int main(void)
 {
     RUN_TEST(template);
@@ -2121,6 +3320,13 @@ int main(void)
     RUN_TEST(numbers);
     RUN_TEST(options_ignored);
     RUN_TEST(state_values_limit);
+    RUN_TEST(color_keys);
+    RUN_TEST(color_values);
+    RUN_TEST(units);
+    RUN_TEST(right_axis);
+    RUN_TEST(time_grid);
+    RUN_TEST(alt_scales);
+    RUN_TEST(axis_conflicts);
 
     END_TEST;
 }

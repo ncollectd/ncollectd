@@ -44,7 +44,7 @@ level is a map: a list of JSON is not a template.
 It has 1 MiB at most, with up to 100 parameters, 500 elements in \fBdraw\fP, 1000
 keys in a map of \fBcolors\fP and 1000 values in \fBstate.values\fP.
 In StrictYAML all the values are text, there are no lists or maps between brackets or
-braces, and a value that starts with \fI#\fP or with a brace needs quotes.
+braces, and some values need quotes, see \fBQuotes in YAML\fP.
 .Pp
 What is common to all the graphs is in the first level, and what is of a type of graph
 is inside the key with its name.
@@ -70,6 +70,49 @@ What is not valid with the defaults, but reads a value with parameters, is check
 every graph with the values that it has.
 \fBstart\fP, \fBend\fP and \fBstep\fP without parameters are read when the template is
 loaded, but their range is of every graph, that can have other times.
+.Pp
+The queries are not read when the template is loaded: only an empty one is an error of
+the template.
+They are sent, with the values of their parameters, when a graph is drawn, and a query
+that is not valid is an error of that graph.
+.Ss Quotes in YAML
+A value is written without quotes if it has nothing that YAML reads in other way.
+It needs them:
+.Bl -bullet
+.It
+If it starts with \fI#\fP or has one after a space, that without quotes starts a
+comment: the rest of the value is lost.
+A color like \fI#f47230\fP is then empty, that is an error, but a query like
+\fIm{path="/a #1"}\fP is cut at \fIm{path="/a\fP without an error of the template.
+.It
+If it ends with a colon or has one before a space, as the band \fI80:\fP.
+.It
+If it starts with \fI%\fP, as a format, with a brace, as a legend with \fI{{label}}\fP
+or a query that is only a selector, with a quote that is not the one of all the value,
+or with one of \fI[ ] , & * ! | > @ \(ga\fP.
+.El
+.Pp
+In single quotes the text is as it is written, and a single quote in it is written
+twice.
+They are the ones for a query, that has double quotes in its strings, and for a text
+with a backslash.
+In double quotes a backslash starts an escape: \fI\e"\fP is a quote, \fI\e\e\fP a
+backslash and \fI\en\fP a new line, and one that YAML has not, as \fI\e{\fP, is an error.
+A value of several lines, as a long query with its comments, is after a \fI|\fP in the
+lines under its key, with more indentation.
+.Bd -literal -offset indent
+    - line: \(aqhttp_requests{path="/a #1"}\(aq
+      legend: "{{hostname}}"
+      stats: avg max
+      stats-format: "%6.2lf %s"
+    - band: "80:"
+      color: "#f4723040"
+    - line: |
+        sum on (state) (     # the comments of a query
+          cpu_usage{state!="idle"})
+.Ed
+.Pp
+In JSON all the texts are in double quotes, with these escapes.
 .Sh "COMMON KEYS"
 .Bl -tag -width Ds
 .It \fBparams\fP
@@ -122,9 +165,26 @@ Text at the bottom of the image.
 .It \fBtheme.colors\fP, \fBtheme.fonts\fP
 Maps of the parts of the graph to their colors and to their fonts, that are
 \fISIZE\fP[:\fINAME\fP].
-The parts with color are \fIcanvas\fP, \fIback\fP, \fIshadea\fP, \fIshadeb\fP,
-\fIgrid\fP, \fImgrid\fP, \fIfont\fP, \fIarrow\fP, \fIaxis\fP and \fIframe\fP,
-and the ones with font
+The parts with color are:
+.Bl -tag -width "shadea, shadeb" -compact
+.It \fIback\fP
+The background of the image.
+.It \fIcanvas\fP
+The background of the graph area.
+.It \fIshadea\fP, \fIshadeb\fP
+The border of the image, see \fBtheme.border\fP: its top and left sides, and its
+bottom and right ones.
+.It \fIgrid\fP, \fImgrid\fP
+The lines of the grid, and its major lines, the ones with a label.
+.It \fIaxis\fP, \fIarrow\fP
+The lines of the axes, and their arrows.
+.It \fIfont\fP
+The texts.
+.It \fIframe\fP
+The frame of the marks of the legend.
+.El
+.Pp
+The parts with font are
 \fIdefault\fP, \fItitle\fP, \fIaxis\fP, \fIunit\fP, \fIlegend\fP and
 \fIwatermark\fP.
 The size is up to 200, and 0 keeps the one that the part has, as in \fI0:DejaVu Serif\fP
@@ -227,7 +287,8 @@ A query: an area for every series, with a border of its color.
 A query: a mark at the bottom of the graph where the value of a series is not zero.
 .It \fBband\fP
 A horizontal band between two values: a map with \fBmin\fP and \fBmax\fP, or with
-one of them, or \fIMIN:MAX\fP, where one of them can be empty, as in \fI80:\fP.
+one of them, or \fIMIN:MAX\fP, where one of them can be empty, as in \fI:80\fP or in
+\fI"80:"\fP, that in YAML needs quotes as it ends with a colon.
 Without one of them the band goes to that edge of the graph.
 .It \fBhrule\fP
 A horizontal line at a value.
@@ -242,9 +303,9 @@ The options of an element are:
 .It \fBlegend\fP
 Text of the legend, with {{label}}.
 .It \fBcolor\fP
-Color, or number of a color of the palette: from 1 to 999, with three digits at most.
+Color, or number of a color of the palette, from 1 to 99.
 .It \fBcolors\fP
-Map of the legend or the value of a label to a color, see \fBColors\fP.
+Map of the legend of a series, or of \fILABEL=VALUE\fP, to a color, see \fBColors\fP.
 .It \fBpalette\fP
 Palette for the series of the element.
 .It \fBline\-width\fP
@@ -263,42 +324,88 @@ Dashed line.
 .It \fBstats\fP
 Values in the legend: min avg max last, or none.
 .It \fBstats\-format\fP
-Format of these values, like \fI%6.2lf%s\fP.
+Format of these values, like \fI"%6.2lf%s"\fP, see \fBLegend\fP.
+In YAML a format that starts with \fI%\fP needs quotes.
 .It \fBconsolidation\fP
 Consolidation of the query of the element.
+.It \fBaxis\fP
+The axis of the values of a line, an area, a band or an hrule: \fIleft\fP, the default,
+or \fIright\fP, see \fBRight axis\fP.
 .El
 .It \fBcolors\fP
 A map with the colors of some series, see \fBColors\fP.
 .It \fBaxis.left.label\fP
 Label of the left axis.
 .It \fBaxis.left.unit\fP
-Unit of the values: none, percent, bytes, bytes/s, bits, bits/s, seconds or any text.
-A text that is not one of these has less than 16 bytes, and no \fI%\fP or \fI\e\fP,
-that are of the formats and of the legend.
+Unit of the values: none, percent, ratio, bytes, bytes/s, bits, bits/s, seconds or
+milliseconds, in upper or lower case, see \fBUNITS\fP.
+Any other text is an error: a unit that is not one of these is \fBunit\-text\fP.
+.It \fBaxis.left.unit\-text\fP
+A text that is written after the values, for a unit that is not one of the list, as
+\fIreq/s\fP.
+It has less than 16 bytes, and no \fI%\fP or \fI\e\fP, that are of the formats and of
+the legend.
+An axis has \fBunit\fP or \fBunit\-text\fP, not both.
+.It \fBaxis.left.unit\-prefixes\fP
+The prefixes of the text of \fBunit\-text\fP: \fIcount\fP, \fIsi\fP or \fInone\fP, in
+upper or lower case, see \fBUNITS\fP.
+Without it they are the ones of \fIcount\fP: \fI1.5 k req/s\fP.
+It can be set without a text, for the values that have no unit, but not with
+\fBunit\fP: the units of the list have their own prefixes.
 .It \fBaxis.left.max\fP
 Upper limit of the left axis.
 .It \fBaxis.left.min\fP
 Lower limit of the left axis.
 .It \fBaxis.left.rigid\fP
-Do not expand the limits to the data.
+The limits that are set are the ones of the axis: they are not made wider for the
+values, and what is out of them is not drawn.
+Without limits the axis is from the least value to the greatest one, and not to round
+numbers.
 .It \fBaxis.left.allow\-shrink\fP
-With rigid, shrink the limits to the data.
+With \fBrigid\fP, the limits that are set are made narrower, to the values, if they are
+inside them.
+Without \fBrigid\fP it is an error.
 .It \fBaxis.left.alt\-autoscale\fP
-Alternative scale of the axis.
+The limits of the axis are the ones of the values, with a tenth of their range more at
+both sides.
+Without it they are round numbers: values from 2310 to 2790 are in an axis from 2000 to
+3000, and with it from 2262 to 2838.
+It is for values that change little.
 .It \fBaxis.left.alt\-autoscale\-min\fP
-Alternative scale only for the minimum.
+The same only at the lower limit: the upper one is the greatest value.
 .It \fBaxis.left.alt\-autoscale\-max\fP
-Alternative scale only for the maximum.
+The same only at the upper limit: the lower one is the least value.
+.Pp
+Only one of these three can be set: two of them are an error.
+They are for the limits that are made round, and they are an error with the ones that
+are not: with \fBrigid\fP without \fBallow\-shrink\fP, with a \fBaxis.left.grid\fP of
+\fISTEP:LABELS\fP, that has the limits at its lines, and in a logarithmic axis.
+The axis of the formatter \fItimestamp\fP has always the margin at both sides, or at
+the one of \fBalt\-autoscale\-min\fP or \fBalt\-autoscale\-max\fP.
 .It \fBaxis.left.scale\fP
 linear or log.
 With log the limits \fBmin\fP and \fBmax\fP have to be more than zero.
 .It \fBaxis.left.base\fP
 Base of the unit prefixes: 1000 or 1024.
+Without it it is the one of the unit, 1024 for bytes and 1000 for the others.
+It is an error with a unit without prefixes, as \fIpercent\fP, with a formatter of
+time, and with \fIseconds\fP or \fImilliseconds\fP if it is not 1000: a millisecond is
+not a second by 1024.
 .It \fBaxis.left.si\-units\fP
-SI units in a logarithmic axis.
+SI units in a logarithmic axis: \fI1 k\fP and not \fI1e+03\fP.
+Without the scale \fIlog\fP it is an error: the other axis has them always.
+A value whose prefix the unit has not is written as without them: a percentage, a
+text without prefixes, the bytes and what is counted for less than one, and the
+seconds for more than one.
 .It \fBaxis.left.exponent\fP
 Exponent of the units of the left axis: 3 for k, 6 for M, -3 for m ...
 One that is not a multiple of 3 is the multiple below it.
+It is the one of the unit that is written: with \fImilliseconds\fP, -3 is \fIms\fP.
+Without it the labels have the prefix of the biggest value of the axis, and a unit
+without prefixes has none: with it they have the one of the exponent, also that unit.
+The values of the legend are not changed.
+It is an error in a logarithmic axis and with a formatter of time, whose labels have no
+prefix.
 .It \fBaxis.left.width\fP
 Width of the labels of the axis, in characters, from 0 to 100.
 Without it they have the place that the widest one needs, of the left axis or of the
@@ -307,38 +414,115 @@ right one, up to 48 characters.
 none, or STEP:LABELS, the values between two lines and the lines between two labels, that
 are a whole number.
 It can not have more lines than the pixels of the height of the graph.
+\fISTEP:LABELS\fP is an error in a logarithmic axis, that has its own lines.
 .It \fBaxis.left.alt\-grid\fP
-Alternative grid of the left axis.
+Other lines of the grid: every power of ten of the range of the values, from 5 to 15
+of them, with the decimals that their labels need to be different.
+It is for values that change little, as \fBalt\-autoscale\fP, where the usual grid
+can have few lines.
+It is an error with \fBaxis.left.grid\fP, that has its lines or none, and in a
+logarithmic axis.
 .It \fBaxis.left.formatter\fP
 numeric, timestamp or duration.
+The values of a timestamp are the seconds from 1970, and the ones of a duration are
+seconds, as the ones of the unit \fIseconds\fP: a metric in milliseconds has the unit
+\fImilliseconds\fP.
+With a formatter of time the unit of the axis is \fIseconds\fP, \fImilliseconds\fP,
+\fInone\fP or no unit: other one, or a text, is an error.
+The values of the legend are not times: they are numbers with that unit.
+.Pp
+The axis of a \fItimestamp\fP is the one of its dates, that are not numbers with a
+size: its limits are the ones of the values, with a tenth of their range more at both
+sides, as with \fBalt\-autoscale\fP, and not round numbers, that for a date are of years.
+A date that does not change has the time of the graph around it.
+The lines of its grid are every some seconds, minutes, hours or days, a dozen at most.
+They are the multiples of that time from 1970 in UTC: the ones of hours and of days
+are round times in UTC, and not in other time zones.
+The limits and the grid that are set, \fBaxis.left.min\fP, \fBaxis.left.max\fP and
+\fBaxis.left.grid\fP, are the ones of the axis, and \fBalt\-grid\fP is the other grid.
 .It \fBaxis.left.format\fP
-Format of the labels of the left axis.
+Format of the labels of the left axis: one of
+.Xr printf 3
+with only one number, where \fI%s\fP after it is the prefix with the unit, as \fIkB\fP
+or \fIk errors/s\fP.
+In YAML a format that starts with \fI%\fP needs quotes: \fI"%.1lf %s"\fP.
+The number is the one of the unit that is written, with its prefix: the seconds of
+\fImilliseconds\fP and the percentage of \fIratio\fP.
 In a logarithmic axis the value has no unit prefix.
-With the formatter \fItimestamp\fP it is the one of strftime, and \fI%L\fP is the
-milliseconds with three digits.
+With the formatter \fItimestamp\fP it is one of
+.Xr strftime 3 ,
+where \fI%L\fP is the milliseconds with three digits, and with \fIduration\fP one of
+durations.
+A format that is not the one of its formatter is an error: with \fItimestamp\fP, one
+of printf, as \fI%6.2lf\fP, would be the text of all the labels.
 .It \fBaxis.right.factor\fP
-The right axis is the left one by this factor.
-There is a right axis if any of its options is set, and without a factor it is 1.
+The right axis is the left one by this factor, see \fBRight axis\fP.
+There is a right axis if any of its options is set, or if an element is in it.
+Without a factor it is 1, or the one of the values if there are elements in the axis.
+The left one is in the unit that is written in it: with \fImilliseconds\fP it is in
+seconds, and with \fIratio\fP in percentages.
 .It \fBaxis.right.shift\fP
 and plus this value.
+.It \fBaxis.right.unit\fP, \fBaxis.right.unit\-text\fP, \fBaxis.right.unit\-prefixes\fP
+The unit of the right axis, as the ones of the left axis: it is written in its labels,
+and in the values of the legend of the elements that are in it.
+Without them the axis has no unit, and the prefixes of the left one.
 .It \fBaxis.right.label\fP
 Label of the right axis.
 .It \fBaxis.right.formatter\fP
-numeric, timestamp or duration.
+numeric, timestamp or duration, as in the left axis: with a formatter of time the unit
+of the right axis is of time too.
 .It \fBaxis.right.format\fP
-Format of the labels of the right axis.
+Format of the labels of the right axis, as the one of the left axis.
+The number has no prefix, and a \fI%s\fP after it is the unit of the axis, without
+prefix: nothing if it has none.
 .It \fBaxis.bottom.grid\fP
-none, or the grid as in rrdtool, that can also be of \fIMILLISECOND\fP, and with
-\fI%L\fP in its format for the milliseconds, as in
-\fIMILLISECOND:100:MILLISECOND:500:SECOND:1:0:%H:%M:%S.%L\fP.
-Without it the graphs of a few seconds have a grid of milliseconds.
-It can not have more lines than the pixels of the width of the graph.
-A step can be up to a hundred years, 3162240000 seconds, in any unit: with a month of
-31 days and a year of 366, \fIMONTH:1180\fP or \fIYEAR:100\fP at most.
-The precision is up to 3162240000 seconds.
+\fInone\fP, for a graph without the grid of time, or a map with the grid.
+Without it the grid is one for the range of time of the graph, that in the graphs of
+a few seconds is of milliseconds.
+The keys of the map are:
+.Bl -tag -width Ds
+.It \fBlines\fP
+Time between the lines of the grid.
+.It \fBmajor\fP
+Time between its major lines, that have other color.
+Without it they are the ones of the labels, or the lines if the labels are more.
+.It \fBlabels\fP
+Time between the labels.
+.It \fBformat\fP
+Format of the labels, as in
+.Xr strftime 3 ,
+and \fI%L\fP is the milliseconds with three digits.
+.It \fBspan\fP
+Time that a label is of, as a day for the name of the day: the label is in the middle
+of that time after its line, and it is the one of that moment.
+Without it, or with 0, the label is at its line.
+.El
+.Pp
+\fBlines\fP, \fBlabels\fP and \fBformat\fP are needed, and the major lines can not be
+more than the lines.
+A time is a number and a unit, \fIms\fP, \fIs\fP, \fIm\fP, \fIh\fP, \fId\fP, \fIw\fP,
+\fImon\fP or \fIy\fP, as \fI10m\fP, or a number of seconds.
+It has only one unit, \fI90m\fP and not \fI1h30m\fP: the lines are at the times of the
+clock that are its multiples.
+.Bd -literal -offset indent
+timeseries:
+  axis:
+    bottom:
+      grid:
+        lines: 10m
+        major: 1h
+        labels: 1h
+        format: "%H:%M"
+.Ed
+.Pp
+The grid can not have more lines than the pixels of the width of the graph.
+A time can be up to a hundred years, with a month of 31 days and a year of 366:
+\fI1180mon\fP or \fI100y\fP at most.
+\fBspan\fP is of seconds at least, with months of 30 days and years of 365.
 The hours start again at midnight, for the lines to be at the same ones every day: with
-\fIHOUR:5\fP they are at 0, 5, 10, 15 and 20.
-A step of a day or longer in hours has always the same time between its lines.
+\fI5h\fP they are at 0, 5, 10, 15 and 20.
+A time of a day or longer in hours has always the same time between its lines.
 .It \fBaxis.bottom.week\-format\fP
 Format of the labels of weeks, as in strftime (Week %V).
 .It \fBlegend.show\fP
@@ -346,7 +530,17 @@ With legend.
 .It \fBlegend.position\fP
 top, bottom, left or right, or north, south, west or east.
 .It \fBlegend.direction\fP
-topdown, bottomup or bottomup2.
+The order of the rows of the legend:
+.Bl -tag -width "bottomup2" -compact
+.It \fItopdown\fP
+The one of the elements, the default.
+.It \fIbottomup\fP
+From the last one, as the elements of a stack are in the graph, with the first one at
+the bottom.
+.It \fIbottomup2\fP
+As \fIbottomup\fP, but the comments before the first element and after the last one
+are where they were.
+.El
 .It \fBlegend.stats\fP
 Values in the legend: min avg max last.
 .It \fBlegend.stats\-format\fP
@@ -354,7 +548,9 @@ Format of these values.
 .It \fBlegend.force\-rules\fP
 Legend also of the rules out of the graph.
 .It \fBlegend.dynamic\-marks\fP
-The marks of the legend are as the lines.
+The mark of an element in the legend is as the element: a slanted line for a line, a
+line for an hrule and a vertical one for a vrule.
+Without it they are all boxes with its color.
 .It \fBconsolidation\fP
 How the samples of a step are joined: avg, min, max or last.
 .It \fBpalette\fP
@@ -369,6 +565,9 @@ series, and \fI{{__name__}}\fP with the name of the metric.
 In YAML a value that starts with a brace needs quotes.
 \fI\e{\fP is a brace that does not start a label: \fI\e{{host}}\fP is the text \fI{{host}}\fP,
 and \fI\e\e\fP is a backslash: \fI\e\e{{host}}\fP is a backslash and the host.
+In YAML these are written without quotes or in single quotes.
+In its double quotes, and in JSON, every backslash is written twice: the text
+\fI{{host}}\fP is \fI"\e\e{{host}}"\fP, and \fI"\e{{host}}"\fP is an error.
 The values of the parameters are text: a \fI{{label}}\fP in them is not replaced.
 Without \fBlegend\fP the labels that are not the same in all the series of the
 elements without it are used, with the name of the metric if it is not the same.
@@ -380,22 +579,78 @@ series have the same legend, and the name of the metric if it is not the same.
 row.
 Without \fBstats\-format\fP the values have two decimals and the unit of the axis
 as it is written there, like \fI4.88 kB\fP, and they are in columns of the same width.
-The prefix of the unit is the next one from 1000, also if its base is 1024, bytes and
-bits have none for less than one, and without prefixes the number is whole.
+The prefix of the unit is the next one from 1000, also if its base is 1024, bytes,
+bits and what is counted have none for less than one, and without prefixes the number
+is whole.
+Seconds have none for more than one: two hours are \fI7200.00 s\fP.
+A number that would be \fI0.00\fP and is not zero has its exponent, \fI3.30e-03\fP.
 \fBstats\-format\fP is a format of
 .Xr printf 3
-with only one number, where \fI%s\fP after it is the unit prefix.
-It has no \fI\e\fP.
+with only one number, where \fI%s\fP after it is the unit prefix: the unit is not
+written, it is in the format, as in \fI"%6.2lf %sB"\fP.
+With \fI%S\fP all the values of the legend have the prefix of the first one.
+With them the number is the one of that prefix, in the unit that is written, and
+without them it is the value as it is.
+It has no \fI\e\fP, and in YAML a format that starts with \fI%\fP needs quotes.
 A series without values in the range of time has a dash.
 .Ss Stack
 The series of the elements with the same name in \fBstack\fP are drawn over the previous
 one of them, also if there are other elements between them.
+The elements of a stack are in the same axis: a stack with some in the left axis and
+others in the right one is an error.
+.Ss Right axis
+A graph has one scale of values, the one of the left axis.
+The right axis is the left one with other numbers: the ones of the left axis, in the unit
+that is written in it, by \fBaxis.right.factor\fP and plus \fBaxis.right.shift\fP.
+With a factor of 1.8 and a shift of 32 the left axis is in degrees Celsius and the right
+one in Fahrenheit.
+.Pp
+An element with \fBaxis\fP \fIright\fP has the values of the right axis: it is drawn
+where they are in that axis, with values of other size than the ones of the left axis,
+as the requests and their latency.
+Its values in the legend, the ones of an hrule and the limits of a band are the ones of
+the element as they are, with the unit of the right axis.
+.Bd -literal -offset indent
+timeseries:
+  axis:
+    left:
+      unit-text: req/s
+    right:
+      unit: seconds
+      label: latency
+  legend:
+    stats: avg max
+  draw:
+    - line: sum(http_requests[rate(1m)])
+      legend: requests
+    - line: http_request_duration_seconds{quantile="0.99"}
+      legend: latency
+      axis: right
+    - hrule: 0.3
+      legend: limit
+      axis: right
+.Ed
+.Pp
+Without \fBaxis.right.factor\fP the factor is the one of the values, in every graph:
+the greatest value of the right axis is in the height of the left one, as it is
+without the elements of the right axis, and the factor is 1, 2 or 5 by a power of ten,
+for the labels of the right axis to be round numbers at the lines of the grid.
+The shift is the one that is set, 0 without it.
+Without values in the right axis the factor is the one of its rules and bands, or 1.
+Without values in the left axis its limits are 0 and 1, and its labels are not the
+values of any series.
+.Pp
+The limits of the graph are the ones of the left axis, \fBaxis.left.min\fP and
+\fBaxis.left.max\fP, and the values of the right axis that are not in them are not
+drawn: without limits that are set the axis has them, as the ones that are less than
+zero.
+The areas of the right axis start at its zero.
+A logarithmic scale is of both axes.
 .Ss Colors
 The color of a series is the first one of:
 .Bl -enum
 .It
-\fBcolors\fP of the element, a map where the keys are the legend or the value of any
-label.
+\fBcolors\fP of the element, a map of keys to colors.
 .It
 \fBcolor\fP of the element.
 .It
@@ -404,8 +659,18 @@ label.
 One of the palette of the element, or of the graph.
 .El
 .Pp
-The keys of \fBcolors\fP can have parameters, as in \fI${host}: red\fP, with only
-one value: two keys that are the same with their values are an error.
+A key of \fBcolors\fP is the legend of a series, or \fILABEL=VALUE\fP for the series
+whose label has that value, as \fIstate=user\fP.
+The value is all the text after the first \fI=\fP, without quotes, and
+\fI__name__\fP is the name of the metric.
+The value of a label alone is not a key: it could be the one of any label, and
+\fIuser\fP would also be the host with that name.
+The color of a series is the one of the key with its legend, as it is before the labels
+that are added to the ones that are repeated, or of the first key \fILABEL=VALUE\fP of
+the map with one of its labels.
+.Pp
+The keys of \fBcolors\fP can have parameters, as in \fIhostname=${host}: red\fP, with
+only one value: two keys that are the same with their values are an error.
 .Pp
 The elements with a fixed legend take the colors of the palette in order.
 With \fI{{label}}\fP the color depends on the text of the legend, for it to be the same
@@ -414,14 +679,15 @@ is free is used: to fix them use \fBcolors\fP.
 .Bd -literal -offset indent
     - area: cpu_usage{state!="idle"}
       stack: cpu
-      legend: "{{state}}"
       colors:
-        user: steelblue
-        system: "#f47230"
+        state=user: steelblue
+        state=system: "#f47230"
 .Ed
 .Pp
-A color is a name of CSS, \fI#rgb\fP, \fI#rrggbb\fP, \fI#rrggbbaa\fP, \fIrrggbb\fP,
-\fIrgb()\fP, \fIhsl()\fP, or the number of a color of the palette, from 1.
+A color is a name of CSS, \fI#rgb\fP, \fI#rrggbb\fP, \fI#rrggbbaa\fP,
+\fIrgb()\fP, \fIhsl()\fP, or the number of a color of the palette, from 1 to 99.
+A color in hexadecimal always has its \fI#\fP: digits alone are only the number of a
+color of the palette, and \fI111\fP or \fIff0000\fP are errors.
 In YAML a color that starts with # needs quotes, without them it is a comment.
 .Pp
 A palette is a list of colors, or one of these names:
@@ -465,11 +731,17 @@ histogram, with \fBbuckets.cumulative\fP or with the label \fIle\fP, and in the 
 of its row if not.
 A name of more than 24 characters, or than \fBaxis.left.width\fP if it is set, ends with
 \fI...\fP
+.Pp
+With it the rows are its names, and there are no buckets where the values are counted,
+nor an axis of values: \fBbuckets.count\fP, \fBaxis.left.min\fP, \fBaxis.left.max\fP,
+the scale \fIlog\fP, \fBaxis.left.base\fP and \fBaxis.left.unit\-prefixes\fP are an
+error together with it.
 .It \fBbuckets.cumulative\fP
 A bucket has also what the lower ones have, and what is drawn is the difference with the
 one below it, or with the closest one that has a value in that step.
 It is \fItrue\fP by default if the label is \fIle\fP and all its values are numbers.
 If it is set and a value is not a number, the rows are not cumulative and the legend says it.
+It is for the rows of \fBbuckets.label\fP: without it, it is an error.
 The difference is made in each histogram, the series with the same name and the same
 labels but the one of the buckets, and then the histograms are added: they can have
 other buckets.
@@ -480,6 +752,7 @@ Without \fBbuckets.label\fP the values of all the series are counted in this num
 buckets (20) between the lowest and the highest value, or between \fBaxis.left.min\fP and
 \fBaxis.left.max\fP. With only one of the limits, or none, the size of the buckets is a
 round number, and they can be some more or less.
+It is an error together with \fBbuckets.label\fP.
 .It \fBcolor.palette\fP
 Name of a palette, or a list of colors from the one of the lowest value (oranges).
 The colors between them are mixed.
@@ -495,12 +768,15 @@ With the scale log they have to be more than zero.
 Pixels between the cells (1).
 .It \fBcells.show\-zero\fP
 Draw also the cells that are zero.
-.It \fBaxis.left.label\fP, \fBaxis.left.unit\fP, \fBaxis.left.base\fP, \fBaxis.left.width\fP
-As in \fBtimeseries\fP. With \fBbuckets.label\fP the unit is added to the names that are numbers.
+.It \fBaxis.left.label\fP, \fBaxis.left.unit\fP, \fBaxis.left.unit\-text\fP, \fBaxis.left.unit\-prefixes\fP, \fBaxis.left.base\fP, \fBaxis.left.width\fP
+As in \fBtimeseries\fP. With \fBbuckets.label\fP the unit is added to the names that are numbers,
+that are written as they are, without prefixes: \fBunit\-prefixes\fP and \fBbase\fP are
+an error together with it.
 .It \fBaxis.left.min\fP, \fBaxis.left.max\fP, \fBaxis.left.scale\fP
 Limits and scale, linear or log, of the buckets where the values are counted.
 With log the limits have to be more than zero.
-They are not used with \fBbuckets.label\fP: the rows have then the same height.
+The limits and the scale \fIlog\fP are an error together with \fBbuckets.label\fP: the
+rows have then the same height, and there is no axis of values.
 .It \fBaxis.bottom.grid\fP, \fBaxis.bottom.week\-format\fP
 As in \fBtimeseries\fP.
 .It \fBlegend.show\fP, \fBlegend.position\fP
@@ -561,11 +837,13 @@ the first one of the legend if they are equal.
 Label of the series with the state. By default it is the one with the name of the
 metric: it has to be set if the series of the query have no name, or if the states are in
 other label.
+It can not be together with \fBstate.values\fP.
 .It \fBstate.values\fP
 Map of the values of a gauge to the names of their states. Several values can have the
 same name, and a value that is not in the map has its number as name.
-It is not used with \fBstate.label\fP, and with a \fBconsolidation\fP of avg there can be
-values between the ones of the states.
+It can not be together with \fBstate.label\fP, that is an error: the states are in a
+label or in the values of the series.
+With a \fBconsolidation\fP of avg there can be values between the ones of the states.
 .It \fBstate.order\fP
 List of states, in the order of the legend. The other ones go after them: the
 ones of \fBstate.values\fP in the order of the map, and the rest by their name.
@@ -594,10 +872,93 @@ in the selectors of the query that have no function.
 With \fIavg\fP, the default, short peaks are smoothed, and the \fImax\fP of
 \fBstats\fP is the one of the values drawn. To see the peaks use \fImax\fP.
 .Sh UNITS
-\fBunit\fP is written after the values of the axis and of the legend.
-\fIbytes\fP and \fIbytes/s\fP use prefixes of 1024, \fIbits\fP, \fIbits/s\fP,
-\fIseconds\fP and any other text the ones of 1000, and \fIpercent\fP and \fInone\fP
-have no prefixes.
+The unit is written after the values of the axis and of the legend.
+The left axis and the right one have their own: the one of the right axis is the unit
+of the elements that are in it.
+\fBunit\fP is one of these, and \fBunit\-text\fP any other text:
+.Bl -tag -width "bytes, bytes/s"
+.It \fInone\fP
+Nothing after the values, that have no prefixes.
+.It \fIpercent\fP
+\fI%\fP, without prefixes.
+It is also \fI"%"\fP, that in YAML needs quotes.
+.It \fIratio\fP
+For a metric whose values are the parts of a whole, where 1 is all of it: the ones
+with a name that ends in \fI_ratio\fP, or the rate of a counter of seconds, that is the
+seconds used in every second.
+They are written as percentages, without prefixes: 0.47 is \fI47%\fP, that with
+\fIpercent\fP is \fI0.47%\fP, and 2.5 is \fI250%\fP.
+The right axis takes them as percentages too.
+The values of the template, as \fBaxis.left.min\fP, \fBhrule\fP or \fBband\fP, are
+the ones of the metric: 1 is the whole.
+A \fBstats\-format\fP without \fI%s\fP writes the value as it is, and the names of
+the rows of a heatmap have no unit.
+.It \fIbytes\fP, \fIbytes/s\fP
+\fIB\fP and \fIB/s\fP, with the prefixes of 1024 and none for less than one.
+.It \fIbits\fP, \fIbits/s\fP
+\fIb\fP and \fIb/s\fP, with the prefixes of 1000 and none for less than one.
+.It \fIseconds\fP
+\fIs\fP, with the prefixes of less than one, as \fIms\fP, and none for more: there
+are no kiloseconds, and an hour is \fI3600 s\fP.
+To see it as \fI1:00:00\fP the axis has the formatter \fIduration\fP.
+.It \fImilliseconds\fP
+For a metric whose values are milliseconds: they are written as seconds, with the same
+prefixes.
+7200 is \fI7.2 s\fP, 250 is \fI250 ms\fP and 0.45 is \fI450 us\fP.
+The formatters \fIduration\fP and \fItimestamp\fP and the right axis take them as
+seconds too.
+The values of the template, as \fBaxis.left.min\fP, \fBhrule\fP or \fBband\fP, are
+the ones of the metric: milliseconds.
+A \fBstats\-format\fP without \fI%s\fP writes the value as it is, and the names of
+the rows of a heatmap have \fIms\fP.
+.El
+.Pp
+A text of \fBunit\-text\fP, also one with the name of a unit, is written after the
+values with the prefixes of \fBunit\-prefixes\fP:
+.Bl -tag -width "count"
+.It \fIcount\fP
+The text is the name of what is counted, as \fIerrors/s\fP, \fIconnections\fP or
+\fIpages\fP.
+It is the default.
+The prefixes of 1000 for more than one and none for less, as there are no
+thousandths of an error, and the prefix is apart from the text: 1500000 is
+\fI1.5 M errors/s\fP and 0.25 is \fI0.25 errors/s\fP.
+A text that starts with a slash is joined to the prefix: \fI1.5 k/s\fP.
+.It \fIsi\fP
+The text is the symbol of a unit, as \fIW\fP, \fIV\fP, \fIA\fP, \fIHz\fP or \fIJ\fP.
+All the prefixes, of 1000 or of \fBaxis.left.base\fP, joined to it: \fI1.5 MW\fP and
+\fI250 mW\fP.
+.It \fInone\fP
+The text is a unit without prefixes, as \fI\(deC\fP, \fIrpm\fP, \fIppm\fP or \fIdBm\fP.
+The number as it is: \fI1500 rpm\fP.
+.El
+.Pp
+Without \fBunit\fP and \fBunit\-text\fP the values have no unit, and all the prefixes:
+0.25 is \fI250 m\fP.
+With \fBunit\-prefixes\fP they have the ones of \fIcount\fP, and 0.25 is \fI0.25\fP,
+or none.
+.Bd -literal -offset indent
+timeseries:
+  axis:
+    left:
+      unit-text: \(deC
+      unit-prefixes: none
+  draw:
+    - line: ipmi_temperature_celsius
+.Ed
+.Pp
+The values that have no prefix for their size are written with their exponent when
+they would be zeros or have too many digits.
+In the axis they are the ones of an axis whose biggest value is less than 0.05, or
+1e15 or more, as \fI4.00e-03 ppm\fP, and in the legend the ones that are less than
+0.005, or 1e15 or more.
+.Pp
+The name of a metric says its unit: \fI_bytes\fP is \fIbytes\fP, or \fIbytes/s\fP in the
+rate of a counter, \fI_seconds\fP is \fIseconds\fP, or \fIratio\fP in the rate of a
+counter, and \fI_ratio\fP is \fIratio\fP.
+\fI_watts\fP, \fI_volts\fP, \fI_amperes\fP, \fI_hz\fP or \fI_joules\fP are a text with
+the prefixes \fIsi\fP, \fI_celsius\fP, \fI_rpm\fP, \fI_ppm\fP or \fI_dbm\fP one with
+\fInone\fP, and the other names are what is counted.
 .Sh TIMES
 \fBstart\fP, \fBend\fP and \fBvrule\fP are times like
 \fInow\fP, \fIend-1h\fP, \fInow-2d\fP, \fI10:30\fP, \fIyesterday\fP or a unix time.

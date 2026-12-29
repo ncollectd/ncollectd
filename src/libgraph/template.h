@@ -85,7 +85,7 @@ typedef struct {
     char *legend;           /* NULL: made with the labels of the series */
     char *color;            /* NULL: the one of the colors of the graph or the palette */
     char *border_color;     /* of an area, NULL: the color of the series */
-    graph_pairs_t colors;   /* label value or legend -> color */
+    graph_pairs_t colors;   /* legend or LABEL=VALUE -> color */
     graph_palette_t palette; /* empty: the palette of the graph */
     double line_width;      /* NAN: the default of the type */
     double opacity;         /* NAN: the default of the type */
@@ -95,6 +95,7 @@ typedef struct {
     unsigned int stats;     /* bits: 1 << cf_t */
     char *stats_format;
     char *consolidation;
+    bool right;             /* its values are the ones of the right axis */
 } graph_elem_t;
 
 typedef enum {
@@ -103,6 +104,19 @@ typedef enum {
     GRAPH_TYPE_STATE_TIMELINE
 } graph_type_t;
 
+/* The prefixes of a text after the values, that is not one of the units, or of the
+ * values without unit */
+typedef enum {
+    GRAPH_UNIT_PREFIXES_UNSET = 0,  /* count with a text, si without unit */
+    GRAPH_UNIT_PREFIXES_SI,         /* all of them, joined to the text: 1.5 kW, 250 mW */
+    GRAPH_UNIT_PREFIXES_COUNT,      /* the ones of more than one, apart from the text:
+                                       1.5 k errors, 0.25 errors */
+    GRAPH_UNIT_PREFIXES_NONE        /* the number as it is: 1500 rpm */
+} graph_unit_prefixes_t;
+
+/* The buckets of a heatmap where the values are counted, without a number of them */
+#define GRAPH_HEATMAP_BUCKETS 20
+
 /* A heatmap: the values of a query in cells with a color. The rows are the series,
  * by the value of a label, or buckets where the values of the series are counted. */
 typedef struct {
@@ -110,7 +124,8 @@ typedef struct {
     char *label;            /* label with the name of the row, NULL: the values are counted */
     int cumulative;         /* a row has also what the lower ones have: -1 if the label is le,
                                see graph_heatmap_cumulative */
-    long count;             /* number of buckets, if they are not in a label */
+    long count;             /* number of buckets, if they are not in a label. 0: it was not
+                               set, and they are GRAPH_HEATMAP_BUCKETS */
     graph_palette_t palette;
     int reverse;            /* the palette from its last color */
     int color_scale;        /* heatmap_color_scale_t */
@@ -156,10 +171,16 @@ typedef struct {
     char *step;
     char *consolidation;
     bool consolidation_set; /* it is not the default one, that depends on the type */
-    char *unit;
+    char *unit;             /* name of one of the units, or a text */
+    bool unit_text;         /* it is a text, that is only written after the values */
+    int unit_prefixes;      /* graph_unit_prefixes_t: the prefixes of that text, or of the
+                               values without unit. The units have their own ones. */
+    char *right_unit;       /* the same of the right axis: the unit of the elements that */
+    bool right_unit_text;   /* are in it */
+    int right_unit_prefixes;
     long base;              /* 0: the one of the unit */
     graph_palette_t palette;
-    graph_pairs_t colors;   /* label value or legend -> color */
+    graph_pairs_t colors;   /* legend or LABEL=VALUE -> color */
     unsigned int stats;     /* of the elements that do not have them */
     char *stats_format;
     graph_params_t params;
@@ -167,6 +188,8 @@ typedef struct {
     char **fonts[TEXT_PROP_MAX];    /* the names of the font of every part, in memory of
                                        their own: the definition can be moved */
     char *x_grid_format;
+    unsigned int x_grid_parts;  /* the keys of the grid of time of a template that are
+                                   set: they are a grid when the definition is checked */
     size_t elems_num;
     graph_elem_t *elems;
 } graph_def_t;
@@ -231,12 +254,18 @@ int graph_def_add_state_value(graph_def_t *def, const char *value, const char *n
 /* Set an option of an element */
 int graph_def_elem_set(graph_elem_t *elem, const char *name, const char *value, char *errbuf);
 
-/* Set the color of the series with a legend or a value of a label, as the keys of
- * colors: of the graph if elem is NULL, or of that element, that has a query. The color
- * is a name, #rrggbb[aa] or the number of a color of the palette. The one that the key
- * had is replaced. */
+/* Set the color of the series with a legend, or with a value of a label if the key is
+ * LABEL=VALUE, as the keys of colors: of the graph if elem is NULL, or of that element,
+ * that has a query. The color is a name, #rrggbb[aa] or the number of a color of the
+ * palette. The one that the key had is replaced. */
 int graph_def_set_color(graph_def_t *def, graph_elem_t *elem, const char *key,
                         const char *color, char *errbuf);
+
+/* A key of a map of colors is the legend of a series, or LABEL=VALUE for the series
+ * whose label has that value: the value of a label alone is not a key, it could be the
+ * one of any label. It returns the value of a key LABEL=VALUE, and the length of the
+ * name of the label in name_len, or NULL for a key that is only a legend. */
+const char *graph_color_key_label(const char *key, size_t *name_len);
 
 /* The rows of the heatmap have also what the lower ones have: the cumulative option, or
  * without it if the label of the rows is le */

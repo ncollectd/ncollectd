@@ -78,38 +78,82 @@ bool graph_si_prefix(long base, int sindex, char *buf, size_t size)
     return false;
 }
 
+/* The unit of an axis: the one of the left axis is in the fields of the image */
+graph_unit_t graph_axis_unit(const graph_image_t *im, bool right)
+{
+    if (right)
+        return im->right_unit;
+    graph_unit_t unit = {.base = im->base, .whole = im->unit_whole, .parts = im->unit_parts,
+                         .apart = im->unit_apart, .no_prefix = im->unit_no_prefix,
+                         .factor = im->unit_factor};
+    snprintf(unit.text, sizeof(unit.text), "%s", im->unit);
+    return unit;
+}
+
+/* The unit after a number, with its prefix: kB, or k errors if the unit is a word, that
+ * is apart from it. The prefix that is a space is none. */
+void graph_unit_text(const graph_unit_t *unit, const char *prefix, char *buf, size_t size)
+{
+    prefix += strspn(prefix, " ");
+    snprintf(buf, size, "%s%s%s", prefix, unit->apart && (prefix[0] != '\0') ? " " : "",
+             unit->text);
+}
+
 /* Find the SI prefix of a number: the number is divided by its factor. Beyond the
  * prefixes that there are, the prefix is the power of the factor, as e303 or *2^1000, and
- * it returns false. */
-bool graph_auto_scale(graph_image_t *im, double *value, char *symbol_buf, size_t symbol_size,
-                      double *magfact)
+ * it returns false. The number is by the factor of its unit, 1 if it has none: the
+ * prefix is the one of the unit that is written, as the seconds of the milliseconds. */
+bool graph_unit_scale(const graph_unit_t *unit, double *value, char *symbol_buf,
+                      size_t symbol_size, double *magfact)
 {
     int sindex = 0;
+    double factor = unit->factor;
     *magfact = 1.0;
     /* an infinite value is written as it is */
     if ((*value != 0.0) && isfinite(*value)) {
-        double number = *value;
-        double digits = floor(log(fabs(number)) / log((double) im->base));
+        double number = *value * factor;
+        double digits = floor(log(fabs(number)) / log((double) unit->base));
         /* bytes and bits have no parts: less than one is not in thousandths */
-        if (im->unit_whole && (digits < 0))
+        if (unit->whole && (digits < 0))
+            digits = 0;
+        /* and seconds have only parts: a thousand of them is not a kilosecond */
+        if (unit->parts && (digits > 0))
             digits = 0;
         /* the factor is not zero nor infinite */
-        sindex = (int)graph_scale_digits(im->base, digits);
-        *magfact = pow((double) im->base, (double) sindex);
+        sindex = (int)graph_scale_digits(unit->base, digits);
+        *magfact = pow((double) unit->base, (double) sindex);
         /* With the base 1024 a value can have four digits before the next prefix, and
            with two decimals 999.996 is written as 1000.00: the next prefix is used for
            it to have three at most. Less than one keeps as many as it has. */
-        if (fabs(number / *magfact) >= 999.995) {
-            double next = pow((double) im->base, (double) (sindex + 1));
+        if ((fabs(number / *magfact) >= 999.995) && !(unit->parts && (sindex >= 0))) {
+            double next = pow((double) unit->base, (double) (sindex + 1));
             if (isfinite(next)) {
                 sindex++;
                 *magfact = next;
             }
         }
         *value = number / *magfact;
+        /* what the values are divided by, to be the ones that are written */
+        *magfact /= factor;
     }
 
-    return graph_si_prefix(im->base, sindex, symbol_buf, symbol_size);
+    return graph_si_prefix(unit->base, sindex, symbol_buf, symbol_size);
+}
+
+bool graph_auto_scale(graph_image_t *im, double *value, char *symbol_buf, size_t symbol_size,
+                      double *magfact)
+{
+    graph_unit_t unit = graph_axis_unit(im, false);
+    return graph_unit_scale(&unit, value, symbol_buf, symbol_size, magfact);
+}
+
+/* The value of the left axis where a value of the right one is: the right axis is the
+ * left one, in the unit that is written in it, by its factor and plus its shift, and its
+ * values are the ones of its unit. */
+double graph_right_to_left(const graph_image_t *im, double value)
+{
+    return (value * im->right_unit.factor - im->second_axis_shift) /
+           (im->second_axis_scale * im->unit_factor);
 }
 
 /* power prefixes */
@@ -167,11 +211,21 @@ void graph_si_unit(graph_image_t *im)
            is the one below it, also if it is negative */
         viewdigits = floor((double) unitsexponent / 3.0);
     } else if (!parts) {
-        viewdigits = digits;
+        /* the prefix is the one of the values in the unit that is written, that the
+         * milliseconds are not: 7200 of them are 7.2 s */
+        double shown = digits;
+        if (im->unit_factor != 1)
+            shown = graph_scale_digits(im->base, floor(log(biggest * im->unit_factor) /
+                                                       log((double) im->base)));
+        /* the seconds have only parts: over one the labels are their number, as with the
+         * units without prefixes */
+        viewdigits = im->unit_parts && (shown > 0) ? 0 : shown;
     }
 
+    /* the grid is of round numbers of the values, and the labels are in the unit that
+     * is written */
     im->magfact = pow((double) base, digits);
-    im->viewfactor = im->magfact / pow((double) im->base, viewdigits);
+    im->viewfactor = im->magfact * im->unit_factor / pow((double) im->base, viewdigits);
 
     im->viewdigits = (int) viewdigits;
     if (((viewdigits + graph_si_symbcenter) < sizeof(graph_si_symbol)) &&
@@ -195,7 +249,19 @@ void graph_expand_range(graph_image_t *im)
           0.8,    0.7,  0.6,   0.5,   0.4,  0.3, 0.2, 0.1, 0.0, -1
     };
 
-    if (isnan(im->ygridstep)) {
+    /* A date is not a number with a size: the round numbers of 1700000000 are of years,
+     * and the values of an hour were a flat line in an axis of ten. The least amplitude
+     * of the alternative scale, of the hundredths of the value, was of months. The limits
+     * are the ones of the values, with a tenth of their range at both sides, or at the
+     * one that was asked for. */
+    bool dates = im->primary_axis_formatter == VALUE_FORMATTER_TIMESTAMP;
+    if (isnan(im->ygridstep) && dates) {
+        double margin = (im->maxval - im->minval) * 0.1;
+        if (!(im->extra_flags & GRAPH_ALTAUTOSCALE_MAX))
+            im->minval -= margin;
+        if (!(im->extra_flags & GRAPH_ALTAUTOSCALE_MIN))
+            im->maxval += margin;
+    } else if (isnan(im->ygridstep)) {
         if (im->extra_flags & GRAPH_ALTAUTOSCALE) {
             /* measure the amplitude of the function. Make sure that
                graph boundaries are slightly higher then max/min vals
@@ -263,6 +329,57 @@ static int digits_of(double digits)
     return digits < -400 ? -400 : digits > 400 ? 400 : (int)digits;
 }
 
+/* The grid of an axis of dates, in the values of the axis: lines every some seconds,
+ * minutes, hours or days, that are times of the clock, a dozen at most, and a label in
+ * the ones that have place for it. The grid of the numbers is of the size of the value:
+ * for a date it is of years, and an axis of an hour had one line. It returns false if
+ * the range has no step, and the grid is the one of the numbers. */
+static bool dates_grid(graph_image_t *im, double range)
+{
+    static const double steps[] = {
+        1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200,
+        86400, 2 * 86400, 7 * 86400, 14 * 86400,
+    };
+    const double lines = 12;
+    /* the values by the factor of their unit are seconds */
+    double seconds = range * im->unit_factor;
+    if (!(seconds > 0) || !isfinite(seconds) || !(im->unit_factor > 0))
+        return false;
+
+    /* The range of dates that are near, as two seconds of the ones of now, has the
+     * error of numbers of their size: what is over a step by it is that step. */
+    double error = 8 * DBL_EPSILON * fmax(fabs(im->minval), fabs(im->maxval)) / fabs(range);
+    double over = 1 + (error > 0.01 ? 0.01 : error > 1e-9 ? error : 1e-9);
+
+    double step = 0;
+    for (size_t i = 0; (step == 0) && (i < STATIC_ARRAY_SIZE(steps)); i++) {
+        if (seconds / steps[i] <= lines * over)
+            step = steps[i];
+    }
+    /* less than a second, or more than some months: 1, 2 or 5 by a power of ten, of
+     * seconds or of days */
+    if ((step == 0) || (seconds < lines / 2)) {
+        double unit = step == 0 ? 86400 : 1;
+        double least = seconds / unit / lines;
+        double power = pow(10, floor(log10(least)));
+        double part = least / power;
+        step = (part <= over ? 1 : part <= 2 * over ? 2 : part <= 5 * over ? 5 : 10) *
+               power * unit;
+    }
+    if (!isfinite(step) || !(step > 0) || !isfinite(seconds / step))
+        return false;
+
+    im->ygrid_scale.gridstep = step / im->unit_factor;
+    /* a label where the ones before and after it are not over it */
+    double pixels = (double)im->ysize * step / seconds;
+    double needed = 1.8 * im->text_prop[TEXT_PROP_AXIS].size;
+    int labfact = 1;
+    while ((pixels * labfact < needed) && (labfact < 12))
+        labfact++;
+    im->ygrid_scale.labfact = labfact;
+    return true;
+}
+
 /* create a grid on the graph. it determines what to do
    from the values of xsize, start and end */
 /* the xaxis labels are determined from the number of seconds per pixel
@@ -287,6 +404,10 @@ int graph_calc_horizontal_grid(graph_image_t *im)
     pixel = 1;
     if (isnan(im->ygridstep)) {
         bool alt = (im->extra_flags & GRAPH_ALTYGRID) != 0;
+        /* the dates have their grid, if the other one was not asked for */
+        if (!alt && (im->primary_axis_formatter == VALUE_FORMATTER_TIMESTAMP) &&
+            dates_grid(im, range))
+            return 0;
         if (alt) {
             /* find the value with max number of digits. Get number of digits. With
                limits that are 0 the logarithm is -inf, that is not an int. */

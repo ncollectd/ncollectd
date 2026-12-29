@@ -224,17 +224,26 @@ static int legend_default(strbuf_t *buf, const legend_labels_t *labels,
     return status != 0 ? -1 : 0;
 }
 
+/* The color of a map for a series: the one of the key that is its legend, or of the first
+ * key LABEL=VALUE, in the order of the map, of a label that the series has with that
+ * value. The value of a label alone is not a key: the user of a state was also the host
+ * with that name. */
 static const char *find_color(const graph_pairs_t *colors, const mql_timeseries_t *ts,
                               const char *legend)
 {
     const char *color = graph_pairs_get(colors, legend);
-    for (size_t i = 0; (color == NULL) && (i < ts->labels.num); i++)
-        color = graph_pairs_get(colors, ts->labels.ptr[i].value);
+    for (size_t i = 0; (color == NULL) && (i < colors->num); i++) {
+        size_t len = 0;
+        const char *value = graph_color_key_label(colors->ptr[i].key, &len);
+        if ((value != NULL) && (value[0] != '\0') &&
+            (strcmp(serie_label(ts, colors->ptr[i].key, len), value) == 0))
+            color = colors->ptr[i].value;
+    }
     return color;
 }
 
 /* The color set by hand: in the map of the element, in the element and in the map of
- * the graph. The maps are by the legend or by the value of any label. */
+ * the graph. The maps are by the legend, or by the value of a label with LABEL=VALUE. */
 static const char *serie_color(const graph_def_t *def, const graph_elem_t *elem,
                                const mql_timeseries_t *ts, const char *legend)
 {
@@ -250,9 +259,9 @@ static const char *serie_color(const graph_def_t *def, const graph_elem_t *elem,
 static xvg_color_t get_color(const char *str, const graph_palette_t *palette)
 {
     xvg_color_t color = {0};
-    size_t len = strlen(str);
-    if ((len <= 3) && (strspn(str, "0123456789") == len))
-        return graph_palette_color(palette, (size_t)atoi(str) - 1, palette->num);
+    int number = graph_palette_number(str);
+    if (number >= 1)
+        return graph_palette_color(palette, (size_t)number - 1, palette->num);
     graph_color_parse(str, &color);
     return color;
 }
@@ -1236,8 +1245,9 @@ static int add_stats(const graph_def_t *def, graph_image_t *im, const graph_elem
     /* Without a format the values have the unit of the axis and are in columns. With
      * one, it is given to printf with the value and the prefix of the unit. */
     const char *format = elem->stats_format != NULL ? elem->stats_format : def->stats_format;
-    bool prefix = (strcmp(im->unit, "%") != 0) &&
-                  ((def->unit == NULL) || (strcmp(def->unit, "none") != 0));
+    /* the unit of the axis of the element says it, graph_def_check: the names of the
+     * ones without prefixes were here, and a text had them always */
+    bool prefix = elem->right ? !im->right_unit.no_prefix : !im->unit_no_prefix;
 
     for (size_t i = 0; i < STATIC_ARRAY_SIZE(stats); i++) {
         if ((left & (1u << stats[i].cf)) == 0)
@@ -1315,6 +1325,8 @@ static int add_serie(const graph_def_t *def, graph_image_t *im, const graph_elem
      * fails, the series keep it and the item does not free it */
     item->data = serie->data;
     item->data_first = 0;
+    /* a tick has no values of an axis */
+    item->right = elem->right && (elem->type != GRAPH_ELEM_TICK);
     item->cf = graph_elem_cf(def, elem);
     item->step = im->step;
     item->start = im->start;
@@ -1349,6 +1361,8 @@ static int add_serie(const graph_def_t *def, graph_image_t *im, const graph_elem
         line->end = im->start + (graph_ms_t)serie->num * im->step;
         line->stack = true;
         line->stack_over = idx;
+        /* it is over the area, with its values */
+        line->right = im->items[idx].right;
         line->linewidth = line_width;
         line->col = elem->border_color != NULL ?
                     get_color(elem->border_color, elem_palette(def, elem)) : serie->color;
@@ -1383,6 +1397,13 @@ static int add_rule(graph_image_t *im, const graph_elem_t *elem, size_t width, b
                                 (im->extra_flags & GRAPH_FORCE_UTC_TIME) != 0, &item->xrule,
                                 errbuf, GRAPH_ERROR_SIZE) != 0) {
         return -1;
+    }
+    /* the ones of the right axis are where they are in the left one when its factor
+     * is known: graph_data_proc */
+    if (elem->right && (gf != GF_VRULE)) {
+        item->right = 1;
+        item->right_yrule = item->yrule;
+        item->right_yrule_high = item->yrule_high;
     }
 
     item->col = get_color(elem->color != NULL ? elem->color : GRAPH_RULE_COLOR, palette);

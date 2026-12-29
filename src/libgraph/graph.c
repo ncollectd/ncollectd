@@ -175,6 +175,30 @@ static int graph_check(const graph_image_t *im, char *errbuf)
     return graph_time_grid_check(im, im->start, im->end, width, errbuf);
 }
 
+/* The prefix of the values of the left axis, and its limits made round: what is after
+ * the limits of the values. graph_data_proc makes it also with the values of the left
+ * axis alone, to see what the right one is by. */
+void graph_axis_limits(graph_image_t *im)
+{
+    /* identify si magnitude Kilo, Mega Giga ? A logarithmic axis has no prefix: the
+     * scale of a drawing before is not kept */
+    if (!graph_axis_log(im)) {
+        graph_si_unit(im);
+    } else {
+        im->magfact = 1;
+        im->viewfactor = 1;
+        im->viewdigits = 0;
+        im->symbol = ' ';
+    }
+
+    /* make sure the upper and lower limit are sensible values
+       if rigid is without alow_shrink skip expanding limits.
+       The limits of a heatmap and of a state timeline are the ones of its rows. */
+    if ((im->heatmap == NULL) && (im->states == NULL) &&
+        (!im->rigid || im->allow_shrink) && !graph_axis_log(im))
+        graph_expand_range(im);
+}
+
 /* The values of every pixel, the limits of the axis and its grid. It needs the size of
  * the graph area, and it can be called again when it changes. */
 int graph_prepare_c(graph_image_t *im, char *errbuf)
@@ -193,23 +217,7 @@ int graph_prepare_c(graph_image_t *im, char *errbuf)
         return -1;
     im->no_data = graph_no_data(im);
 
-    /* identify si magnitude Kilo, Mega Giga ? A logarithmic axis has no prefix: the
-     * scale of a drawing before is not kept */
-    if (!graph_axis_log(im)) {
-        graph_si_unit(im);
-    } else {
-        im->magfact = 1;
-        im->viewfactor = 1;
-        im->viewdigits = 0;
-        im->symbol = ' ';
-    }
-
-    /* make sure the upper and lower limit are sensible values
-       if rigid is without alow_shrink skip expanding limits.
-       The limits of a heatmap and of a state timeline are the ones of its rows. */
-    if ((im->heatmap == NULL) && (im->states == NULL) &&
-        (!im->rigid || im->allow_shrink) && !graph_axis_log(im))
-        graph_expand_range(im);
+    graph_axis_limits(im);
 
     int status = 0;
     if (graph_calc_horizontal_grid(im) != 0) {
@@ -518,6 +526,7 @@ void graph_image_init(graph_image_t *im)
     im->title = NULL;
     im->unitsexponent = 9999;
     im->unitslength = 6;
+    im->unit_factor = 1;
     im->viewfactor = 1.0;
     im->watermark = NULL;
     im->ximg = 0;

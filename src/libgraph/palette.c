@@ -24,18 +24,21 @@ static const struct {
     {"greens",    true,  "#7fcf8b #00500d"},
     {"heat",      true,  "#f2a600 #ec4647 #5c1a3c"},
 };
+/* A color in hexadecimal has its #, that in YAML needs quotes. Without it the digits
+ * were a color with six or eight of them and not with three, where 111 was the number of
+ * a color of the palette, and a word like decade was a color. */
 static int graph_color_parse_c(const char *str, xvg_color_t *color)
 {
     size_t len = strlen(str);
 
-    /* In YAML a # after a space starts a comment: allow to leave it out */
-    if (((len == 6) || (len == 8)) && (strspn(str, "0123456789abcdefABCDEF") == len)) {
-        char hex[10];
-        ssnprintf(hex, sizeof(hex), "#%s", str);
-        return xvg_color_parse(color, hex, -1) > 0 ? 0 : -1;
-    }
-
     return (len > 0) && (xvg_color_parse(color, str, -1) == (int)len) ? 0 : -1;
+}
+
+bool graph_color_without_hash(const char *str)
+{
+    size_t len = strlen(str);
+    return ((len == 3) || (len == 4) || (len == 6) || (len == 8)) &&
+           (strspn(str, "0123456789abcdefABCDEF") == len);
 }
 
 
@@ -45,6 +48,14 @@ int graph_color_parse(const char *str, xvg_color_t *color)
     int result = graph_color_parse_c(str, color);
     graph_locale_leave(old);
     return result;
+}
+
+int graph_palette_number(const char *str)
+{
+    size_t len = strlen(str);
+    if ((len == 0) || (len > 2) || (strspn(str, "0123456789") != len))
+        return 0;
+    return atoi(str);
 }
 
 void graph_palette_reset(graph_palette_t *palette)
@@ -96,7 +107,10 @@ static int graph_palette_parse_c(graph_palette_t *palette, const char *value, ch
         xvg_color_t color = {0};
         if ((len >= sizeof(name)) || (graph_color_parse_c(name, &color) != 0)) {
             /* a text that is a color, wrong, is not one of the names of the palettes */
-            if ((list[0] == '#') || (memchr(list, '(', len) != NULL)) {
+            if ((len < sizeof(name)) && graph_color_without_hash(name)) {
+                graph_error(errbuf, "invalid color '%s' in the palette: a color in hexadecimal "
+                                    "starts with #, that in YAML needs quotes", name);
+            } else if ((list[0] == '#') || (memchr(list, '(', len) != NULL)) {
                 graph_error(errbuf, "invalid color '%.*s' in the palette", (int) (len > 100 ? 100 : len),
                                      list);
             } else {
