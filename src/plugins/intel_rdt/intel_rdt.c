@@ -573,8 +573,7 @@ static void rdt_free_ngroups(rdt_ctx_t *rdt)
         if (rdt->ngroups[i].desc) {
             PLUGIN_DEBUG("Freeing pids \'%s\' group\'s data...", rdt->ngroups[i].desc);
         }
-        free(rdt->ngroups[i].desc);
-        rdt->ngroups[i].desc = NULL;
+        sfree(&rdt->ngroups[i].desc);
         strarray_free(rdt->ngroups[i].names, rdt->ngroups[i].num_names);
         rdt->ngroups[i].names = NULL;
 
@@ -584,13 +583,11 @@ static void rdt_free_ngroups(rdt_ctx_t *rdt)
 
         rdt->ngroups[i].num_names = 0;
 #if PQOS_VERSION < 40600
-        free(rdt->pngroups[i]);
-        rdt->pngroups[i] = NULL;
+        sfree(&rdt->pngroups[i]);
 #endif
     }
     if (rdt->proc_pids)
-        free(rdt->proc_pids);
-    rdt->proc_pids = NULL;
+        sfree(&rdt->proc_pids);
     rdt->num_proc_pids = 0;
 
     rdt->num_ngroups = 0;
@@ -1023,12 +1020,9 @@ static void rdt_free_cgroups(void)
             free(g_rdt->pcgroups[i]);
     }
 #endif
-    free(g_rdt->pcgroups);
-    g_rdt->pcgroups = NULL;
-    free(g_rdt->events);
-    g_rdt->events = NULL;
-    free(g_rdt->mbm_counters);
-    g_rdt->mbm_counters = NULL;
+    sfree(&g_rdt->pcgroups);
+    sfree(&g_rdt->events);
+    sfree(&g_rdt->mbm_counters);
     config_cores_cleanup(&g_rdt->cores);
     g_rdt->cores.num_cgroups = 0;
 }
@@ -1236,8 +1230,7 @@ rdt_preinit_error2:
     pqos_fini();
 
 rdt_preinit_error1:
-    free(g_rdt);
-    g_rdt = NULL;
+    sfree(&g_rdt);
 
     return -1;
 }
@@ -1254,8 +1247,7 @@ static void rdt_cleanup_unstarted(void)
 #endif
     if (pqos_fini() != PQOS_RETVAL_OK)
         PLUGIN_ERROR("Error shutting down PQoS library.");
-    free(g_rdt);
-    g_rdt = NULL;
+    sfree(&g_rdt);
 }
 
 static int rdt_config(config_item_t *ci)
@@ -1510,8 +1502,7 @@ static int rdt_shutdown(void)
     rdt_free_ngroups(g_rdt);
     free(g_rdt->proc_path);
 #endif
-    free(g_rdt);
-    g_rdt = NULL;
+    sfree(&g_rdt);
 
     return 0;
 }

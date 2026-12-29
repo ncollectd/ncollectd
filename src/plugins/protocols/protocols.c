@@ -114,8 +114,7 @@ static int protocols_init(void)
 
 static int protocols_shutdown(void)
 {
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
 
     netstat_shutdown();
     snmp_shutdown();

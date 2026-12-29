@@ -136,11 +136,9 @@ static int ubi_init(void)
 
 static int ubi_shutdown(void)
 {
-    free(path_sys_class_ubi);
-    path_sys_class_ubi = NULL;
+    sfree(&path_sys_class_ubi);
     exclist_reset(&excl_device);
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
 
     return 0;
 }

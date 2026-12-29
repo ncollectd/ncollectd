@@ -142,8 +142,7 @@ static int rapl_init(void)
     rapl_states = c_avl_create((int (*)(const void *, const void *))strcmp);
     if (rapl_states == NULL) {
         PLUGIN_ERROR("Cannot create state tree.");
-        free(path_sys_rapl);
-        path_sys_rapl = NULL;
+        sfree(&path_sys_rapl);
         return -1;
     }
 
@@ -152,8 +151,7 @@ static int rapl_init(void)
 
 static int rapl_shutdown(void)
 {
-    free(path_sys_rapl);
-    path_sys_rapl = NULL;
+    sfree(&path_sys_rapl);
 
     if (rapl_states != NULL) {
         void *key = NULL;

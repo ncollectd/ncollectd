@@ -1234,8 +1234,7 @@ int netstat_init(void)
 
 int netstat_shutdown(void)
 {
-    free(path_proc_netstat);
-    path_proc_netstat = NULL;
+    sfree(&path_proc_netstat);
     proc_netstat_found = false;
     return 0;
 }

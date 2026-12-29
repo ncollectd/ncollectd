@@ -26,6 +26,7 @@
  */
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmdb/io.h"
 #include "libmdb/mdb.h"
 
@@ -603,8 +604,7 @@ static void run(const char *dir, bool native, bench_result_t *result)
     for (size_t i = 0; i < sets_num; i++) {
         sets[i].id = 0;
         sets[i].read = SIZE_MAX;
-        free(sets[i].bits);
-        sets[i].bits = NULL;
+        sfree(&sets[i].bits);
     }
 
     size_t read = 0;

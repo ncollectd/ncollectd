@@ -19,6 +19,7 @@
  * counter or a gauge: a metric is of doubles if some value of some of its
  * series is not written as an integer. */
 
+#include "libutils/common.h"
 #include "libmdb/block.h"
 #include "libmdb/codec.h"
 #include "libmdb/memory.h"
@@ -500,8 +501,7 @@ static void run(size_t block_points, stats_t stats[NUM_TYPES + 1], bool detail, 
 
     memset(stats, 0, (NUM_TYPES + 1) * sizeof(*stats));
 
-    free(time_hashes);
-    time_hashes = NULL;
+    sfree(&time_hashes);
     time_hashes_size = 0;
     time_hashes_num = 0;
     uint64_t unique_times = 0;

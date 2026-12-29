@@ -53,8 +53,7 @@ static void rows_free(rows_t *rows)
         }
     }
 
-    free(rows->ptr);
-    rows->ptr = NULL;
+    sfree(&rows->ptr);
     rows->num = 0;
 }
 

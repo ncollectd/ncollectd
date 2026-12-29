@@ -856,8 +856,7 @@ static int lvm_config(config_item_t *ci)
 
 static int lvm_shutdown(void)
 {
-    free(lvm_exec);
-    lvm_exec = NULL;
+    sfree(&lvm_exec);
     return 0;
 }
 

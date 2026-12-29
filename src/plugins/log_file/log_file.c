@@ -159,8 +159,7 @@ static int logfile_config(config_item_t *ci)
 static int logfile_shutdown(void)
 {
     pthread_mutex_lock(&file_lock);
-    free(log_file);
-    log_file = NULL;
+    sfree(&log_file);
     pthread_mutex_unlock(&file_lock);
     return 0;
 }

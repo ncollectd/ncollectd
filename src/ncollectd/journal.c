@@ -5,6 +5,7 @@
 /* From https://github.com/omniti-labs/jlog */
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "plugin_internal.h"
 #include "libutils/avltree.h"
 #include "libcompress/lz4.h"
@@ -352,8 +353,7 @@ static journal_file_t *journal_file_open(__attribute__((unused)) journal_t *j, c
     pthread_mutex_init(&(f->lock), NULL);
     if (!journal_files_store(f)) {
         while (close(f->fd) == -1 && errno == EINTR);
-        free(f);
-        f = NULL;
+        sfree(&f);
     }
 out:
     pthread_mutex_unlock(&journal_files_lock);
@@ -1540,8 +1540,7 @@ static int repair_metastore(journal_t *j, const char *pth, unsigned int lat)
         return 1;
     }
     int fd = open(ag, O_RDWR|O_CREAT, DEFAULT_FILE_MODE);
-    free(ag);
-    ag = NULL;
+    sfree(&ag);
     if (fd < 0) {
         ERROR("cannot create new metastore file");
         return 0;

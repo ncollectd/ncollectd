@@ -161,8 +161,7 @@ static int info_shutdown(void)
         metric_family_free(info_fams[i]);
     }
 
-    free(info_fams);
-    info_fams = NULL;
+    sfree(&info_fams);
     info_fams_num = 0;
     return 0;
 }

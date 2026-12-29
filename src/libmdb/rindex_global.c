@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libutils/htable.h"
 #include "libutils/strlist.h"
 #include "libmetric/metric.h"
@@ -937,10 +938,8 @@ static int rindex_global_cache_init(rindex_global_cache_t *cache, uint64_t num)
     cache->keys = calloc(cache->size, sizeof(*cache->keys));
     cache->results = malloc(cache->size);
     if ((cache->keys == NULL) || (cache->results == NULL)) {
-        free(cache->keys);
-        free(cache->results);
-        cache->keys = NULL;
-        cache->results = NULL;
+        sfree(&cache->keys);
+        sfree(&cache->results);
         return ENOMEM;
     }
 

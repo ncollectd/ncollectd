@@ -214,8 +214,7 @@ int sctp_init(void)
 
 int sctp_shutdown(void)
 {
-    free(path_proc_sctp);
-    path_proc_sctp = NULL;
+    sfree(&path_proc_sctp);
     proc_sctp_found = false;
     return 0;
 }

@@ -41,8 +41,7 @@ void tail_reset(tail_t *tail)
         fclose(tail->fh);
     tail->fh = NULL;
 
-    free(tail->file);
-    tail->file = NULL;
+    sfree(&tail->file);
     return;
 }
 

@@ -5,6 +5,7 @@
 // From https://github.com/wkz/ply
 
 #include <string.h>
+#include "libutils/common.h"
 #include "internal.h"
 
 struct sym *__sym_alloc(struct symtab *st, const char *name, const struct func *func)
@@ -57,8 +58,7 @@ void symtab_reset(struct symtab *st)
             (*sym)->free((*sym)->priv);
         free(*sym);
     }
-    free(st->syms);
-    st->syms = NULL;
+    sfree(&st->syms);
     st->len = 0;
 }
 

@@ -308,8 +308,7 @@ static int cpufreq_init(void)
     DIR *dir = opendir(path_sys_cpu);
     if (dir == NULL) {
         PLUGIN_ERROR("Cannot open '%s': %s", path_sys_cpu, STRERRNO);
-        free(path_sys_cpu);
-        path_sys_cpu = NULL;
+        sfree(&path_sys_cpu);
         return -1;
     }
 
@@ -371,14 +370,12 @@ static int cpufreq_init(void)
 #ifdef KERNEL_LINUX
 static int cpufreq_shutdown(void)
 {
-    free(path_sys_cpu);
-    path_sys_cpu = NULL;
+    sfree(&path_sys_cpu);
 
     for (size_t i = 0; i < cpu_data_num; i++) {
         free(cpu_data[i].time_state);
     }
-    free(cpu_data);
-    cpu_data = NULL;
+    sfree(&cpu_data);
     cpu_data_num = 0;
     cpu_data_alloc = 0;
     report_p_stats = false;

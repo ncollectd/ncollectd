@@ -171,8 +171,7 @@ int cpu_init(void)
 
 int cpu_shutdown(void)
 {
-    free(ksp);
-    ksp = NULL;
+    sfree(&ksp);
     ksp_size = 0;
     numcpu = 0;
 

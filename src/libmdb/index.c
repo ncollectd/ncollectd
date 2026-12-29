@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libutils/time.h"
 #include "libutils/strbuf.h"
 #include "libutils/htable.h"
@@ -87,8 +88,7 @@ static void index_metric_strings_unref(mdb_index_t *index, mdb_index_metric_t *m
         mdb_strpool_unref(index->strpool, pair->name);
         mdb_strpool_unref(index->strpool, pair->value);
     }
-    free(m->labels.ptr);
-    m->labels.ptr = NULL;
+    sfree(&m->labels.ptr);
     m->labels.num = 0;
 }
 
@@ -538,8 +538,7 @@ int mdb_index_destroy(mdb_index_t *index, mdb_storage_ctx_t *storage)
     htable_destroy(&index->metric_table, index_metric_destroy, &destroy);
 
     htable_destroy(&index->name_table, index_name_destroy, index);
-    free(index->names);
-    index->names = NULL;
+    sfree(&index->names);
     index->names_num = 0;
     index->names_alloc = 0;
 

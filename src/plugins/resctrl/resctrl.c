@@ -137,8 +137,7 @@ static int resctrl_init(void)
     path_sys_resctrl_mon_groups = plugin_syspath("fs/resctrl/mon_groups");
     if (path_sys_resctrl_mon_groups == NULL) {
         PLUGIN_ERROR("Cannot get sys path.");
-        free(path_sys_resctrl_mon_data);
-        path_sys_resctrl_mon_data = NULL;
+        sfree(&path_sys_resctrl_mon_data);
         return -1;
     }
 
@@ -147,10 +146,8 @@ static int resctrl_init(void)
 
 static int resctrl_shutdown(void)
 {
-    free(path_sys_resctrl_mon_data);
-    path_sys_resctrl_mon_data = NULL;
-    free(path_sys_resctrl_mon_groups);
-    path_sys_resctrl_mon_groups = NULL;
+    sfree(&path_sys_resctrl_mon_data);
+    sfree(&path_sys_resctrl_mon_groups);
     return 0;
 }
 

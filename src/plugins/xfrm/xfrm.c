@@ -258,8 +258,7 @@ static int xfrm_init(void)
 
 static int xfrm_shutdown(void)
 {
-    free(path_proc_xfrm);
-    path_proc_xfrm = NULL;
+    sfree(&path_proc_xfrm);
     return 0;
 }
 

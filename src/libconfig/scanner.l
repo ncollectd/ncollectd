@@ -14,6 +14,7 @@
 #include "libconfig/config.h"
 #include "libconfig/aux_types.h"
 #include "libconfig/parser.h"
+#include "libutils/common.h"
 #include "libutils/duration.h"
 #include "libutils/size.h"
 
@@ -327,8 +328,7 @@ static void ml_append (yyscan_t yyscanner, char *string)
 void config_scanner_ml_free(yyscan_t yyscanner)
 {
     config_yy_extra_t *extra = config_yyget_extra(yyscanner);
-    free(extra->ml_buffer);
-    extra->ml_buffer = NULL;
+    sfree(&extra->ml_buffer);
     extra->ml_pos = 0;
     extra->ml_len = 0;
 }

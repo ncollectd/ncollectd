@@ -925,10 +925,8 @@ static int vmem_init(void)
 
 static int vmem_shutdown(void)
 {
-    free(path_proc_vmstat);
-    path_proc_vmstat = NULL;
-    plugin_filter_free(filter);
-    filter = NULL;
+    sfree(&path_proc_vmstat);
+    plugin_filter_sfree(&filter);
 
     return 0;
 }

@@ -175,8 +175,7 @@ static int slabinfo_init(void)
 
     if (access(path_proc_slabinfo, R_OK) != 0) {
         PLUGIN_ERROR("Cannot access '%s': %s.", path_proc_slabinfo, STRERRNO);
-        free(path_proc_slabinfo);
-        path_proc_slabinfo = NULL;
+        sfree(&path_proc_slabinfo);
         return -1;
     }
 
@@ -185,11 +184,9 @@ static int slabinfo_init(void)
 
 static int slabinfo_shutdown(void)
 {
-    free(path_proc_slabinfo);
-    path_proc_slabinfo = NULL;
+    sfree(&path_proc_slabinfo);
     exclist_reset(&excl_cache);
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

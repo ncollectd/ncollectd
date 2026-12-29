@@ -1381,8 +1381,7 @@ static int nfs_init(void)
     path_proc_mountstats = plugin_procpath("self/mountstats");
     if (path_proc_mountstats == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
-        free(path_proc_nfs);
-        path_proc_nfs = NULL;
+        sfree(&path_proc_nfs);
         return -1;
     }
 
@@ -1391,10 +1390,8 @@ static int nfs_init(void)
 
 static int nfs_shutdown(void)
 {
-    free(path_proc_nfs);
-    path_proc_nfs = NULL;
-    free(path_proc_mountstats);
-    path_proc_mountstats = NULL;
+    sfree(&path_proc_nfs);
+    sfree(&path_proc_mountstats);
     return 0;
 }
 

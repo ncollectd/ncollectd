@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmdb/wal.h"
 #include "libmdb/crc32c.h"
 #include "libmdb/test/io_mem.h"
@@ -425,8 +426,7 @@ static uint8_t *file_bytes(mdb_io_t *io, const char *path, size_t *ret_size)
     if (mdb_io_size(file, &size) == 0) {
         data = malloc(size > 0 ? (size_t)size : 1);
         if ((data != NULL) && (mdb_io_pread_all(file, data, (size_t)size, 0) != 0)) {
-            free(data);
-            data = NULL;
+            sfree(&data);
         }
     }
 

@@ -1249,8 +1249,7 @@ mql_node_t *mql_node_call (char *identifier, mql_inclexcl_e mod, mql_labels_t *l
             node->call.regex = malloc(sizeof(*node->call.regex));
             if ((node->call.regex != NULL) &&
                 (mql_regex_compile(regex->string, node->call.regex, NULL, 0) != 0)) {
-                free(node->call.regex);
-                node->call.regex = NULL;
+                sfree(&node->call.regex);
             }
         }
     }

@@ -322,8 +322,7 @@ static int lpar_init(void)
 
 static int lpar_shutdown(void)
 {
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

@@ -165,7 +165,7 @@ static int softnet_init(void)
 
 static int softnet_shutdown(void)
 {
-    free(path_proc_softnet);
+    sfree(&path_proc_softnet);
     return 0;
 }
 

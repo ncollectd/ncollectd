@@ -88,8 +88,7 @@ static void xencpu_close(void)
 
 static int xencpu_shutdown(void)
 {
-    free(cpu_info);
-    cpu_info = NULL;
+    sfree(&cpu_info);
     xencpu_close();
     return 0;
 }

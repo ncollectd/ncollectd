@@ -185,8 +185,7 @@ static int uuid_init(void)
 
 static int uuid_shutdown(void)
 {
-    free(uuidfile);
-    uuidfile = NULL;
+    sfree(&uuidfile);
 
     return 0;
 }

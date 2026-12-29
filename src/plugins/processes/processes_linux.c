@@ -730,18 +730,15 @@ int ps_init(void)
     path_proc_stat = plugin_procpath("stat");
     if (path_proc_stat == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
-        free(path_proc);
-        path_proc = NULL;
+        sfree(&path_proc);
         return -1;
     }
 
     pagesize_g = sysconf(_SC_PAGESIZE);
     if (pagesize_g <= 0) {
         PLUGIN_ERROR("sysconf(_SC_PAGESIZE) failed.");
-        free(path_proc);
-        path_proc = NULL;
-        free(path_proc_stat);
-        path_proc_stat = NULL;
+        sfree(&path_proc);
+        sfree(&path_proc_stat);
         return -1;
     }
 
@@ -763,10 +760,8 @@ int ps_init(void)
 
 int ps_shutdown(void)
 {
-    free(path_proc);
-    path_proc = NULL;
-    free(path_proc_stat);
-    path_proc_stat = NULL;
+    sfree(&path_proc);
+    sfree(&path_proc_stat);
     ps_list_free();
 #if HAVE_TASKSTATS
     ts_destroy(taskstats_handle);

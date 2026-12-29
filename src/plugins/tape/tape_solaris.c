@@ -126,8 +126,7 @@ int tape_init(void)
 int tape_shutdown(void)
 {
     exclist_reset(&excl_tape);
-    plugin_filter_free(tape_filter);
-    tape_filter = NULL;
+    plugin_filter_sfree(&tape_filter);
 
     numtape = 0;
     if (kc != NULL) {

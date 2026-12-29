@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <string.h>
 
+#include "libutils/common.h"
 #include "ply.h"
 #include "internal.h"
 
@@ -217,7 +218,7 @@ static void print_log(FILE *fp, char **buf)
             PLUGIN_INFO("%s", line);
     }
 
-    free(*buf);
+    sfree(buf);
 }
 
 static struct ply_return printf_ev_handler(struct buffer_ev *ev, void *_pevh)

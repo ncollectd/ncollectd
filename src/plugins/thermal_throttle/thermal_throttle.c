@@ -243,8 +243,7 @@ static int thermal_throttle_topology(int dir_fd, __attribute__((unused)) const c
 static void thermal_throttle_free(void)
 {
     if (cpus != NULL) {
-        free(cpus);
-        cpus = NULL;
+        sfree(&cpus);
     }
     cpus_num = 0;
     cpu_max_topology = 0;
@@ -254,15 +253,13 @@ static void thermal_throttle_free(void)
     package_max_id = -1;
 
     if (thermal_throttle_cores != NULL) {
-        free(thermal_throttle_cores);
-        thermal_throttle_cores = NULL;
+        sfree(&thermal_throttle_cores);
     }
     thermal_throttle_cores_num = 0;
     thermal_throttle_cores_per_package = 0;
 
     if (thermal_throttle_packages != NULL) {
-        free(thermal_throttle_packages);
-        thermal_throttle_packages = NULL;
+        sfree(&thermal_throttle_packages);
     }
     thermal_throttle_packages_num = 0;
 }
@@ -382,8 +379,7 @@ static int thermal_throttle_init(void)
 
 static int thermal_throttle_shutdown(void)
 {
-    free(path_sys_devices);
-    path_sys_devices = NULL;
+    sfree(&path_sys_devices);
     thermal_throttle_free();
     return 0;
 }

@@ -928,8 +928,7 @@ int ping_setopt (pingobj_t *obj, int option, void *value)
             ret = -1;
         }
         if (obj->srcaddr != NULL) {
-            free(obj->srcaddr);
-            obj->srcaddr = NULL;
+            sfree(&obj->srcaddr);
         }
         break;
     case PING_OPT_DATA: {

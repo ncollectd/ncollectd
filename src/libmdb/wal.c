@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmdb/wal.h"
 #include "libmdb/codec.h"
 #include "libmdb/crc32c.h"
@@ -88,8 +89,7 @@ static char *wal_segment_path(const char *dir, uint64_t seq)
     char *path = malloc(size);
 
     if ((path != NULL) && (mdb_wal_path(dir, seq, path, size) != 0)) {
-        free(path);
-        path = NULL;
+        sfree(&path);
     }
 
     return path;

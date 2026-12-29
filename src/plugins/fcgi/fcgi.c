@@ -108,10 +108,8 @@ static void fcgi_param_list_reset(fcgi_param_list_t *params)
         free(param->value);
     }
 
-    free(params->ptr);
-
+    sfree(&params->ptr);
     params->num = 0;
-    params->ptr = NULL;
 }
 
 static void fcgi_free(void *arg)

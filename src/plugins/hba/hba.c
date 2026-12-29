@@ -134,9 +134,7 @@ static void hba_list_free(void)
         free(hba_list[i].adapter);
         free(hba_list[i].device);
     }
-    free(hba_list);
-
-    hba_list = NULL;
+    sfree(&hba_list);
 }
 
 static void hba_odm_list(char *criteria)

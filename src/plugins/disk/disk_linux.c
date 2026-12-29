@@ -447,8 +447,7 @@ int disk_init(void)
         handle_udev = udev_new();
         if (handle_udev == NULL) {
             PLUGIN_ERROR("udev_new() failed!");
-            free(path_proc_diskstats);
-            path_proc_diskstats = NULL;
+            sfree(&path_proc_diskstats);
             return -1;
         }
     }
@@ -458,8 +457,7 @@ int disk_init(void)
 
 int disk_shutdown(void)
 {
-    free(path_proc_diskstats);
-    path_proc_diskstats = NULL;
+    sfree(&path_proc_diskstats);
 
 #ifdef HAVE_LIBUDEV_H
     if (handle_udev != NULL)
@@ -467,8 +465,7 @@ int disk_shutdown(void)
     handle_udev = NULL;
 #endif
 
-    free(disk_conf_udev_name_attr);
-    disk_conf_udev_name_attr = NULL;
+    sfree(&disk_conf_udev_name_attr);
 
     diskstats_t *ds = disklist;
     while (ds != NULL) {

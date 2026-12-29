@@ -185,8 +185,7 @@ static int edac_init(void)
 
 static int edac_shutdown(void)
 {
-    free(path_sys_edac);
-    path_sys_edac = NULL;
+    sfree(&path_sys_edac);
     return 0;
 }
 

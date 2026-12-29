@@ -66,8 +66,7 @@ static void interface_reset(interface_t *iface)
     if (iface == NULL)
         return;
 
-    free(iface->device);
-    iface->device = NULL;
+    sfree(&iface->device);
 
     if (iface->map != NULL) {
         while (true) {
@@ -82,8 +81,7 @@ static void interface_reset(interface_t *iface)
         iface->map = NULL;
     }
 
-    plugin_filter_free(iface->filter);
-    iface->filter = NULL;
+    plugin_filter_sfree(&iface->filter);
 }
 
 static void ethstat_submit_value(interface_t *interface, const char *name, uint64_t value,
@@ -402,8 +400,7 @@ static int ethstat_shutdown(void)
         interface_reset(&interfaces[i]);
     }
 
-    free(interfaces);
-    interfaces = NULL;
+    sfree(&interfaces);
     interfaces_num = 0;
     return 0;
 }

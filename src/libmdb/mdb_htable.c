@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmdb/strpool.h"
 #include "libmdb/mdb_htable.h"
 
@@ -63,8 +64,7 @@ void mdb_htable_destroy(mdb_htable_t *ht)
     if (ht == NULL)
         return;
 
-    free(ht->tbl);
-    ht->tbl = NULL;
+    sfree(&ht->tbl);
     ht->size = 0;
     ht->used = 0;
 }

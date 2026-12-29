@@ -404,8 +404,7 @@ static int iptables_shutdown(void)
             free(chain_list[i]->rule.comment);
         free(chain_list[i]);
     }
-    free(chain_list);
-    chain_list = NULL;
+    sfree(&chain_list);
     chain_num = 0;
 
     return 0;

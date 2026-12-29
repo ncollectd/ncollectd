@@ -502,8 +502,7 @@ int snmp_init(void)
 
 int snmp_shutdown(void)
 {
-    free(path_proc_snmp);
-    path_proc_snmp = NULL;
+    sfree(&path_proc_snmp);
     proc_snmp_found = false;
     return 0;
 }

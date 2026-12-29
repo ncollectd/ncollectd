@@ -522,7 +522,7 @@ void stop_read_threads(void)
         }
         read_threads[i] = (pthread_t)0;
     }
-    free(read_threads);
+    sfree(&read_threads);
     read_threads_num = 0;
 
     pthread_mutex_lock(&read_lock);

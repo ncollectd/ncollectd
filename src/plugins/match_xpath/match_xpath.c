@@ -416,8 +416,7 @@ static int match_xpath_config_append_label(metric_label_from_t **var,
     tmp[*len].value_from = strdup(ci->values[1].value.string);
     if (tmp[*len].value_from == NULL) {
         PLUGIN_ERROR("strdup failed.");
-        free(tmp[*len].key);
-        tmp[*len].key = NULL;
+        sfree(&tmp[*len].key);
         return -1;
     }
 

@@ -5,6 +5,7 @@
 // From https://github.com/wkz/ply
 
 #include "plugin.h"
+#include "libutils/common.h"
 #include "libutils/strbuf.h"
 
 #include "ply.h"
@@ -1040,6 +1041,6 @@ static void all_types_free(void)
     types_foreach(ti) {
         type_free(*ti);
     }
-    free(all_types.types);
+    sfree(&all_types.types);
     all_types.len = 0;
 }

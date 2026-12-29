@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
+#include "libutils/common.h"
 #include "libutils/dtoa.h"
 #include "libxson/common.h"
 #include "libxson/value.h"
@@ -369,7 +370,7 @@ int xson_value_to_boolean(xson_value_t *val)
         } else {
             val->type = XSON_TYPE_FALSE;
         }
-        free(val->string);
+        sfree(&val->string);
         break;
     case XSON_TYPE_NUMBER:
         if (val->number != 0.0)

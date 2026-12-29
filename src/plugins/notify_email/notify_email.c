@@ -185,20 +185,14 @@ static int notify_email_shutdown(void)
 
     for (int i = 0; i < recipients_len; i++)
         free(recipients[i]);
-    free(recipients);
-    recipients = NULL;
+    sfree(&recipients);
     recipients_len = 0;
 
-    free(smtp_host);
-    smtp_host = NULL;
-    free(smtp_user);
-    smtp_user = NULL;
-    free(smtp_password);
-    smtp_password = NULL;
-    free(email_from);
-    email_from = NULL;
-    free(email_subject);
-    email_subject = NULL;
+    sfree(&smtp_host);
+    sfree(&smtp_user);
+    sfree(&smtp_password);
+    sfree(&email_from);
+    sfree(&email_subject);
 
     return 0;
 }

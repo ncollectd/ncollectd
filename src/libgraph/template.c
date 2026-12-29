@@ -1736,8 +1736,7 @@ static int elem_set(graph_elem_t *elem, const char *name, const char *value, cha
         if (value[0] == '\0')
             return -1;
         if ((parse_bool(value, &flag) == 0) && !flag) {
-            free(elem->stack);
-            elem->stack = NULL;
+            sfree(&elem->stack);
             return 0;
         }
         /* the flags that are true are the same stack, as the ones that are false are
@@ -1920,8 +1919,7 @@ static int query_elem(graph_def_t *def, const char *query, const char *legend, b
             graph_error(errbuf, "out of memory");
             return -1;
         }
-        free(elem->legend);
-        elem->legend = NULL;
+        sfree(&elem->legend);
     } else {
         elem = graph_def_elem_append_c(def, "line", query, errbuf);
         if (elem == NULL)

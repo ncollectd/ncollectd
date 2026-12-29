@@ -622,8 +622,7 @@ error:
         free((*attrs)[i]);
     }
 
-    free(*attrs);
-    *attrs = NULL;
+    sfree(attrs);
 
     return -1;
 }
@@ -859,10 +858,8 @@ static int cldap_shutdown(void)
         for (size_t i=0; i < global_queries_size; i++) {
             ldap_query_free(global_queries[i]);
         }
-        free(global_queries);
-
+        sfree(&global_queries);
         global_queries_size = 0;
-        global_queries = NULL;
     }
 
     return 0;

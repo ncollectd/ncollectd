@@ -233,8 +233,7 @@ static int nf_conntrack_init(void)
 
 static int nf_conntrack_shutdown(void)
 {
-    free(path_proc_nf_conntrack);
-    path_proc_nf_conntrack = NULL;
+    sfree(&path_proc_nf_conntrack);
     return 0;
 }
 

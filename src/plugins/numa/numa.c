@@ -146,8 +146,7 @@ static int numa_init(void)
 
 static int numa_shutdown(void)
 {
-    free(path_sys_node);
-    path_sys_node = NULL;
+    sfree(&path_sys_node);
 
     return 0;
 }

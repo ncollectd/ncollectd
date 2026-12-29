@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libutils/htable.h"
 
 void htable_destroy(htable_t *ht, htable_free_cb free_cb, void *arg)
@@ -17,8 +18,7 @@ void htable_destroy(htable_t *ht, htable_free_cb free_cb, void *arg)
         }
     }
 
-    free(ht->tbl);
-    ht->tbl = NULL;
+    sfree(&ht->tbl);
     ht->size = 0;
     ht->used = 0;
 }

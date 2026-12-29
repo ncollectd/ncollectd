@@ -86,8 +86,7 @@ static int fhcount_init(void)
 
 static int fhcount_shutdown(void)
 {
-    free(path_proc_file_nr);
-    path_proc_file_nr = NULL;
+    sfree(&path_proc_file_nr);
     return 0;
 }
 

@@ -315,8 +315,7 @@ static int drbd_init(void)
 
 static int drbd_shutdown(void)
 {
-    free(path_proc_drbd);
-    path_proc_drbd = NULL;
+    sfree(&path_proc_drbd);
     return 0;
 }
 

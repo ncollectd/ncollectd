@@ -125,8 +125,7 @@ static int cs_init(void)
 
 static int cs_shutdown(void)
 {
-    free(path_proc_stat);
-    path_proc_stat = NULL;
+    sfree(&path_proc_stat);
     return 0;
 }
 #endif

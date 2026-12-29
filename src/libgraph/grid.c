@@ -5,6 +5,7 @@
 /* Grid, axis and title */
 
 #include "libgraph/internal.h"
+#include "libutils/common.h"
 
 /* A value of the right axis with its format: the text after the number is empty */
 static void right_axis_label(const graph_image_t *im, char *label, size_t size, double value)
@@ -954,8 +955,7 @@ void graph_title_free(graph_title_t *title)
 {
     for (int i = 0; (title->lines != NULL) && (i < title->count); i++)
         free(title->lines[i]);
-    free(title->lines);
-    title->lines = NULL;
+    sfree(&title->lines);
     title->count = 0;
 }
 

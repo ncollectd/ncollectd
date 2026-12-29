@@ -143,12 +143,9 @@ static int lmetric_family_delete(lua_State *L)
     if (fam == NULL)
         return 0;
 
-    free(fam->name);
-    fam->name = NULL;
-    free(fam->help);
-    fam->help = NULL;
-    free(fam->unit);
-    fam->unit = NULL;
+    sfree(&fam->name);
+    sfree(&fam->help);
+    sfree(&fam->unit);
     metric_list_reset(&fam->metric, fam->type);
 
     return 0;
@@ -336,8 +333,7 @@ static int lmetric_family_set(lua_State *L)
         case 'h':
             if (strcmp(key, "help") == 0) {
                 if (lua_isnil(L, 3)) {
-                    free(fam->help);
-                    fam->help = NULL;
+                    sfree(&fam->help);
                 } else {
                     const char *help = luaL_checkstring(L, 3);
                     if (help == NULL)
@@ -356,8 +352,7 @@ static int lmetric_family_set(lua_State *L)
         case 'u':
             if (strcmp(key, "unit") == 0) {
                 if (lua_isnil(L, 3)) {
-                    free(fam->unit);
-                    fam->unit = NULL;
+                    sfree(&fam->unit);
                 } else {
                     const char *unit = luaL_checkstring(L, 3);
                     if (unit == NULL)

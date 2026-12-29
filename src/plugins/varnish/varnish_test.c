@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 Manuel Sanmartín
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
+#include "libutils/common.h"
 #include "libtest/testing.h"
 #include "libconfig/config.h"
 
@@ -422,14 +423,12 @@ int VSM_Arg(struct vsm *vsmd, char flag, const char *arg)
 void VSC_Destroy(struct vsc **vscd, struct vsm *vsmd)
 {
     (void)vsmd;
-    free(*vscd);
-    *vscd = NULL;
+    sfree(vscd);
 }
 
 void VSM_Destroy(struct vsm **vsmd)
 {
-    free(*vsmd);
-    *vsmd = NULL;
+    sfree(vsmd);
 }
 
 

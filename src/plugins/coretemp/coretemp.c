@@ -220,8 +220,7 @@ static int coretemp_init(void)
 
 static int coretemp_shutdown(void)
 {
-    free(path_sys_devices);
-    path_sys_devices = NULL;
+    sfree(&path_sys_devices);
     return 0;
 }
 

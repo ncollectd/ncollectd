@@ -445,8 +445,7 @@ DEF_TEST(syaml)
     OK(s != NULL);
     /* an empty value is an empty string for a string */
     EXPECT_EQ_STR("", s->endpoints[1].name);
-    free(s->endpoints[1].name);
-    s->endpoints[1].name = NULL;
+    sfree(&s->endpoints[1].name);
     if (check_service(s) != 0)
         return -1;
     xson_struct_free(s, service_attrs);

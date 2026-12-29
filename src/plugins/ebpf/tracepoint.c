@@ -10,6 +10,7 @@
 #include <limits.h>
 #include <string.h>
 
+#include "libutils/common.h"
 #include "ply.h"
 #include "internal.h"
 
@@ -319,8 +320,7 @@ static int tracepoint_parse_field(char *line, struct tfield *f, size_t *struct_s
         return -ENOMEM;
     f->type = len ? type_array_of(t, len) : t;
     if (!f->type) {
-        free(f->name);
-        f->name = NULL;
+        sfree(&f->name);
         return -ENOMEM;
     }
     f->offset = offs;
@@ -350,8 +350,7 @@ static int tracepoint_parse(struct ply_probe *pb)
             fclose(fmt);
             for (int i = 0; i < n; i++)
                 free(t->sou.fields[i].name);
-            free(t->sou.fields);
-            t->sou.fields = NULL;
+            sfree(&t->sou.fields);
             return -ENOMEM;
         }
         t->sou.fields = fields;
@@ -363,8 +362,7 @@ static int tracepoint_parse(struct ply_probe *pb)
             fclose(fmt);
             for (int i = 0; i < (n - 1); i++)
                 free(t->sou.fields[i].name);
-            free(t->sou.fields);
-            t->sou.fields = NULL;
+            sfree(&t->sou.fields);
             return err;
         }
 
@@ -379,8 +377,7 @@ static int tracepoint_parse(struct ply_probe *pb)
     if (fields == NULL) {
         for (int i = 0; i < n; i++)
             free(t->sou.fields[i].name);
-        free(t->sou.fields);
-        t->sou.fields = NULL;
+        sfree(&t->sou.fields);
         return -ENOMEM;
     }
     t->sou.fields = fields;

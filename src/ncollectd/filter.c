@@ -218,8 +218,7 @@ void filter_reset(plugin_filter_t *filter)
     if (filter == NULL)
         return;
 
-    free(filter->name);
-    filter->name = NULL;
+    sfree(&filter->name);
     filter_stmt_free(filter->ptr);
     filter->ptr = NULL;
 }
@@ -229,8 +228,7 @@ void filter_global_free(void)
     for (size_t i=0; i < filter_global_list.size; i++) {
         filter_free(filter_global_list.ptr[i]);
     }
-    free(filter_global_list.ptr);
-    filter_global_list.ptr = NULL;
+    sfree(&filter_global_list.ptr);
     filter_global_list.size = 0;
 }
 
@@ -277,10 +275,9 @@ static void filter_sub_list_reset(filter_sub_list_t *slist)
                 (slist->ptr[i].type == FILTER_SUB_LABEL))
                 free(slist->ptr[i].str);
         }
-        free(slist->ptr);
+        sfree(&slist->ptr);
     }
 
-    slist->ptr = NULL;
     slist->num = 0;
 }
 
@@ -1513,10 +1510,8 @@ static int filter_list_labels(filter_stmt_list_t *list, filter_stmt_type_t type,
         }
 
         if (remove) {
-            free(labels->ptr[i].name);
-            labels->ptr[i].name = NULL;
-            free(labels->ptr[i].value);
-            labels->ptr[i].value = NULL;
+            sfree(&labels->ptr[i].name);
+            sfree(&labels->ptr[i].value);
         } else {
             remain++;
         }
@@ -1526,8 +1521,7 @@ static int filter_list_labels(filter_stmt_list_t *list, filter_stmt_type_t type,
         return 0;
 
     if (remain == 0) {
-        free(labels->ptr);
-        labels->ptr = NULL;
+        sfree(&labels->ptr);
         labels->num = 0;
         return 0;
     }
@@ -1960,8 +1954,7 @@ int filter_process(plugin_filter_t *filter, metric_family_list_t *faml)
     }
 
     if (remain == 0) {
-        free(fam->metric.ptr);
-        fam->metric.ptr = NULL;
+        sfree(&fam->metric.ptr);
         fam->metric.num = 0;
     }
 

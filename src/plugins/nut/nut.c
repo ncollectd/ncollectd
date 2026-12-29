@@ -192,8 +192,7 @@ static void nut_disconnect(nut_ups_t *ups)
     if (ups->conn == NULL)
         return;
     upscli_disconnect(ups->conn);
-    free(ups->conn);
-    ups->conn = NULL;
+    sfree(&ups->conn);
 }
 
 static void free_nut_ups(void *arg)
@@ -221,8 +220,7 @@ static int nut_connect(nut_ups_t *ups)
     if (ups->verify_peer && !can_verify_peer) {
         PLUGIN_ERROR("'verify-peer' is enabled for '%s' but no usable 'ca-path' "
                      "has been configured, refusing to connect.", ups->name);
-        free(ups->conn);
-        ups->conn = NULL;
+        sfree(&ups->conn);
         return -1;
     }
 
@@ -571,8 +569,7 @@ static int nut_shutdown(void)
         upscli_initialized = false;
     }
 #endif
-    free(ca_path);
-    ca_path = NULL;
+    sfree(&ca_path);
     return 0;
 }
 

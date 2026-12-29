@@ -177,10 +177,8 @@ int tape_read(void)
 int tape_shutdown(void)
 {
     exclist_reset(&excl_tape);
-    plugin_filter_free(tape_filter);
-    tape_filter = NULL;
-    free(stat_tape);
-    stat_tape = NULL;
+    plugin_filter_sfree(&tape_filter);
+    sfree(&stat_tape);
     pnumtape = 0;
 
     while(tape_list != NULL) {

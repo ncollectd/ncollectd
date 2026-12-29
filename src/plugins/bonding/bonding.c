@@ -107,7 +107,7 @@ static int bonding_init(void)
 
 static int bonding_shutdown(void)
 {
-    free(path_sys_net);
+    sfree(&path_sys_net);
     return 0;
 }
 

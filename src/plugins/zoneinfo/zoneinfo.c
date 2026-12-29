@@ -333,8 +333,7 @@ static int zoneinfo_init(void)
 
 static int zoneinfo_shutdown(void)
 {
-    free(path_proc_zoneinfo);
-    path_proc_zoneinfo = NULL;
+    sfree(&path_proc_zoneinfo);
     return 0;
 }
 

@@ -153,8 +153,7 @@ static int arp_init(void)
 
 static int arp_shutdown(void)
 {
-    free(path_proc_arp);
-    path_proc_arp = NULL;
+    sfree(&path_proc_arp);
     return 0;
 }
 

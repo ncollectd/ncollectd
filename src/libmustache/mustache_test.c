@@ -6,6 +6,7 @@
  * indentation of partials. */
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libutils/strbuf.h"
 #include "libxson/tree.h"
 #include "libmustache/mustache.h"
@@ -243,8 +244,7 @@ static int tmpl_render(test_ctx_t *ctx, const char *text, size_t size, strbuf_t 
     if (ctx->cache != NULL) {
         for (size_t i = 0; i < ctx->partials->object.len; i++)
             mustache_release(ctx->cache[i]);
-        free(ctx->cache);
-        ctx->cache = NULL;
+        sfree(&ctx->cache);
     }
 
     return ret;

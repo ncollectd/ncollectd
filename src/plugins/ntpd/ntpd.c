@@ -759,8 +759,7 @@ static size_t kv_parser_split(char *str, kv_t *kv, size_t size)
 
 static void data_frags_reset(data_frags_t *dfrags)
 {
-    free(dfrags->frags);
-    dfrags->frags = NULL;
+    sfree(&dfrags->frags);
     dfrags->nfrags = 0;
     dfrags->nvars= 0;
 }

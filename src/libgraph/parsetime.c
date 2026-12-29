@@ -80,6 +80,7 @@
 #include <time.h>
 
 #include "libgraph/parsetime.h"
+#include "libutils/common.h"
 
 #define TIME_OK NULL
 
@@ -416,8 +417,7 @@ static int add_calendar(struct tm *tm, const struct graph_time_value *tv)
 static void ensure_mem_free(pase_time_ctx_t *ctx)
 {
     if (ctx->sc_token) {
-        free(ctx->sc_token);
-        ctx->sc_token = NULL;
+        sfree(&ctx->sc_token);
     }
 }
 

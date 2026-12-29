@@ -2950,9 +2950,8 @@ static void free_domains(struct lv_read_state *state)
     if (state->domains) {
         for (int i = 0; i < state->nr_domains; ++i)
             virDomainFree(state->domains[i].ptr);
-        free(state->domains);
+        sfree(&state->domains);
     }
-    state->domains = NULL;
     state->nr_domains = 0;
 }
 
@@ -2980,9 +2979,8 @@ static void free_block_devices(struct lv_read_state *state)
     if (state->block_devices) {
         for (int i = 0; i < state->nr_block_devices; ++i)
             free(state->block_devices[i].path);
-        free(state->block_devices);
+        sfree(&state->block_devices);
     }
-    state->block_devices = NULL;
     state->nr_block_devices = 0;
 }
 
@@ -3016,9 +3014,8 @@ static void free_interface_devices(struct lv_read_state *state)
             free(state->interface_devices[i].address);
             free(state->interface_devices[i].number);
         }
-        free(state->interface_devices);
+        sfree(&state->interface_devices);
     }
-    state->interface_devices = NULL;
     state->nr_interface_devices = 0;
 }
 

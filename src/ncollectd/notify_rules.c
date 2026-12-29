@@ -814,8 +814,7 @@ int notify_rules_finalize(cdtime_t default_interval)
             else
                 rule->delay = rule->interval;
 
-            free(rule->search);
-            rule->search = NULL;
+            sfree(&rule->search);
             rule->search_num = 0;
 
             /* The cases are tried in this order: the ones of the overrides,
@@ -1479,8 +1478,7 @@ int notify_rules_init(void)
 
     /* With fewer threads the rules are evaluated anyway */
     if (nr_threads_num == 0) {
-        free(nr_threads);
-        nr_threads = NULL;
+        sfree(&nr_threads);
         return -1;
     }
 
@@ -1983,8 +1981,7 @@ void notify_rules_shutdown(void)
     /* Only the rules that are being evaluated are waited for */
     for (size_t i = 0; i < nr_threads_num; i++)
         pthread_join(nr_threads[i], NULL);
-    free(nr_threads);
-    nr_threads = NULL;
+    sfree(&nr_threads);
     nr_threads_num = 0;
 
     pthread_mutex_lock(&nr_rules_lock);

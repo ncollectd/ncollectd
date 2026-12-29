@@ -707,7 +707,7 @@ static int smart_shutdown(void)
 {
     exclist_reset(&excl_disk);
     exclist_reset(&excl_serial);
-    plugin_filter_free(filter);
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

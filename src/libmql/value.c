@@ -242,10 +242,9 @@ void mql_timeseries_set_reset(mql_timeseries_set_t *set)
         mql_timeseries_free(set->ptr[i]);
     }
 
-    free(set->ptr);
+    sfree(&set->ptr);
     set->num = 0;
     set->alloc = 0;
-    set->ptr = NULL;
 }
 
 void mql_timeseries_set_free(mql_timeseries_set_t *set)
@@ -786,8 +785,7 @@ void mql_strmap_destroy(mql_strmap_t *map)
     for (size_t i = 0; i < map->size; i++)
         free(map->tbl[i].key);
 
-    free(map->tbl);
-    map->tbl = NULL;
+    sfree(&map->tbl);
     map->size = 0;
     map->used = 0;
 }

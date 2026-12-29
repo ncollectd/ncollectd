@@ -238,8 +238,7 @@ static int nagios_config(config_item_t *ci)
 
 static int nagios_shutdown(void)
 {
-    free(nagios_command_file);
-    nagios_command_file = NULL;
+    sfree(&nagios_command_file);
     return 0;
 }
 

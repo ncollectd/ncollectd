@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmetric/metric.h"
 #include "libmetric/parser.h"
 #include "libtest/testing.h"
@@ -300,8 +301,7 @@ DEF_TEST(metric_parser)
             metric_family_metric_reset(&g_fams[j]);
         }
 
-        free(g_fams);
-        g_fams = NULL;
+        sfree(&g_fams);
         g_fams_num = 0;
     }
 

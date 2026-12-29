@@ -511,8 +511,7 @@ int snmp6_init(void)
 
 int snmp6_shutdown(void)
 {
-    free(path_proc_snmp6);
-    path_proc_snmp6 = NULL;
+    sfree(&path_proc_snmp6);
     proc_snmp6_found = false;
     return 0;
 }

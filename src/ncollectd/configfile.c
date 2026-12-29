@@ -1198,12 +1198,10 @@ int global_option_set(const char *option, const char *value, bool from_cli)
         return 0;
     }
 
-    free(cf_global_options[i].value);
+    sfree(&cf_global_options[i].value);
 
     if (value != NULL)
         cf_global_options[i].value = strdup(value);
-    else
-        cf_global_options[i].value = NULL;
 
     cf_global_options[i].from_cli = from_cli;
 
@@ -1437,12 +1435,10 @@ void global_options_init (void)
 void global_options_free (void)
 {
     for (int i = 0; i < cf_global_options_num; i++) {
-        free(cf_global_options[i].value);
-        cf_global_options[i].value = NULL;
+        sfree(&cf_global_options[i].value);
     }
 
-    free(hostname_g);
-    hostname_g = NULL;
+    sfree(&hostname_g);
 
     label_set_reset(&labels_g);
 
@@ -1455,25 +1451,19 @@ void global_options_free (void)
             free(cf_cpumap[i].regex);
         }
     }
-    free(cf_cpumap);
-    cf_cpumap = NULL;
+    sfree(&cf_cpumap);
     cf_cpumap_num = 0;
 
-    free(cf_control_socket.path);
-    cf_control_socket.path = NULL;
-    free(cf_control_socket.group);
-    cf_control_socket.group = NULL;
+    sfree(&cf_control_socket.path);
+    sfree(&cf_control_socket.group);
 
     mdb_config_reset(&cf_database);
 
-    free(cf_queue_metric.journal.path);
-    cf_queue_metric.journal.path = NULL;
-    free(cf_queue_notification.journal.path);
-    cf_queue_notification.journal.path = NULL;
+    sfree(&cf_queue_metric.journal.path);
+    sfree(&cf_queue_notification.journal.path);
 
     for (size_t i = 0; i < plugin_ctx_names_num; i++)
         free(plugin_ctx_names[i]);
-    free(plugin_ctx_names);
-    plugin_ctx_names = NULL;
+    sfree(&plugin_ctx_names);
     plugin_ctx_names_num = 0;
 }

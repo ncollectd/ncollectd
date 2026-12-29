@@ -254,8 +254,7 @@ static int irq_init(void)
 static int irq_shutdown(void)
 {
 #ifdef KERNEL_LINUX
-    free(path_proc_interrupts);
-    path_proc_interrupts = NULL;
+    sfree(&path_proc_interrupts);
 #endif
     exclist_reset(&excl_irq);
     return 0;

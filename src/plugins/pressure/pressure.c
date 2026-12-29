@@ -133,14 +133,10 @@ static int pressure_read(void)
 
 static int pressure_shutdown(void)
 {
-    free(proc_pressure_cpu);
-    proc_pressure_cpu = NULL;
-    free(proc_pressure_io);
-    proc_pressure_io = NULL;
-    free(proc_pressure_memory);
-    proc_pressure_memory = NULL;
-    free(proc_pressure_irq);
-    proc_pressure_irq = NULL;
+    sfree(&proc_pressure_cpu);
+    sfree(&proc_pressure_io);
+    sfree(&proc_pressure_memory);
+    sfree(&proc_pressure_irq);
     return 0;
 }
 

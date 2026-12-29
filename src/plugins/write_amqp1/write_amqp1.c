@@ -81,8 +81,7 @@ static int amqp1_send_out_messages(amqp1_instance_t *inst, pn_link_t *link)
         if (inst->pre_settle == true)
             pn_delivery_settle(dlv);
 
-        free(inst->mbuf.start);
-        inst->mbuf.start = NULL;
+        sfree(&inst->mbuf.start);
         inst->mbuf.size = 0;
 
         pthread_cond_signal(&inst->send_cond);
@@ -347,8 +346,7 @@ static int message_encode(pn_message_t *msg, pn_rwbytes_t *buffer)
         char *start = realloc(buffer->start, nsize);
         if (start == NULL) {
             PLUGIN_ERROR("realloc failed");
-            free(buffer->start);
-            buffer->start = NULL;
+            sfree(&buffer->start);
             buffer->size = 0;
             return -1;
         }
@@ -358,8 +356,7 @@ static int message_encode(pn_message_t *msg, pn_rwbytes_t *buffer)
     }
 
     if (err != 0) {
-        free(buffer->start);
-        buffer->start = NULL;
+        sfree(&buffer->start);
         buffer->size = 0;
         return -1;
     }

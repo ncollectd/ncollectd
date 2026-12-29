@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 
 #include <errno.h>
 #include <time.h>
@@ -757,8 +758,7 @@ int mdb_merge_files(const mdb_merge_params_t *params, mdb_fileset_file_t *const 
             if (mdb_manifest_data_path(params->dir, &result->files[i], path, sizeof(path)) == 0)
                 mdb_io_unlink(params->io, path);
         }
-        free(result->files);
-        result->files = NULL;
+        sfree(&result->files);
         result->files_num = 0;
     }
 

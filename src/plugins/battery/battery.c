@@ -785,18 +785,15 @@ static int battery_init(void)
     path_proc_acpi = plugin_procpath("acpi/battery");
     if (path_proc_acpi == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
-        free(path_proc);
-        path_proc = NULL;
+        sfree(&path_proc);
         return -1;
     }
 
     path_sys_power_supply = plugin_syspath("class/power_supply");
     if (path_sys_power_supply == NULL) {
         PLUGIN_ERROR("Cannot get sys path.");
-        free(path_proc);
-        path_proc = NULL;
-        free(path_proc_acpi);
-        path_proc_acpi = NULL;
+        sfree(&path_proc);
+        sfree(&path_proc_acpi);
         return -1;
     }
 
@@ -805,12 +802,9 @@ static int battery_init(void)
 
 static int battery_shutdown(void)
 {
-    free(path_proc);
-    path_proc = NULL;
-    free(path_proc_acpi);
-    path_proc_acpi = NULL;
-    free(path_sys_power_supply);
-    path_sys_power_supply = NULL;
+    sfree(&path_proc);
+    sfree(&path_proc_acpi);
+    sfree(&path_sys_power_supply);
 
     return 0;
 }

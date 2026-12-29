@@ -168,12 +168,9 @@ int jtoc_metric_family(JNIEnv *jvm_env, metric_family_t *fam, jobject o_fam)
 error:
     if (o_metrics != NULL)
         (*jvm_env)->DeleteLocalRef(jvm_env, o_metrics);
-    free(fam->name);
-    fam->name = NULL;
-    free(fam->help);
-    fam->help = NULL;
-    free(fam->unit);
-    fam->unit = NULL;
+    sfree(&fam->name);
+    sfree(&fam->help);
+    sfree(&fam->unit);
     metric_list_reset(&fam->metric, fam->type);
     return -1;
 }

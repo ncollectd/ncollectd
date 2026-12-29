@@ -202,6 +202,6 @@ int memory_init(void)
 
 int memory_shutdown(void)
 {
-    free(path_proc_meminfo);
+    sfree(&path_proc_meminfo);
     return 0;
 }

@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+#include "libutils/common.h"
 #include "private.h"
 #include "utils.h"
 #include "svg.h"
@@ -101,8 +102,7 @@ static void svg_buf_reset(svg_buf_t *buf)
 
 static void svg_buf_destroy(svg_buf_t *buf)
 {
-    free(buf->data);
-    buf->data = NULL;
+    sfree(&buf->data);
     buf->size = 0;
     buf->capacity = 0;
 }

@@ -777,14 +777,12 @@ static int epics_shutdown(void)
         for (size_t i = 0; i < epics_metrics_num; i++) {
              epics_metric_free(epics_metrics[i]);
         }
-        free(epics_metrics);
+        sfree(&epics_metrics);
         epics_metrics_num = 0;
-        epics_metrics = NULL;
     }
 
     label_set_reset(&g_labels);
-    free(g_metric_prefix);
-    g_metric_prefix = NULL;
+    sfree(&g_metric_prefix);
     return 0;
 }
 

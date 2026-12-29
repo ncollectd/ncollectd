@@ -274,12 +274,9 @@ static int wpar_init(void)
 
 static int wpar_shutdown(void)
 {
-    free(wpar_total);
-    wpar_total = NULL;
-    free(prev_wcpu);
-    prev_wcpu = NULL;
-    free(cnt_wcpu);
-    cnt_wcpu = NULL;
+    sfree(&wpar_total);
+    sfree(&prev_wcpu);
+    sfree(&cnt_wcpu);
     wpar_total_num = 0;
     timebase_saved = 0;
     time_saved = 0;

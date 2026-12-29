@@ -11,6 +11,7 @@
 #include <sys/types.h>
 
 #include "libmetric/label_set.h"
+#include "libutils/common.h"
 #include "libutils/strbuf.h"
 #include "libutils/table.h"
 
@@ -312,8 +313,7 @@ static inline bool mql_timeseries_is_empty(const mql_timeseries_t *ts)
 static inline void mql_timeseries_drop_name(mql_timeseries_t *ts)
 {
     if (ts->name != NULL) {
-        free(ts->name);
-        ts->name = NULL;
+        sfree(&ts->name);
     }
 }
 

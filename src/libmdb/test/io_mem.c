@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmdb/test/io_mem.h"
 
 #include <errno.h>
@@ -192,8 +193,7 @@ static int mem_bytes_copy(mem_bytes_t *dst, const mem_bytes_t *src)
 
 static void mem_bytes_free(mem_bytes_t *bytes)
 {
-    free(bytes->data);
-    bytes->data = NULL;
+    sfree(&bytes->data);
     bytes->size = 0;
     bytes->alloc = 0;
 }
@@ -214,9 +214,7 @@ static void mem_changes_free(mem_node_t *node)
 {
     for (size_t i = 0; i < node->changes_num; i++)
         free(node->changes[i].data);
-    free(node->changes);
-
-    node->changes = NULL;
+    sfree(&node->changes);
     node->changes_num = 0;
     node->changes_alloc = 0;
 }
@@ -314,9 +312,7 @@ static void mem_dir_free(mem_dir_t *dir)
 {
     for (size_t i = 0; i < dir->num; i++)
         free(dir->names[i].name);
-    free(dir->names);
-
-    dir->names = NULL;
+    sfree(&dir->names);
     dir->num = 0;
     dir->alloc = 0;
 }
@@ -375,19 +371,15 @@ static mem_node_t *mem_node_new(mem_fs_t *fs, bool dir)
 
 static void mem_name_op_free(mem_name_op_t *op)
 {
-    free(op->name);
-    free(op->from_name);
-    op->name = NULL;
-    op->from_name = NULL;
+    sfree(&op->name);
+    sfree(&op->from_name);
 }
 
 static void mem_name_ops_free(mem_fs_t *fs)
 {
     for (size_t i = 0; i < fs->ops_num; i++)
         mem_name_op_free(&fs->ops[i]);
-    free(fs->ops);
-
-    fs->ops = NULL;
+    sfree(&fs->ops);
     fs->ops_num = 0;
     fs->ops_alloc = 0;
 }

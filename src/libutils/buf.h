@@ -281,8 +281,7 @@ static inline void buf_destroy(buf_t *buf)
         return;
 
     if (buf->ptr != NULL) {
-        free(buf->ptr);
-        buf->ptr = NULL;
+        sfree(&buf->ptr);
     }
 }
 

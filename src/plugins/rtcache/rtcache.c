@@ -147,7 +147,7 @@ static int rt_cache_init(void)
 
 static int rt_cache_shutdown(void)
 {
-    free(path_proc_rt_cache);
+    sfree(&path_proc_rt_cache);
     return 0;
 }
 

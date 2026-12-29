@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2020-2025 Samuel Ugochukwu
 // SPDX-FileContributor: Samuel Ugochukwu <sammycageagle@gmail.com>
 
+#include "libutils/common.h"
 #include "private.h"
 #include "utils.h"
 
@@ -226,8 +227,7 @@ static void xvg_glyph_cache_finish(xvg_glyph_cache_t *cache, xvg_font_face_t *fa
             }
         }
 
-        free(cache->glyphs);
-        cache->glyphs = NULL;
+        sfree(&cache->glyphs);
         cache->capacity = 0;
         cache->size = 0;
     }
@@ -847,8 +847,7 @@ void xvg_font_face_cache_reset(xvg_font_face_cache_t *cache)
         } while (entry);
     }
 
-    free(cache->entries);
-    cache->entries = NULL;
+    sfree(&cache->entries);
     cache->size = 0;
     cache->capacity = 0;
     cache->is_sorted = false;
