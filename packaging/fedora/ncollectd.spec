@@ -2660,6 +2660,8 @@ fi
 %{_mandir}/man5/ncollectd.conf.5*
 %{_mandir}/man5/ncollectd-expr.5*
 %{_mandir}/man5/ncollectd-mql.5*
+%{_mandir}/man5/ncollectd-graph.5*
+%{_mandir}/man5/ncollectd-plugins.5*
 %if %{build_with_apcups}
 %{_libdir}/%{name}/apcups.so
 %{_mandir}/man5/ncollectd-apcups.5*
