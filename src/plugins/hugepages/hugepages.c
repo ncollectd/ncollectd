@@ -302,8 +302,7 @@ static int hp_init(void)
 
     path_sys_node = plugin_syspath("devices/system/node");
     if (path_sys_node == NULL) {
-        free(path_sys_mm_hugepages);
-        path_sys_mm_hugepages = NULL;
+        sfree(&path_sys_mm_hugepages);
         PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
@@ -313,10 +312,8 @@ static int hp_init(void)
 
 static int hp_shutdown(void)
 {
-    free(path_sys_mm_hugepages);
-    path_sys_mm_hugepages = NULL;
-    free(path_sys_node);
-    path_sys_node = NULL;
+    sfree(&path_sys_mm_hugepages);
+    sfree(&path_sys_node);
     return 0;
 }
 

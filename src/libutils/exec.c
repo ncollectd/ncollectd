@@ -464,26 +464,22 @@ void exec_reset(cexec_t *pm)
         return;
 
     if (pm->user != NULL) {
-        free(pm->user);
-        pm->user = NULL;
+        sfree(&pm->user);
     }
 
     if (pm->group != NULL) {
-        free(pm->group);
-        pm->group = NULL;
+        sfree(&pm->group);
     }
 
     if (pm->exec != NULL) {
-        free(pm->exec);
-        pm->exec = NULL;
+        sfree(&pm->exec);
     }
 
     if (pm->argv != NULL) {
         for (int i = 0; pm->argv[i] != NULL; i++) {
             free(pm->argv[i]);
         }
-        free(pm->argv);
-        pm->argv = NULL;
+        sfree(&pm->argv);
     }
 
     if (pm->envp!=NULL) {
@@ -492,7 +488,6 @@ void exec_reset(cexec_t *pm)
             free(pm->envp[env_size]);
             env_size++;
         }
-        free(pm->envp);
-        pm->envp = NULL;
+        sfree(&pm->envp);
     }
 }

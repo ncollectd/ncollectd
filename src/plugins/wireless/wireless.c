@@ -1118,8 +1118,7 @@ static int wireless_shutdown(void)
 
     exclist_reset(&excl_device);
 
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
 
     return 0;
 }

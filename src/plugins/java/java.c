@@ -1144,8 +1144,7 @@ static int cjni_shutdown(void)
                 free(java_callbacks[i].name);
             }
             java_callbacks_num = 0;
-            free(java_callbacks);
-            java_callbacks = NULL;
+            sfree(&java_callbacks);
 
             /* Release all the global references to directly loaded classes. */
             for (size_t i = 0; i < java_classes_list_len; i++) {
@@ -1156,8 +1155,7 @@ static int cjni_shutdown(void)
                 free(java_classes_list[i].name);
             }
             java_classes_list_len = 0;
-            free(java_classes_list);
-            java_classes_list = NULL;
+            sfree(&java_classes_list);
 
             cjni_cache_classes_release(jvm_env);
 
@@ -1178,8 +1176,7 @@ static int cjni_shutdown(void)
     for (size_t i = 0; i < jvm_argc; i++)
         free(jvm_argv[i]);
     jvm_argc = 0;
-    free(jvm_argv);
-    jvm_argv = NULL;
+    sfree(&jvm_argv);
 
     return ret;
 }

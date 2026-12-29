@@ -115,8 +115,7 @@ int cpu_init(void)
 
 int cpu_shutdown(void)
 {
-    free(perfcpu);
-    perfcpu = NULL;
+    sfree(&perfcpu);
     pnumcpu = 0;
 
     return 0;

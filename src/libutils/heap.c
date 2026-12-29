@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Florian octo Forster <octo at collectd.org>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -98,8 +99,7 @@ void c_heap_destroy(c_heap_t *h)
 
     h->list_len = 0;
     h->list_size = 0;
-    free(h->list);
-    h->list = NULL;
+    sfree(&h->list);
 
     pthread_mutex_destroy(&h->lock);
 

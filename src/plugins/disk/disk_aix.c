@@ -200,8 +200,7 @@ int disk_read(void)
 
 int disk_shutdown(void)
 {
-    free(stat_disk);
-    stat_disk = NULL;
+    sfree(&stat_disk);
     pnumdisk = 0;
 
     while (disklist != NULL) {

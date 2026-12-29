@@ -138,7 +138,7 @@ static int softirq_init(void)
 
 static int softirq_shutdown(void)
 {
-    free(path_proc_softirqs);
+    sfree(&path_proc_softirqs);
     exclist_reset(&excl_softirq);
     return 0;
 }

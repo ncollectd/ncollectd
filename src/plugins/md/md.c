@@ -234,7 +234,7 @@ static int md_init(void)
 
 static int md_shutdown(void)
 {
-    free(path_proc_diskstats);
+    sfree(&path_proc_diskstats);
     exclist_reset(&excl_device);
     return 0;
 }

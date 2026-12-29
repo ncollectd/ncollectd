@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmdb/storage.h"
 #include "libmdb/memory.h"
 #include "libmql/cfunction.h"
@@ -424,8 +425,7 @@ static void memory_entry_empty(const mdb_memory_t *mem, mdb_memory_entry_t *entr
     if (entry->blocks != entry->ring)
         memory_ring_move(entry, entry->ring, mem->max_blocks);
 
-    free(entry->head);
-    entry->head = NULL;
+    sfree(&entry->head);
     entry->head_size = 0;
     memory_head_reset(entry);
 }

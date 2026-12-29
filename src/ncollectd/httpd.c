@@ -619,10 +619,8 @@ static void http_server_stop(void)
         httpd_free(httpds[i]);
     httpd_num = 0;
 
-    free(httpds);
-    httpds = NULL;
-    free(httpd_threads);
-    httpd_threads = NULL;
+    sfree(&httpds);
+    sfree(&httpd_threads);
 
     http_server_unlink();
 

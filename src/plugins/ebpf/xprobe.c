@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "libutils/common.h"
 #include "ply.h"
 #include "internal.h"
 
@@ -114,8 +115,7 @@ static int xprobe_destroy(struct ply_probe *pb)
             close(xp->evfds[i]);
         }
 
-        free(xp->evfds);
-        xp->evfds = NULL;
+        sfree(&xp->evfds);
     }
     xp->n_evs = 0;
 

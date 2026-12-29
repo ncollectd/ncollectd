@@ -203,10 +203,8 @@ static int xfs_init(void)
 static int xfs_shutdown(void)
 {
     exclist_reset(&xfs_excl_device);
-    free(path_sys_xfs);
-    path_sys_xfs = NULL;
-    plugin_filter_free(filter);
-    filter = NULL;
+    sfree(&path_sys_xfs);
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

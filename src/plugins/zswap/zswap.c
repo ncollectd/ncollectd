@@ -162,8 +162,7 @@ static int zswap_init(void)
 
 static int zswap_shutdown(void)
 {
-    free(path_sys_zswap);
-    path_sys_zswap = NULL;
+    sfree(&path_sys_zswap);
     return 0;
 }
 

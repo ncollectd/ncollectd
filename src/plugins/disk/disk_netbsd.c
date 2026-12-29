@@ -123,8 +123,7 @@ int disk_init(void)
 
 int disk_shutdown(void)
 {
-    if (drives != NULL)
-        free(drives);
+    sfree(&drives);
 
     exclist_reset(&excl_disk);
 

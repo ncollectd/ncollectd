@@ -926,10 +926,8 @@ static int fscache_init(void)
 
 static int fscache_shutdown(void)
 {
-    free(path_proc_fscache);
-    path_proc_fscache = NULL;
-    plugin_filter_free(filter);
-    filter = NULL;
+    sfree(&path_proc_fscache);
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

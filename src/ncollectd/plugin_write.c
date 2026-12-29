@@ -387,8 +387,7 @@ void plugin_read_lists_free(plugin_read_lists_t *lists)
         if (mdb != NULL)
             mdb_list_free(mdb, lists->lists[i]);
     }
-    free(lists->lists);
-    lists->lists = NULL;
+    sfree(&lists->lists);
     lists->num = 0;
 }
 

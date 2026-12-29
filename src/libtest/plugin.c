@@ -103,8 +103,7 @@ static void test_read_cb_remove(size_t idx)
             sizeof(*g_read_cbs) * (g_read_cbs_num - idx));
 
     if (g_read_cbs_num == 0) {
-        free(g_read_cbs);
-        g_read_cbs = NULL;
+        sfree(&g_read_cbs);
     }
 }
 
@@ -478,10 +477,8 @@ void plugin_test_reset(void)
         g_log_ud.free_func(g_log_ud.data);
     memset(&g_log_ud, 0, sizeof(g_log_ud));
 
-    free(g_procpath);
-    g_procpath = NULL;
-    free(g_syspath);
-    g_syspath = NULL;
+    sfree(&g_procpath);
+    sfree(&g_syspath);
 
     mock_context = (plugin_ctx_t)TEST_DEFAULT_CTX;
 

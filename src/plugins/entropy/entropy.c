@@ -114,8 +114,7 @@ static int entropy_init(void)
 
     path_proc_poolsize = plugin_procpath("sys/kernel/random/poolsize");
     if (path_proc_poolsize == NULL) {
-        free(path_proc_entropy_avail);
-        path_proc_entropy_avail = NULL;
+        sfree(&path_proc_entropy_avail);
         PLUGIN_ERROR("Cannot get proc path.");
         return -1;
     }
@@ -125,10 +124,8 @@ static int entropy_init(void)
 
 static int entropy_shutdown(void)
 {
-    free(path_proc_entropy_avail);
-    path_proc_entropy_avail = NULL;
-    free(path_proc_poolsize);
-    path_proc_poolsize = NULL;
+    sfree(&path_proc_entropy_avail);
+    sfree(&path_proc_poolsize);
     return 0;
 }
 #elif defined(KERNEL_NETBSD)

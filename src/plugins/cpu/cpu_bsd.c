@@ -443,12 +443,10 @@ int cpu_init(void)
 int cpu_shutdown(void)
 {
 #if CAN_USE_SYSCTL
-    free(cpuinfo);
-    cpuinfo = NULL;
+    sfree(&cpuinfo);
     numcpu = 0;
 #elif defined(HAVE_SYSCTLBYNAME) && defined(HAVE_SYSCTL_KERN_CP_TIMES)
-    free(cpuinfo);
-    cpuinfo = NULL;
+    sfree(&cpuinfo);
     numcpu = 0;
     maxcpu = 0;
 #endif

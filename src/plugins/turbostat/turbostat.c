@@ -1631,8 +1631,7 @@ static int __attribute__((warn_unused_result)) topology_probe(void)
 
     return 0;
 err:
-    free(topology.cpus);
-    topology.cpus = NULL;
+    sfree(&topology.cpus);
     return ret;
 }
 
@@ -1664,18 +1663,15 @@ static int allocate_counters(struct thread_data **threads,
     *cores = calloc(total_cores, sizeof(struct core_data));
     if (*cores == NULL) {
         PLUGIN_ERROR("calloc failed");
-        free(*threads);
-        *threads = NULL;
+        sfree(threads);
         return -1;
     }
 
     *packages = calloc(topology.num_packages, sizeof(struct pkg_data));
     if (*packages == NULL) {
         PLUGIN_ERROR("calloc failed");
-        free(*cores);
-        *cores = NULL;
-        free(*threads);
-        *threads = NULL;
+        sfree(cores);
+        sfree(threads);
         return -1;
     }
 
@@ -1740,42 +1736,33 @@ static void free_all_buffers(void)
     }
 
     if (thread_even != NULL) {
-        free(thread_even);
-        thread_even = NULL;
+        sfree(&thread_even);
     }
     if (core_even != NULL) {
-        free(core_even);
-        core_even = NULL;
+        sfree(&core_even);
     }
     if (package_even != NULL) {
-        free(package_even);
-        package_even = NULL;
+        sfree(&package_even);
     }
 
     if (thread_odd != NULL) {
-        free(thread_odd);
-        thread_odd = NULL;
+        sfree(&thread_odd);
     }
     if (core_odd != NULL) {
-        free(core_odd);
-        core_odd = NULL;
+        sfree(&core_odd);
     }
     if (package_odd != NULL) {
-        free(package_odd);
-        package_odd = NULL;
+        sfree(&package_odd);
     }
 
     if (thread_delta != NULL) {
-        free(thread_delta);
-        thread_delta = NULL;
+        sfree(&thread_delta);
     }
     if (core_delta != NULL) {
-        free(core_delta);
-        core_delta = NULL;
+        sfree(&core_delta);
     }
     if (package_delta != NULL) {
-        free(package_delta);
-        package_delta = NULL;
+        sfree(&package_delta);
     }
 }
 
@@ -1989,10 +1976,8 @@ static int turbostat_init(void)
 
     return 0;
 err:
-    free(path_proc_stat);
-    path_proc_stat = NULL;
-    free(path_sys_cpu);
-    path_sys_cpu = NULL;
+    sfree(&path_proc_stat);
+    sfree(&path_sys_cpu);
     free_all_buffers();
     return ret;
 }
@@ -2059,14 +2044,11 @@ static int turbostat_config(config_item_t *ci)
 
 static int turbostat_shutdown(void)
 {
-    free(path_proc_stat);
-    path_proc_stat = NULL;
-    free(path_sys_cpu);
-    path_sys_cpu = NULL;
+    sfree(&path_proc_stat);
+    sfree(&path_sys_cpu);
 
     free_all_buffers();
-    free(topology.cpus);
-    topology.cpus = NULL;
+    sfree(&topology.cpus);
 
     return 0;
 }

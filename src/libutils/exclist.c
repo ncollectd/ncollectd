@@ -309,14 +309,12 @@ void exclist_reset(exclist_t *excl)
     for (size_t i = 0; i < excl->incl.num; i++) {
         exclist_entry_free(excl->incl.ptr[i]);
     }
-    free(excl->incl.ptr);
-    excl->incl.ptr = NULL;
+    sfree(&excl->incl.ptr);
     excl->incl.num = 0;
 
     for (size_t i = 0; i < excl->excl.num; i++) {
         exclist_entry_free(excl->excl.ptr[i]);
     }
-    free(excl->excl.ptr);
-    excl->excl.ptr = NULL;
+    sfree(&excl->excl.ptr);
     excl->excl.num = 0;
 }

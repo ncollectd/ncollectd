@@ -120,8 +120,7 @@ static int avccache_init(void)
 
 static int avccache_shutdown(void)
 {
-    free(path_sys_avc_cache_stats);
-    path_sys_avc_cache_stats = NULL;
+    sfree(&path_sys_avc_cache_stats);
     return 0;
 }
 

@@ -35,8 +35,7 @@ static mql_value_t *fake_query(void *data, const graph_query_t *query, char *err
     if (strcmp(query->query, "nothing") == 0) {
         /* a value without kind: the text is not of it */
         mql_value_t *none = mql_value_string("");
-        free(none->string);
-        none->string = NULL;
+        sfree(&none->string);
         none->kind = MQL_VALUE_NONE;
         return none;
     }
@@ -746,8 +745,7 @@ DEF_TEST(heatmap)
     OK(def.im.heatmap->named_rows);
     EXPECT_EQ_INT(1, def.im.logarithmic);
     graph_series_reset(&series);
-    free(def.heatmap.label);
-    def.heatmap.label = NULL;
+    sfree(&def.heatmap.label);
     const graph_source_t source = {.query = fake_query};
     CHECK_ZERO(graph_def_check(&def, errbuf));
     CHECK_ZERO(graph_def_resolve(&def, &source, &series, errbuf));
@@ -2730,8 +2728,7 @@ DEF_TEST(heatmap_check_again)
     CHECK_ZERO(graph_def_check(&def, errbuf));
     EXPECT_EQ_INT_STR(0, graph_def_resolve(&def, &source, &series, errbuf), errbuf);
     EXPECT_EQ_INT_STR(0, graph_def_build(&def, &series, errbuf), errbuf);
-    free(def.heatmap.label);
-    def.heatmap.label = NULL;
+    sfree(&def.heatmap.label);
     CHECK_ZERO(graph_def_set(&def, "logarithmic", "true", errbuf));
     CHECK_ZERO(graph_def_check(&def, errbuf));
     EXPECT_EQ_INT_STR(0, graph_def_resolve(&def, &source, &series, errbuf), errbuf);
@@ -3105,8 +3102,7 @@ DEF_TEST(resolve_again)
         EXPECT_EQ_INT64(end, def.im.end);
         EXPECT_EQ_INT64(step, def.im.step);
         CHECK_ZERO(graph_def_set(&def, "start", "1700000000", errbuf));
-        free(def.step);
-        def.step = NULL;
+        sfree(&def.step);
     }
     graph_def_reset(&def);
     graph_def_init(&def);

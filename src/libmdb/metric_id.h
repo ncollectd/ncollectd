@@ -9,6 +9,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#include "libutils/common.h"
+
 /* The ID of a series: an integer of 64 bits of a counter, that is never used
  * again for another series. 0 is not a valid one. It is the only number of a
  * series: the one of the indexes, of the files and of the protocol. */
@@ -121,8 +123,7 @@ static inline void mdb_metric_id_set_destroy(mdb_metric_id_set_t *set)
     if (set == NULL)
         return;
 
-    free(set->ptr);
-    set->ptr = NULL;
+    sfree(&set->ptr);
     set->num = 0;
     set->alloc = 0;
 }

@@ -128,7 +128,7 @@ static int schedstat_init(void)
 
 static int schedstat_shutdown(void)
 {
-    free(path_proc_schedstat);
+    sfree(&path_proc_schedstat);
     return 0;
 }
 

@@ -254,10 +254,8 @@ static void db_result_finish_result(db_result_t const *r,
     prep_area->metric_str = NULL;
     prep_area->help_pos = 0;
     prep_area->help_str = NULL;
-    free(prep_area->labels_pos);
-    prep_area->labels_pos = NULL;
-    free(prep_area->labels_buffer);
-    prep_area->labels_buffer = NULL;
+    sfree(&prep_area->labels_pos);
+    sfree(&prep_area->labels_buffer);
     prep_area->value_pos = 0;
     prep_area->value_str = NULL;
 }
@@ -796,10 +794,8 @@ void db_query_finish_result(db_query_t const *q, db_query_preparation_area_t *pr
         return;
 
     prep_area->column_num = 0;
-    free(prep_area->metric_prefix);
-    prep_area->metric_prefix = NULL;
-    free(prep_area->db_name);
-    prep_area->db_name = NULL;
+    sfree(&prep_area->metric_prefix);
+    sfree(&prep_area->db_name);
     label_set_reset(&prep_area->labels);
 
     db_result_t *r;

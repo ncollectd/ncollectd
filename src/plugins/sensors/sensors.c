@@ -106,8 +106,7 @@ int ncsensors_init(void)
 __attribute__(( weak ))
 int ncsensors_shutdown(void)
 {
-    plugin_filter_free(sensors_filter);
-    sensors_filter = NULL;
+    plugin_filter_sfree(&sensors_filter);
     return 0;
 }
 

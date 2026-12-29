@@ -428,8 +428,7 @@ static int config_metric_path(const config_item_t *ci, metric_path_t *mpath)
     mpath->expr = jsonpath_parser(mpath->path, error, sizeof(error));
     if (mpath->expr == NULL) {
         PLUGIN_ERROR("Parsing jsonpath: '%s' failed: %s.", mpath->path, error);
-        free(mpath->path);
-        mpath->path = NULL;
+        sfree(&mpath->path);
         return -1;
     }
 

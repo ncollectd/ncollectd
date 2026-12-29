@@ -499,8 +499,8 @@ static int meminfo_init(void)
 
 static int meminfo_shutdown(void)
 {
-    free(path_proc_meminfo);
-    plugin_filter_free(filter);
+    sfree(&path_proc_meminfo);
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

@@ -189,8 +189,7 @@ static int cpu_topology_node_callback (__attribute__((unused)) int dirfd,
 static int cpu_topology_scan(void)
 {
     if (cpu_topology_num > 0) {
-        free(cpu_topology);
-        cpu_topology = NULL;
+        sfree(&cpu_topology);
         cpu_topology_num = 0;
     }
 
@@ -382,9 +381,9 @@ int cpu_init(void)
 
 int cpu_shutdown(void)
 {
-    free(path_proc_stat);
-    free(path_sys_system_cpu);
-    free(path_sys_system_node);
-    free(cpu_topology);
+    sfree(&path_proc_stat);
+    sfree(&path_sys_system_cpu);
+    sfree(&path_sys_system_node);
+    sfree(&cpu_topology);
     return 0;
 }

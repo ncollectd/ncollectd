@@ -120,8 +120,7 @@ retry:
     status = ioctl(dev, cmd, &nv);
     int ioctl_errno = errno;
     if ((status == -1) && (ioctl_errno == ENOSPC)) {
-        free(nv.data);
-        nv.data = NULL;
+        sfree(&nv.data);
         if (size >= PF_IOCTL_MAX_SIZE) {
             status = ENOSPC;
             goto out;

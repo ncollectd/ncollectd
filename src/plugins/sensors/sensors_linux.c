@@ -244,10 +244,8 @@ int ncsensors_read(void)
 int ncsensors_shutdown(void)
 {
     ncsensors_free_features();
-    plugin_filter_free(sensors_filter);
-    sensors_filter = NULL;
-    free(sensors_conffile);
-    sensors_conffile = NULL;
+    plugin_filter_sfree(&sensors_filter);
+    sfree(&sensors_conffile);
 
     return 0;
 }

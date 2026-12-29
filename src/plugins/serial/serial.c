@@ -176,7 +176,7 @@ static int serial_init(void)
 
 static int serial_shutdown(void)
 {
-    free(path_proc_serial);
+    sfree(&path_proc_serial);
     return 0;
 }
 

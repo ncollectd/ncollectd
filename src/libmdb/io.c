@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmdb/io.h"
 
 #include <dirent.h>
@@ -452,10 +453,8 @@ void mdb_io_list_free(mdb_io_list_t *list)
 
     for (size_t i = 0; i < list->num; i++)
         free(list->entries[i].name);
-    free(list->entries);
-
+    sfree(&list->entries);
     list->num = 0;
-    list->entries = NULL;
 }
 
 int mdb_io_list_add(mdb_io_list_t *list, const char *name, bool dir)

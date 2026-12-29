@@ -9,6 +9,7 @@
 #include <math.h>
 #include <regex.h>
 
+#include "libutils/common.h"
 #include "plugins/match_jsonpath/jsonpath_list.h"
 #include "plugins/match_jsonpath/jsonpath_internal.h"
 #include "plugins/match_jsonpath/jsonpath_gram.h"
@@ -752,8 +753,7 @@ static jsonpath_item_t *make_item_regex(void *scanner, jsonpath_parse_result_t *
         char message[JSONPATH_ERROR_MSG_SIZE];
         snprintf(message, sizeof(message), "invalid regular expression \"%s\": %s",
                  v->value.regex.pattern, errbuf);
-        free(v->value.regex.pattern);
-        v->value.regex.pattern = NULL;
+        sfree(&v->value.regex.pattern);
         jsonpath_item_free(v);
         jsonpath_yyerror(NULL, scanner, result, message);
         return NULL;

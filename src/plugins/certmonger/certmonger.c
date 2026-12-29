@@ -429,8 +429,7 @@ static int certmonger_config(config_item_t *ci)
 static int certmonger_shutdown(void)
 {
     exclist_reset(&excl_request);
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
 
     return 0;
 }

@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libutils/pack.h"
 #include "libmetric/state_set.h"
 
@@ -84,9 +85,7 @@ void state_set_reset(state_set_t *set)
     for (size_t i = 0; i < set->num; i++) {
         free(set->ptr[i].name);
     }
-    free(set->ptr);
-
-    set->ptr = NULL;
+    sfree(&set->ptr);
     set->num = 0;
 }
 

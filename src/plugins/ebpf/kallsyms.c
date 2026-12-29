@@ -31,6 +31,7 @@
 
 #include <linux/capability.h>
 
+#include "libutils/common.h"
 #include "ply.h"
 #include "kallsyms.h"
 #include "perf_event.h"
@@ -178,10 +179,8 @@ static void kfunc_list_free(struct kfunc_list *kfuncs)
 
     for (i = 0; i < kfuncs->size; i++)
         free(kfuncs->kfunc[i]);
-    free(kfuncs->kfunc);
-
+    sfree(&kfuncs->kfunc);
     kfuncs->size = 0;
-    kfuncs->kfunc = NULL;
 }
 
 static int ksym_parse(FILE *fp, struct ksym *ksym, char **line, size_t *len)

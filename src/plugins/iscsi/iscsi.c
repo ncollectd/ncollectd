@@ -145,8 +145,7 @@ static int iscsi_init(void)
 
 static int iscsi_shutdown(void)
 {
-    free(path_sys_target_scsi);
-    path_sys_target_scsi = NULL;
+    sfree(&path_sys_target_scsi);
     return 0;
 }
 

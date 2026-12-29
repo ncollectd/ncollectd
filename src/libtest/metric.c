@@ -335,15 +335,11 @@ static int test_metric_expect_add(metric_family_t *fam,
         metric_list_append(&ffam->metric, fam->metric.ptr[i]);
     }
 
-    free(fam->name);
-    fam->name = NULL;
-    free(fam->help);
-    fam->help = NULL;
-    free(fam->unit);
-    fam->unit = NULL;
-    free(fam->metric.ptr);
+    sfree(&fam->name);
+    sfree(&fam->help);
+    sfree(&fam->unit);
+    sfree(&fam->metric.ptr);
     fam->metric.num = 0;
-    fam->metric.ptr = NULL;
 
     return 0;
 }
@@ -799,9 +795,8 @@ static int plugin_test_add_metric_family(metric_family_t *fam)
         metric_list_append(&ffam->metric, fam->metric.ptr[i]);
     }
 
-    free(fam->metric.ptr);
+    sfree(&fam->metric.ptr);
     fam->metric.num = 0;
-    fam->metric.ptr = NULL;
 
     return 0;
 }

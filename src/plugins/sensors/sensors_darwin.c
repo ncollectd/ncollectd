@@ -152,7 +152,6 @@ int ncsensors_shutdown(void)
         io_main_port = MACH_PORT_NULL;
     }
 
-    plugin_filter_free(sensors_filter);
-    sensors_filter = NULL;
+    plugin_filter_sfree(&sensors_filter);
     return 0;
 }

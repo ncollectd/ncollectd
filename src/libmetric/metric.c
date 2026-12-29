@@ -7,6 +7,7 @@
 
 #include "ncollectd.h"
 #include "log.h"
+#include "libutils/common.h"
 #include "libutils/pack.h"
 #include "libmetric/metric.h"
 #include "libmetric/metric_chars.h"
@@ -175,9 +176,7 @@ void metric_list_reset(metric_list_t *metrics, metric_type_t type)
     for (size_t i = 0; i < metrics->num; i++) {
         metric_reset(metrics->ptr + i, type);
     }
-    free(metrics->ptr);
-
-    metrics->ptr = NULL;
+    sfree(&metrics->ptr);
     metrics->num = 0;
 }
 

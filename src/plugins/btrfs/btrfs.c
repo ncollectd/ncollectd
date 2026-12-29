@@ -281,8 +281,7 @@ static int btrfs_shutdown(void)
         llist_btrfs_paths = NULL;
     }
 
-    free(path_proc_mounts);
-    path_proc_mounts = NULL;
+    sfree(&path_proc_mounts);
     btrfs_is_init = false;
 
     return 0;

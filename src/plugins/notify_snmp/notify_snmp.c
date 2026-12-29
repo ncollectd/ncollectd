@@ -215,8 +215,7 @@ static int notify_snmp_oids_append_oid(notify_snmp_oids_t **oids, notify_snmp_en
         PLUGIN_ERROR("OIDs %s: snmp_parse_oid %s (%s) failed.",
                     ((*oids)->name == NULL) ? "default" : (*oids)->name,
                     notify_snmp_oids_map_id2name(oids_list[n].id), oids_list[n].string);
-        free(oids_list[n].string);
-        oids_list[n].string = NULL;
+        sfree(&oids_list[n].string);
         return -1;
     }
 

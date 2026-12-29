@@ -239,14 +239,11 @@ static int thermal_init(void)
 
 static int thermal_shutdown(void)
 {
-    free(path_sys_thermal);
-    path_sys_thermal = NULL;
-    free(path_proc_thermal_zone);
-    path_proc_thermal_zone = NULL;
+    sfree(&path_sys_thermal);
+    sfree(&path_proc_thermal_zone);
     exclist_reset(&excl_device);
     exclist_reset(&excl_type);
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

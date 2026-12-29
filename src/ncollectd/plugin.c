@@ -638,12 +638,10 @@ void set_thread_setaffinity(pthread_attr_t *attr, char const *name)
 
 void plugin_set_dir(const char *dir)
 {
-    free(plugindir);
+    sfree(&plugindir);
 
-    if (dir == NULL) {
-        plugindir = NULL;
+    if (dir == NULL)
         return;
-    }
 
     plugindir = strdup(dir);
     if (plugindir == NULL)
@@ -1008,7 +1006,7 @@ int plugin_shutdown_all(void)
         mdb = NULL;
     }
 
-    free(plugindir);
+    sfree(&plugindir);
 
     global_options_free();
 

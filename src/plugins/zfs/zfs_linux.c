@@ -516,7 +516,6 @@ int zfs_init(void)
 
 int zfs_shutdown(void)
 {
-    free(path_proc_zfs);
-    path_proc_zfs = NULL;
+    sfree(&path_proc_zfs);
     return 0;
 }

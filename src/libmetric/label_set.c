@@ -124,8 +124,7 @@ int _label_set_add(label_set_t *labels, bool overwrite, bool unescape,
                             sizeof(*labels->ptr) * (labels->num - (idx + 1)));
                 labels->num--;
                 if (labels->num == 0) {
-                    free(labels->ptr);
-                    labels->ptr = NULL;
+                    sfree(&labels->ptr);
                     return 0;
                 }
 
@@ -254,8 +253,7 @@ void label_set_reset(label_set_t *labels)
             free(labels->ptr[i].name);
             free(labels->ptr[i].value);
         }
-        free(labels->ptr);
-        labels->ptr = NULL;
+        sfree(&labels->ptr);
     }
 
     labels->num = 0;
@@ -288,12 +286,10 @@ int label_set_clone(label_set_t *dest, label_set_t src)
             ERROR("strdup failed.");
             /* make gcc analyzer happy */
             if (dest->ptr[n].name != NULL) {
-                free(dest->ptr[n].name);
-                dest->ptr[n].name = NULL;
+                sfree(&dest->ptr[n].name);
             }
             if (dest->ptr[n].value != NULL) {
-                free(dest->ptr[n].value);
-                dest->ptr[n].value = NULL;
+                sfree(&dest->ptr[n].value);
             }
             label_set_reset(dest);
             return ENOMEM;

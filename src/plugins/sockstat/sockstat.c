@@ -357,8 +357,7 @@ static int sockstat_init(void)
     path_proc_sockstat6 = plugin_procpath("net/sockstat6");
     if (path_proc_sockstat6 == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
-        free(path_proc_sockstat);
-        path_proc_sockstat = NULL;
+        sfree(&path_proc_sockstat);
         path_proc_sockstat_found = false;
         return -1;
     }
@@ -372,11 +371,9 @@ static int sockstat_init(void)
 
 static int sockstat_shutdown(void)
 {
-    free(path_proc_sockstat);
-    path_proc_sockstat = NULL;
+    sfree(&path_proc_sockstat);
     path_proc_sockstat_found = false;
-    free(path_proc_sockstat6);
-    path_proc_sockstat6 = NULL;
+    sfree(&path_proc_sockstat6);
     path_proc_sockstat6_found = false;
     return 0;
 }

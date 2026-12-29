@@ -52,8 +52,7 @@ int notification_init_metric(notification_t *n, severity_t severity,
 
     int status = label_set_clone(&n->label, m->label);
     if (status != 0) {
-        free(n->name);
-        n->name = NULL;
+        sfree(&n->name);
         return status;
     }
 
@@ -208,8 +207,7 @@ int notification_unmarshal(notification_t *n, char const *buf)
 error:
     label_set_reset(&n->label);
     label_set_reset(&n->annotation);
-    free(n->name);
-    n->name = NULL;
+    sfree(&n->name);
     return ret;
 }
 

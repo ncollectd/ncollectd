@@ -231,8 +231,7 @@ static int df_shutdown(void)
     exclist_reset(&excl_mountpoint);
     exclist_reset(&excl_fstype);
     exclist_reset(&excl_errors);
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

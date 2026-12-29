@@ -106,14 +106,12 @@ static void jlk_object_name_reset(jlk_object_name_t *on)
     if (on == NULL)
         return;
 
-    free(on->name);
-    on->name = NULL;
+    sfree(&on->name);
     for (size_t i = 0; i < on->props_num; i++) {
         free(on->props[i].key);
         free(on->props[i].value);
     }
-    free(on->props);
-    on->props = NULL;
+    sfree(&on->props);
     on->props_num = 0;
     on->pattern = false;
 }
@@ -1107,7 +1105,7 @@ static void jlk_mbean_attribute_set_free(jlk_mbean_attribute_set_t *attributes)
     for (size_t i = 0; i < attributes->size; i++) {
         jlk_mbean_attribute_free(&attributes->ptr[i]);
     }
-    free(attributes->ptr);
+    sfree(&attributes->ptr);
     attributes->size = 0;
 }
 
@@ -1579,8 +1577,7 @@ static int jlk_shutdown(void)
         c_avl_destroy(mbean_set->mbeans);
         free(mbean_set->name);
     }
-    free(g_mbean_set);
-    g_mbean_set = NULL;
+    sfree(&g_mbean_set);
     g_mbean_set_num = 0;
 
     return 0;

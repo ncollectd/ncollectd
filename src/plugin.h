@@ -152,6 +152,12 @@ int plugin_filter_configure(const config_item_t *ci, plugin_filter_t **filter);
 
 void plugin_filter_free(plugin_filter_t *filter);
 
+static inline void plugin_filter_sfree(plugin_filter_t **filter)
+{
+    plugin_filter_free(*filter);
+    *filter = NULL;
+}
+
 plugin_ctx_t plugin_get_ctx(void);
 
 plugin_ctx_t plugin_set_ctx(plugin_ctx_t ctx);

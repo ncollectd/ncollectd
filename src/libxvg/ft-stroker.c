@@ -16,6 +16,7 @@
 /*                                                                         */
 /***************************************************************************/
 
+#include "libutils/common.h"
 #include "ft-stroker.h"
 #include "ft-math.h"
 
@@ -486,8 +487,8 @@ static void ft_stroke_border_reset(XVG_FT_StrokeBorder border)
 
 static void ft_stroke_border_done(XVG_FT_StrokeBorder border)
 {
-    free(border->points);
-    free(border->tags);
+    sfree(&border->points);
+    sfree(&border->tags);
 
     border->num_points = 0;
     border->max_points = 0;

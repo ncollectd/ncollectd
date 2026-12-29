@@ -475,11 +475,9 @@ static int zram_init(void)
 
 static int zram_shutdown(void)
 {
-    free(path_sys_block);
-    path_sys_block = NULL;
+    sfree(&path_sys_block);
     exclist_reset(&excl_device);
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

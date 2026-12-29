@@ -9,6 +9,7 @@
 #include <math.h>
 #include <errno.h>
 
+#include "libutils/common.h"
 #include "libmql/mql.h"
 #include "libmql/node.h"
 #include "libmql/value.h"
@@ -412,8 +413,7 @@ static void mql_label_classes_destroy(mql_label_classes_t *classes)
         free(cls->next);
         mql_strmap_destroy(&cls->map);
     }
-    free(classes->cls);
-    classes->cls = NULL;
+    sfree(&classes->cls);
     classes->num = 0;
 }
 

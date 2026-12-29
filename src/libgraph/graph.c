@@ -5,6 +5,7 @@
 /* Image of a graph */
 
 #include "libgraph/internal.h"
+#include "libutils/common.h"
 
 #include <pthread.h>
 
@@ -453,8 +454,7 @@ void graph_items_reset(graph_image_t *im)
         free(im->items[i].p_dashes);
         free(im->items[i].p_data);
     }
-    free(im->items);
-    im->items = NULL;
+    sfree(&im->items);
     im->items_num = 0;
 }
 
@@ -470,20 +470,13 @@ void graph_image_free(graph_image_t *im)
     graph_states_free(im->states);
     im->states = NULL;
 
-    free(im->ylegend);
-    im->ylegend = NULL;
-    free(im->title);
-    im->title = NULL;
-    free(im->watermark);
-    im->watermark = NULL;
-    free(im->week_format);
-    im->week_format = NULL;
-    free(im->second_axis_legend);
-    im->second_axis_legend = NULL;
-    free(im->second_axis_format);
-    im->second_axis_format = NULL;
-    free(im->primary_axis_format);
-    im->primary_axis_format = NULL;
+    sfree(&im->ylegend);
+    sfree(&im->title);
+    sfree(&im->watermark);
+    sfree(&im->week_format);
+    sfree(&im->second_axis_legend);
+    sfree(&im->second_axis_format);
+    sfree(&im->primary_axis_format);
 }
 
 void graph_image_init(graph_image_t *im)

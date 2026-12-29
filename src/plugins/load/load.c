@@ -135,8 +135,7 @@ static int load_init(void)
 
 static int load_shutdown(void)
 {
-    free(path_proc_loadavg);
-    path_proc_loadavg = NULL;
+    sfree(&path_proc_loadavg);
     return 0;
 }
 #endif

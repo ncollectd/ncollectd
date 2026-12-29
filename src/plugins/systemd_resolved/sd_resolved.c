@@ -359,8 +359,7 @@ static int sd_resolved_config(config_item_t *ci)
 
 static int sd_resolved_shutdown(void)
 {
-    free(sd_resolved_path);
-    sd_resolved_path = NULL;
+    sfree(&sd_resolved_path);
     return 0;
 }
 

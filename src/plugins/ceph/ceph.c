@@ -858,8 +858,7 @@ static void ceph_conn_close(ceph_conn_t *io)
     io->asok = -1;
     io->amt = 0;
     io->json_len = 0;
-    free(io->json);
-    io->json = NULL;
+    sfree(&io->json);
 }
 
 /**

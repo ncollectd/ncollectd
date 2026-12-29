@@ -313,14 +313,12 @@ static void cpl_interpreter_destroy(void)
 
     cpl_string_cv = NULL;
 
-    free(cpl_argv);
-    cpl_argv = NULL;
+    sfree(&cpl_argv);
     cpl_argc = 0;
 
     for (size_t i = 0; i < cpl_options_num; i++)
         free(cpl_options[i]);
-    free(cpl_options);
-    cpl_options = NULL;
+    sfree(&cpl_options);
     cpl_options_num = 0;
 }
 
@@ -1193,8 +1191,7 @@ static int cpl_interpreter_create(void)
     PerlInterpreter *perl = perl_alloc();
     if (perl == NULL) {
         PLUGIN_ERROR("perl_alloc failed.");
-        free(cpl_argv);
-        cpl_argv = NULL;
+        sfree(&cpl_argv);
         cpl_argc = 0;
         return -1;
     }
@@ -1212,8 +1209,7 @@ static int cpl_interpreter_create(void)
         perl_destruct(perl);
         perl_free(perl);
         cpl_string_cv = NULL;
-        free(cpl_argv);
-        cpl_argv = NULL;
+        sfree(&cpl_argv);
         cpl_argc = 0;
         return -1;
     }
@@ -1227,8 +1223,7 @@ static int cpl_interpreter_create(void)
         perl_destruct(perl);
         perl_free(perl);
         cpl_string_cv = NULL;
-        free(cpl_argv);
-        cpl_argv = NULL;
+        sfree(&cpl_argv);
         cpl_argc = 0;
         return -1;
     }
@@ -1504,8 +1499,7 @@ static int cpl_shutdown(void)
         cpl_release();
     }
 
-    free(cpl_base_name);
-    cpl_base_name = NULL;
+    sfree(&cpl_base_name);
 
     return 0;
 }

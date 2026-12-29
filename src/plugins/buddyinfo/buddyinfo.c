@@ -121,8 +121,7 @@ static int buddyinfo_init(void)
 
 static int buddyinfo_shutdown(void)
 {
-    free(path_proc_buddyinfo);
-    path_proc_buddyinfo = NULL;
+    sfree(&path_proc_buddyinfo);
     exclist_reset(&excl_zone);
     return 0;
 }

@@ -226,10 +226,8 @@ int tape_init(void)
 int tape_shutdown(void)
 {
     exclist_reset(&excl_tape);
-    plugin_filter_free(tape_filter);
-    tape_filter = NULL;
-    free(path_sys_tape);
-    path_sys_tape = NULL;
+    plugin_filter_sfree(&tape_filter);
+    sfree(&path_sys_tape);
 
     while(tape_list != NULL) {
         tape_stats_t *next = tape_list->next;

@@ -383,8 +383,7 @@ static int nftables_shutdown(void)
         free(counter_list[i].counter);
     }
 
-    free(counter_list);
-    counter_list = NULL;
+    sfree(&counter_list);
     counter_count = 0;
 
     return 0;

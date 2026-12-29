@@ -581,8 +581,7 @@ static int dcpmm_init(void)
     devices = calloc(devices_count, sizeof(*devices));
     if (devices == NULL) {
         PLUGIN_ERROR("calloc failed.");
-        free(devices_io_stats);
-        devices_io_stats = NULL;
+        sfree(&devices_io_stats);
         nvm_uninit();
         initialized = false;
         return -1;
@@ -591,10 +590,8 @@ static int dcpmm_init(void)
     status = nvm_get_devices(devices, devices_count);
     if (status != NVM_SUCCESS) {
         PLUGIN_ERROR("nvm_get_devices failed");
-        free(devices_io_stats);
-        devices_io_stats = NULL;
-        free(devices);
-        devices = NULL;
+        sfree(&devices_io_stats);
+        sfree(&devices);
         nvm_uninit();
         initialized = false;
         return -1;
@@ -610,10 +607,8 @@ static int dcpmm_init(void)
 
 static int dcpmm_shutdown(void)
 {
-    free(devices_io_stats);
-    devices_io_stats = NULL;
-    free(devices);
-    devices = NULL;
+    sfree(&devices_io_stats);
+    sfree(&devices);
     devices_count = 0;
     if (initialized) {
         nvm_uninit();

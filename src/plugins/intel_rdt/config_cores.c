@@ -312,8 +312,7 @@ void config_cores_cleanup(core_groups_list_t *cgl)
         free(cgl->cgroups[i].cores);
     }
 
-    free(cgl->cgroups);
-    cgl->cgroups = NULL;
+    sfree(&cgl->cgroups);
     cgl->num_cgroups = 0;
 }
 

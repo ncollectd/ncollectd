@@ -301,10 +301,8 @@ static int tcpconn_config_port(config_item_t *ci, inet_addr_t *addr)
 
     inet_ports_t *ports = &addr->ports;
 
-    free(addr->str_port);
-    addr->str_port = NULL;
-    free(ports->ptr);
-    ports->ptr = NULL;
+    sfree(&addr->str_port);
+    sfree(&ports->ptr);
     ports->num = 0;
 
     if (ci->values[0].type == CONFIG_TYPE_NUMBER) {

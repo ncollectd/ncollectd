@@ -295,8 +295,7 @@ static int fchost_init(void)
 
 static int fchost_shutdown(void)
 {
-    free(path_sys_fchost);
-    path_sys_fchost = NULL;
+    sfree(&path_sys_fchost);
     exclist_reset(&excl_host);
     return 0;
 }

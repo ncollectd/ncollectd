@@ -399,8 +399,7 @@ static int infiniband_init(void)
 
     path_sys_glob = plugin_syspath("class/infiniband/*/ports/*/state");
     if (path_sys_glob == NULL) {
-        free(path_sys_infiniband);
-        path_sys_infiniband = NULL;
+        sfree(&path_sys_infiniband);
         PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
@@ -409,10 +408,8 @@ static int infiniband_init(void)
 
 static int infiniband_shutdown(void)
 {
-    free(path_sys_infiniband);
-    path_sys_infiniband = NULL;
-    free(path_sys_glob);
-    path_sys_glob = NULL;
+    sfree(&path_sys_infiniband);
+    sfree(&path_sys_glob);
     exclist_reset(&excl_port);
     return 0;
 }

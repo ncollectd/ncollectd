@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmdb/datafile.h"
 #include "libmdb/crc32c.h"
 #include "libmdb/le.h"
@@ -744,10 +745,8 @@ static int df_body_drop_point(mdb_datafile_writer_t *writer)
         writer->times = malloc(MDB_BLOCK_MAX_POINTS * sizeof(*writer->times));
         writer->values = malloc(MDB_BLOCK_MAX_POINTS * sizeof(*writer->values));
         if ((writer->times == NULL) || (writer->values == NULL)) {
-            free(writer->times);
-            free(writer->values);
-            writer->times = NULL;
-            writer->values = NULL;
+            sfree(&writer->times);
+            sfree(&writer->values);
             return ENOMEM;
         }
     }

@@ -719,30 +719,24 @@ static int swap_init(void)
     path_proc_meminfo = plugin_procpath("meminfo");
     if (path_proc_meminfo == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
-        free(path_proc_swaps);
-        path_proc_swaps = NULL;
+        sfree(&path_proc_swaps);
         return -1;
     }
 
     path_proc_vmstat = plugin_procpath("vmstat");
     if (path_proc_vmstat == NULL) {
         PLUGIN_ERROR("Cannot get proc path.");
-        free(path_proc_swaps);
-        path_proc_swaps = NULL;
-        free(path_proc_meminfo);
-        path_proc_meminfo = NULL;
+        sfree(&path_proc_swaps);
+        sfree(&path_proc_meminfo);
         return -1;
     }
 
     long page_size = sysconf(_SC_PAGESIZE);
     if (page_size <= 0) {
         PLUGIN_ERROR("Cannot get system page size.");
-        free(path_proc_swaps);
-        path_proc_swaps = NULL;
-        free(path_proc_meminfo);
-        path_proc_meminfo = NULL;
-        free(path_proc_vmstat);
-        path_proc_vmstat = NULL;
+        sfree(&path_proc_swaps);
+        sfree(&path_proc_meminfo);
+        sfree(&path_proc_vmstat);
         return -1;
     }
     pagesize = (int64_t)page_size;
@@ -784,12 +778,9 @@ static int swap_init(void)
 #ifdef KERNEL_LINUX
 static int swap_shutdown(void)
 {
-    free(path_proc_swaps);
-    path_proc_swaps = NULL;
-    free(path_proc_meminfo);
-    path_proc_meminfo = NULL;
-    free(path_proc_vmstat);
-    path_proc_vmstat = NULL;
+    sfree(&path_proc_swaps);
+    sfree(&path_proc_meminfo);
+    sfree(&path_proc_vmstat);
     return 0;
 }
 #elif defined(SWAP_HAVE_KVM)

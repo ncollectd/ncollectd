@@ -399,8 +399,7 @@ static int logind_list_seats(sd_bus *bus, char **seats, size_t seats_size)
 
     if (ret != 0) {
         for (size_t i = 0; i < n; i++) {
-            free(seats[i]);
-            seats[i] = NULL;
+            sfree(&seats[i]);
         }
         return -1;
     }

@@ -508,8 +508,7 @@ static int varnish_config_instance(const config_item_t *ci)
 
     if (conf->vsh_instance != NULL) {
         if (strcmp("localhost", conf->vsh_instance) == 0) {
-            free(conf->vsh_instance);
-            conf->vsh_instance = NULL;
+            sfree(&conf->vsh_instance);
         }
     }
 

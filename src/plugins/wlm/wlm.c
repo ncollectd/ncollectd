@@ -143,8 +143,7 @@ static int wlm_shutdown(void)
 {
     exclist_reset(&excl_class);
 
-    free(wlminfo);
-    wlminfo = NULL;
+    sfree(&wlminfo);
     prev_wlmcnt = 0;
 
     return 0;

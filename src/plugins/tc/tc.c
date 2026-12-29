@@ -647,8 +647,7 @@ static int tc_read(void)
     /* Forget the interfaces of the previous read, the dump will add the
      * interfaces that still exist. */
     for (size_t ifindex = 0; ifindex < iflist_len; ifindex++) {
-        free(iflist[ifindex]);
-        iflist[ifindex] = NULL;
+        sfree(&iflist[ifindex]);
     }
 
     const char *failed = "mnl_socket_recvfrom";
@@ -830,9 +829,8 @@ static int tc_shutdown(void)
     for (size_t ifindex = 0; ifindex < iflist_len; ifindex++) {
         free(iflist[ifindex]);
     }
-    free(iflist);
+    sfree(&iflist);
     iflist_len = 0;
-    iflist = NULL;
 
 
     return 0;

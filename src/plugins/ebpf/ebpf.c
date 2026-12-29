@@ -78,10 +78,8 @@ static void ebpf_label_from_reset(ebpf_label_from_t *label_from)
         free(label_from->ptr[i].key);
     }
 
-    free(label_from->ptr);
-
+    sfree(&label_from->ptr);
     label_from->size = 0;
-    label_from->ptr = NULL;
 }
 
 static void ebpf_metric_free(ebpf_metric_t *ebpf_metric)

@@ -372,8 +372,7 @@ static bool gpu_subarray_free(void **mem)
         return false;
 
     for (uint32_t i = 0; i < config.samples; i++) {
-        free(mem[i]);
-        mem[i] = NULL;
+        sfree(&mem[i]);
     }
     free(mem);
 
@@ -415,9 +414,8 @@ static int gpu_config_free(void)
 {
 #define FREE_GPU_ARRAY(i, member)                            \
     if (gpus[i].member) {                                    \
-        free(gpus[i].member);                                \
+        sfree(&gpus[i].member);                              \
         gpus[i].member##_count = 0;                          \
-        gpus[i].member = NULL;                               \
     }
 #define FREE_GPU_SAMPLING_ARRAYS(i, member)                  \
     if (gpus[i].member) {                                    \
@@ -425,8 +423,7 @@ static int gpu_config_free(void)
         gpus[i].member##_count = 0;                          \
         gpus[i].member = NULL;                               \
     }
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
 
     if (!gpus) {
         /* gpu_init() should have failed with no GPUs, so no need for this */
@@ -446,20 +443,16 @@ static int gpu_config_free(void)
         /* zero rest of counters & free name */
         gpus[i].ras_count = 0;
         gpus[i].temp_count = 0;
-        free(gpus[i].pci_bdf);
-        gpus[i].pci_bdf = NULL;
-        free(gpus[i].pci_dev);
-        gpus[i].pci_dev = NULL;
-        free(gpus[i].dev_file);
-        gpus[i].dev_file = NULL;
+        sfree(&gpus[i].pci_bdf);
+        sfree(&gpus[i].pci_dev);
+        sfree(&gpus[i].dev_file);
 
 
         label_set_reset(&gpus[i].labels);
     }
 #undef FREE_GPU_SAMPLING_ARRAYS
 #undef FREE_GPU_ARRAY
-    free(gpus);
-    gpus = NULL;
+    sfree(&gpus);
     gpu_count = 0;
 
     return RET_OK;
@@ -2522,8 +2515,7 @@ static int gpu_fetch(ze_driver_handle_t *drivers, uint32_t driver_count,
         ret = zeDeviceGet(drivers[drv_idx], &dev_count, devs);
         if (ret != ZE_RESULT_SUCCESS) {
             PLUGIN_ERROR("failed to get %u devices for driver %u => 0x%x", dev_count, drv_idx, ret);
-            free(devs);
-            devs = NULL;
+            sfree(&devs);
             retval = RET_ZE_DEVICE_GET_FAIL;
             continue;
         }
@@ -2562,8 +2554,7 @@ static int gpu_fetch(ze_driver_handle_t *drivers, uint32_t driver_count,
 
             count++;
         }
-        free(devs);
-        devs = NULL;
+        sfree(&devs);
     }
 
     if (count > 0) {

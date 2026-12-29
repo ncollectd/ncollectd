@@ -181,8 +181,7 @@ static inline int unpack_id_double(rbuf_t *rbuf, uint8_t id, double *value)
 static inline int unpack_string(rbuf_t *rbuf, uint8_t id, char **str)
 {
     if (*str != NULL) {
-        free(*str);
-        *str = NULL;
+        sfree(str);
     }
 
     size_t len = 0;

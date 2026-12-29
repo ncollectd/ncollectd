@@ -1935,17 +1935,14 @@ static int systemd_shutdown(void)
             free(units[i]);
         }
 
-        free(units);
+        sfree(&units);
     }
 
     units_size = 0;
-    units = NULL;
 
-    plugin_filter_free(filter);
-    filter = NULL;
+    plugin_filter_sfree(&filter);
 
-    free(path_sys_cgroup);
-    path_sys_cgroup = NULL;
+    sfree(&path_sys_cgroup);
 
     return 0;
 }

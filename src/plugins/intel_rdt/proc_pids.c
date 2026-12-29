@@ -83,10 +83,7 @@ int pids_list_clear(pids_list_t *list)
 {
     assert(list);
 
-    if (list->pids != NULL)
-        free(list->pids);
-
-    list->pids = NULL;
+    sfree(&list->pids);
     list->size = 0;
     list->allocated = 0;
 

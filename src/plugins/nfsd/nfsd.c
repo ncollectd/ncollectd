@@ -346,8 +346,7 @@ static int nfsd_init(void)
 
 static int nfsd_shutdown(void)
 {
-    free(path_proc_nfsd);
-    path_proc_nfsd = NULL;
+    sfree(&path_proc_nfsd);
     return 0;
 }
 

@@ -130,7 +130,7 @@ static int synproxy_init(void)
 
 static int synproxy_shutdown(void)
 {
-    free(path_proc_synproxy);
+    sfree(&path_proc_synproxy);
     return 0;
 }
 

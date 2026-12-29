@@ -764,8 +764,7 @@ static void httpd_client_complete(httpd_client_t *client, httpd_result_t result)
         client->callback_time += http_clock() - start;
     }
 
-    free(client->target);
-    client->target = NULL;
+    sfree(&client->target);
 }
 
 /* Prepares a persistent connection for its next request, after a response. */

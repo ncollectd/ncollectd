@@ -859,8 +859,7 @@ int interface_init(void)
 
     path_sys_class_net = plugin_syspath("class/net");
     if (path_sys_class_net == NULL) {
-        free(path_proc_dev);
-        path_proc_dev = NULL;
+        sfree(&path_proc_dev);
         PLUGIN_ERROR("Cannot get sys path.");
         return -1;
     }
@@ -886,10 +885,8 @@ int interface_init(void)
 
 int interface_shutdown(void)
 {
-    free(path_proc_dev);
-    path_proc_dev = NULL;
-    free(path_sys_class_net);
-    path_sys_class_net = NULL;
+    sfree(&path_proc_dev);
+    sfree(&path_sys_class_net);
 
     exclist_reset(&excl_interface);
 

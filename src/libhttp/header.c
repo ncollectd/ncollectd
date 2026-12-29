@@ -177,7 +177,6 @@ void http_header_reset(http_header_set_t *set)
         free(http_header_owned(set->ptr[i].name));
         free(http_header_owned(set->ptr[i].value));
     }
-    free(set->ptr);
-    set->ptr = NULL;
+    sfree(&set->ptr);
     set->num = 0;
 }

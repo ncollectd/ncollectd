@@ -3,6 +3,7 @@
 // SPDX-FileContributor: Manuel Sanmartín <manuel.luis at gmail.com>
 
 #include "ncollectd.h"
+#include "libutils/common.h"
 #include "libmdb/catalog.h"
 #include "libmdb/crc32c.h"
 #include "libmdb/le.h"
@@ -166,8 +167,7 @@ static char *cat_copy_path(const char *dir, uint64_t number, unsigned int copy)
     char *path = malloc(size);
 
     if ((path != NULL) && (mdb_catalog_path(dir, number, copy, path, size) != 0)) {
-        free(path);
-        path = NULL;
+        sfree(&path);
     }
 
     return path;

@@ -421,13 +421,11 @@ static int exec_config_exec(config_item_t *ci)
         config_item_t *child = ci->children + i;
 
         if (strcasecmp("cmd", child->key) == 0) {
-            free(pm->exec.exec);
-            pm->exec.exec = NULL;
+            sfree(&pm->exec.exec);
             if (pm->exec.argv != NULL) {
                 for (size_t j = 0; pm->exec.argv[j] != NULL; j++)
                     free(pm->exec.argv[j]);
-                free(pm->exec.argv);
-                pm->exec.argv = NULL;
+                sfree(&pm->exec.argv);
             }
             status = cf_util_exec_cmd(child, &pm->exec);
         } else if (strcasecmp("user", child->key) == 0) {

@@ -775,10 +775,8 @@ static int cifs_init(void)
 
 static int cifs_shutdown(void)
 {
-    free(path_proc_cifs);
-    path_proc_cifs = NULL;
-    plugin_filter_free(filter);
-    filter = NULL;
+    sfree(&path_proc_cifs);
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

@@ -479,10 +479,8 @@ static int bcache_init(void)
 
 static int bcache_shutdown(void)
 {
-    free(path_sys_bcache);
-    path_sys_bcache = NULL;
-    plugin_filter_free(filter);
-    filter = NULL;
+    sfree(&path_sys_bcache);
+    plugin_filter_sfree(&filter);
     return 0;
 }
 

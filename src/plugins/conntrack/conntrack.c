@@ -86,16 +86,12 @@ static int conntrack_read(void)
 
 static int conntrack_shutdown(void)
 {
-    free(conntrack_file);
-    conntrack_file = NULL;
-    free(conntrack_old_file);
-    conntrack_old_file = NULL;
+    sfree(&conntrack_file);
+    sfree(&conntrack_old_file);
     conntrack_path = NULL;
 
-    free(conntrack_max_file);
-    conntrack_max_file = NULL;
-    free(conntrack_max_old_file);
-    conntrack_max_old_file = NULL;
+    sfree(&conntrack_max_file);
+    sfree(&conntrack_max_old_file);
     conntrack_max_path = NULL;
 
     return 0;
