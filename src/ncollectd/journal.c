@@ -3218,37 +3218,125 @@ strlist_t *journal_get_threads(journal_t *journal)
     return sl;
 }
 
-int journal_thread_start(journal_t *journal, journal_thread_t *thread, char *name,
-                                       void *(*start_routine)(void *), void *arg)
+/* Must be called with the lock of the journal held. */
+static int journal_thread_start_internal(journal_thread_t *thread)
 {
-    thread->name = name;
-    thread->loop = true;
-
-    pthread_mutex_lock(&journal->lock);
-
     char thread_name[THREAD_NAME_MAX];
-    ssnprintf(thread_name, sizeof(thread_name), "%s", name);
+    ssnprintf(thread_name, sizeof(thread_name), "%s", thread->name);
 
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     set_thread_setaffinity(&attr, thread_name);
 
-    int status = pthread_create(&thread->thread, &attr, start_routine, arg);
+    int status = pthread_create(&thread->thread, &attr, thread->start_routine, thread->arg);
     pthread_attr_destroy(&attr);
     if (status != 0) {
-        ERROR("pthread_create failed with status %i: %s.", status, STRERROR(status));
-        pthread_mutex_unlock(&journal->lock);
+        ERROR("pthread_create failed for '%s' with status %i: %s.",
+              thread->name, status, STRERROR(status));
         return status;
     }
 
+    thread->started = true;
+
     set_thread_name(thread->thread, thread_name);
+
+    return 0;
+}
+
+/* Joins and frees the threads of a list that has been removed from the journal. */
+static int journal_thread_free_list(journal_t *journal, journal_thread_t *list)
+{
+    int status = 0;
+
+    while (list != NULL) {
+        journal_thread_t *next = list->next;
+
+        /* A thread that has not been created cannot be joined. */
+        if (list->started) {
+            int ret = pthread_join(list->thread, NULL);
+            if (ret != 0) {
+                ERROR("pthread_join failed for %s.", list->name);
+                status = ret;
+            }
+        }
+
+        char *thread_name = list->name;
+
+        if (journal->free_thread_cb)
+            journal->free_thread_cb(list);
+        else
+            free(list);
+
+        free(thread_name);
+        list = next;
+    }
+
+    return status;
+}
+
+int journal_thread_start_all(journal_t *journal)
+{
+    int status = 0;
+    journal_thread_t *failed = NULL;
+
+    pthread_mutex_lock(&journal->lock);
+
+    journal->started = true;
+
+    journal_thread_t **prev = &journal->threads;
+    while (*prev != NULL) {
+        journal_thread_t *thread = *prev;
+
+        if (!thread->started) {
+            int ret = journal_thread_start_internal(thread);
+            if (ret != 0) {
+                status = ret;
+                *prev = thread->next;
+                thread->next = failed;
+                failed = thread;
+                continue;
+            }
+        }
+
+        prev = &thread->next;
+    }
+
+    pthread_mutex_unlock(&journal->lock);
+
+    journal_thread_free_list(journal, failed);
+
+    return status;
+}
+
+int journal_thread_append(journal_t *journal, journal_thread_t *thread, char *name,
+                                        void *(*start_routine)(void *), void *arg)
+{
+    thread->name = name;
+    thread->loop = true;
+    thread->started = false;
+    thread->start_routine = start_routine;
+    thread->arg = arg;
+
+    pthread_mutex_lock(&journal->lock);
+
+    /* Until journal_thread_start_all() is called the thread is only
+     * registered: the daemon may still fork(), and a thread created now would
+     * not exist in the child. After that call (a callback registered from an
+     * init callback or at run time) nothing else would start it. */
+    if (journal->started) {
+        int status = journal_thread_start_internal(thread);
+        if (status != 0) {
+            pthread_mutex_unlock(&journal->lock);
+            return status;
+        }
+    }
 
     thread->next = journal->threads;
     journal->threads = thread;
 
     pthread_mutex_unlock(&journal->lock);
 
-    return status;
+    return 0;
 }
 
 int journal_thread_stop(journal_t *journal, const char *name)
@@ -3267,7 +3355,7 @@ int journal_thread_stop(journal_t *journal, const char *name)
         journal_thread_t *next = piv->next;
 
         if ((name != NULL) && (strcasecmp(name, piv->name) == 0) &&
-            pthread_equal(piv->thread, pthread_self())) {
+            piv->started && pthread_equal(piv->thread, pthread_self())) {
             /* A callback is trying to unregister itself: the thread cannot
              * join itself and it must not be freed while it is running. */
             self = true;
@@ -3299,29 +3387,5 @@ int journal_thread_stop(journal_t *journal, const char *name)
     if ((to_stop == NULL) && (name != NULL))
         return ENOENT;
 
-    int status = 0;
-
-    while (to_stop != NULL) {
-        /* coverity[MISSING_LOCK] */
-        journal_thread_t *next = to_stop->next;
-
-        int ret = pthread_join(to_stop->thread, NULL);
-        if (ret != 0) {
-            ERROR("pthread_join failed for %s.", to_stop->name);
-            status = ret;
-        }
-
-        char *thread_name = to_stop->name;
- 
-        if (journal->free_thread_cb)
-            journal->free_thread_cb(to_stop);
-        else
-            free(to_stop);
-
-        free(thread_name);
-        to_stop = next;
-    }
-
-    return status;
+    return journal_thread_free_list(journal, to_stop);
 }
-

@@ -142,6 +142,10 @@ static void notify_queue_thread_free(void *arg)
 
     plugin_stats_remove(&notify_stats, notifier->stats);
 
+    /* The thread releases the user data when it ends, but not if it was
+     * never started. */
+    free_userdata(&notifier->ud);
+
     free(notifier);
 }
 
@@ -152,6 +156,10 @@ static void notify_journal_thread_free(void *arg)
         return;
 
     plugin_stats_remove(&notify_stats, notifier->stats);
+
+    /* The thread releases the user data when it ends, but not if it was
+     * never started. */
+    free_userdata(&notifier->ud);
 
     if (notifier->journal != NULL)
         journal_ctx_close(notifier->journal);
@@ -450,8 +458,10 @@ int plugin_register_notification_journal(char *full_name, plugin_stats_entry_t *
         return -1;
     }
 
-    int status = journal_thread_start(notify_journal, (journal_thread_t *)notifier,
-                                      full_name, plugin_notify_journal_thread, (void *)notifier);
+    /* The subscriber and its reader exist from now on, so what is written to
+     * the journal before the thread is started is not lost. */
+    int status = journal_thread_append(notify_journal, (journal_thread_t *)notifier,
+                                       full_name, plugin_notify_journal_thread, (void *)notifier);
     if (status != 0) {
         journal_ctx_close(notifier->journal);
         free(notifier);
@@ -575,13 +585,15 @@ int plugin_config_notify(void)
     return 0;
 }
 
+/* The threads of the notification callbacks registered while the configuration
+ * was read are started here, after the daemon has forked. */
 int plugin_init_notify(void)
 {
-    if (notify_queue != NULL) {
+    if (notify_queue != NULL)
         return queue_thread_start_all(notify_queue);
-    } else if (notify_journal != NULL) {
 
-    }
+    if (notify_journal != NULL)
+        return journal_thread_start_all(notify_journal);
 
     return 0;
 }

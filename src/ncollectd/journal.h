@@ -115,6 +115,9 @@ typedef struct {
     c_complain_t complaint;
     pthread_mutex_t lock;
     pthread_cond_t cond;
+    /* journal_thread_start_all() has been called: the threads appended from
+     * now on are started when they are appended. */
+    bool started;
     journal_thread_t *threads;
 
 } journal_t;
@@ -160,6 +163,10 @@ typedef struct {
 struct journal_thread_s {
     char *name;
     atomic_bool loop;
+    /* The thread has been created and it has to be joined. */
+    bool started;
+    void *(*start_routine)(void *);
+    void *arg;
     pthread_t thread;
     journal_ctx_t *ctx;
     journal_thread_t *next;
@@ -275,8 +282,18 @@ int journal_ctx_advance_id(journal_ctx_t *ctx, journal_id_t *cur, journal_id_t *
 int journal_clean(const char *path);
 
 
-int journal_thread_start(journal_t *journal, journal_thread_t *thread, char *name,
-                                       void *(*start_routine)(void *), void *arg);
+/* The threads are not created when they are appended while the configuration
+ * is read: the daemon can fork() after it, and the child of a fork() only has
+ * the thread that called it. They are created by journal_thread_start_all(),
+ * which must be called after the fork(). A thread appended after that call
+ * is created by journal_thread_append() itself. */
+int journal_thread_append(journal_t *journal, journal_thread_t *thread, char *name,
+                                        void *(*start_routine)(void *), void *arg);
+
+/* Creates the threads that have been appended and not started. The ones that
+ * cannot be created are removed from the journal and freed, and the status of
+ * the last failure is returned. */
+int journal_thread_start_all(journal_t *journal);
 
 int journal_thread_stop(journal_t *journal, const char *name);
 

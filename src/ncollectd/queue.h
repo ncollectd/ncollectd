@@ -22,6 +22,8 @@ typedef struct queue_thread_s queue_thread_t;
 struct queue_thread_s {
     char *name;
     atomic_bool loop;
+    /* The thread has been created and it has to be joined. */
+    bool started;
     void *(*start_routine)(void *);
     void *arg;
     pthread_t thread;
@@ -41,6 +43,9 @@ typedef struct {
     c_complain_t complaint;
     pthread_mutex_t lock;
     pthread_cond_t cond;
+    /* queue_thread_start_all() has been called: the threads appended from
+     * now on are started when they are appended. */
+    bool started;
     queue_thread_t *threads;
 } queue_t;
 
@@ -60,9 +65,17 @@ uint64_t queue_dropped(queue_t *queue);
 
 strlist_t *queue_get_threads(queue_t *queue);
 
+/* The threads are not created when they are appended while the configuration
+ * is read: the daemon can fork() after it, and the child of a fork() only has
+ * the thread that called it. They are created by queue_thread_start_all(),
+ * which must be called after the fork(). A thread appended after that call
+ * is created by queue_thread_append() itself. */
 int queue_thread_append(queue_t *queue, queue_thread_t *thread, char *name,
                                         void *(*start_routine)(void *), void *arg);
 
+/* Creates the threads that have been appended and not started. The ones that
+ * cannot be created are removed from the queue and freed, and the status of
+ * the last failure is returned. */
 int queue_thread_start_all(queue_t *queue);
 
 int queue_thread_stop(queue_t *queue, const char *name);
