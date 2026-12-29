@@ -155,6 +155,10 @@ static void write_queue_thread_free(void *arg)
 
     plugin_stats_remove(&write_stats, writer->stats);
 
+    /* The thread releases the user data when it ends, but not if it was
+     * never started. */
+    free_userdata(&writer->ud);
+
     free(writer);
 }
 
@@ -165,6 +169,10 @@ static void write_journal_thread_free(void *arg)
         return;
 
     plugin_stats_remove(&write_stats, writer->stats);
+
+    /* The thread releases the user data when it ends, but not if it was
+     * never started. */
+    free_userdata(&writer->ud);
 
     if (writer->journal != NULL)
         journal_ctx_close(writer->journal);
@@ -645,8 +653,10 @@ int plugin_register_write_journal(char *full_name, plugin_stats_entry_t *stats,
         return -1;
     }
 
-    int status = journal_thread_start(write_journal, (journal_thread_t *)writer,
-                                      full_name, plugin_write_journal_thread, (void *)writer);
+    /* The subscriber and its reader exist from now on, so what is written to
+     * the journal before the thread is started is not lost. */
+    int status = journal_thread_append(write_journal, (journal_thread_t *)writer,
+                                       full_name, plugin_write_journal_thread, (void *)writer);
     if (status != 0) {
         journal_ctx_close(writer->journal);
         free(writer);
@@ -904,13 +914,15 @@ int plugin_config_write(void)
     return 0;
 }
 
+/* The threads of the write callbacks registered while the configuration was
+ * read are started here, after the daemon has forked. */
 int plugin_init_write(void)
 {
-    if (write_queue != NULL) {
-        queue_thread_start_all(write_queue);
-    } else if (write_journal != NULL) {
-// FIXME
-    }
+    if (write_queue != NULL)
+        return queue_thread_start_all(write_queue);
+
+    if (write_journal != NULL)
+        return journal_thread_start_all(write_journal);
 
     return 0;
 }

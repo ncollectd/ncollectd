@@ -283,6 +283,7 @@ strlist_t *queue_get_threads(queue_t *queue)
     return sl;
 }
 
+/* Must be called with the lock of the queue held. */
 static int queue_thread_start_internal(queue_thread_t *thread)
 {
     char thread_name[THREAD_NAME_MAX];
@@ -295,22 +296,56 @@ static int queue_thread_start_internal(queue_thread_t *thread)
     int status = pthread_create(&thread->thread, &attr, thread->start_routine, thread->arg);
     pthread_attr_destroy(&attr);
     if (status != 0) {
-        ERROR("pthread_create failed with status %i: %s.", status, STRERROR(status));
+        ERROR("pthread_create failed for '%s' with status %i: %s.",
+              thread->name, status, STRERROR(status));
         return status;
     }
+
+    thread->started = true;
 
     set_thread_name(thread->thread, thread_name);
 
     return 0;
 }
 
-int queue_thread_start(queue_t *queue, queue_thread_t *thread)
+/* Releases the elements that are pending for a thread. It must be called with
+ * the lock of the queue held, and in the same critical section in which the
+ * thread is removed from the list of the queue: the elements enqueued after
+ * that are linked after the pending ones, but they hold no reference for it. */
+static void queue_thread_release_elems(queue_t *queue, queue_thread_t *thread)
 {
-    pthread_mutex_lock(&queue->lock);
-    
-    int status = queue_thread_start_internal(thread);
+    queue_ref_all(queue, thread->head, -1);
+    thread->head = NULL;
+    thread->queue_length = 0;
+}
 
-    pthread_mutex_unlock(&queue->lock);
+/* Joins and frees the threads of a list that has been removed from the queue. */
+static int queue_thread_free_list(queue_t *queue, queue_thread_t *list)
+{
+    int status = 0;
+
+    while (list != NULL) {
+        queue_thread_t *next = list->next;
+
+        /* A thread that has not been created cannot be joined. */
+        if (list->started) {
+            int ret = pthread_join(list->thread, NULL);
+            if (ret != 0) {
+                ERROR("pthread_join failed for %s.", list->name);
+                status = ret;
+            }
+        }
+
+        char *thread_name = list->name;
+
+        if (queue->free_thread_cb)
+            queue->free_thread_cb(list);
+        else
+            free(list);
+
+        free(thread_name);
+        list = next;
+    }
 
     return status;
 }
@@ -318,16 +353,36 @@ int queue_thread_start(queue_t *queue, queue_thread_t *thread)
 int queue_thread_start_all(queue_t *queue)
 {
     int status = 0;
+    queue_thread_t *failed = NULL;
 
     pthread_mutex_lock(&queue->lock);
-    
-    queue_thread_t *thread = queue->threads;
-    while (thread != NULL) {
-        status |= queue_thread_start_internal(thread);
-        thread = thread->next;
+
+    queue->started = true;
+
+    queue_thread_t **prev = &queue->threads;
+    while (*prev != NULL) {
+        queue_thread_t *thread = *prev;
+
+        if (!thread->started) {
+            int ret = queue_thread_start_internal(thread);
+            if (ret != 0) {
+                /* Nothing would consume the elements of a thread that is
+                 * kept in the queue without being started. */
+                status = ret;
+                queue_thread_release_elems(queue, thread);
+                *prev = thread->next;
+                thread->next = failed;
+                failed = thread;
+                continue;
+            }
+        }
+
+        prev = &thread->next;
     }
 
     pthread_mutex_unlock(&queue->lock);
+
+    queue_thread_free_list(queue, failed);
 
     return status;
 }
@@ -337,12 +392,26 @@ int queue_thread_append(queue_t *queue, queue_thread_t *thread, char *name,
 {
     thread->name = name;
     thread->loop = true;
+    thread->started = false;
     thread->queue_length = 0;
     thread->head = NULL;
     thread->start_routine = start_routine;
     thread->arg = arg;
 
     pthread_mutex_lock(&queue->lock);
+
+    /* Until queue_thread_start_all() is called the thread is only registered:
+     * the daemon may still fork(), and a thread created now would not exist
+     * in the child. After that call (a callback registered from an init
+     * callback or at run time) nothing else would start it. The new thread
+     * waits for this lock in queue_dequeue(). */
+    if (queue->started) {
+        int status = queue_thread_start_internal(thread);
+        if (status != 0) {
+            pthread_mutex_unlock(&queue->lock);
+            return status;
+        }
+    }
 
     thread->next = queue->threads;
     queue->threads = thread;
@@ -368,7 +437,7 @@ int queue_thread_stop(queue_t *queue, const char *name)
         queue_thread_t *next = piv->next;
 
         if ((name != NULL) && (strcasecmp(name, piv->name) == 0) &&
-            pthread_equal(piv->thread, pthread_self())) {
+            piv->started && pthread_equal(piv->thread, pthread_self())) {
             /* A callback is trying to unregister itself: the thread cannot
              * join itself and it must not be freed while it is running. */
             self = true;
@@ -376,6 +445,8 @@ int queue_thread_stop(queue_t *queue, const char *name)
             to_keep = piv;
         } else if ((name == NULL) || (strcasecmp(name, piv->name) == 0)) {
             piv->loop = false;
+            /* Drop references to all remaining queue elements */
+            queue_thread_release_elems(queue, piv);
             piv->next = to_stop;
             to_stop = piv;
         } else {
@@ -400,38 +471,7 @@ int queue_thread_stop(queue_t *queue, const char *name)
     if ((to_stop == NULL) && (name != NULL))
         return ENOENT;
 
-    int status = 0;
-
-    while (to_stop != NULL) {
-        /* coverity[MISSING_LOCK] */
-        queue_thread_t *next = to_stop->next;
-        if (pthread_kill(to_stop->thread, 0) == 0) {
-            int ret = pthread_join(to_stop->thread, NULL);
-            if (ret != 0) {
-                ERROR("pthread_join failed for %s.", to_stop->name);
-                status = ret;
-            }
-        }
-
-        char *thread_name = to_stop->name;
-
-        /* Drop references to all remaining queue elements */
-        if (to_stop->head != NULL) {
-            queue_ref_all(queue, to_stop->head, -1);
-            to_stop->head = NULL;
-            to_stop->queue_length = 0;
-        }
-
-        if (queue->free_thread_cb)
-            queue->free_thread_cb(to_stop);
-        else
-            free(to_stop);
-
-        free(thread_name);
-        to_stop = next;
-    }
-
-    return status;
+    return queue_thread_free_list(queue, to_stop);
 }
 
 queue_t *queue_new(char *kind)
