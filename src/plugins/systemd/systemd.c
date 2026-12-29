@@ -139,8 +139,8 @@ enum {
     FAM_SYSTEMD_UNIT_IO_WRITE_BYTES,
     FAM_SYSTEMD_UNIT_IO_READ_IOS,
     FAM_SYSTEMD_UNIT_IO_WRITE_IOS,
-    FAM_SYSTEMD_UNIT_IO_DISCARTED_BYTES,
-    FAM_SYSTEMD_UNIT_IO_DISCARTED_IOS,
+    FAM_SYSTEMD_UNIT_IO_DISCARDED_BYTES,
+    FAM_SYSTEMD_UNIT_IO_DISCARDED_IOS,
     FAM_SYSTEMD_UNIT_PRESSURE_CPU_WAITING,
     FAM_SYSTEMD_UNIT_PRESSURE_CPU_STALLED,
     FAM_SYSTEMD_UNIT_PRESSURE_IO_WAITING,
@@ -680,13 +680,13 @@ static metric_family_t fam[FAM_SYSTEMD_MAX] = {
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of write IOs.",
     },
-    [FAM_SYSTEMD_UNIT_IO_DISCARTED_BYTES] = {
-        .name = "systemd_unit_io_discarted_bytes",
+    [FAM_SYSTEMD_UNIT_IO_DISCARDED_BYTES] = {
+        .name = "systemd_unit_io_discarded_bytes",
         .type = METRIC_TYPE_COUNTER,
         .help = "Bytes discarded",
     },
-    [FAM_SYSTEMD_UNIT_IO_DISCARTED_IOS] = {
-        .name = "systemd_unit_io_discarted_ios",
+    [FAM_SYSTEMD_UNIT_IO_DISCARDED_IOS] = {
+        .name = "systemd_unit_io_discarded_ios",
         .type = METRIC_TYPE_COUNTER,
         .help = "Number of discard IOs",
     },
@@ -910,13 +910,13 @@ static int read_io_stat(int dir_fd, const char *unit_name)
                                      &LABEL_PAIR_CONST("unit", unit_name),
                                      NULL);
             else if (!strcmp(key, "dbytes"))
-                metric_family_append(&fam[FAM_SYSTEMD_UNIT_IO_DISCARTED_BYTES], VALUE_COUNTER(val), NULL,
+                metric_family_append(&fam[FAM_SYSTEMD_UNIT_IO_DISCARDED_BYTES], VALUE_COUNTER(val), NULL,
                                      &LABEL_PAIR_CONST("minor", minor),
                                      &LABEL_PAIR_CONST("major", major),
                                      &LABEL_PAIR_CONST("unit", unit_name),
                                      NULL);
             else if (!strcmp(key, "dios"))
-                metric_family_append(&fam[FAM_SYSTEMD_UNIT_IO_DISCARTED_IOS], VALUE_COUNTER(val), NULL,
+                metric_family_append(&fam[FAM_SYSTEMD_UNIT_IO_DISCARDED_IOS], VALUE_COUNTER(val), NULL,
                                      &LABEL_PAIR_CONST("minor", minor),
                                      &LABEL_PAIR_CONST("major", major),
                                      &LABEL_PAIR_CONST("unit", unit_name),
