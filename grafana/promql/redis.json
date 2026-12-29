@@ -313,7 +313,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
@@ -404,7 +404,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
@@ -495,7 +495,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
@@ -560,7 +560,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
@@ -652,7 +652,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
@@ -743,7 +743,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
@@ -837,7 +837,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
@@ -905,11 +905,11 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
-          "expr": "redis_slave_lag{hostname=\"${hostname}\",instance=\"${instance}\"}",
+          "expr": "redis_slave_lag_seconds{hostname=\"${hostname}\",instance=\"${instance}\"}",
           "instant": true,
           "legendFormat": "{{slave_address}}",
           "range": false,
@@ -973,7 +973,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
@@ -1038,7 +1038,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "exemplar": false,
@@ -1662,7 +1662,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "redis_errors{hostname=\"${hostname}\",instance=\"${instance}\"}",
+          "expr": "rate(redis_errors_total{hostname=\"${hostname}\",instance=\"${instance}\"}[$__rate_interval])",
           "instant": false,
           "legendFormat": "{{error}}",
           "range": true,

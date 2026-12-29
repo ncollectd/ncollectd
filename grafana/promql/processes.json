@@ -1212,7 +1212,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "rate(system_process_io_syscr_total{hostname=\"${hostname}\",name=\"${name}\"}[$__rate_interval])",
@@ -1224,7 +1224,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "rate(system_process_io_syscw_total{hostname=\"${hostname}\",name=\"${name}\"}[$__rate_interval])",
@@ -1322,7 +1322,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "rate(system_process_io_diskr_bytes_total{hostname=\"${hostname}\",name=\"${name}\"}[$__rate_interval])",
@@ -1334,7 +1334,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "rate(system_process_io_diskw_bytes_total{hostname=\"${hostname}\",name=\"${name}\"}[$__rate_interval])",

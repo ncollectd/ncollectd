@@ -847,9 +847,9 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(haproxy_backend_connections_total{hostname=\"${hostname}\",instance=\"${instance}\",proxy=\"${proxy}\"}[$__rate_interval])",
+          "expr": "rate(haproxy_backend_connection_attempts_total{hostname=\"${hostname}\",instance=\"${instance}\",proxy=\"${proxy}\"}[$__rate_interval])",
           "instant": false,
-          "legendFormat": "connections/s",
+          "legendFormat": "connection attempts/s",
           "range": true,
           "refId": "A"
         },
@@ -859,10 +859,10 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(haproxy_backend_denied_connections_total{hostname=\"${hostname}\",instance=\"${instance}\",proxy=\"${proxy}\"}[$__rate_interval])",
+          "expr": "rate(haproxy_backend_connection_reuses_total{hostname=\"${hostname}\",instance=\"${instance}\",proxy=\"${proxy}\"}[$__rate_interval])",
           "hide": false,
           "instant": false,
-          "legendFormat": "denied connections/s",
+          "legendFormat": "connection reuses/s",
           "range": true,
           "refId": "B"
         }

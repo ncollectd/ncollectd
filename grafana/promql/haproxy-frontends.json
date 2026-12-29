@@ -644,7 +644,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(haproxy_frontend_sessions_total{hostname=\"${hostname}\",instance=\"${instance}\",proxy=\"${proxy}\"})",
+          "expr": "rate(haproxy_frontend_sessions_total{hostname=\"${hostname}\",instance=\"${instance}\",proxy=\"${proxy}\"}[$__rate_interval])",
           "instant": false,
           "legendFormat": "sessions/s",
           "range": true,
@@ -656,7 +656,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "rate(haproxy_frontend_denied_sessions_total{hostname=\"${hostname}\",instance=\"${instance}\",proxy=\"${proxy}\"})",
+          "expr": "rate(haproxy_frontend_denied_sessions_total{hostname=\"${hostname}\",instance=\"${instance}\",proxy=\"${proxy}\"}[$__rate_interval])",
           "hide": false,
           "instant": false,
           "legendFormat": "denied sessions/s",

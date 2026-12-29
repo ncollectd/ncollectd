@@ -1936,7 +1936,7 @@
     {
       "datasource": {
         "type": "prometheus",
-        "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+        "uid": "${datasource}"
       },
       "fieldConfig": {
         "defaults": {
@@ -2021,7 +2021,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "pg_table_inserted_since_vacuum_rows{hostname=\"${hostname}\",instance=\"${instance}\",database=\"${database}\",schema=\"${schema}\",table=\"${table}\"}",
@@ -2037,7 +2037,7 @@
     {
       "datasource": {
         "type": "prometheus",
-        "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+        "uid": "${datasource}"
       },
       "fieldConfig": {
         "defaults": {
@@ -2122,7 +2122,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "b8085ef2-42c3-490b-9dc5-020c5af7ca40"
+            "uid": "${datasource}"
           },
           "editorMode": "code",
           "expr": "pg_table_modified_since_analyze_rows{hostname=\"${hostname}\",instance=\"${instance}\",database=\"${database}\",schema=\"${schema}\",table=\"${table}\"}",
