@@ -711,6 +711,459 @@ static int journal_unlink_datafile(journal_ctx_t *ctx, uint32_t log)
     return 0;
 }
 
+/*
+ * Limits of the journal.
+ *
+ * A segment is only removed by the subscribers, when all of them have read
+ * it. A subscriber that does not read keeps all the segments from its
+ * checkpoint: a plugin that is blocked or slower than the writer, or one that
+ * is not loaded anymore and whose checkpoint is still in the directory.
+ * The limits bound what such a subscriber can keep: the oldest segments are
+ * removed when the journal is over max_size or when they are older than
+ * max_age, also with subscribers that have not read them. Their elements are
+ * discarded for those subscribers, that continue in the first segment that
+ * is left: see journal_ctx_read_interval().
+ *
+ * A subscriber can be added or opened at any time, a plugin can register its
+ * callback when the daemon is already running, so a checkpoint without a
+ * reader is kept like any other one: the journal cannot know if its plugin is
+ * not loaded anymore. What it knows is the time that the process has been
+ * running without anybody asking for that subscriber: when it is max_age the
+ * checkpoint is removed, see journal_forget_subscribers().
+ */
+
+typedef struct {
+    uint32_t log;
+    /* Size of the segment and of its index. */
+    uint64_t size;
+    /* Time of the last write: the one of its last element. */
+    cdtime_t mtime;
+} journal_segment_t;
+
+/* The writes that do not start a segment check max_age every this fraction
+ * of it, between these bounds. */
+#define LIMITS_CHECK_FRACTION     10
+#define LIMITS_CHECK_INTERVAL_MIN TIME_T_TO_CDTIME_T(1)
+#define LIMITS_CHECK_INTERVAL_MAX TIME_T_TO_CDTIME_T(60)
+
+/* A subscriber that is behind can lose elements every time that a segment is
+ * started. It is reported the first time, and not again before twice this
+ * time, that is doubled with every report: see daemon_complain_log(). */
+#define DISCARDED_COMPLAIN_INTERVAL TIME_T_TO_CDTIME_T(30)
+
+static bool is_indexfile(const char *f, uint32_t *logid)
+{
+    char name[9];
+
+    if (strlen(f) != (8 + sizeof(INDEX_EXT) - 1))
+        return false;
+
+    if (strcmp(f + 8, INDEX_EXT) != 0)
+        return false;
+
+    memcpy(name, f, 8);
+    name[8] = '\0';
+
+    return is_datafile(name, logid);
+}
+
+static int journal_segment_cmp(const void *a, const void *b)
+{
+    const journal_segment_t *sa = a;
+    const journal_segment_t *sb = b;
+
+    if (sa->log < sb->log)
+        return -1;
+
+    return sa->log > sb->log;
+}
+
+/* Removes the files of a segment. Unlike journal_unlink_datafile() it does
+ * not use the state of the context: the writers call it without their lock. */
+static void journal_remove_segment(journal_ctx_t *ctx, uint32_t log)
+{
+    char file[MAXPATHLEN] = {0};
+
+    journal_set_data_file(ctx, file, log);
+    DEBUG("unlinking '%s'.", file);
+    unlink(file);
+
+    size_t len = strlen(file);
+    if ((len + sizeof(INDEX_EXT)) > sizeof(file))
+        return;
+    memcpy(file + len, INDEX_EXT, sizeof(INDEX_EXT));
+    DEBUG("unlinking '%s'.", file);
+    unlink(file);
+}
+
+/* Returns the closed segments, the ones before 'current' that is the one
+ * being written, from the oldest to the newest.
+ * The indexes that do not have a segment are removed. An index is created by
+ * the reader of its segment: if the segment is removed by the limits while
+ * the reader is opening it, the index can be created after that and nobody
+ * else would remove it. */
+static int journal_closed_segments(journal_ctx_t *ctx, uint32_t current,
+                                   journal_segment_t **ret_segments, size_t *ret_num)
+{
+    DIR *dir = opendir(ctx->path);
+    if (dir == NULL)
+        return -1;
+
+    journal_segment_t *segments = NULL;
+    size_t num = 0;
+    size_t alloc = 0;
+
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        char file[MAXPATHLEN] = {0};
+        struct stat sb;
+        uint32_t log = 0;
+
+        if (is_indexfile(ent->d_name, &log)) {
+            if (log >= current)
+                continue;
+            journal_set_data_file(ctx, file, log);
+            if ((stat(file, &sb) == -1) && (errno == ENOENT)) {
+                size_t len = strlen(file);
+                if ((len + sizeof(INDEX_EXT)) <= sizeof(file)) {
+                    memcpy(file + len, INDEX_EXT, sizeof(INDEX_EXT));
+                    DEBUG("unlinking '%s', it has no segment.", file);
+                    unlink(file);
+                }
+            }
+            continue;
+        }
+
+        if (!is_datafile(ent->d_name, &log) || (log >= current))
+            continue;
+
+        journal_set_data_file(ctx, file, log);
+        if ((stat(file, &sb) != 0) || !S_ISREG(sb.st_mode))
+            continue;
+
+        if (num == alloc) {
+            size_t new_alloc = alloc == 0 ? 16 : alloc * 2;
+            journal_segment_t *tmp = realloc(segments, new_alloc * sizeof(*segments));
+            if (tmp == NULL) {
+                free(segments);
+                closedir(dir);
+                return -1;
+            }
+            segments = tmp;
+            alloc = new_alloc;
+        }
+
+        segments[num].log = log;
+        segments[num].size = sb.st_size;
+        segments[num].mtime = TIME_T_TO_CDTIME_T(sb.st_mtime);
+
+        size_t len = strlen(file);
+        if ((len + sizeof(INDEX_EXT)) <= sizeof(file)) {
+            memcpy(file + len, INDEX_EXT, sizeof(INDEX_EXT));
+            if (stat(file, &sb) == 0)
+                segments[num].size += sb.st_size;
+        }
+
+        num++;
+    }
+
+    closedir(dir);
+
+    if (num > 1)
+        qsort(segments, num, sizeof(*segments), journal_segment_cmp);
+
+    *ret_segments = segments;
+    *ret_num = num;
+
+    return 0;
+}
+
+/* A clock that does not jump when the time of the system is set. */
+static cdtime_t journal_monotonic_time(void)
+{
+#if defined(HAVE_CLOCK_GETTIME) && defined(CLOCK_MONOTONIC)
+    struct timespec ts = {0, 0};
+
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+        return TIMESPEC_TO_CDTIME_T(&ts);
+#endif
+    return cdtime();
+}
+
+/* Remembers that a subscriber has been added or opened in this process, so
+ * that it is not forgotten. It must be called before its checkpoint is
+ * created or looked for. */
+static void journal_subscriber_seen(journal_t *j, const char *subscriber)
+{
+    char file[MAXPATHLEN];
+
+    if (compute_checkpoint_filename(j, subscriber, file) == NULL)
+        return;
+
+    const char *name = file + strlen(j->path) + 1;
+
+    pthread_mutex_lock(&j->limits_lock);
+
+    for (size_t i = 0; i < j->subscribers_num; i++) {
+        if (strcmp(j->subscribers[i], name) == 0) {
+            pthread_mutex_unlock(&j->limits_lock);
+            return;
+        }
+    }
+
+    char *dup = strdup(name);
+    char **tmp = realloc(j->subscribers, (j->subscribers_num + 1) * sizeof(*tmp));
+    if (tmp != NULL)
+        j->subscribers = tmp;
+
+    if ((dup == NULL) || (tmp == NULL)) {
+        /* Without its name the subscriber would be forgotten. */
+        free(dup);
+        j->subscribers_incomplete = true;
+    } else {
+        j->subscribers[j->subscribers_num] = dup;
+        j->subscribers_num++;
+    }
+
+    pthread_mutex_unlock(&j->limits_lock);
+}
+
+/* Removes the checkpoints of the subscribers that have not been added or
+ * opened in this process, when it has been running for max_age.
+ * The time is the one of the process and not the one that the checkpoint has
+ * without changes: a plugin registers again every time that the daemon is
+ * started, and it can do it late. The one that was registered in this process
+ * is not forgotten in it, also if it has no reader: it can be unregistered
+ * for a while, and all of them are when the daemon is stopping.
+ * If the plugin of a removed checkpoint registers later it is a new
+ * subscriber, that starts with the elements written from then on.
+ * Must be called with limits_lock held. */
+static void journal_forget_subscribers(journal_t *j)
+{
+    if ((j->max_age == 0) || j->subscribers_incomplete)
+        return;
+
+    if ((journal_monotonic_time() - j->start) < j->max_age)
+        return;
+
+    DIR *dir = opendir(j->path);
+    if (dir == NULL)
+        return;
+
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        if (strncmp(ent->d_name, "cp.", 3) != 0)
+            continue;
+
+        bool seen = false;
+        for (size_t i = 0; i < j->subscribers_num; i++) {
+            if (strcmp(j->subscribers[i], ent->d_name) == 0) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen)
+            continue;
+
+        char file[MAXPATHLEN];
+        size_t len = strlen(j->path);
+        size_t dlen = strlen(ent->d_name);
+        if ((len + 1 + dlen + 1) > sizeof(file))
+            continue;
+        memcpy(file, j->path, len);
+        file[len++] = IFS_CH;
+        memcpy(file + len, ent->d_name, dlen + 1);
+
+        /* The name of the subscriber is the name of the file in hexadecimal. */
+        char name[MAXPATHLEN];
+        size_t nlen = 0;
+        for (const char *p = ent->d_name + 3; (p[0] != '\0') && (p[1] != '\0'); p += 2) {
+            const char *hi = strchr(journal_hexchars, p[0]);
+            const char *lo = strchr(journal_hexchars, p[1]);
+            if ((hi == NULL) || (lo == NULL))
+                break;
+            name[nlen++] = (char)(((hi - journal_hexchars) << 4) | (lo - journal_hexchars));
+        }
+        name[nlen] = '\0';
+
+        if (unlink(file) == 0) {
+            NOTICE("journal '%s': the position of '%s' has been removed, it has not been "
+                   "registered since the daemon was started.", j->path, name);
+        }
+    }
+
+    closedir(dir);
+}
+
+/* The oldest segment that a subscriber has to read, or 'current' if there
+ * are no subscribers: the ones that are added later start in it.
+ * Returns -1 if a checkpoint cannot be read: its segments are not known. */
+static int journal_oldest_checkpoint(journal_t *j, uint32_t current, uint32_t *ret_log)
+{
+    DIR *dir = opendir(j->path);
+    if (dir == NULL)
+        return -1;
+
+    int status = 0;
+    uint32_t oldest = current;
+
+    struct dirent *ent;
+    while ((ent = readdir(dir)) != NULL) {
+        if (strncmp(ent->d_name, "cp.", 3) != 0)
+            continue;
+
+        char file[MAXPATHLEN];
+        size_t len = strlen(j->path);
+        size_t dlen = strlen(ent->d_name);
+        if ((len + 1 + dlen + 1) > sizeof(file)) {
+            status = -1;
+            break;
+        }
+        memcpy(file, j->path, len);
+        file[len++] = IFS_CH;
+        memcpy(file + len, ent->d_name, dlen + 1);
+
+        errno = 0;
+        journal_file_t *cp = journal_file_open(j, file, 0, j->file_mode);
+        if (cp == NULL) {
+            /* The subscriber has been removed after it was listed. */
+            if (errno == ENOENT)
+                continue;
+            status = -1;
+            break;
+        }
+
+        if (!journal_file_lock(cp)) {
+            journal_file_close(j, cp);
+            status = -1;
+            break;
+        }
+
+        /* An empty checkpoint is the one of a subscriber that is being
+         * added: until its position is written it is the very beginning. */
+        journal_id_t id;
+        if (!journal_file_pread(cp, &id, sizeof(id), 0))
+            memset(&id, 0, sizeof(id));
+
+        journal_file_unlock(cp);
+        journal_file_close(j, cp);
+
+        if (id.log < oldest)
+            oldest = id.log;
+    }
+
+    closedir(dir);
+
+    if (status != 0)
+        return -1;
+
+    *ret_log = oldest;
+
+    return 0;
+}
+
+/* Removes the segments that the journal does not have to keep: the ones
+ * before the oldest checkpoint, that no subscriber has to read, and the
+ * oldest ones while the journal is over its limits, also if there are
+ * subscribers that have not read them. 'current' is the segment that is
+ * being written, which is never removed.
+ * The subscribers that have not been added or opened in time are forgotten
+ * before: a segment is not kept by them.
+ * With 'force' the limits are always checked: when the writer is opened and
+ * when it starts a segment, that is when the journal grows. Without it, in
+ * the rest of the writes, only if it is time to check max_age again.
+ * It is called without the lock of the writer and it does not use the state
+ * of the context, only its path and its metadata. */
+static void journal_enforce_limits(journal_ctx_t *ctx, uint32_t current, bool force)
+{
+    journal_t *j = ctx->journal;
+
+    if ((j->max_size == 0) && (j->max_age == 0))
+        return;
+
+    if (force) {
+        pthread_mutex_lock(&j->limits_lock);
+    } else {
+        if (j->max_age == 0)
+            return;
+        /* Someone else is already removing the segments. */
+        if (pthread_mutex_trylock(&j->limits_lock) != 0)
+            return;
+        if (cdtime() < j->limits_next_check) {
+            pthread_mutex_unlock(&j->limits_lock);
+            return;
+        }
+    }
+
+    cdtime_t now = cdtime();
+
+    cdtime_t interval = j->max_age / LIMITS_CHECK_FRACTION;
+    if (interval < LIMITS_CHECK_INTERVAL_MIN)
+        interval = LIMITS_CHECK_INTERVAL_MIN;
+    if (interval > LIMITS_CHECK_INTERVAL_MAX)
+        interval = LIMITS_CHECK_INTERVAL_MAX;
+    j->limits_next_check = now + interval;
+
+    journal_forget_subscribers(j);
+
+    /* The subscribers remove the segments that all of them have read when
+     * they move their checkpoints, but nobody does it for the ones that were
+     * only kept by a checkpoint that has been removed. */
+    uint32_t oldest = 0;
+    bool oldest_known = journal_oldest_checkpoint(j, current, &oldest) == 0;
+
+    journal_segment_t *segments = NULL;
+    size_t num = 0;
+    if (journal_closed_segments(ctx, current, &segments, &num) != 0) {
+        pthread_mutex_unlock(&j->limits_lock);
+        return;
+    }
+
+    /* The segment that is being written counts with the size that it will
+     * have, so that the journal is not over max_size until the next segment
+     * is started. */
+    uint64_t size = ctx->meta->unit_limit;
+    for (size_t i = 0; i < num; i++)
+        size += segments[i].size;
+
+    for (size_t i = 0; i < num; i++) {
+        bool unneeded = oldest_known && (segments[i].log < oldest);
+        bool expired = (j->max_age > 0) && ((segments[i].mtime + j->max_age) < now);
+        /* The last closed segment is not removed by its size: it is where a
+         * subscriber that is not behind can still be reading, and it would
+         * lose elements with a max_size that has no room for two segments. */
+        bool oversize = (j->max_size > 0) && (size > j->max_size) && ((i + 1) < num);
+
+        /* Only the oldest ones are removed: there are no holes in the journal. */
+        if (!unneeded && !expired && !oversize)
+            break;
+
+        DEBUG("journal '%s': removing the segment %08x, %s.", j->path, segments[i].log,
+              unneeded ? "no subscriber has to read it"
+                       : expired ? "it is over max-age" : "it is over max-size");
+
+        journal_remove_segment(ctx, segments[i].log);
+        size -= segments[i].size;
+    }
+
+    free(segments);
+
+    pthread_mutex_unlock(&j->limits_lock);
+}
+
+/* Returns if the files of a segment can be opened by their name. */
+static bool journal_segment_exists(journal_ctx_t *ctx, uint32_t log)
+{
+    char file[MAXPATHLEN] = {0};
+    struct stat sb;
+    int rv;
+
+    journal_set_data_file(ctx, file, log);
+    while ((rv = stat(file, &sb)) == -1 && errno == EINTR);
+
+    return !((rv == -1) && (errno == ENOENT));
+}
+
 int journal_pending_readers(journal_t *j, uint32_t log, uint32_t *earliest_out)
 {
     int readers = 0;
@@ -1971,6 +2424,7 @@ int journal_ctx_write_message(journal_ctx_t *ctx, journal_message_t *mess, struc
     struct timeval now;
     journal_message_header_compressed_t hdr;
     off_t current_offset = 0;
+    uint32_t current_log = 0;
     size_t hdr_size = sizeof(journal_message_header_t);
 
     if (IS_COMPRESS_MAGIC(ctx))
@@ -2075,7 +2529,10 @@ int journal_ctx_write_message(journal_ctx_t *ctx, journal_message_t *mess, struc
         journal_file_unlock(ctx->data);
         journal_close_writer(ctx);
         journal_metastore_atomic_increment(ctx);
+        current_log = ctx->current_log;
         pthread_mutex_unlock(&ctx->write_lock);
+        /* The journal has a segment more: remove the ones over the limits. */
+        journal_enforce_limits(ctx, current_log, true);
         return 0;
     }
 
@@ -2083,7 +2540,10 @@ finish:
     if (IS_COMPRESS_MAGIC(ctx) && v[1].iov_base != compress_space)
         free(v[1].iov_base);
     journal_file_unlock(ctx->data);
+    current_log = ctx->current_log;
     pthread_mutex_unlock(&ctx->write_lock);
+    /* The segments also get old if no segment is started. */
+    journal_enforce_limits(ctx, current_log, false);
     if (ctx->last_error == JOURNAL_ERR_SUCCESS) return 0;
     return -1;
 }
@@ -2187,8 +2647,12 @@ journal_ctx_t *journal_get_writer(journal_t *j)
 
 finish:
     pthread_mutex_unlock(&ctx->write_lock);
-    if (ctx->last_error == JOURNAL_ERR_SUCCESS)
+    if (ctx->last_error == JOURNAL_ERR_SUCCESS) {
+        /* An existing journal can be over the limits: they have been
+         * changed, or its segments got old while it was not open. */
+        journal_enforce_limits(ctx, ctx->meta->storage_log, true);
         return ctx;
+    }
     ctx->context_mode = JOURNAL_INVALID;
     journal_ctx_close(ctx);
     return NULL;
@@ -2214,6 +2678,8 @@ journal_ctx_t *journal_get_reader(journal_t *j, const char *subscriber)
 
     ctx->context_mode = JOURNAL_READ;
     ctx->subscriber_name = strdup(subscriber);
+
+    journal_subscriber_seen(j, subscriber);
 
     while ((rv = stat(ctx->path, &sb)) == -1 && errno == EINTR);
     if (rv == -1)
@@ -2281,7 +2747,7 @@ int journal_config_safety(journal_t *j, journal_safety_t safety)
     return 0;
 }
 
-/* FIXME: max_size and max_age are not enforced yet. */
+/* The limits are enforced by the writer: see journal_enforce_limits(). */
 int journal_config_max_size(journal_t *j, uint64_t max_size)
 {
     j->max_size = max_size;
@@ -2388,6 +2854,7 @@ static journal_ctx_t *journal_ctx_new(journal_t *j)
     ctx->read_method = DEFAULT_READ_MESSAGE_TYPE;
     ctx->context_mode = JOURNAL_NEW;
     ctx->path = strdup(j->path);
+    ctx->discarded = COMPLAIN_INIT(DISCARDED_COMPLAIN_INTERVAL);
     pthread_mutex_init(&ctx->write_lock, NULL);
     //  fassertxsetpath(path);
     ctx->journal = j;
@@ -2426,8 +2893,11 @@ static journal_file_t *journal_open_indexer(journal_ctx_t *ctx, uint32_t log)
     return ctx->index;
 }
 
+/* If 'missing' is not NULL the number of segments from the checkpoint that do
+ * not exist, and that have been skipped, is added to it. */
 static int journal_find_first_log_after(journal_ctx_t *ctx, journal_id_t *chkpt,
-                                        journal_id_t *start, journal_id_t *finish)
+                                        journal_id_t *start, journal_id_t *finish,
+                                        uint32_t *missing)
 {
     journal_id_t last;
     int closed;
@@ -2453,6 +2923,8 @@ static int journal_find_first_log_after(journal_ctx_t *ctx, journal_id_t *chkpt,
             }
             start->marker = 0;
             start->log++;  /* BE SMARTER! */
+            if (missing != NULL)
+                (*missing)++;
             goto attempt;
         }
         return -1; /* Just persist resync's error state */
@@ -2480,6 +2952,7 @@ static int journal_find_first_log_after(journal_ctx_t *ctx, journal_id_t *chkpt,
 int journal_ctx_read_interval(journal_ctx_t *ctx, journal_id_t *start, journal_id_t *finish)
 {
     journal_id_t chkpt;
+    uint32_t missing = 0;
     int count = 0;
 
     ctx->last_error = JOURNAL_ERR_SUCCESS;
@@ -2492,8 +2965,28 @@ int journal_ctx_read_interval(journal_ctx_t *ctx, journal_id_t *start, journal_i
     journal_restore_metastore(ctx, 0, 1);
     if (journal_ctx_get_checkpoint(ctx, ctx->subscriber_name, &chkpt))
         SYS_FAIL(JOURNAL_ERR_INVALID_SUBSCRIBER);
-    if (journal_find_first_log_after(ctx, &chkpt, start, finish) != 0)
+
+    /* The segment of the checkpoint can be removed by the limits of the
+     * journal while this context has it open: the interval that was being
+     * read is still readable, but the files must not be kept. They would be
+     * read until their end, with the elements that have been discarded, and
+     * the space that they use is not released while they are open. Without
+     * them the segment is seen as missing, and it is skipped. */
+    if ((ctx->current_log == chkpt.log) && ((ctx->data != NULL) || (ctx->index != NULL)) &&
+        !journal_segment_exists(ctx, chkpt.log)) {
+        journal_close_reader(ctx);
+        journal_close_indexer(ctx);
+    }
+
+    if (journal_find_first_log_after(ctx, &chkpt, start, finish, &missing) != 0)
         goto finish; /* Leave whatever error was set in find_first_log_after */
+
+    if (missing > 0) {
+        COMPLAIN_WARNING(&ctx->discarded, "journal '%s': the elements pending for '%s' "
+                         "in the segments from %08x to %08x have been discarded, the segments "
+                         "were removed because the journal was over its limits.",
+                         ctx->path, ctx->subscriber_name, chkpt.log, start->log - 1);
+    }
 
     if (start->log != chkpt.log)
         start->marker = 0;
@@ -2548,6 +3041,9 @@ int journal_ctx_read_message(journal_ctx_t *ctx, const journal_id_t *id, journal
     off_t index_len;
     uint64_t data_off;
     int with_lock = 0;
+    /* The lock of the index is held: with_lock only asks for it, and the
+     * segment may not be there to be opened and locked. */
+    int locked = 0;
     size_t hdr_size = 0;
     uint32_t *message_disk_len = &m->aligned_header.mlen;
     /* We don't want the style to change mid-read, so use whatever
@@ -2581,6 +3077,7 @@ int journal_ctx_read_message(journal_ctx_t *ctx, const journal_id_t *id, journal
             with_lock = 0;
             SYS_FAIL(JOURNAL_ERR_LOCK);
         }
+        locked = 1;
     }
 
     if ((index_len = journal_file_size(ctx->index)) == -1)
@@ -2599,7 +3096,7 @@ int journal_ctx_read_message(journal_ctx_t *ctx, const journal_id_t *id, journal
             /* close tag; not a real offset */
             ctx->last_error = JOURNAL_ERR_CLOSE_LOGID;
             ctx->last_errno = 0;
-            if (with_lock) journal_file_unlock(ctx->index);
+            if (locked) journal_file_unlock(ctx->index);
             return -1;
         } else {
             /* an offset of 0 in the middle of an index means corruption */
@@ -2688,8 +3185,10 @@ int journal_ctx_read_message(journal_ctx_t *ctx, const journal_id_t *id, journal
     }
 
 finish:
-    if (with_lock)
+    if (locked) {
         journal_file_unlock(ctx->index);
+        locked = 0;
+    }
     if (ctx->last_error == JOURNAL_ERR_SUCCESS)
         return 0;
 
@@ -2795,7 +3294,7 @@ int journal_ctx_advance_id(journal_ctx_t *ctx, journal_id_t *cur, journal_id_t *
     if (memcmp(cur, finish, sizeof(journal_id_t))) {
         start->marker++;
     } else {
-        if ((rv = journal_find_first_log_after(ctx, cur, start, finish)) != 0)
+        if ((rv = journal_find_first_log_after(ctx, cur, start, finish, NULL)) != 0)
             return rv;
         if (cur->log != start->log)
             start->marker = 1;
@@ -2811,6 +3310,9 @@ int journal_ctx_add_subscriber(journal_ctx_t *ctx, const char *s, journal_positi
     journal_id_t chkpt;
     journal_ctx_t *tmpctx = NULL;
     ctx->last_error = JOURNAL_ERR_SUCCESS;
+
+    /* Before its checkpoint exists: it could be removed as soon as it does. */
+    journal_subscriber_seen(ctx->journal, s);
 
     journal_file_t *jchkpt = journal_open_named_checkpoint(ctx->journal, s, O_CREAT|O_EXCL);
     if (!jchkpt) {
@@ -3175,6 +3677,9 @@ journal_t *journal_new(const char *path)
         return NULL;
     }
 
+    j->start = journal_monotonic_time();
+
+    pthread_mutex_init(&j->limits_lock, NULL);
     pthread_mutex_init(&j->lock, NULL);
     pthread_cond_init(&j->cond, NULL);
 
@@ -3188,6 +3693,11 @@ void journal_close(journal_t *j)
 
     pthread_cond_destroy(&j->cond);
     pthread_mutex_destroy(&j->lock);
+    pthread_mutex_destroy(&j->limits_lock);
+
+    for (size_t i = 0; i < j->subscribers_num; i++)
+        free(j->subscribers[i]);
+    free(j->subscribers);
 
     free(j->path);
     free(j);
