@@ -192,17 +192,6 @@ histogram_t *histogram_new(void)
     return h;
 }
 
-static int histogram_bucket_cmp(void const *a, void const *b)
-{
-    const histogram_bucket_t *bucket_a = a;
-    const histogram_bucket_t *bucket_b = b;
-    if (bucket_b->maximum > bucket_a->maximum)
-        return 1;
-    if (bucket_b->maximum < bucket_a->maximum)
-        return -1;
-    return 0;
-}
-
 histogram_t *histogram_bucket_append(histogram_t *h, double maximum, uint64_t counter)
 {
     if (maximum == INFINITY) {
@@ -218,11 +207,26 @@ histogram_t *histogram_bucket_append(histogram_t *h, double maximum, uint64_t co
         return h;
     }
 
-    nh->buckets[num].maximum = maximum;
-    nh->buckets[num].counter = counter;
-    nh->num++;
+    /* The buckets are sorted by maximum in descending order, and the first
+     * one is always the one of infinity: the new one goes after the ones that
+     * are not less */
+    size_t lower = 1;
+    size_t upper = num;
+    while (lower < upper) {
+        size_t idx = lower + (upper - lower) / 2;
+        if (nh->buckets[idx].maximum < maximum)
+            upper = idx;
+        else
+            lower = idx + 1;
+    }
 
-    qsort(nh->buckets + 1, nh->num - 1, sizeof(*nh->buckets), histogram_bucket_cmp);
+    if (lower < num)
+        memmove(nh->buckets + lower + 1, nh->buckets + lower,
+                sizeof(*nh->buckets) * (num - lower));
+
+    nh->buckets[lower].maximum = maximum;
+    nh->buckets[lower].counter = counter;
+    nh->num++;
 
     return nh;
 }

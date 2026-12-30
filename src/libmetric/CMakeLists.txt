@@ -34,3 +34,7 @@ add_executable(test_libmetric_parser EXCLUDE_FROM_ALL parser_test.c)
 target_link_libraries(test_libmetric_parser libmetric libutils libtest m)
 add_dependencies(build_tests test_libmetric_parser)
 add_test(NAME test_libmetric_parser COMMAND test_libmetric_parser)
+
+add_fuzzed_library(libmetric_fuzzed ${LIBMETRIC_SRC})
+add_input_fuzzer(fuzz_libmetric_parser parser_fuzz.c libmetric_fuzzed
+                                       libtest libmetric libutils m)
