@@ -438,7 +438,7 @@ static int read_device_cb(const struct nlmsghdr *nlh, void *data)
 static int kernel_get_device(const char *iface)
 {
     struct wgdevice device = {0};
-    char mnlg_buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
+    char mnlg_buffer[MNL_SOCKET_BUFFER_SIZE] __attribute__((aligned(8)));
     struct mnlg_socket nlg = {0};
     nlg.buf = mnlg_buffer;
     nlg.buf_size = sizeof(mnlg_buffer);
@@ -542,7 +542,7 @@ static int read_devices_cb(const struct nlmsghdr *nlh, __attribute__((unused)) v
 
 static int wireguard_read(void)
 {
-    char rtnl_buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
+    char rtnl_buffer[MNL_SOCKET_BUFFER_SIZE] __attribute__((aligned(8)));
 
     struct mnl_socket *nl = mnl_socket_open(NETLINK_ROUTE);
     if (!nl) {
