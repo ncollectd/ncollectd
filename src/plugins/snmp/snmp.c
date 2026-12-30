@@ -259,8 +259,7 @@ static void csnmp_transport_config_destroy(netsnmp_container *container)
     CONTAINER_FREE(container);
 }
 
-static int csnmp_transport_config_add(netsnmp_container *container,
-                                      const char *key, const char *value)
+static int csnmp_transport_config_add(netsnmp_container *container, char *key, char *value)
 {
     netsnmp_transport_config *config = netsnmp_transport_create_config(key, value);
     if (config == NULL)
