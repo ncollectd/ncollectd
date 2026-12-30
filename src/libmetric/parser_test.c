@@ -4,6 +4,7 @@
 
 #include "ncollectd.h"
 #include "libutils/common.h"
+#include "libutils/strbuf.h"
 #include "libmetric/metric.h"
 #include "libmetric/parser.h"
 #include "libtest/testing.h"
@@ -308,9 +309,213 @@ DEF_TEST(metric_parser)
     return 0;
 }
 
+static void test_reset(void)
+{
+    for (size_t i = 0; i < g_fams_num; i++) {
+        free(g_fams[i].name);
+        metric_family_metric_reset(&g_fams[i]);
+    }
+
+    sfree(&g_fams);
+    g_fams_num = 0;
+}
+
+/* Parse a text: its families are left in g_fams. Returns if it is right. */
+static int test_parse(const char *input)
+{
+    test_reset();
+
+    metric_parser_t *mp = metric_parser_alloc(NULL, NULL);
+    char *buffer = strdup(input);
+    if ((mp == NULL) || (buffer == NULL)) {
+        metric_parser_free(mp);
+        free(buffer);
+        return -1;
+    }
+
+    int status = metric_parse_buffer(mp, buffer, strlen(buffer));
+    status |= metric_parse_buffer(mp, NULL, 0);
+    metric_parser_dispatch(mp, dispatch_metric_family, NULL, 0);
+
+    metric_parser_free(mp);
+    free(buffer);
+
+    return status;
+}
+
+/* The counts can be written as floats */
+DEF_TEST(metric_parser_counts)
+{
+    struct {
+        const char *number;
+        int status;
+        uint64_t count;
+    } cases[] = {
+        { "0",                         0, 0                       },
+        { "26",                        0, 26                      },
+        { "+26",                       0, 26                      },
+        { "26.0",                      0, 26                      },
+        { "1e+06",                     0, 1000000                 },
+        { "1.234567e+06",              0, 1234567                 },
+        { "2.5E7",                     0, 25000000                },
+        { "9007199254740993",          0, 9007199254740993ULL     },
+        { "18446744073709551615",      0, 18446744073709551615ULL },
+        { "18446744073709551616",     -1, 0                       },
+        { "1e+20",                    -1, 0                       },
+        { "-1",                       -1, 0                       },
+        { "-1.5",                     -1, 0                       },
+        { "NaN",                      -1, 0                       },
+        { "+Inf",                     -1, 0                       },
+    };
+
+    for (size_t i = 0; i < (sizeof(cases) / sizeof(cases[0])); i++) {
+        char input[256];
+
+        snprintf(input, sizeof(input), "# TYPE s summary\ns_count %s\n", cases[i].number);
+        EXPECT_EQ_INT(cases[i].status, test_parse(input));
+        EXPECT_EQ_UINT64(1, g_fams_num);
+        EXPECT_EQ_UINT64(cases[i].status == 0 ? 1 : 0, g_fams[0].metric.num);
+        if (cases[i].status == 0)
+            EXPECT_EQ_UINT64(cases[i].count, g_fams[0].metric.ptr[0].value.summary->count);
+
+        snprintf(input, sizeof(input), "# TYPE h histogram\nh_bucket{le=\"1\"} %s\n",
+                 cases[i].number);
+        EXPECT_EQ_INT(cases[i].status, test_parse(input));
+        EXPECT_EQ_UINT64(1, g_fams_num);
+        EXPECT_EQ_UINT64(cases[i].status == 0 ? 1 : 0, g_fams[0].metric.num);
+        if (cases[i].status == 0) {
+            histogram_t *histogram = g_fams[0].metric.ptr[0].value.histogram;
+            EXPECT_EQ_UINT64(2, histogram->num);
+            EXPECT_EQ_DOUBLE(1, histogram->buckets[1].maximum);
+            EXPECT_EQ_UINT64(cases[i].count, histogram->buckets[1].counter);
+        }
+    }
+
+    test_reset();
+
+    return 0;
+}
+
+/* A counter that is not an integer without sign is a float */
+DEF_TEST(metric_parser_counter)
+{
+    struct {
+        const char *number;
+        counter_t counter;
+    } cases[] = {
+        { "5",                    { .type = COUNTER_UINT64,  .uint64 = 5 } },
+        { "+5",                   { .type = COUNTER_UINT64,  .uint64 = 5 } },
+        { "18446744073709551615", { .type = COUNTER_UINT64,  .uint64 = 18446744073709551615ULL } },
+        { "18446744073709551616", { .type = COUNTER_FLOAT64, .float64 = 18446744073709551616.0 } },
+        { "-5",                   { .type = COUNTER_FLOAT64, .float64 = -5 } },
+        { "1.234567e+06",         { .type = COUNTER_FLOAT64, .float64 = 1234567 } },
+    };
+
+    for (size_t i = 0; i < (sizeof(cases) / sizeof(cases[0])); i++) {
+        char input[256];
+
+        snprintf(input, sizeof(input), "# TYPE c counter\nc_total %s\n", cases[i].number);
+        EXPECT_EQ_INT(0, test_parse(input));
+        EXPECT_EQ_UINT64(1, g_fams_num);
+        EXPECT_EQ_UINT64(1, g_fams[0].metric.num);
+
+        counter_t counter = g_fams[0].metric.ptr[0].value.counter;
+        EXPECT_EQ_INT(cases[i].counter.type, counter.type);
+        if (counter.type == COUNTER_UINT64) {
+            EXPECT_EQ_UINT64(cases[i].counter.uint64, counter.uint64);
+        } else {
+            EXPECT_EQ_DOUBLE(cases[i].counter.float64, counter.float64);
+        }
+    }
+
+    test_reset();
+
+    return 0;
+}
+
+/* The buckets, the quantiles and the states are sorted, in any order that
+ * they come */
+DEF_TEST(metric_parser_sorted)
+{
+    enum { NUM = 101 };
+    static const size_t steps[] = {1, NUM - 1, 37};
+
+    for (size_t s = 0; s < (sizeof(steps) / sizeof(steps[0])); s++) {
+        strbuf_t buf = STRBUF_CREATE;
+
+        strbuf_printf(&buf, "# TYPE h histogram\nh_bucket{le=\"+Inf\"} 1000\n");
+        for (size_t i = 0; i < NUM; i++) {
+            size_t n = (i * steps[s]) % NUM;
+            strbuf_printf(&buf, "h_bucket{le=\"%zu\"} %zu\n", n, n + 1);
+        }
+        EXPECT_EQ_INT(0, test_parse(buf.ptr));
+        EXPECT_EQ_UINT64(1, g_fams_num);
+        EXPECT_EQ_UINT64(1, g_fams[0].metric.num);
+        histogram_t *histogram = g_fams[0].metric.ptr[0].value.histogram;
+        EXPECT_EQ_UINT64(NUM + 1, histogram->num);
+        EXPECT_EQ_UINT64(1000, histogram->buckets[0].counter);
+        size_t wrong = 0;
+        for (size_t i = 0; i < NUM; i++) {
+            histogram_bucket_t *bucket = &histogram->buckets[NUM - i];
+            if ((bucket->maximum != (double)i) || (bucket->counter != (i + 1)))
+                wrong++;
+        }
+        EXPECT_EQ_UINT64(0, wrong);
+
+        strbuf_reset(&buf);
+        strbuf_printf(&buf, "# TYPE s summary\n");
+        for (size_t i = 0; i < NUM; i++) {
+            size_t n = (i * steps[s]) % NUM;
+            strbuf_printf(&buf, "s{quantile=\"%zu\"} %zu\n", n, n + 1);
+        }
+        EXPECT_EQ_INT(0, test_parse(buf.ptr));
+        EXPECT_EQ_UINT64(1, g_fams_num);
+        EXPECT_EQ_UINT64(1, g_fams[0].metric.num);
+        summary_t *summary = g_fams[0].metric.ptr[0].value.summary;
+        EXPECT_EQ_UINT64(NUM, summary->num);
+        wrong = 0;
+        for (size_t i = 0; i < NUM; i++) {
+            if ((summary->quantiles[i].quantile != (double)i) ||
+                (summary->quantiles[i].value != (double)(i + 1)))
+                wrong++;
+        }
+        EXPECT_EQ_UINT64(0, wrong);
+
+        /* every state comes twice: the last one is the one that is left */
+        strbuf_reset(&buf);
+        strbuf_printf(&buf, "# TYPE e stateset\n");
+        for (size_t i = 0; i < (2 * NUM); i++) {
+            size_t n = (i * steps[s]) % NUM;
+            strbuf_printf(&buf, "e{e=\"%03zu\"} %d\n", n, i < NUM ? (n % 2) == 0 : (n % 2) != 0);
+        }
+        EXPECT_EQ_INT(0, test_parse(buf.ptr));
+        EXPECT_EQ_UINT64(1, g_fams_num);
+        EXPECT_EQ_UINT64(1, g_fams[0].metric.num);
+        state_set_t set = g_fams[0].metric.ptr[0].value.state_set;
+        EXPECT_EQ_UINT64(NUM, set.num);
+        wrong = 0;
+        for (size_t i = 0; i < NUM; i++) {
+            char name[32];
+            snprintf(name, sizeof(name), "%03zu", i);
+            if ((strcmp(set.ptr[i].name, name) != 0) || (set.ptr[i].enabled != ((i % 2) != 0)))
+                wrong++;
+        }
+        EXPECT_EQ_UINT64(0, wrong);
+
+        strbuf_destroy(&buf);
+    }
+
+    test_reset();
+
+    return 0;
+}
+
 int main(void)
 {
     RUN_TEST(metric_parser);
+    RUN_TEST(metric_parser_counts);
+    RUN_TEST(metric_parser_counter);
+    RUN_TEST(metric_parser_sorted);
 
     END_TEST;
 }

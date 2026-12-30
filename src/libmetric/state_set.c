@@ -18,6 +18,13 @@ state_t *state_set_read(state_set_t set, const char *name)
         errno = EINVAL;
         return NULL;
     }
+
+    /* there is no list yet */
+    if (set.num == 0) {
+        errno = ENOENT;
+        return NULL;
+    }
+
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdiscarded-qualifiers"
     state_t state = (state_t) {.name = name };
@@ -37,8 +44,19 @@ int state_set_create(state_set_t *set, char const *name, bool enabled)
     if ((set == NULL) || (name == NULL))
         return EINVAL;
 
-    if (state_set_read(*set, name) != NULL)
-        return EEXIST;
+    /* The states are sorted by name: the place of the new one */
+    size_t lower = 0;
+    size_t upper = set->num;
+    while (lower < upper) {
+        size_t idx = lower + (upper - lower) / 2;
+        int cmp = strcmp(name, set->ptr[idx].name);
+        if (cmp == 0)
+            return EEXIST;
+        if (cmp < 0)
+            upper = idx;
+        else
+            lower = idx + 1;
+    }
 
     errno = 0;
 
@@ -52,11 +70,13 @@ int state_set_create(state_set_t *set, char const *name, bool enabled)
     if (alloc_name == NULL)
         return ENOMEM;
 
-    set->ptr[set->num].name = alloc_name;
-    set->ptr[set->num].enabled = enabled;
+    if (lower < set->num)
+        memmove(set->ptr + lower + 1, set->ptr + lower, sizeof(*set->ptr) * (set->num - lower));
+
+    set->ptr[lower].name = alloc_name;
+    set->ptr[lower].enabled = enabled;
     set->num++;
 
-    qsort(set->ptr, set->num, sizeof(*set->ptr), state_compare);
     return 0;
 }
 

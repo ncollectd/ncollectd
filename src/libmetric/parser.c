@@ -123,6 +123,38 @@ static bool isinteger(const char *str)
     return true;
 }
 
+/* The number as an integer without sign: false if it is not one, or if it
+ * does not fit. */
+static bool metric_parser_uint64(const char *number, uint64_t *value)
+{
+    if ((number[0] == '-') || !isinteger(number))
+        return false;
+
+    errno = 0;
+    unsigned long long num = strtoull(number, NULL, 10);
+    if (errno == ERANGE)
+        return false;
+
+    *value = num;
+    return true;
+}
+
+/* The count of a summary, or of a bucket of a histogram. It can be written as
+ * a float, as in 1.234567e+06. */
+static int metric_parser_count(const char *number, uint64_t *count)
+{
+    if (metric_parser_uint64(number, count))
+        return 0;
+
+    /* 2^64 does not fit, and a NaN is not in the range */
+    double value = strtod(number, NULL);
+    if (!((value >= 0) && (value < 18446744073709551616.0)))
+        return -1;
+
+    *count = (uint64_t)value;
+    return 0;
+}
+
 static inline int sstrncmpend(const char *str, size_t size, const char *suffix, size_t suffix_size)
 {
     if (suffix_size > size)
@@ -658,8 +690,9 @@ static int metric_parse_metric(metric_parser_t *mp, const char *line)
     }   break;
     case METRIC_SUB_TYPE_COUNTER_TOTAL: {
         value_t value = {0};
-        if(isinteger(number)) {
-            value = VALUE_COUNTER(strtoull(number, NULL, 10));
+        uint64_t counter = 0;
+        if (metric_parser_uint64(number, &counter)) {
+            value = VALUE_COUNTER(counter);
         } else {
             value = VALUE_COUNTER_FLOAT64(strtod(number, NULL));
         }
@@ -686,9 +719,14 @@ static int metric_parse_metric(metric_parser_t *mp, const char *line)
         metric_list_append(&fam->metric, m);
     }   break;
     case METRIC_SUB_TYPE_SUMMARY_COUNT: {
+        uint64_t count = 0;
+        if (metric_parser_count(number, &count) != 0) {
+            label_set_reset(&labels);
+            return -1;
+        }
         value_t *value = metric_familty_get_value(fam, &labels, time);
         if (value != NULL)
-            value->summary->count = strtoull(number, NULL, 10);
+            value->summary->count = count;
     }   break;
     case METRIC_SUB_TYPE_SUMMARY_SUM: {
         value_t *value = metric_familty_get_value(fam, &labels, time);
@@ -723,12 +761,16 @@ static int metric_parse_metric(metric_parser_t *mp, const char *line)
     case METRIC_SUB_TYPE_HISTOGRAM_BUCKET:
     case METRIC_SUB_TYPE_GAUGE_HISTOGRAM_BUCKET:
         if (label_value != NULL) {
+            uint64_t counter = 0;
+            if (metric_parser_count(number, &counter) != 0) {
+                label_set_reset(&labels);
+                return -1;
+            }
             value_t *value = metric_familty_get_value(fam, &labels, time);
             if (value != NULL) {
                 char vnumber[64] = {'0','\0'};
                 sstrnncpy(vnumber, sizeof(vnumber), label_value, label_value_size);
                 double maximum = strtod(vnumber, NULL);
-                uint64_t counter = strtoull(number, NULL, 10);
                 histogram_t *histogram = histogram_bucket_append(value->histogram, maximum, counter);
                 if (histogram != NULL)
                     value->histogram = histogram;

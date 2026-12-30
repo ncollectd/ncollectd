@@ -39,14 +39,6 @@ summary_t *summary_new(void)
     return s;
 }
 
-static int summary_quantile_cmp(void const *a, void const *b)
-{
-    const summary_quantile_t *quantile_a = a;
-    const summary_quantile_t *quantile_b = b;
-    return (quantile_a->quantile > quantile_b->quantile) -
-           (quantile_a->quantile < quantile_b->quantile);
-}
-
 summary_t *summary_quantile_append(summary_t *s, double quantile, double value)
 {
     size_t num = s->num;
@@ -57,11 +49,25 @@ summary_t *summary_quantile_append(summary_t *s, double quantile, double value)
         return s;
     }
 
-    ns->quantiles[num].quantile = quantile;
-    ns->quantiles[num].value = value;
-    ns->num++;
+    /* The quantiles are sorted: the new one goes after the ones that are not
+     * greater */
+    size_t lower = 0;
+    size_t upper = num;
+    while (lower < upper) {
+        size_t idx = lower + (upper - lower) / 2;
+        if (ns->quantiles[idx].quantile > quantile)
+            upper = idx;
+        else
+            lower = idx + 1;
+    }
 
-    qsort(ns->quantiles, ns->num, sizeof(*ns->quantiles), summary_quantile_cmp);
+    if (lower < num)
+        memmove(ns->quantiles + lower + 1, ns->quantiles + lower,
+                sizeof(*ns->quantiles) * (num - lower));
+
+    ns->quantiles[lower].quantile = quantile;
+    ns->quantiles[lower].value = value;
+    ns->num++;
 
     return ns;
 }
