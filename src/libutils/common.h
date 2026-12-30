@@ -369,6 +369,9 @@ int strunescape(char *buf, size_t buf_len);
  */
 __attribute__((nonnull(1))) size_t strstripnewline(char *buffer);
 
+
+const void *memstr(const void *haystack, size_t haystacklen, const char *needle);
+
 /*
  * NAME
  *   timeval_cmp
