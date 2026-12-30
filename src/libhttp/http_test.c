@@ -1383,7 +1383,7 @@ DEF_TEST(server_slow_reader)
     }
     close(fd);
     OK((len > 12) && (strncmp(response, "HTTP/1.1 200 ", strlen("HTTP/1.1 200 ")) == 0));
-    char *content = len > 0 ? memmem(response, len, "\r\n\r\n", 4) : NULL;
+    const char *content = len > 0 ? memstr(response, len, "\r\n\r\n") : NULL;
     OK(content != NULL);
     bool same = content != NULL;
     if (content != NULL) {

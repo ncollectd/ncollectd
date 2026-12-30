@@ -309,6 +309,29 @@ size_t strstripnewline(char *buffer)
     return buffer_len;
 }
 
+const void *memstr(const void *haystack, size_t haystacklen, const char *needle)
+{
+    if ((haystack == NULL) || (needle == NULL))
+        return NULL;
+
+    size_t needlelen = strlen(needle);
+    if (needlelen == 0)
+        return haystack;
+
+    if (needlelen > haystacklen)
+        return NULL;
+
+    const char *p = haystack;
+    const char *end = p + (haystacklen - needlelen) + 1;
+    while ((p = memchr(p, needle[0], end - p)) != NULL) {
+        if (memcmp(p, needle, needlelen) == 0)
+            return p;
+        p++;
+    }
+
+    return NULL;
+}
+
 int escape_slashes(char *buffer, size_t buffer_size)
 {
     size_t buffer_len;

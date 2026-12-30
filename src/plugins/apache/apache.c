@@ -165,11 +165,11 @@ static size_t apache_header_callback(void *buf, size_t size, size_t nmemb, void 
     if (strncasecmp(buf, "Server: ", strlen("Server: ")) != 0)
         return len;
 
-    if (memmem(buf, len, "Apache", strlen("Apache")) != NULL) {
+    if (memstr(buf, len, "Apache") != NULL) {
         ctx->server_type = APACHE;
-    } else if (memmem(buf, len, "lighttpd", strlen("lighttpd")) != NULL) {
+    } else if (memstr(buf, len, "lighttpd") != NULL) {
         ctx->server_type = LIGHTTPD;
-    } else if (memmem(buf, len, "IBM_HTTP_Server", strlen("IBM_HTTP_Server")) != NULL) {
+    } else if (memstr(buf, len, "IBM_HTTP_Server") != NULL) {
         ctx->server_type = APACHE;
     }
 
