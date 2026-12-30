@@ -2078,7 +2078,9 @@ static int df_check_present(df_check_t *check)
     if (status != 0)
         return status;
 
-    qsort(check->present, check->present_num, sizeof(*check->present), df_present_cmp);
+    /* there is no list if no strip could be read */
+    if (check->present_num > 0)
+        qsort(check->present, check->present_num, sizeof(*check->present), df_present_cmp);
 
     size_t size = (size_t)info->present_size;
     size_t pos = 0;

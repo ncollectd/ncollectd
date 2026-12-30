@@ -10,7 +10,7 @@
  * the compilers that do not have them, as gcc, the program has its own
  * fuzzer, that is built by default:
  *
- *   fuzz_libmdb_datafile [-t seconds] [-s seed] [-o file]
+ *   fuzz_libmdb_datafile [-t seconds] [-s seed] [-o file] [-c directory] [input...]
  *
  * It starts with files that are written here, changes them at random and
  * keeps the ones that run code that was not run before, if the compiler
@@ -23,7 +23,7 @@
  *   make fuzz_libmdb_datafile
  *
  * The input that fails is written in the file of -o, crash-datafile.bin by
- * default.
+ * default, and it is read again with fuzz_libmdb_datafile crash-datafile.bin
  */
 
 #include "ncollectd.h"
@@ -189,7 +189,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
 static size_t fuzz_place(const uint8_t *data, size_t size);
 
-#include "libmdb/fuzz/fuzz.h"
+#define FUZZ_PAGE 4096
+#include "libtest/fuzz.h"
 
 /* A block of num points of a type, that starts at start. */
 static mdb_block_t *fuzz_block(mdb_value_type_t type, size_t num, uint64_t start, uint64_t step)

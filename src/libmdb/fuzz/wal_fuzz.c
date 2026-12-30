@@ -200,7 +200,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
 static size_t fuzz_place(const uint8_t *data, size_t size);
 
-#include "libmdb/fuzz/fuzz.h"
+#define FUZZ_PAGE 4096
+#include "libtest/fuzz.h"
 
 /* One of every three changes is in the first bytes: the header of the
  * segment and its first records, that have what the other ones need. */
