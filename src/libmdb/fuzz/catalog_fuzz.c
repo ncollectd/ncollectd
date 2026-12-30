@@ -247,7 +247,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
 static size_t fuzz_place(const uint8_t *data, size_t size);
 
-#include "libmdb/fuzz/fuzz.h"
+#define FUZZ_PAGE 4096
+#include "libtest/fuzz.h"
 
 /* One of every three changes is in what says where the other bytes are: the
  * sizes of the input, the header of the first copy and its first block. */
