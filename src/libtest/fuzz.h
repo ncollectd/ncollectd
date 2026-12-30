@@ -4,17 +4,19 @@
 
 #pragma once
 
-/* The fuzzer of the programs that read the files of libmdb, for the
- * compilers that do not have one, as gcc: with libFuzzer or AFL++ only the
- * function LLVMFuzzerTestOneInput of the program is used, and not this.
+/* The fuzzer of the programs that read what comes from outside, as a file or
+ * a text, for the compilers that do not have one, as gcc: with libFuzzer or
+ * AFL++ only the function LLVMFuzzerTestOneInput of the program is used, and
+ * not this. The programs are added with add_fuzzed_library and
+ * add_input_fuzzer (see the CMakeLists.txt of the first directory).
  *
  * It starts with inputs that are right, the ones that the program adds with
  * fuzz_corpus_add, changes them at random and keeps the ones that run code
  * that was not run before, if the compiler says what is run: the code that
  * is read is built with -fsanitize-coverage=trace-pc, and this file is not.
  * That code is also built with FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION,
- * to read the inputs without looking at their CRC: nearly no change would
- * pass it. The fuzzer is run with the sanitizers, that are the ones that
+ * to read the inputs without looking at their CRC, if they have one: nearly
+ * no change would pass it. The fuzzer is run with the sanitizers, that are the ones that
  * see what is wrong.
  *
  * The program has, before it includes this file:
@@ -23,14 +25,21 @@
  *   static size_t fuzz_place(const uint8_t *data, size_t size);
  *
  * that reads an input, and that says which byte of an input is changed (see
- * fuzz_place_any). Its main function calls fuzz_options, adds its inputs,
+ * fuzz_place_any). If the inputs have pages it also defines their size,
+ * FUZZ_PAGE: some of the changes move, delete and add them. Its main function calls fuzz_options, adds its inputs,
  * that are made with the seed, and calls fuzz_loop:
  *
- *   program [-t seconds] [-s seed] [-o file]
+ *   program [-t seconds] [-s seed] [-o file] [-c directory] [input...]
  *
- * The input that fails is written in the file of -o.
+ * The input that fails is written in the file of -o. The seed is another one
+ * every time, and it is printed: -s runs the program with the same one. The
+ * inputs that are kept are written in the directory of -c, and the next time
+ * the program starts with them too. With the files of some inputs the program
+ * only reads them, one after another: it is how an input that failed is run
+ * again.
  */
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -40,11 +49,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-
-/* The size of the pages that are moved, deleted and added */
-#define FUZZ_PAGE 4096
 
 #define FUZZ_MAP_SIZE (1 << 16)
 #define FUZZ_INPUT_MAX (1 << 20)
@@ -86,7 +93,14 @@ static const uint8_t *fuzz_current;
 static size_t fuzz_current_size;
 static const char *fuzz_crash_path = "crash.bin";
 
-static uint64_t fuzz_state = 0x9e3779b97f4a7c15ULL;
+/* The directory of the inputs that are kept, or NULL */
+static const char *fuzz_corpus_path;
+
+/* The files of the inputs that are only read */
+static char **fuzz_inputs;
+static size_t fuzz_inputs_num;
+
+static uint64_t fuzz_state;
 
 static uint64_t fuzz_rnd(void)
 {
@@ -101,7 +115,7 @@ static void fuzz_save(void)
 {
     static const char message[] = "fuzz: the input that failed is in the file of -o\n";
 
-    if (fuzz_current == NULL)
+    if ((fuzz_current == NULL) || (fuzz_crash_path == NULL))
         return;
 
     int fd = open(fuzz_crash_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -134,6 +148,16 @@ void __sanitizer_set_death_callback(void (*callback)(void));
 #define FUZZ_DEATH_CALLBACK 1
 #endif
 
+/* The undefined behaviour is a failure as the other ones: without this it is
+ * only printed, and the program goes on. It ends with SIGABRT, and not with
+ * the callback, that is of the other sanitizers. */
+const char *__ubsan_default_options(void);
+
+const char *__ubsan_default_options(void)
+{
+    return "halt_on_error=1:abort_on_error=1:print_stacktrace=1";
+}
+
 static bool fuzz_corpus_add(const uint8_t *data, size_t size)
 {
     if ((fuzz_corpus_num == FUZZ_CORPUS_MAX) || ((fuzz_corpus_bytes + size) > FUZZ_CORPUS_BYTES))
@@ -152,19 +176,172 @@ static bool fuzz_corpus_add(const uint8_t *data, size_t size)
     return true;
 }
 
+/* Read the file of an input. Returns NULL with errno if it cannot be read, or
+ * if it is too big. */
+static uint8_t *fuzz_input_read(const char *path, size_t *size)
+{
+    struct stat st;
+
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return NULL;
+
+    int error = 0;
+    if (fstat(fd, &st) != 0)
+        error = errno;
+    else if (!S_ISREG(st.st_mode))
+        error = EINVAL;
+    else if (st.st_size > FUZZ_INPUT_MAX)
+        error = EFBIG;
+
+    uint8_t *data = NULL;
+    size_t done = 0;
+    if (error == 0) {
+        data = malloc(st.st_size > 0 ? (size_t)st.st_size : 1);
+        if (data == NULL)
+            error = ENOMEM;
+    }
+
+    while ((error == 0) && (done < (size_t)st.st_size)) {
+        ssize_t num = read(fd, data + done, (size_t)st.st_size - done);
+        if (num < 0)
+            error = errno;
+        else if (num == 0)
+            break;
+        else
+            done += (size_t)num;
+    }
+    close(fd);
+
+    if (error != 0) {
+        free(data);
+        errno = error;
+        return NULL;
+    }
+
+    *size = done;
+
+    return data;
+}
+
+/* Write an input that is kept in the directory of -c. Its name is a hash of
+ * what it has: one that is there is not written again. */
+static void fuzz_corpus_write(const uint8_t *data, size_t size)
+{
+    char path[4096];
+    uint64_t hash = 0xcbf29ce484222325ULL;
+
+    if (fuzz_corpus_path == NULL)
+        return;
+
+    for (size_t i = 0; i < size; i++) {
+        hash ^= data[i];
+        hash *= 0x100000001b3ULL;
+    }
+
+    int len = snprintf(path, sizeof(path), "%s/%016" PRIx64, fuzz_corpus_path, hash);
+    if ((len < 0) || ((size_t)len >= sizeof(path)))
+        return;
+
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+    if (fd < 0) {
+        if (errno != EEXIST)
+            fprintf(stderr, "fuzz: %s cannot be written: %s\n", path, strerror(errno));
+        return;
+    }
+
+    size_t done = 0;
+    while (done < size) {
+        ssize_t num = write(fd, data + done, size - done);
+        if (num <= 0)
+            break;
+        done += (size_t)num;
+    }
+    close(fd);
+
+    /* a part of an input is not one that was kept */
+    if (done < size) {
+        fprintf(stderr, "fuzz: %s cannot be written\n", path);
+        unlink(path);
+    }
+}
+
+/* Add the inputs that other runs left in the directory of -c, that is created
+ * if it does not exist. */
+static bool fuzz_corpus_load(void)
+{
+    if (fuzz_corpus_path == NULL)
+        return true;
+
+    if ((mkdir(fuzz_corpus_path, 0755) != 0) && (errno != EEXIST)) {
+        fprintf(stderr, "fuzz: %s cannot be created: %s\n", fuzz_corpus_path, strerror(errno));
+        return false;
+    }
+
+    DIR *dir = opendir(fuzz_corpus_path);
+    if (dir == NULL) {
+        fprintf(stderr, "fuzz: %s cannot be read: %s\n", fuzz_corpus_path, strerror(errno));
+        return false;
+    }
+
+    size_t loaded = 0;
+    const struct dirent *entry = NULL;
+    while ((entry = readdir(dir)) != NULL) {
+        char path[4096];
+        size_t size = 0;
+
+        if (entry->d_name[0] == '.')
+            continue;
+
+        int len = snprintf(path, sizeof(path), "%s/%s", fuzz_corpus_path, entry->d_name);
+        if ((len < 0) || ((size_t)len >= sizeof(path)))
+            continue;
+
+        uint8_t *data = fuzz_input_read(path, &size);
+        if (data == NULL) {
+            fprintf(stderr, "fuzz: %s is not read: %s\n", path, strerror(errno));
+            continue;
+        }
+
+        bool added = fuzz_corpus_add(data, size);
+        free(data);
+        if (!added) {
+            fprintf(stderr, "fuzz: there is no room for all the inputs of %s\n", fuzz_corpus_path);
+            break;
+        }
+        loaded++;
+    }
+    closedir(dir);
+
+    printf("%zu inputs of %s\n", loaded, fuzz_corpus_path);
+
+    return true;
+}
+
 /* Run an input. Returns true if it ran code that no input ran before. */
 static bool fuzz_run(const uint8_t *data, size_t size)
 {
+    /* In memory of its size: the sanitizer sees what is read after its end,
+     * and it does not in the buffer where the inputs are changed. */
+    uint8_t *copy = malloc(size);
+    if ((copy == NULL) && (size > 0)) {
+        fprintf(stderr, "fuzz: there is no memory for an input\n");
+        exit(1);
+    }
+    if (size > 0)
+        memcpy(copy, data, size);
+
     memset(fuzz_map, 0, sizeof(fuzz_map));
     fuzz_prev = 0;
-    fuzz_current = data;
+    fuzz_current = copy;
     fuzz_current_size = size;
 
     alarm(20);
-    LLVMFuzzerTestOneInput(data, size);
+    LLVMFuzzerTestOneInput(copy, size);
     alarm(0);
 
     fuzz_current = NULL;
+    free(copy);
 
     bool found = false;
     for (size_t i = 0; i < FUZZ_MAP_SIZE; i++) {
@@ -201,11 +378,16 @@ static uint64_t fuzz_interesting(size_t size)
                                       0x8000000000000000, 0xffffffffffffffff};
     size_t num = sizeof(values) / sizeof(values[0]);
 
+#ifdef FUZZ_PAGE
     uint64_t pick = fuzz_rnd() % (num + 4);
+#else
+    uint64_t pick = fuzz_rnd() % (num + 1);
+#endif
     if (pick < num)
         return values[pick];
 
     /* around the size of the input, and its pages */
+#ifdef FUZZ_PAGE
     switch (pick - num) {
     case 0:
         return size;
@@ -216,7 +398,17 @@ static uint64_t fuzz_interesting(size_t size)
     default:
         return size / FUZZ_PAGE;
     }
+#else
+    return size;
+#endif
 }
+
+/* The changes that fuzz_mutate knows: the last ones are of the pages */
+#ifdef FUZZ_PAGE
+#define FUZZ_CHANGES 14
+#else
+#define FUZZ_CHANGES 11
+#endif
 
 /* Change the input, that has room for FUZZ_INPUT_MAX bytes. Returns its new
  * size. */
@@ -227,7 +419,7 @@ static size_t fuzz_mutate(uint8_t *data, size_t size)
 
     size_t place = fuzz_place(data, size);
 
-    switch (fuzz_rnd() % 14) {
+    switch (fuzz_rnd() % FUZZ_CHANGES) {
     case 0:
     case 1:
         data[place] ^= (uint8_t)(1U << (fuzz_rnd() % 8));
@@ -268,7 +460,12 @@ static size_t fuzz_mutate(uint8_t *data, size_t size)
             data[place + i] = data[from + i];
         break;
     }
-    case 9: {
+    case 9:
+        /* zeros */
+        memset(data + place, 0, (size - place) < 32 ? size - place : 32);
+        break;
+#ifdef FUZZ_PAGE
+    case 10: {
         /* a page that is another one */
         size_t pages = size / FUZZ_PAGE;
         if (pages >= 2) {
@@ -278,10 +475,6 @@ static size_t fuzz_mutate(uint8_t *data, size_t size)
         }
         break;
     }
-    case 10:
-        /* zeros */
-        memset(data + place, 0, (size - place) < 32 ? size - place : 32);
-        break;
     case 11: {
         /* less pages, from the end or from the middle */
         size_t pages = size / FUZZ_PAGE;
@@ -308,6 +501,7 @@ static size_t fuzz_mutate(uint8_t *data, size_t size)
         }
         break;
     }
+#endif
     default: {
         /* some bytes less or more: all that is after them moves */
         size_t len = 1 + (size_t)(fuzz_rnd() % 8);
@@ -332,21 +526,32 @@ static long fuzz_seconds = 60;
 static int fuzz_options(int argc, char **argv, const char *crash_path)
 {
     fuzz_crash_path = crash_path;
+    fuzz_inputs = argv + 1;
+
+    /* another one every time, or it would always try the same changes */
+    fuzz_state = (((uint64_t)time(NULL) << 22) ^ (uint64_t)getpid()) * 0x9e3779b97f4a7c15ULL;
 
     for (int i = 1; i < argc; i++) {
         if ((strcmp(argv[i], "-t") == 0) && ((i + 1) < argc)) {
             fuzz_seconds = atol(argv[++i]);
         } else if ((strcmp(argv[i], "-s") == 0) && ((i + 1) < argc)) {
             fuzz_state = strtoull(argv[++i], NULL, 0);
-            if (fuzz_state == 0)
-                fuzz_state = 1;
         } else if ((strcmp(argv[i], "-o") == 0) && ((i + 1) < argc)) {
             fuzz_crash_path = argv[++i];
+        } else if ((strcmp(argv[i], "-c") == 0) && ((i + 1) < argc)) {
+            fuzz_corpus_path = argv[++i];
+        } else if (argv[i][0] != '-') {
+            /* the files are left together at the start of the arguments */
+            fuzz_inputs[fuzz_inputs_num++] = argv[i];
         } else {
-            fprintf(stderr, "Usage: %s [-t seconds] [-s seed] [-o file]\n", argv[0]);
+            fprintf(stderr, "Usage: %s [-t seconds] [-s seed] [-o file] [-c directory] [input...]\n",
+                    argv[0]);
             return 2;
         }
     }
+
+    if (fuzz_state == 0)
+        fuzz_state = 1;
 
     /* An input that is not read in 20 seconds is a failure too */
     signal(SIGALRM, fuzz_signal);
@@ -358,18 +563,70 @@ static int fuzz_options(int argc, char **argv, const char *crash_path)
     signal(SIGBUS, fuzz_signal);
     signal(SIGFPE, fuzz_signal);
     signal(SIGILL, fuzz_signal);
-    signal(SIGABRT, fuzz_signal);
 #endif
+    /* What the program checks ends with abort, and the undefined behaviour
+     * too: the sanitizers do not look at this signal. */
+    signal(SIGABRT, fuzz_signal);
 
+    /* the seed is needed if the program fails */
     printf("seed 0x%016" PRIx64 ", %ld seconds\n", fuzz_state, fuzz_seconds);
+    fflush(stdout);
 
     return 0;
 }
 
-/* Run the fuzzer with the inputs that were added. Returns the exit status. */
+static void fuzz_corpus_free(void)
+{
+    for (size_t i = 0; i < fuzz_corpus_num; i++)
+        free(fuzz_corpus[i].data);
+    fuzz_corpus_num = 0;
+}
+
+/* Only read the files of the arguments. Returns the exit status. */
+static int fuzz_replay(void)
+{
+    int status = 0;
+
+    /* the input that fails has its file */
+    fuzz_crash_path = NULL;
+
+    for (size_t i = 0; i < fuzz_inputs_num; i++) {
+        size_t size = 0;
+        uint8_t *data = fuzz_input_read(fuzz_inputs[i], &size);
+        if (data == NULL) {
+            fprintf(stderr, "fuzz: %s is not read: %s\n", fuzz_inputs[i], strerror(errno));
+            status = 1;
+            continue;
+        }
+
+        printf("%s: %zu bytes\n", fuzz_inputs[i], size);
+        fflush(stdout);
+        fuzz_run(data, size);
+        free(data);
+    }
+
+    if (status == 0)
+        printf("%zu inputs: no failures\n", fuzz_inputs_num);
+
+    return status;
+}
+
+/* Run the fuzzer with the inputs that were added, or only the ones of the
+ * arguments. Returns the exit status. */
 static int fuzz_loop(void)
 {
     long seconds = fuzz_seconds;
+
+    if (fuzz_inputs_num > 0) {
+        int status = fuzz_replay();
+        fuzz_corpus_free();
+        return status;
+    }
+
+    if (!fuzz_corpus_load()) {
+        fuzz_corpus_free();
+        return 1;
+    }
 
     if (fuzz_corpus_num == 0) {
         fprintf(stderr, "there are no inputs to start with\n");
@@ -416,16 +673,15 @@ static int fuzz_loop(void)
             size = fuzz_mutate(input, size);
 
         runs++;
-        if (fuzz_run(input, size) && fuzz_coverage)
-            fuzz_corpus_add(input, size);
+        if (fuzz_run(input, size) && fuzz_coverage && fuzz_corpus_add(input, size))
+            fuzz_corpus_write(input, size);
     }
 
     printf("%" PRIu64 " inputs in %ld seconds, %zu kept, %zu jumps: no failures\n", runs,
            (long)(time(NULL) - start), fuzz_corpus_num - seeds_num, fuzz_covered());
 
     free(input);
-    for (size_t i = 0; i < fuzz_corpus_num; i++)
-        free(fuzz_corpus[i].data);
+    fuzz_corpus_free();
 
     return 0;
 }

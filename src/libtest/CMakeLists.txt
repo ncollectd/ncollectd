@@ -1,7 +1,7 @@
 set(LIBTEST_SRC plugin.c
                 metric.c
                 testing.c testing.h
-                alloc.h font.h)
+                alloc.h font.h fuzz.h)
 
 add_library(libtest STATIC ${LIBTEST_SRC})
 set_target_properties(libtest PROPERTIES PREFIX "")

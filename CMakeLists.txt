@@ -15,6 +15,7 @@ include(CheckSymbolExists)
 include(CheckLibraryExists)
 include(CheckCSourceCompiles)
 include(CheckStructHasMember)
+include(CMakePushCheckState)
 include(CTest)
 
 option(NCOLLECTD_DEBUG "Enable debugging" OFF)
@@ -358,6 +359,48 @@ function(add_fuzzer target)
     add_custom_target(run_${target} COMMAND ${target} ${ARGN} USES_TERMINAL VERBATIM
                       COMMENT "Fuzzer ${target}")
     ncollectd_add_run(fuzz ${target})
+endfunction()
+
+cmake_push_check_state(RESET)
+set(CMAKE_REQUIRED_FLAGS "-fsanitize-coverage=trace-pc")
+check_c_source_compiles("
+void __sanitizer_cov_trace_pc(void);
+void __sanitizer_cov_trace_pc(void) {}
+int main(void) { return 0; }" HAVE_SANITIZE_COVERAGE)
+cmake_pop_check_state()
+
+# add_fuzzed_library(<target> <source>...)
+#
+# The code that the fuzzers that look for inputs try, that is built again for
+# them: without looking at the CRC of what it reads and, if the compiler can,
+# saying what it runs (see src/libtest/fuzz.h).
+function(add_fuzzed_library target)
+    add_library(${target} OBJECT EXCLUDE_FROM_ALL ${ARGN})
+    target_compile_definitions(${target} PRIVATE FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+    if(HAVE_SANITIZE_COVERAGE)
+        target_compile_options(${target} PRIVATE -fsanitize-coverage=trace-pc)
+    endif()
+    # With LTO the code is generated when the program is linked, without what
+    # says what is run
+    set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+endfunction()
+
+# add_input_fuzzer(<target> <name>_fuzz.c <fuzzed library> [<library>...])
+#
+# A fuzzer that looks for inputs of the code of a library of
+# add_fuzzed_library. "make fuzz" runs it FUZZ_SECONDS: the input that fails
+# is written in crash-<name>.bin, and the ones that it keeps in the directory
+# corpus-<name>. Its main function is built with <NAME>_FUZZ_MAIN.
+function(add_input_fuzzer target source fuzzed)
+    get_filename_component(name ${source} NAME_WE)
+    string(REGEX REPLACE "_fuzz$" "" name ${name})
+    string(TOUPPER ${name} upper_name)
+    add_executable(${target} EXCLUDE_FROM_ALL ${source} $<TARGET_OBJECTS:${fuzzed}>)
+    target_compile_definitions(${target} PRIVATE ${upper_name}_FUZZ_MAIN)
+    set_target_properties(${target} PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+    target_link_libraries(${target} ${ARGN})
+    add_fuzzer(${target} -t ${FUZZ_SECONDS} -o ${CMAKE_CURRENT_BINARY_DIR}/crash-${name}.bin
+                         -c ${CMAKE_CURRENT_BINARY_DIR}/corpus-${name})
 endfunction()
 
 configure_file(src/config.h.in src/config.h)
