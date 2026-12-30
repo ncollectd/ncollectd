@@ -194,7 +194,7 @@ static metric_family_t fams[FAM_WIRELESS_MAX] = {
 
 static void mnl_socket_flush(struct mnl_socket *nls)
 {
-    char buf[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
+    char buf[MNL_SOCKET_BUFFER_SIZE] __attribute__((aligned(8)));
 
     int fd = mnl_socket_get_fd(nls);
 
@@ -291,7 +291,7 @@ static int get_family_id_msg_cb(const struct nlmsghdr *nlh, void *data)
 
 static int get_family_id(void)
 {
-    char buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
+    char buffer[MNL_SOCKET_BUFFER_SIZE] __attribute__((aligned(8)));
     uint32_t seq = nlmsg_seq++;
     unsigned int port_id = mnl_socket_get_portid(nl);
 
@@ -419,7 +419,7 @@ static int nl80211_cmd_get_interfaces_msg_cb(const struct nlmsghdr *nlh,
 
 static int nl80211_cmd_get_interfaces(void)
 {
-    char buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
+    char buffer[MNL_SOCKET_BUFFER_SIZE] __attribute__((aligned(8)));
     uint32_t seq = nlmsg_seq++;
     unsigned int port_id = mnl_socket_get_portid(nl);
 
@@ -567,7 +567,7 @@ static int nl80211_cmd_get_scan_msg_cb(const struct nlmsghdr *nlh, void *data)
 
 static int nl80211_cmd_get_scan(wireless_dev_t *wdev)
 {
-    char buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
+    char buffer[MNL_SOCKET_BUFFER_SIZE] __attribute__((aligned(8)));
     uint32_t seq = nlmsg_seq++;
     unsigned int port_id = mnl_socket_get_portid(nl);
 
@@ -950,7 +950,7 @@ static int nl80211_cmd_get_station_msg_cb(const struct nlmsghdr *nlh, void *data
 
 static int nl80211_cmd_get_station(wireless_dev_t *wdev)
 {
-    char buffer[MNL_SOCKET_DUMP_SIZE] __attribute__((aligned(8)));
+    char buffer[MNL_SOCKET_BUFFER_SIZE] __attribute__((aligned(8)));
     uint32_t seq = nlmsg_seq++;
     unsigned int port_id = mnl_socket_get_portid(nl);
 
