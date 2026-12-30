@@ -8,7 +8,7 @@
  *   (C) Rodney Radford <rradford@mindspring.com> and distributed under GPLv2.
  */
 
-#ifdef KERNEL_LINUX
+#ifdef __linux__
 /* _GNU_SOURCE is needed for struct shm_info.used_ids on musl libc */
 #define _GNU_SOURCE
 #endif
