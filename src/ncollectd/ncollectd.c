@@ -36,7 +36,7 @@ static int init_hostname(void)
     }
 
     long hostname_len = sysconf(_SC_HOST_NAME_MAX);
-    if (hostname_len == -1)
+    if (hostname_len <= 0)
         hostname_len = NI_MAXHOST;
 
     /* HOST_NAME_MAX does not include the terminating NUL. */
